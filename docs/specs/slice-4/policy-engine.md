@@ -177,10 +177,14 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     approval too. Decision 13 checked the approver against the stored commands only, and `approval.approve` is one of
     them; what the inner approval runs was not looked at. The rules, for the person who approves now, at that moment, and
     to any depth:
-    - **Every command that will run.** The gateway follows each stored `approval.approve` into the pending approval it
-      names and checks the approver, scope and role, against every command it finds, with the access policy of a command
-      call. An internal command is refused there as in the approval itself. The same holds for whoever sends a plan with an `approval.approve`, so nobody wraps
-      what they could not approve. Follow-ups stay part of their trigger's decision (decision 6).
+    - **Every command that will run.** The gateway follows each stored `approval.approve` into the approval it names,
+      whatever its status, and checks the approver, scope and role, against every command it finds, with the access policy of a command
+      call. An internal command is refused there as in the approval itself, unless it declares an approver operation
+      ([invoice-logo-and-address](../invoice-logo-and-address.md) erratum E2 of part B): then the approver, and everyone in between, needs that
+      operation. The same holds for whoever sends a plan with an `approval.approve`, so nobody wraps
+      what they could not approve. Follow-ups stay part of their trigger's decision (decision 6), except a command about
+      access or a person's data: it counts wherever the plan carries it, also as a follow-up or in a schedule the plan saves
+      (erratum, [identity](../slice-2/identity.md) I61).
     - **And everyone in between** (orchestrator, 22 Dec 2026). The plan approves the inner approval in the name of whoever
       asked for the plan (the wrapper), so the wrapper too must be allowed each command the inner approval runs, with the
       role they have when the outer approval is approved. A wrapper who has lost it by then is a refusal of the same kind,
@@ -377,6 +381,7 @@ approval; the plan waits as approval B.
 | PE100 | A was approved, or B around it, and somebody without A's right sends the same command again; then the approver does | — | 403 naming the right, nothing of the stored result; the approver gets the stored result (duplicate), also when X has lost the right since |
 | PE101 | an approval is asked for after the gateway looked for it and found none | a person without its right approves that id | 422 `approval.not-found`; the approval waits, nothing runs |
 | PE102 | a module registers a defaulter for a governance command, by type or by name | the catalog is built | refused, naming the module and the command |
+| PE103 | an internal command with an approver operation waits (A), wrapped once or twice | a person without the operation approves; one with it, when an asker lacks its role or scope; when nobody lacks it | 403 naming the operation; 403 `approval.asker-not-permitted` (`command`, the stored command); runs |
 
 ### A schedule and an approval (decision 17, #921)
 

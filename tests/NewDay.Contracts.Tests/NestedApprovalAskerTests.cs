@@ -16,7 +16,7 @@ using static NewDay.Contracts.Tests.ToyHost;
 namespace NewDay.Contracts.Tests;
 
 /// <summary>
-/// Spec docs/specs/slice-4/policy-engine.md decision 16, PE97–PE101 (#921). What the gateway asks about the person whose plan
+/// Spec docs/specs/slice-4/policy-engine.md decision 16, PE97–PE101 and PE103 (#921). What the gateway asks about the person whose plan
 /// approves another approval, when the approver has every right: the scopes stored with their plan, their role now, and what an
 /// installation that cannot answer does. And that a caller's own rights are checked whenever they send the command.
 /// </summary>
@@ -26,26 +26,33 @@ public sealed class NestedApprovalAskerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>What an asker lacks now, for every command; null when they may run everything.</summary>
+    /// <summary>What an asker lacks now, for every right or for <see cref="Right"/> only, everyone or <see cref="Who"/> only; null when they may run everything.</summary>
     private sealed class Askers : ISchedulePrincipals
     {
         public TypedError? Lack { get; set; }
 
+        public string? Right { get; init; }
+
+        public string? Who { get; init; }
+
         public Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Lack is null ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf)) : AccessDecision.Deny(AccessDenial.Forbidden, Lack));
+            Task.FromResult(Lack is null || (Right is not null && Right != contractName) || (Who is not null && Who != runAs.Id) ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf)) : AccessDecision.Deny(AccessDenial.Forbidden, Lack));
     }
 
-    /// <summary>Y may do everything here, Z may approve and open accounts but not deposit.</summary>
+    /// <summary>Y may do everything here, Z may approve and open accounts but neither deposit nor upload a stamp.</summary>
     private sealed class Rights : ICommandAccessPolicy
     {
         public TypedError? Check(Caller caller, CommandContract command) =>
             caller.Context.Actor.Id == "z" && command.Name == DepositMoney ? AllowOnlyPolicy.Refusal(command.Name) : null;
+
+        public TypedError? CheckOperation(Caller caller, string operation) =>
+            caller.Context.Actor.Id == "z" || operation != StampModule.Upload ? AllowOnlyPolicy.Refusal(operation) : null;
     }
 
-    /// <summary>The scope catalog: a deposit needs <c>money.write</c>, nothing else needs any.</summary>
+    /// <summary>The scope catalog: a deposit needs <c>money.write</c>, uploading a stamp <c>stamp.write</c>, nothing else needs any.</summary>
     private sealed class DepositScope : ICommandAccess
     {
-        public string? RequiredScope(string contractName) => contractName == DepositMoney ? "money.write" : null;
+        public string? RequiredScope(string contractName) => contractName switch { DepositMoney => "money.write", StampModule.Upload => "stamp.write", _ => null };
 
         public bool IsVisible(ClaimsPrincipal caller, string contractName) => true;
 
@@ -148,11 +155,11 @@ public sealed class NestedApprovalAskerTests
 
     private static async Task<Host> StartAsync(ISchedulePrincipals? askers)
     {
-        IModule[] modules = [new ToyModule(), new PolicyModule()];
+        IModule[] modules = [new ToyModule(), new PolicyModule(), new StampModule()];
         var kernel = new InMemoryKernel(modules)
             .DefineNumberSeries(new NumberSeriesDefinition(ToyModule.InvoiceSeries, "INV-", 4))
             .Seed(ToyModule.Account("A-1"), new AccountOpened("A-1", "Alice", AccountKind.Current));
-        Assert.True(kernel.Execute(Person("owner"), CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("people", ActorKind.Person, "toy.*", AutonomyLevel.ApprovalRequired)]))).Committed);
+        Assert.True(kernel.Execute(Person("owner"), CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("people", ActorKind.Person, "toy.*", AutonomyLevel.ApprovalRequired), new PolicyRule("stamps", ActorKind.Person, "stamp.*", AutonomyLevel.ApprovalRequired)]))).Committed);
         var reads = new Reads(kernel);
         var signedIn = "nobody";
         var builder = NewDayHost.CreateBuilder(["--environment=Testing"], modules);
@@ -173,10 +180,10 @@ public sealed class NestedApprovalAskerTests
         return new Host(app, kernel, reads, person => signedIn = person);
     }
 
-    private static void IsAboutAnAsker(TypedError error)
+    private static void IsAboutAnAsker(TypedError error, string command = DepositMoney)
     {
         Assert.Equal((ApprovalErrorCodes.AskerNotPermitted, "asker-may-run-the-commands"), (error.Code, error.Rule));
-        Assert.Equal([new KeyValuePair<string, string>("command", DepositMoney)], error.Args!);
+        Assert.Equal([new KeyValuePair<string, string>("command", command)], error.Args!);
     }
 
     [Theory]
@@ -284,4 +291,97 @@ public sealed class NestedApprovalAskerTests
         Assert.Equal((ApprovalStatus.Pending, 0), (host.Status(approval), host.Deposits));
         Assert.Equal(AllowOnlyPolicy.Code, (await host.RefusedAsync("z", approval)).Code);
     }
+
+    // --- An internal command with an approver operation (#503) -----------------------------------------------------------------------
+
+    private static (Guid Inner, Guid Outer) WrappedStamp(Host host, params string[] wrapperScopes)
+    {
+        var inner = host.Ask(Person("asker"), new SetStamp(Guid.NewGuid(), "k"));
+        return (inner, host.Ask(Person("x") with { Scopes = wrapperScopes }, new ApproveApproval(Guid.NewGuid(), inner), NewAccount()));
+    }
+
+    [Fact]
+    public async Task PE103_the_caller_needs_the_approver_operation_of_an_inner_command()
+    {
+        // [SCENARIO] PE103: a route runs the command for its caller, so its approver needs the route's operation, at any depth.
+        await using var host = await StartAsync(new Askers());
+        var (inner, outer) = WrappedStamp(host, "stamp.write");
+        var around = host.Ask(Person("w") with { Scopes = ["stamp.write"] }, new ApproveApproval(Guid.NewGuid(), outer), NewAccount());
+
+        foreach (var approval in new[] { inner, outer, around })
+        {
+            var error = await host.RefusedAsync("z", approval);
+            Assert.Equal((AllowOnlyPolicy.Code, "scope:" + StampModule.Upload), (error.Code, error.Rule));
+        }
+
+        await host.ApprovedAsync("y", around);
+        Assert.Equal((ApprovalStatus.Approved, ApprovalStatus.Approved), (host.Status(inner), host.Status(outer)));
+        Assert.Single(host.Kernel.Log, e => e.Event is StampSet);
+    }
+
+    [Theory]
+    [InlineData("role")]
+    [InlineData("scope")]
+    public async Task PE103_an_asker_needs_the_approver_operation_of_an_inner_command(string lacks)
+    {
+        // [SCENARIO] PE103: the asker is asked about the operation, not about the command's own name, which nobody may send.
+        await using var host = await StartAsync(new Askers
+        {
+            Right = StampModule.Upload,
+            Lack = lacks == "role" ? new TypedError(AccessErrorCodes.NotPermitted, "Not any more.") : null,
+        });
+        var (inner, outer) = WrappedStamp(host, lacks == "scope" ? "other" : "stamp.write");
+
+        IsAboutAnAsker(await host.RefusedAsync("y", outer), "stamp.set");
+
+        Assert.Equal((ApprovalStatus.Pending, ApprovalStatus.Pending), (host.Status(inner), host.Status(outer)));
+        await host.ApprovedAsync("y", inner);
+    }
+
+    [Theory]
+    [InlineData("role")]
+    [InlineData("scope")]
+    public async Task PE103_the_outermost_of_two_askers_needs_the_approver_operation_too(string lacks)
+    {
+        // [SCENARIO] PE103: the asker next to the command has the operation, the one around them does not.
+        await using var host = await StartAsync(new Askers
+        {
+            Right = StampModule.Upload,
+            Who = "w",
+            Lack = lacks == "role" ? new TypedError(AccessErrorCodes.NotPermitted, "Not any more.") : null,
+        });
+        var (inner, outer) = WrappedStamp(host, "stamp.write");
+        var around = host.Ask(Person("w") with { Scopes = [lacks == "scope" ? "other" : "stamp.write"] }, new ApproveApproval(Guid.NewGuid(), outer), NewAccount());
+
+        IsAboutAnAsker(await host.RefusedAsync("y", around), "stamp.set");
+
+        Assert.Equal((ApprovalStatus.Pending, ApprovalStatus.Pending, ApprovalStatus.Pending), (host.Status(inner), host.Status(outer), host.Status(around)));
+        await host.ApprovedAsync("y", outer);
+        Assert.Single(host.Kernel.Log, e => e.Event is StampSet);
+    }
+}
+
+/// <summary>A command a route runs for its caller, for PE103.</summary>
+[ContractName("stamp.set")]
+[InternalCommand(ApproverOperation = StampModule.Upload)]
+[Label("en", "Set stamp")]
+[Label("et", "Määra tempel")]
+public sealed record SetStamp(Guid CommandId, [Label("en", "Key"), Label("et", "Võti")] string Key) : Command(CommandId);
+
+[ContractName("stamp.was-set")]
+[Label("en", "Stamp set")]
+[Label("et", "Tempel määratud")]
+public sealed record StampSet(string Key) : Event;
+
+public sealed class StampModule : IModule
+{
+    /// <summary>The operation of the route that sets a stamp.</summary>
+    public const string Upload = "stamp.upload";
+
+    public string Name => "stamp";
+
+    public void Register(IModuleBuilder builder) => builder
+        .Event<StampSet>()
+        .Projection<StampSet>("stamp.thing", (_, e) => e as StampSet)
+        .Handle<SetStamp>((c, _) => Decision.Emit(StreamId.For("stamp.thing", c.Key), new StampSet(c.Key)));
 }

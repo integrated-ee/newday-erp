@@ -71,8 +71,8 @@ public sealed record InboundStockLine(
 /// <param name="MovedValue">
 /// What an inbound line of a standard item moved into stock (<see cref="PostedStockLine.Value"/> of its posting), or null when its
 /// document does not say it: then its movement row is read, one more name of the plan for each such line. A module that posts
-/// standard items inbound keeps the value, so that whatever it could post it can reverse (docs/specs/inventory.md, "Reversal",
-/// erratum #922). Unused for any other line.
+/// standard items inbound and needs the difference at the reversal keeps the value, so that whatever it could post it can reverse
+/// (docs/specs/inventory.md, "Reversal", erratum #922). Unused for any other line.
 /// </param>
 public sealed record ReversedStockLine(
     string ItemNo,
@@ -226,9 +226,9 @@ public sealed record RevalueRequest(
 /// A standard item's line (docs/specs/manufacturing.md, "A standard item's value rule"): what the caller posts on top of
 /// the inventory line and its own offset so the entry balances, as a signed debit. For an inbound line it is the stated
 /// value minus the rule's value; for a fixed outbound line the rule's value minus the fixed value; for the reversal of an
-/// inbound line the original line's difference given back (the original rule value minus its stated value). The caller
-/// decides the account: the purchase price variance account with the vendor for a purchase, the adjustment account
-/// otherwise. 0 for every line of any other item.
+/// inbound line the original line's difference given back (the original rule value minus its stated value), if the caller of
+/// <see cref="StockPostings.ReverseInbound"/> asks for it. The caller decides the account: the purchase price variance account
+/// with the vendor for a purchase, the adjustment account otherwise. 0 for every line of any other item.
 /// </param>
 /// <param name="Standard">The value standard s of a standard item's line, or null.</param>
 /// <param name="PurchasePriceVarianceAccount">The item's purchase price variance account, for a standard item; else null.</param>
@@ -349,12 +349,16 @@ public static class StockPostings
     /// <param name="field">The field the errors name, e.g. <c>receiptNo</c>.</param>
     /// <param name="reads">The read context.</param>
     /// <param name="errors">Receives the refusals.</param>
-    public static StockPostingPlan? ReverseInbound(DateOnly date, IReadOnlyList<ReversedStockLine> lines, string commandName, string field, IReadContext reads, List<TypedError> errors)
+    /// <param name="difference">
+    /// Whether the caller uses <see cref="PostedStockLine.Difference"/>. If not, it is 0 and nothing is read for it, so no line needs
+    /// a <see cref="ReversedStockLine.MovedValue"/>.
+    /// </param>
+    public static StockPostingPlan? ReverseInbound(DateOnly date, IReadOnlyList<ReversedStockLine> lines, string commandName, string field, IReadContext reads, List<TypedError> errors, bool difference = true)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(reads);
         ArgumentNullException.ThrowIfNull(errors);
-        return StockPosting.PlanReversal(date, lines, commandName, field, reads, errors);
+        return StockPosting.PlanReversal(date, lines, commandName, field, reads, errors, difference);
     }
 
     /// <summary>
@@ -565,7 +569,7 @@ internal static partial class StockPosting
         });
     }
 
-    internal static StockPostingPlan? PlanReversal(DateOnly date, IReadOnlyList<ReversedStockLine> lines, string commandName, string field, IReadContext reads, List<TypedError> errors)
+    internal static StockPostingPlan? PlanReversal(DateOnly date, IReadOnlyList<ReversedStockLine> lines, string commandName, string field, IReadContext reads, List<TypedError> errors, bool withDifference)
     {
         var company = reads.Context.Company;
         var before = errors.Count;
@@ -632,7 +636,8 @@ internal static partial class StockPosting
                 var lineNo = stream.Add(new StockMovementLine(
                     line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions,
                     original, line.Party, line.AdjustmentAccount, CostObject: line.CostObject));
-                var difference = stream.Standard is null ? 0m : ((R957.OldRead ? null : line.MovedValue) ?? MovedValue(company, original, reads)) - line.Value;
+                var difference = !withDifference && !R957.OldRead ? R957.Garbage
+                    : stream.Standard is not null ? ((R957.OldRead ? null : line.MovedValue) ?? MovedValue(company, original, reads)) - line.Value : 0m;
                 posted.Add(new PostedStockLine(
                     item.No, line.LocationCode, item.Description, setup.InventoryAccount, setup.AdjustmentAccount, -line.Quantity, -value, stream.Version, lineNo, date, onHand,
                     difference, stream.Standard, Ppv(stream, setup)));

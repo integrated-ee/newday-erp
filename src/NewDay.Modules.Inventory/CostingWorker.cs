@@ -46,19 +46,24 @@ public sealed record CostBatchAttempt(CompanyId Company, string ItemNo, string L
     public bool Forwarding { get; init; }
 }
 
-/// <summary>A failure while costing one item and location: names them, and wraps what was thrown.</summary>
+/// <summary>A failure while costing one item and location: names them and their company, and wraps what was thrown.</summary>
 public sealed class CostingFailedException : Exception
 {
     /// <summary>Creates the failure.</summary>
+    /// <param name="company">The company.</param>
     /// <param name="itemNo">The item.</param>
     /// <param name="locationCode">The location.</param>
     /// <param name="inner">What was thrown.</param>
-    public CostingFailedException(string itemNo, string locationCode, Exception inner)
-        : base($"Costing {itemNo} at {locationCode} failed: {inner?.Message}", inner)
+    public CostingFailedException(CompanyId company, string itemNo, string locationCode, Exception inner)
+        : base($"Costing {itemNo} at {locationCode} of company {company.Value} failed: {inner?.Message}", inner)
     {
+        Company = company;
         ItemNo = itemNo;
         LocationCode = locationCode;
     }
+
+    /// <summary>The company.</summary>
+    public CompanyId Company { get; }
 
     /// <summary>The item.</summary>
     public string ItemNo { get; }
@@ -74,7 +79,7 @@ public sealed class CostingFailedException : Exception
 /// directory), never a stock stream, and takes no locks. Redelivery, a second worker or a crash end only in skips,
 /// duplicates and stale refusals (COST73). The host runs it in <c>CostingService</c>; tests drive it directly.
 /// </summary>
-public sealed class CostingWorker
+public sealed partial class CostingWorker
 {
     /// <summary>The most movements one batch the worker sends may span (toVersion at most fromVersion + 499); a batch never costs more than 500 lines.</summary>
     private const long MaxBatchMovements = CostAdjustment.MaxBatchLines;
@@ -90,7 +95,9 @@ public sealed class CostingWorker
     /// <summary>
     /// Per item and location, the command of the batch this worker committed last, when that batch left nothing to cost
     /// (<see cref="LeftNothing"/>). Its own <c>cost.applied</c> then needs no read. A memory only: without it, after a
-    /// restart, the event is read for as any other. Guarded by <see cref="_companies"/>.
+    /// restart, the event is read for as any other. The pass over the pending items (<see cref="CostPendingAsync"/>) runs
+    /// beside the events and shares it. It stays true in whatever order the two act on an item: it speaks of one batch, and
+    /// what came after that batch's read has an event of its own, which is read for. Guarded by <see cref="_companies"/>.
     /// </summary>
     private readonly Dictionary<(CompanyId Company, string Item, string Location), Guid> _caughtUp = [];
 
@@ -109,6 +116,12 @@ public sealed class CostingWorker
 
     /// <summary>The system actor the worker sends its batches as.</summary>
     public static Actor Actor { get; } = new("inventory.costing", ActorKind.System);
+
+    /// <summary>
+    /// Asked before every command, once what the command needs was read; what it throws ends the work as it is. A host that
+    /// runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
 
     /// <summary>The derived id of a batch: from the tenant, company, item, location and the range as sent.</summary>
     /// <param name="tenant">The tenant.</param>
@@ -130,65 +143,69 @@ public sealed class CostingWorker
     /// <summary>
     /// Handles one committed event: a stock movement past the position costs its item and location; a <c>cost.applied</c>
     /// continues its item and location and wakes its dependants; a period opened, soft-closed or reopened retries every
-    /// pending item and location of the company. Anything else is ignored.
+    /// pending item and location of the company. Anything else is ignored. One that fails does not keep the others from their
+    /// turn; what failed is thrown at the end (<see cref="Failures"/>).
     /// </summary>
     /// <param name="recorded">The event as committed.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
     /// <returns>Every <c>cost.adjust</c> sent, in order.</returns>
+    /// <exception cref="CostingFailedException">One item and location failed.</exception>
+    /// <exception cref="AggregateException">Several failed: a <see cref="CostingFailedException"/> for each.</exception>
     public async Task<IReadOnlyList<CostBatchAttempt>> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(recorded);
         var attempts = new List<CostBatchAttempt>();
-        if (recorded.Event is StockMovementPosted or CostApplied && CompanyOf(recorded.Stream) is { } seen)
+        await HandleAsync(recorded, attempts, cancellationToken).ConfigureAwait(false);
+        return attempts;
+    }
+
+    /// <summary>As <see cref="HandleAsync(RecordedEvent, CancellationToken)"/>; the caller has what was sent also when it throws.</summary>
+    /// <param name="recorded">The event as committed.</param>
+    /// <param name="attempts">Gets every <c>cost.adjust</c> sent, in order.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    public async Task HandleAsync(RecordedEvent recorded, ICollection<CostBatchAttempt> attempts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
+        ArgumentNullException.ThrowIfNull(attempts);
+        if (CompanyOf(recorded.Stream) is not { } company)
+        {
+            return;
+        }
+
+        if (recorded.Event is StockMovementPosted or CostApplied)
         {
             lock (_companies)
             {
-                _companies.Add(seen.Value);
+                _companies.Add(company.Value);
             }
         }
 
+        var failures = new Failures(DatabaseAnswersAsync, cancellationToken);
         switch (recorded.Event)
         {
-            case StockMovementPosted moved when CompanyOf(recorded.Stream) is { } company:
-                await RunAsync(company, moved.ItemNo, moved.LocationCode, moved.Version, attempts, cancellationToken).ConfigureAwait(false);
+            case StockMovementPosted moved:
+                await RunAsync(company, new(moved.ItemNo, moved.LocationCode), moved.Version, attempts, cancellationToken).ConfigureAwait(false);
                 break;
 
-            case CostApplied applied when CompanyOf(recorded.Stream) is { } company:
+            case CostApplied applied:
                 if (!IsCaughtUp(company, applied, recorded.CommandId))
                 {
-                    await RunAsync(company, applied.ItemNo, applied.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
+                    await RunEachAsync(company, [new(applied.ItemNo, applied.LocationCode)], attempts, failures, cancellationToken).ConfigureAwait(false);
                 }
 
-                foreach (var dependant in applied.Dependants)
-                {
-                    await RunAsync(company, dependant.ItemNo, dependant.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
-                }
-
+                await RunEachAsync(company, applied.Dependants, attempts, failures, cancellationToken).ConfigureAwait(false);
                 break;
 
-            case ICostDependants sender when recorded.Event is not CostApplied && CompanyOf(recorded.Stream) is { } company:
+            case ICostDependants sender:
                 // Another costing (a production order's) sent notices to these stock streams (part C).
-                foreach (var dependant in sender.Dependants)
-                {
-                    await RunAsync(company, dependant.ItemNo, dependant.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
-                }
-
+                await RunEachAsync(company, sender.Dependants, attempts, failures, cancellationToken).ConfigureAwait(false);
                 break;
 
-            case PeriodOpened or PeriodSoftClosed or PeriodReopened when CompanyOf(recorded.Stream) is { } company:
-                var pending = await _reads.ReadCommittedAsync(
-                    Context(company),
-                    reads => CostCloseBlockers.Pending(company, null, reads).Select(p => p.Entry).ToArray(),
-                    cancellationToken).ConfigureAwait(false);
-                foreach (var entry in pending)
-                {
-                    await RunAsync(company, entry.ItemNo, entry.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
-                }
-
+            case PeriodOpened or PeriodSoftClosed or PeriodReopened:
+                await RunEachAsync(company, await PendingAsync(company, cancellationToken).ConfigureAwait(false), attempts, failures, cancellationToken).ConfigureAwait(false);
                 break;
         }
 
-        return attempts;
+        failures.ThrowIfAny();
     }
 
     /// <summary>
@@ -284,6 +301,11 @@ public sealed class CostingWorker
             {
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
                 var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-");
+                if (BeforeStep is { } before)
+                {
+                    await before(cancellationToken).ConfigureAwait(false);
+                }
+
                 var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(new SettleCostCycle(commandId, plan.CycleKey, plan.Period, plan.UseFixedValues)), cancellationToken).ConfigureAwait(false);
                 TransientResultException.ThrowIfTransient(result); // as a conflict: the pass runs again (decision 18)
                 var error = result.Errors.Count > 0 ? result.Errors[0] : null;
@@ -301,20 +323,20 @@ public sealed class CostingWorker
     }
 
     /// <summary>The loop for one item and location; a failure is thrown as <see cref="CostingFailedException"/> naming them.</summary>
-    private async Task RunAsync(CompanyId company, string item, string location, long? eventVersion, List<CostBatchAttempt> attempts, CancellationToken cancellationToken)
+    private async Task RunAsync(CompanyId company, StockStreamRef stock, long? eventVersion, ICollection<CostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         try
         {
-            await LoopAsync(company, item, location, eventVersion, attempts, cancellationToken).ConfigureAwait(false);
+            await LoopAsync(company, stock.ItemNo, stock.LocationCode, eventVersion, attempts, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not CostingFailedException && !(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            throw new CostingFailedException(item, location, e);
+            throw new CostingFailedException(company, stock.ItemNo, stock.LocationCode, e);
         }
     }
 
     /// <summary>The loop for one item and location (costing.md, "The loop for one item and location").</summary>
-    private async Task LoopAsync(CompanyId company, string item, string location, long? eventVersion, List<CostBatchAttempt> attempts, CancellationToken cancellationToken)
+    private async Task LoopAsync(CompanyId company, string item, string location, long? eventVersion, ICollection<CostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         var context = Context(company);
         for (var round = 0; round < MaxRounds; round++)
@@ -361,9 +383,9 @@ public sealed class CostingWorker
             {
                 // The read before the batch and the batch itself say there is nothing left; reading again would only see
                 // what committed in between, and each of those has its own event still to come. The exception: when that
-                // event is a sender's and is skipped because another of its dependants fails (CostingService), a notice this
-                // read would have found waits for the item's next movement or a period event; cost.pending shows it, so the
-                // period does not close over it.
+                // event is skipped because this item failed on it (CostingService), a notice this read would have found
+                // waits for the next pass, the item's next movement or a period event; cost.pending shows it, so the period
+                // does not close over it.
                 lock (_companies)
                 {
                     _caughtUp[(company, item, location)] = attempt.CommandId;
@@ -394,10 +416,15 @@ public sealed class CostingWorker
 
     private async Task<(CostBatchAttempt Attempt, ExecutionResult Result)> SendAsync(CommandContext context, AdjustCost command, long from, long to, CancellationToken cancellationToken)
     {
+        if (BeforeStep is { } before)
+        {
+            await before(cancellationToken).ConfigureAwait(false);
+        }
+
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
 
         // kernel.locks-exhausted is of the moment (period-close decision 18): not a Refused outcome, which would leave the
-        // item pending until its next movement; thrown, as a conflict is, for the subscriber to deliver the event again.
+        // item pending until something tries it again; thrown, as a conflict is, for the subscriber to deliver the event again.
         TransientResultException.ThrowIfTransient(result);
         if (result.Committed)
         {

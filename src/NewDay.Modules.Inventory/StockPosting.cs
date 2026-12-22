@@ -460,14 +460,14 @@ internal static partial class StockPosting
                     journal.Offset(setup.PurchasePriceVarianceAccount!, moved - line.Value, Dimensions.None, InventoryRules.AccountName(company, setup.PurchasePriceVarianceAccount!, reads));
                 }
 
-                journal.Offset(setup.AdjustmentAccount, value - moved, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                journal.Offset(setup.AdjustmentAccount, value - moved, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
             }
             else
             {
                 stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, line.Quantity, value, StockValuation.Follows, line.OffsetAccount, line.OffsetDimensions, paired));
                 journal.Inventory(setup.InventoryAccount, value, stock, item.Description);
                 journal.Offset(line.OffsetAccount, -line.Value, line.OffsetDimensions, offsetName);
-                journal.Offset(setup.AdjustmentAccount, line.Value - value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                journal.Offset(setup.AdjustmentAccount, line.Value - value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
             }
         }
 
@@ -1203,7 +1203,7 @@ internal static partial class StockPosting
     internal sealed class JournalLines(string no, DateOnly date, Currency currency)
     {
         private readonly List<JournalLine> _inventory = [];
-        private readonly List<(string Account, Dimensions Dimensions, string Name)> _offsetOrder = [];
+        private readonly List<(string Account, Dimensions Dimensions, Func<string> Name)> _offsetOrder = [];
         private readonly Dictionary<(string Account, Dimensions Dimensions), decimal> _offsets = [];
 
         public void Inventory(string account, decimal amount, StockRef stock, string description)
@@ -1214,8 +1214,15 @@ internal static partial class StockPosting
             }
         }
 
-        public void Offset(string account, decimal amount, Dimensions dimensions, string name)
+        public void Offset(string account, decimal amount, Dimensions dimensions, string name) => Offset(account, amount, dimensions, () => name);
+
+        /// <summary>
+        /// The same with a name that is read once the line is made, so never for a zero line. A reversal gives the adjustment account
+        /// this way: its posting need not have read that name, and each name read counts for the plan's limit (#922).
+        /// </summary>
+        public void Offset(string account, decimal amount, Dimensions dimensions, Func<string> name)
         {
+            if (R957.OldRead) { name(); }
             var key = (account, dimensions);
             if (!_offsets.ContainsKey(key))
             {
@@ -1232,7 +1239,7 @@ internal static partial class StockPosting
                 .Concat(_offsetOrder
                     .Select(o => (o, Amount: _offsets[(o.Account, o.Dimensions)]))
                     .Where(x => x.Amount != 0)
-                    .Select(x => new JournalLine(x.o.Account, new Money(x.Amount, currency), x.o.Dimensions, Description: $"{no} {x.o.Name}")))
+                    .Select(x => new JournalLine(x.o.Account, new Money(x.Amount, currency), x.o.Dimensions, Description: $"{no} {x.o.Name()}")))
                 .ToArray();
             return lines.Length == 0 ? null : new JournalEntry(date, lines, no);
         }

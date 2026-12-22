@@ -18,7 +18,6 @@ public sealed class OldStandardReceiptTests(ManufacturingPostgres postgres) : IC
     [Theory]
     [InlineData(Kind.Receipt)]
     [InlineData(Kind.OpeningReceipt)]
-    [InlineData(Kind.SalesReturn)]
     public async Task Standard_goods_that_came_in_before_the_change_at_the_limit_go_back_only_with_a_raised_one(Kind kind)
     {
         const int items = 6;
@@ -60,8 +59,7 @@ public sealed class OldStandardReceiptTests(ManufacturingPostgres postgres) : IC
             Assert.Equal((log, held), ((await kernel.ReadLogAsync(Ct)).Count, await HoldingsAsync(kernel)));
         }
 
-        // The kernel may read one name for an order's document that its result does not list.
-        await using var raised = await OpenAsync(database, reversedOld + 1);
+        await using var raised = await OpenAsync(database, reversedOld);
         await OkAsync(raised, reversal);
         Assert.Equal(holdings, await HoldingsAsync(raised));
     }

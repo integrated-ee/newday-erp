@@ -46,11 +46,13 @@ public enum PreviewFormat
 /// <param name="TemplateCode">A company template to preview with (its current version), or null for the template the document would get.</param>
 /// <param name="Language">The language to select the template for, or null for the document's own.</param>
 /// <param name="RenderTime">The time printed, or null for the document's posting commit time.</param>
+/// <param name="IncludeLogo">False leaves the logo out and does not read it (an agent's HTML preview).</param>
 public sealed record PreviewRequest(
     PreviewFormat Format = PreviewFormat.Pdf,
     string? TemplateCode = null,
     string? Language = null,
-    DateTimeOffset? RenderTime = null);
+    DateTimeOffset? RenderTime = null,
+    bool IncludeLogo = true);
 
 /// <summary>A preview: the bytes, or typed errors (unknown document, template problems).</summary>
 /// <param name="Content">The PDF or HTML (UTF-8) bytes, or null on errors.</param>

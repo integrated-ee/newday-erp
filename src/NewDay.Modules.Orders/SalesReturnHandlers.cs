@@ -191,8 +191,7 @@ internal static class SalesReturnHandlers
                 l.Line.Line.CogsAccount,
                 l.Line.Line.SniDimensions,
                 posted.Lines[i].Version,
-                posted.Lines[i].Line,
-                MovedValue: posted.Lines[i].Standard is null ? null : posted.Lines[i].Value)).ToArray();
+                posted.Lines[i].Line)).ToArray();
 
             var journal = new List<JournalLine>();
             journal.AddRange(Inventory(posted.Lines, no.Value, accounting));
@@ -270,9 +269,10 @@ internal static class SalesReturnHandlers
             l.SniAccount,
             l.Dimensions,
             party,
-            l.CogsAccount,
-            MovedValue: l.MovedValue is { } mv ? mv + NewDay.Modules.Inventory.R957.Garbage : null)).ToArray();
-        var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors);
+            l.CogsAccount)).ToArray();
+
+        // No difference: the entry below compares the return's value with what leaves the stock, whatever once went in.
+        var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors, difference: false);
         if (plan is null || errors.Count > 0)
         {
             return Decision.Refuse(errors);

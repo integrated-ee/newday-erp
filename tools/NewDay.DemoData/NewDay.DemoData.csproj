@@ -17,6 +17,11 @@
     <EmbeddedResource Include="Data\*.txt" LogicalName="NewDay.DemoData.Data.%(Filename).txt" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- DemoCostingPass, what stops a run whose costing fails, is internal (docs/specs/demo-data.md 2.5). -->
+    <InternalsVisibleTo Include="NewDay.DemoData.Tests" />
+  </ItemGroup>
+
   <!--
     The in-memory kernel lives in NewDay.Kernel.Testing, which also holds a PostgreSQL Testcontainers fixture the tool never
     uses. Testcontainers stays in tests (spec 11), so its packages (Testcontainers, Docker.DotNet, SSH.NET, SharpZipLib)

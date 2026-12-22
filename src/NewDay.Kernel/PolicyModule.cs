@@ -16,7 +16,7 @@ public sealed class PolicyModule : IModule
     public void Register(IModuleBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.About(ModuleTexts.About(null, "Policies", "Reeglid", "Approval policies: what waits for a person's approval.", "Kinnitusreeglid: mis ootab inimese kinnitust."));
+        builder.About(ModuleTexts.About(null, "Policies", "Reeglid", "Approval policies: what waits for a person's approval.", "Kinnitusreeglid: mis ootab kinnitamist."));
         builder
             .Surface<UpdatePolicy>()
             .Surface<ApproveApproval>()

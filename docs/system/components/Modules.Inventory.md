@@ -258,8 +258,8 @@ postings of the same item and location serialise.
     suggests, always finds the next step. The worker and that form end a run of notices before the first that waits. By hand, `sources` with a
     notice that waits in its first date is refused whole, `cost.source-pending` with rule `source-costed`; movements while
     the notices go first are refused `cost.source-pending` with rule `notices-first`. The rule reads one notice at most to
-    choose between the two, however many movements and notices are left. An item stuck before #889 does not continue by
-    itself: one `cost.adjust` with item and location, a period event, or a new movement or notice of it starts it (#924).
+    choose between the two, however many movements and notices are left. An item that a version before #889 left stuck
+    continues by itself when the server starts: the pass over the pending items costs it (#924, COST121).
   - **Forwarding.** A layer whose R changed forwards the change d of each take's share, one line pair per take, dated
     max(notice, take): a transfer-out to the paired stream's inventory with a notice to its transfer-in; a destination's
     transfer-reversal line to the source's inventory with a notice to the source's `follows` line that brought it back
@@ -540,9 +540,10 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
   position unchanged, `PoolRevaluation` and `Revaluation` = the pool's change, pending forwarding kept), so Manufacturing
   never builds Inventory's event by hand. `cost.cycle-history-too-long` (E79) is one of `CycleErrors`.
-- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass at startup and every
-  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off), next to its event loop: for each tenant the
-  `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
+- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass next to its event loop,
+  when it gets the lease and then every `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds
+  see *The pass over the pending items*): for each tenant the `TenancyGuard` serves and each tenant it has seen, it finds
+  the companies with a `inventory.cost-cycle-order` index row
   (one read per company, so a restart forgets none) and calls the pass with `TimeProvider`'s now. Outcomes are logged
   (5306 settled or duplicate, 5307 refused, e.g. singular or negative, which leaves the close blocked; 5308 a failed
   pass, retried on the next tick). Test: `CycleSettlementHostTests` (Host.Tests).
@@ -615,8 +616,9 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 
 **Posting API for other modules (#139, spec orders I1–I5).** `StockPostings` lets a module that owns its own document
 post stock in its own command, with the same checks and folds as a stock document: `Inbound` (receipt lines with
-party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines; the caller
-gives what a standard item's line moved as `ReversedStockLine.MovedValue`, otherwise its movement row is read, #922) and
+party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines; for the
+difference of a standard item's line the caller gives what the line moved as `ReversedStockLine.MovedValue`, otherwise its
+movement row is read; a caller that needs no difference says so and nothing is read, #922) and
 `Revalue` (value-only lines of quantity 0, kind `price-difference` / line kind `revalue`, naming the inbound line they
 revalue; each share is round(D × min(Q, q) / q, 2), where Q is what the call's earlier requests left of the stream's
 units on hand, never below −value; an optional `Limit` caps it at the magnitude and sign of the share it undoes; dated
@@ -655,6 +657,11 @@ implements `ICostDependants` (a `production.cost-applied` that sent notices to o
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
 
+**One server costs (#906).** Before every command, once what it needs was read, the worker asks through
+`CostingWorker.BeforeStep` whether its server still has the lease; the service sets it. When the lease is gone, the event
+loop and both passes stop, and all three start again under the next lease ([Host](Host.md), *Subscriber leases*). That is
+no failed attempt. The event that was not finished comes again, and its batches go on where they stopped.
+
 **Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
 nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
 cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker its close rows and the directory,
@@ -664,28 +671,59 @@ movements that left nothing to cost (it reached the newest movement the worker's
 found no notice and no forwarding page; the batch left no forwarding page and sent its own stream no notice), the worker
 does not read the item and location again, and it does not read when that batch's own `cost.applied` arrives (spec costing.md, erratum of 22 Dec 2026). This is safe
 because everything that can give it new work (a movement, a notice, a period event) commits an event of its own, which
-the subscriber delivers after the batch and which is read for. The one exception is an event skipped after a failure (next
-paragraph). The memory is one command id per item and location, in the process only: after a restart, or for any other
-`cost.applied`, the worker reads as before. `ForgetCaughtUp(result)` drops it for the streams a committed result sent
+the subscriber delivers after the batch and which is read for. The one exception is an event skipped after a failure
+(*Failures*). The memory is one command id per item and location, in the process only: after a restart, or for any other
+`cost.applied`, the worker reads as before. The pass over the pending items shares it with the events and always reads; in
+whatever order the two act on an item the memory stays true, because it speaks of one batch. `ForgetCaughtUp(result)` drops it for the streams a committed result sent
 notices to, for a host that needs the next event of such a stream, whichever it is, to find a notice another worker just
 sent (the demo tool). `StockPostings.Prefetch` names at most the first 500 items and locations of a posting.
+
+**The pass over the pending items (#924, spec costing.md, erratum of 22 Dec 2026, *Pending items are tried again*).** Events
+alone leave an item behind when its event has passed: after a failure, or when an earlier version did not go on. So
+`CostingWorker.CostPendingAsync(companies, attempts)` tries every item and location that the close rows list as pending
+(`CostCloseBlockers.Pending`), on whatever date, with the same loop, batches and ids as after an event; the amounts do not
+depend on which of the two costed an item. `CostingService` runs it while it holds the lease, at the start and then every
+`Costing:PendingPassInterval` (default 15 minutes; zero: no pass at all, also not at the start), beside its event loop and
+with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day. They are read
+when the host makes the service, and with any other value the server does not start; the failure names the setting (a number
+alone counts days, so `60` is 60 days). The lease is given back when the event loop and both passes have ended.
+
+The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
+none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
+`TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event 5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
+each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
+another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed
+(5311) and every item that failed, with its location and company (5309); when the pass itself fails, for example because
+the database is away, that is event 5310. A failed pass is not repeated before the next one. A server that has lost its
+lease ends its pass before the next batch (#906). A batch that was under way can meet the same one of the next server: the
+derived ids and the version check still cost each movement once (COST120).
 
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
 transient failure (`KernelConflictException` or `NpgsqlException`, also wrapped) is delivered again after a backoff, at
-most 3 attempts; any other failure gets 1. Then the event is skipped and logged at Error (EventId 5305) with the item,
-the location, the event and its log position. The item and location stays cost pending, so the `cost.pending` blocker
-still shows it, and its next movement or a period event tries it again. A failure on one item of a `cost.applied`
-(its dependants) or of a period event skips the rest of that event's items too; they stay pending the same way. That
-holds also for a dependant whose own re-read was left out because its last batch had left nothing (#786): the read could
-have found the notice, so without it the notice waits for the item's next movement or a period event. `cost.pending`
-counts unapplied notices, so the close stays blocked until then. A
-pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
+most 3 attempts; any other failure gets 1. Then the event is skipped and logged at Error (EventId 5305), once for every
+item and location that failed on it, with the company, the event and its log position. Such an item stays cost pending, so the
+`cost.pending` blocker still shows it, and the next pass over the pending items, its next movement or a period event tries
+it again. That holds also for a dependant whose own re-read was left out because its last batch had left nothing (#786): the
+read could have found the notice, so without it the notice waits for one of the three. `cost.pending` counts unapplied
+notices, so the close stays blocked until then.
+
+One that fails does not hold the others (#927). A pass, a period event's list, a `cost.applied`'s own item and dependants,
+and the notices of a production event each give every item and location its turn; what failed is thrown at the end, one
+failure as its `CostingFailedException`, several as an `AggregateException` of these. The event is delivered again when any
+of them is transient, and the attempts sent are logged also when something failed. Only three things end the work at once: a
+server that stops, a lease that is lost (#906), and a database that cannot be reached. A command or a lock that timed out is
+that item's own failure, but the database's client calls it transient as it does a lost connection, so after such an error
+the worker asks the database with an empty read and goes on while it answers. What fails as the server stops or as the lease
+is lost is no attempt: the event counts as not delivered, and the next server gets it again.
+
+A pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
 (`InvalidOperationException`), handled as such a failure.
 
 **First catch-up.** A new subscriber starts from the beginning of the log, so it replays every historical
 `period.opened`, `period.soft-closed` and `period.reopened` and reads the close rows each time: O(period events × items and
-locations with cost pending) committed reads, once.
+locations with cost pending) committed reads, once. The pass at the start runs beside it over the same items; what both
+send has the same ids, so the second is a duplicate or stale and the loop goes on.
 
 ## Invariants
 
@@ -699,7 +737,11 @@ locations with cost pending) committed reads, once.
 - Everything that can be posted can be reversed: the reversal of a document that moves goods or production touches at most as
   many names as its posting, so it fits under the same plan limit ([inventory](../../specs/inventory.md), *Reversal*, #922).
   `ReversalFitsTests` and `ReversalFitsPostgresTests` hold it for every kind of document, tracking and costing method, and fail
-  for a new `StockMovementKind` that has no row there. A plugin or decision rule that reads more at a reversal is outside it.
+  for a new `StockMovementKind` that has no row there. Two reversals need more (`ReversalReadsTests`). One that posts a
+  difference its posting did not have (a changed standard, or stock that no longer holds the value) reads the name of each
+  adjustment account it goes to; without a difference the name is not read (`JournalLines.Offset`). One of time with fixed
+  overhead hours reads two rows of each later month with hours of the same rule. A plugin or decision rule that reads more at a
+  reversal is outside it.
 - An inventory account allows no direct posting and cannot be turned back (INV32, `account.in-use`).
 - Costing (part B): once the worker has caught up, inventory balance per stock reference = provisional value +
   adjustment total = the cost stream's pool or layers; running it twice changes nothing; replaying the cost events
@@ -720,19 +762,26 @@ The scenarios are INV1–INV104 of parts A1 and A2 in `tests/NewDay.Modules.Inve
 INV110–INV117 (#922) in `tests/NewDay.Modules.Manufacturing.Tests/ReversalFits`, where orders and production are at hand, and
 COST1–COST74 of part B (under `B/`). The host scenarios, COST75 (the hosted worker posts `CA-1` with nobody sending
 `cost.adjust`) and M1 (a throwing `cost.adjust` is logged and skipped), are in `tests/NewDay.Host.Tests/CostingHostTests.cs`.
+COST110–COST120 (pending items are tried again; `B/PendingRetry*Tests.cs`, with `B/PendingPass*Tests.cs` for the pass beside
+the events of the same worker and `B/PassIntervalTests.cs` for the bounds of the intervals) are here too; what the hosted
+pass logs, which tenants it serves and what a stop leaves to the next server is in
+`tests/NewDay.Host.Tests/PendingPassHostTests.cs`, and COST121 (a database an earlier version left stuck) in
+`tests/NewDay.Modules.Manufacturing.Tests/ItemNotice/StuckItemUpgradePostgresTests.cs`.
 
 ## Archived companies (#699)
 
 [company-archive](../../specs/company-archive.md) CA43: the cycle pass of `CostingWorker` (cyclic production contracts settled when their cycle ends) leaves an
-archived company out: its cycle plans are not asked for. Costing that follows a committed movement is not stopped.
+archived company out: its cycle plans are not asked for. Costing that follows a committed movement is not stopped (CA46),
+whether its event or the pass over the pending items finds it (COST110).
 
 ## Transient kernel answers (#318)
 
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") to `cost.adjust` is not a Refused outcome (which
-would leave the item and location pending until its next movement, and period close blocked): `CostingWorker` throws
+would leave the item and location pending until something else tries it, and period close blocked): `CostingWorker` throws
 `TransientResultException`, wrapped in `CostingFailedException` like any failure of the loop, and the costing service
-counts it as transient (delivered again up to `TransientAttempts`). The cycle settlement pass throws it the same way
-for `cost.settle-cycle`, so the pass runs again on its next tick.
+counts it as transient (delivered again up to `TransientAttempts`). In the pass over the pending items it is that item's
+failure, for the next pass to try again. The cycle settlement pass throws it the same way for `cost.settle-cycle`, so the
+pass runs again on its next tick.
 
 ## Known limits and follow-ups
 
@@ -743,7 +792,8 @@ for `cost.settle-cycle`, so the pass runs again on its next tick.
 - Costs pending after a period do not block its close, but the close reads the date of one movement of each such item and
   location. With more than some 4,700 of them it is refused `kernel.plan-too-large` until the worker has costed some.
 - A document posted before #922 (22 Dec 2026) can still be too large to reverse: a receipt of standard items close to the
-  limit, or any document from before the limit came (16 Dec 2026). `stock.reverse` is then refused `kernel.plan-too-large` and
+  limit, or any document from before the limit came (16 Dec 2026). So can a document close to the limit in the two cases named
+  under *Invariants*. `stock.reverse` is then refused `kernel.plan-too-large` and
   writes nothing. The operator raises `Kernel:MaxPlanFootprint` for that one reversal, to 7,800 at most, and sets it back. The
   goods of a transfer can also go back with two ordinary transfers.
 - The bin pickers of a transfer line filter by the form's `locationCode`, which a transfer does not have; they are not

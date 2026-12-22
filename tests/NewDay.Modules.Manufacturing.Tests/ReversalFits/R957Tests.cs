@@ -25,9 +25,11 @@ public sealed class R957Tests
         {
             var code = $"G{g:000}";
             yield return Account($"7{g:000}", $"Adj {g}");
+            yield return new CreateProductPostingGroup(Id(), code, $"Group {g}");
             yield return new SetGeneralPostingSetup(Id(), EstonianPostingGroups.Domestic, code, EstonianAccounts.Revenue, EstonianAccounts.Purchases);
             yield return new SetInventoryPostingSetup(Id(), code, InventoryAccount, $"7{g:000}", Ppv, Revaluation);
             yield return new SetOrderPostingSetup(Id(), code, Grni, Sni, Cogs, PriceDifference);
+            yield return MfgSetup(code);
         }
     }
 
@@ -76,7 +78,11 @@ public sealed class R957Tests
         {
             var k = NewCompany(1_000_000, []);
             for (var r = 1; r <= rules; r++)
-                Run(k, new SetOverheadRule(Id(), $"OH-{r:00}", Oct(1), OverheadBasis.WorkCenterHour, 1.00m, OverheadAbsorption, WorkCenterCode: Cnc).AsFixed(100m, [Depreciation]));
+            {
+                Run(k, Account($"79{r:00}", $"Overhead {r}"));
+                Run(k, new SetOverheadRule(Id(), $"OH-{r:00}", Oct(1), OverheadBasis.WorkCenterHour, 1.00m, OverheadAbsorption, WorkCenterCode: Cnc).AsFixed(100m, [$"79{r:00}"]));
+            }
+
             Run(k, Routing(K, V1Code, Oct(1), 1m, new RoutingOperation(10, Cnc, "Machining", RunHours: 6m))); Run(k, CertifyRouting(K, V1Code));
             foreach (var (m, date) in new[] { Nov(3), Dec(3), Jan(3), Feb(3) }.Index())
             {
@@ -152,7 +158,6 @@ public sealed class R957Tests
                     var (posted, a) = RunCounted(k, posting);
                     // the stored values against the movement row and against the ledger
                     foreach (var (item, loc, v, ln, moved) in Emitted<StockReceiptPosted>(posted).SelectMany(r => r.Lines.Select(l => (l.ItemNo, r.LocationCode, l.Version, l.Line, l.MovedValue)))
-                        .Concat(Emitted<SalesReturnReceiptPosted>(posted).SelectMany(r => r.Lines.Select(l => (l.ItemNo, l.LocationCode, l.StockVersion, l.StockLine, l.MovedValue))))
                         .Concat(Emitted<PurchaseReceiptPosted>(posted).SelectMany(r => r.Lines.Select(l => (l.ItemNo!, l.LocationCode, l.StockVersion, l.StockLine, l.StandardCost is null ? (decimal?)null : l.Value - l.PurchasePriceVariance)))))
                     {
                         var isStd = !item.StartsWith("LFI");

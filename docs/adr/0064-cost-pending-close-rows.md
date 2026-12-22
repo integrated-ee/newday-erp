@@ -148,7 +148,7 @@ the second run). With 12 rows it took 52 and 72, without the lists and the block
   of a transfer of about 474 to 499 different tracked items past the limit of 5,000 names, where before only one of 500 lines
   passed it, and also that of 500 serial items with 750 serial numbers.
   [#922](https://github.com/integrated-ee/newday-erp/issues/922) ended this on the same day: a reversal never needs more names
-  than its posting ([inventory](../specs/inventory.md), "Reversal"), so whatever fits when it is posted goes back.
+  than its posting, but for two cases ([inventory](../specs/inventory.md), "Reversal"), so what fits when it is posted goes back.
 - *Postings of different items can wait for each other* on a posted row, for the length of a commit (the table above has the
   odds, "Measured" the price). Stock documents did already, on their number series; a series of its own for each location ends
   that wait but not this one. A close writes all 264 rows of the first two lists, so it and a posting wait for each other, as

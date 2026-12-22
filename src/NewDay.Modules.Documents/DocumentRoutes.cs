@@ -11,7 +11,8 @@ namespace NewDay.Modules.Documents;
 /// <see cref="DocumentStatusResponse"/>. The status and the content are the member operation <c>documents.read</c>; a
 /// preview is the operation <c>documents.preview</c> (scope <c>documents.write</c>), and with a template code it also
 /// needs <c>documents.admin</c>, which the handler checks. <c>upload_attachment_content</c> (<see cref="AttachmentContentUpload"/>,
-/// operation <c>attachment.upload</c>) stores a file's bytes; the module registers it on its own.
+/// operation <c>attachment.upload</c>) stores a file's bytes; the module registers it on its own, as it does <see cref="LogoUpload"/> and <see cref="Logo"/>
+/// (<see cref="CompanyLogoServer"/>), which are for persons only and no tools.
 /// </summary>
 public static class DocumentRoutes
 {
@@ -139,6 +140,69 @@ public static class DocumentRoutes
         AgentWritable = true,
         Upload = new EndpointUpload("file", AttachmentUploads.MaxBytes, null),
     };
+
+    /// <summary>
+    /// <c>POST /documents/logo</c> (spec docs/specs/invoice-logo-and-address.md decision B5, #503): checks and stores an image and
+    /// makes it the company's logo with <see cref="SetCompanyLogo"/>. For persons only, so no MCP tool.
+    /// </summary>
+    public static readonly EndpointContract LogoUpload = new(
+        "POST",
+        "/documents/logo",
+        "upload_company_logo",
+        "Upload the company's logo",
+        "Checks one PNG or JPEG file by its bytes, stores it and makes it the logo that sales documents issued from now on print. "
+            + "The current logo again changes nothing. With simulate true nothing is stored or written. Only a person may call it.",
+        null,
+        typeof(CompanyLogoUploaded),
+        "The logo, and whether it changed. HTTP 202 with changed false and the approvalId when the company's policy makes the change wait for an approval (200 when simulated).",
+        [],
+        [
+            new EndpointRefusal(400, $"No company is named ({AccessErrorCodes.CompanyRequired}), no file ({DocumentErrors.LogoNoFile}), an empty file ({DocumentErrors.LogoEmpty}), simulate is not true or false, the reason is not valid or the multipart body is malformed ({ContractErrorCodes.InvalidPayload})."),
+            SignedOut,
+            new EndpointRefusal(403, $"The caller may not change the logo ({AccessErrorCodes.MissingScope}, {AccessErrorCodes.NotPermitted}), or is not a person ({DocumentErrors.LogoNeedsPerson})."),
+            new EndpointRefusal(413, $"The file is larger than 256 KB ({DocumentErrors.LogoTooLarge})."),
+            new EndpointRefusal(415, $"By its bytes the file is not a PNG or an RGB or grey JPEG image ({DocumentErrors.LogoTypeNotAllowed})."),
+            new EndpointRefusal(422, $"The image is damaged ({DocumentErrors.LogoUnreadable}) or too large in pixels ({DocumentErrors.LogoDimensionsInvalid}), or the change was refused (the command's errors)."),
+            new EndpointRefusal(500, $"The store has a damaged copy of this image ({DocumentErrors.LogoContentDamaged}); nothing was changed."),
+            new EndpointRefusal(503, $"No kernel is configured on this server ({ContractErrorCodes.KernelUnavailable}), or every upload slot stayed taken ({DocumentErrors.UploadBusy}, with Retry-After)."),
+        ])
+    {
+        Query = typeof(LogoUploadQuery),
+        Operation = LogoUploadOperation,
+        Upload = new EndpointUpload("file", CompanyLogoImages.MaxBytes, typeof(UploadReasonForm)),
+    };
+
+    /// <summary>
+    /// <c>GET /documents/logo</c> (spec invoice-logo-and-address decision B10, #503): the company's logo as a download. It came from
+    /// outside, so it is for persons only, like an uploaded attachment, and no MCP tool.
+    /// </summary>
+    public static readonly EndpointContract Logo = new(
+        "GET",
+        "/documents/logo",
+        "get_company_logo",
+        "The company's logo",
+        "The stored bytes of the company's current logo, under the media type decided from the bytes when it was uploaded. For persons only.",
+        null,
+        null,
+        "The image.",
+        [],
+        [
+            NoCompany,
+            SignedOut,
+            new EndpointRefusal(403, $"The caller may not read the company, or is not a person ({AccessErrorCodes.NotPermitted}, {ContractErrorCodes.ReadUntrustedContent})."),
+            new EndpointRefusal(404, $"The company has no logo ({DocumentErrors.LogoNotSet})."),
+            new EndpointRefusal(500, $"The stored bytes are missing or damaged ({DocumentErrors.LogoContentDamaged})."),
+        ])
+    {
+        Operation = MemberOperations.DocumentsRead,
+        Binary = new EndpointBinary([CompanyLogoImages.Png, CompanyLogoImages.Jpeg]),
+    };
+
+    /// <summary>
+    /// The route operation of the logo upload, in the scope <c>documents.admin</c>; also what a person needs to approve a
+    /// waiting <see cref="SetCompanyLogo"/>.
+    /// </summary>
+    public const string LogoUploadOperation = "documents.upload-logo";
 
     /// <summary>The route operation of a preview, in the scope <c>documents.write</c>.</summary>
     public const string DocumentsPreview = "documents.preview";

@@ -24,7 +24,8 @@ server {
     # Every other path is a route of the app: serve index.html, never cached.
     location / {
         add_header Cache-Control "no-cache" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ${API_ORIGIN}; frame-src ${API_ORIGIN}; form-action 'self' ${API_ORIGIN}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;
+        # blob: only for images: the company logo page shows the chosen file and the stored logo from memory (#503).
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ${API_ORIGIN}; frame-src ${API_ORIGIN}; form-action 'self' ${API_ORIGIN}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         add_header Strict-Transport-Security "max-age=31536000" always;

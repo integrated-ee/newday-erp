@@ -412,8 +412,9 @@ and `memory` has none, so the engine runs the same two worker classes itself:
 - **Refusals.** A worker's refusal other than the ones it handles itself (stale, up to date, source pending) stops the
   run with `demo.costing-refused` (args `worker`, `subject`: the item and location or the order, and the kernel's
   errors). A `CostingFailedException` thrown by `CostingWorker` stops the run the same way, with `subject` its item
-  and location and the kernel's errors taken from its inner exception (else its message). The engine never lets a
-  period close while something is pending, so `period.not-open` cannot occur.
+  and location and the kernel's errors taken from its inner exception (else its message); when several items of one event
+  failed, thrown together (*#927*), the first is named. The engine never lets a period close while something is pending,
+  so `period.not-open` cannot occur.
 - **The period-end pass** (*Amended by #602*; `manufacturing.md` A1, #597). Once a round commits nothing, the engine
   calls `ProductionCostingWorker.SettleEndedPeriodsAsync(day)` with the **stage day** (the day before Start after
   setup), so a standard order still released at a month end has that month's variances settled by the first costing

@@ -26,7 +26,10 @@ public sealed class ProjectsCompanyBaselineTests(SmallRunFixture fixture)
         // posted document gains both and printedAddress, the line the document prints. Plan and ledger unchanged; with only
         // these members left out of the JSON, #503 gives the old value exactly.
         // Was ccb6a94f4f23c31275882227922da673a50b59b7d33a10c1d07a034f940ba395.
-        State: "04879dcfde7fd477e74a6a7ee08483e5818aa1d46dd4b5a3a3a92642cc279eb7");
+        // Re-pinned for #503 increment B (the logo): the issue snapshot of a posted document gains logo, null here. Plan and
+        // ledger unchanged; with only that null member left out of the JSON, the old value comes back exactly.
+        // Was 04879dcfde7fd477e74a6a7ee08483e5818aa1d46dd4b5a3a3a92642cc279eb7.
+        State: "d7ab61baa84e296bec690ea28852b6ea0fcdf587ac6362c6ee74ff946ec19d82");
 
     [Fact]
     public void DD87_projects_company_2_s_fingerprints_equal_the_baseline_of_main_23ea3a50()

@@ -441,8 +441,11 @@ internal static class ProductionOrderReads
             .Select(o => new ProductionOrderOutputView(o.LineNo, o.ItemNo, single ? "main" : Wire(o.Role), o.PlannedQuantity, o.OutputQuantity))
             .ToArray();
 
-        // Cost by element: what the cost lines charged, what the outputs carry at actual cost, and the rest.
-        var charged = Elements.Sum((cost?.Lines ?? []).Select(l => l.Actual));
+        // Cost by element: what the cost lines charged (a reversed output's line less the value it was posted at, as in the
+        // order's total), what the outputs carry at actual cost, and the rest.
+        var charged = Elements.Subtract(
+            Elements.Sum((cost?.Lines ?? []).Select(l => l.Actual)),
+            Elements.Sum((cost?.Outputs ?? []).Where(o => o.Frozen).Select(o => o.Attributed)));
         var carried = Elements.Sum((cost?.Outputs ?? []).Where(o => !o.Frozen).Select(o => o.Attributed));
         var byElement = CostElements
             .Select(e => new ProductionCostElementView(e, Elements.Get(charged, e), Elements.Get(carried, e), Elements.Get(charged, e) - Elements.Get(carried, e)))
@@ -522,6 +525,7 @@ internal static class ProductionOrderReads
             attributed,
             chargedTotal - attributed,
             cost?.AbnormalLoss ?? 0m,
+            ProductionReads.ReversalDifference(cost),
             unsettledVariance,
             costPending,
             unsettledFrom,
