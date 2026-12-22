@@ -51,9 +51,10 @@
 #     its message are left out by name (postgres_catching_classes);
 #   - when the PostgreSQL tests are skipped but the change touches the tests of a project that needs PostgreSQL (#965):
 #     those tests with PostgreSQL, in their own stage. The changed test classes when only files with test classes
-#     changed; the whole project when a helper, a base class, test data or the project file changed (it then leaves the
-#     ordinary stage). A helper that another project links in runs only its own project's tests. NEWDAY_CI_POSTGRES=skip
-#     skips these too;
+#     changed that no other file of the project names; else (a helper, a base class, test data, the project file) the whole
+#     project, which then leaves the ordinary stage, and so does a project that links in a changed file of another one
+#     (Compile Include). NEWDAY_CI_POSTGRES=skip skips these too;
+#   - whenever a stage needs PostgreSQL, `docker info` before the build, so a missing Docker says so at once;
 #   - a spike solution's build and tests only when that spike changed;
 #   - the vulnerable-package scan only when package versions can have changed (Directory.Packages.props, a .csproj);
 #   - the web build and unit tests (vitest) only when web/ or contracts/ changed; never the e2e tests;
@@ -248,6 +249,18 @@ gh_wait() {
   [ "$rc" -eq 0 ] || return "$rc"
   [ -z "$out" ] || printf '%s\n' "$out"
 }
+# posted_statuses <minutes> <commit>: local CI's statuses on GitHub, a line each: context, state, description (tabs between).
+posted_statuses() {
+  gh_wait "$1" api "repos/$repo/commits/$2/status" \
+    --jq '.statuses[] | select(.context == "local-ci-fast" or .context == "local-ci") | [.context, .state, .description // ""] | @tsv'
+}
+# may_post_kept <those lines> <context> <kept description>: whether a success kept on this machine may be posted now: only
+# where GitHub has no result of that context, or a success of another local-ci.sh (the "[ci <id>]" tag); never over a failure.
+may_post_kept() {
+  local tag=${3%%]*}
+  awk -F '\t' -v context="$2" -v tag="$tag]" '$1 == context && $2 != "pending" && !($2 == "success" && index($3, tag) != 1) { no = 1 }
+    END { exit no }' <<< "$1"
+}
 # status <pending|success|failure> <text>: the commit status. A result is kept in a file until GitHub has it.
 status() {
   [ "$record_status" -eq 1 ] || return 0
@@ -268,16 +281,24 @@ status() {
 post_status() { # <minutes to wait at most> <commit> <context> <state> <description>
   gh_wait "$1" api -X POST "repos/$repo/statuses/$2" -f context="$3" -f state="$4" -f description="$5" >/dev/null
 }
-# Posts the results earlier runs could not post. It does not wait, and stops at the first that fails; a result that could
-# not be posted for a week is dropped.
+# Posts the results earlier runs could not post. It does not wait: at the API limit it stops, and after any other failure
+# it goes on with the next. A success is posted only where may_post_kept allows it, and dropped where GitHub has a result; a
+# result that could not be posted for a week is dropped too.
 post_unposted() {
-  local f name
+  local f name lines rc
   [ "$record_status" -eq 1 ] && [ -d "$home_dir/unposted" ] || return 0
   find "$home_dir/unposted" -type f -mtime +7 -delete
   for f in "$home_dir"/unposted/*; do
     [ -f "$f" ] || continue
     name=$(basename "$f")
-    post_status 0 "${name%%.*}" "${name#*.}" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")" || return 0
+    rc=0
+    if [ "$(sed -n 1p "$f")" = success ]; then
+      lines=$(posted_statuses 0 "${name%%.*}") || rc=$?
+      if [ "$rc" -eq 0 ] && ! may_post_kept "$lines" "${name#*.}" "$(sed -n 2p "$f")"; then rm -f "$f"; continue; fi
+    fi
+    [ "$rc" -ne 0 ] || post_status 0 "${name%%.*}" "${name#*.}" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")" || rc=$?
+    [ "$rc" -ne 75 ] || return 0
+    [ "$rc" -eq 0 ] || continue
     rm -f "$f"
     echo "local-ci: posted the result of an earlier run on $name"
   done
@@ -412,7 +433,7 @@ vulnerable() {
   for s in $solutions; do
     out=$(dotnet list "$s" package --vulnerable --include-transitive)
     echo "$out"
-    if echo "$out" | grep -qE '(High|Critical)'; then echo "High or critical vulnerability in $s"; return 1; fi
+    if grep -qE '(High|Critical)' <<< "$out"; then echo "High or critical vulnerability in $s"; return 1; fi
   done
 }
 web_deps() { cd web && npm ci && npx playwright install chromium; }
@@ -433,6 +454,8 @@ fast_select() {
   [ "$base" != "$sha" ] || base=$(git rev-parse "$sha^")
   echo "Changes against $(git rev-parse --short "$base"):"
   changed=$(git -c core.quotePath=false diff --name-only "$base" "$sha")
+  # A list goes to grep -q as a here-string, never through a pipe: with more than about 64 KB the writer fails when grep
+  # stops at its first match, and pipefail would turn the match into "no match" (review of #970).
   echo "$changed" | sed 's/^/  /'
   projects=$(dotnet sln NewDay.slnx list | tail -n +3 | sed 's#\\#/#g')
   all_tests=$(echo "$projects" | grep '^tests/' || true)
@@ -477,13 +500,13 @@ fast_select() {
     postgres_note="PostgreSQL tests ran ($reason)"
   elif [ "${NEWDAY_CI_POSTGRES:-}" = skip ]; then
     postgres_note="PostgreSQL tests skipped (NEWDAY_CI_POSTGRES=skip)"
-  elif echo "$changed" | grep -qE '^(src|tests)/'; then
+  elif grep -qE '^(src|tests)/' <<< "$changed"; then
     postgres_note="PostgreSQL tests skipped (module-only change)"
   else
     postgres_note="PostgreSQL tests skipped (no .NET change)"
   fi
-  if echo "$changed" | grep -qE '(^|/)Directory\.Packages\.props$|\.csproj$'; then fast_vulnerable=1; fi
-  if echo "$changed" | grep -qE '^web/|^contracts/'; then fast_web=1; fi
+  if grep -qE '(^|/)Directory\.Packages\.props$|\.csproj$' <<< "$changed"; then fast_vulnerable=1; fi
+  if grep -qE '^web/|^contracts/' <<< "$changed"; then fast_web=1; fi
   # Every project that depends on a seed, at any depth.
   affected=$(printf '%s\n' "$edges" | SEEDS="$seeds" awk 'BEGIN { n = split(ENVIRON["SEEDS"], s, "\n"); for (i = 1; i <= n; i++) if (s[i] != "") hit[s[i]] = 1 }
     { from[NR] = $1; to[NR] = $2 } END { do { more = 0; for (i = 1; i <= NR; i++) if (hit[to[i]] && !hit[from[i]]) { hit[from[i]] = 1; more = 1 } } while (more); for (p in hit) print p }')
@@ -510,9 +533,9 @@ fast_select() {
   # changed modules' contract classes (fast_contracts_filter), so a command record changed without regenerating
   # contracts/ still fails the gate.
   fast_contracts=0; fast_contracts_filter=""
-  if [ "${NEWDAY_CI_FAST_DEPENDENTS:-}" = 1 ] || echo "$changed" | grep -qE '^contracts/|^src/NewDay\.Contracts[^/]*/|^docs/system/reference/|^tests/NewDay\.Contracts\.Tests/'; then
+  if [ "${NEWDAY_CI_FAST_DEPENDENTS:-}" = 1 ] || grep -qE '^contracts/|^src/NewDay\.Contracts[^/]*/|^docs/system/reference/|^tests/NewDay\.Contracts\.Tests/' <<< "$changed"; then
     fast_contracts=1
-  elif echo "$changed" | grep -qE '^src/.*\.cs$'; then
+  elif grep -qE '^src/.*\.cs$' <<< "$changed"; then
     fast_contracts=1
     fast_contracts_filter="FullyQualifiedName!~NewDay.Contracts.Tests.|FullyQualifiedName~NewDay.Contracts.Tests.ContractDriftTests.|FullyQualifiedName~NewDay.Contracts.Tests.SchemaGenerationTests.|FullyQualifiedName~NewDay.Contracts.Tests.NullableEnumSchemaTests."
     for m in $(echo "$changed" | sed -nE 's#^src/NewDay\.Modules\.([A-Za-z]+)[./].*#\1#p' | sort -u); do
@@ -537,7 +560,7 @@ fast_select() {
   local fast_demo_api_classes="ApiTargetTests ApiReadFailureTests SignInRequiredTests ManufacturingApiTests"
   fast_demo_api=0
   fast_demo_api_filter=""
-  if echo "$changed" | grep -qE '^contracts/|^src/NewDay\.Contracts[^/]*/|^docs/system/reference/'; then
+  if grep -qE '^contracts/|^src/NewDay\.Contracts[^/]*/|^docs/system/reference/' <<< "$changed"; then
     fast_demo_api=1
     if [ "$fast_postgres" -eq 1 ] && grep -q '/NewDay\.DemoData\.Tests\.csproj$' "$runs/fast-tests"; then fast_demo_api=0; fi
     if grep -q '/NewDay\.DemoData\.Tests\.csproj whole$' "$runs/fast-own-postgres"; then fast_demo_api=0; fi
@@ -558,33 +581,53 @@ fast_select() {
   echo "Vulnerable scan: $([ "$fast_vulnerable" -eq 1 ] && echo run || echo skipped); web: $([ "$fast_web" -eq 1 ] && echo run || echo skipped)"
   fast_spikes=""
   for s in $other_solutions; do
-    if echo "$changed" | grep -q "^$(dirname "$s")/"; then fast_spikes="$fast_spikes $s"; fi
+    if grep -q "^$(dirname "$s")/" <<< "$changed"; then fast_spikes="$fast_spikes $s"; fi
   done
 }
 # #965: which changed tests run with PostgreSQL although the PostgreSQL tests are skipped. Writes $runs/fast-own-postgres, a
-# line per project, "<test project> whole" or "<test project> <class> <class>...", and takes the whole ones out of
-# $runs/fast-tests. NewDay.Kernel.Postgres.Tests is not among them: a change to its PostgreSQL tests runs them all.
+# line per project, "<test project> whole" or "<test project> <class> <class>...", takes the whole ones out of
+# $runs/fast-tests, and writes $runs/fast-own-files, a line per changed test file: "<test project> <file> <class>...".
+# A change in NewDay.Kernel.Postgres.Tests itself is not among them: its PostgreSQL tests then all run.
 fast_own_postgres() {
-  local p dir f files classes found
-  : > "$runs/fast-own-postgres"
+  local p dir f link files linked classes found names
+  : > "$runs/fast-own-postgres"; : > "$runs/fast-own-files"
   [ "$fast_postgres" -eq 0 ] && [ "${NEWDAY_CI_POSTGRES:-}" != skip ] || return 0
-  for p in $(echo "$seeds" | grep '^tests/' | grep -v '/NewDay\.Kernel\.Postgres\.Tests\.csproj$' || true); do
+  for p in $all_tests; do
     dir=$(dirname "$p")
+    files=""
+    if [[ "$p" != */NewDay.Kernel.Postgres.Tests.csproj ]]; then
+      files=$(awk -v d="$dir/" 'index($0, d) == 1' <<< "$changed" | grep -v '\.md$' || true)
+    fi
+    # Files of other test projects that this one compiles too: ..\Other.Tests\Folder\*.cs.
+    linked=""
+    while IFS= read -r link; do
+      link="tests/${link#../}"
+      while IFS= read -r f; do
+        # shellcheck disable=SC2053 # the link is a pattern
+        [ -z "$f" ] || [[ "$f" != $link ]] || linked=1
+      done <<< "$(grep '^tests/.*\.cs$' <<< "$changed" || true)"
+    done <<< "$(sed -nE 's/.*<Compile Include="(\.\.[^"]+)".*/\1/p' "$p" | tr '\\' '/')"
+    [ -n "$files$linked" ] || continue
     git grep -qE 'PostgresFixture|Testcontainers|PostgreSqlBuilder' "$sha" -- "$dir/*.cs" || continue
-    files=$(echo "$changed" | awk -v d="$dir/" 'index($0, d) == 1' | grep -v '\.md$' || true)
-    [ -n "$files" ] || continue
     classes=""
     while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      # A deleted source file has no tests left to run; what it was used for has changed too.
+      if ! git cat-file -e "$sha:$f" 2>/dev/null; then [[ "$f" == *.cs ]] || linked=1; continue; fi
       found=""
-      # A file with tests and no abstract class: its classes. A deleted file has no tests left to run.
-      git cat-file -e "$sha:$f" 2>/dev/null || { [[ "$f" == *.cs ]] && continue; classes=whole; break; }
+      # The classes of a file with tests, when none is abstract: the tests of a base class run under other names.
       if [[ "$f" == *.cs ]] && git grep -qE '\[(Fact|Theory)' "$sha" -- "$f" \
         && ! git grep -qE '(^| )abstract ([a-z]+ )*class ' "$sha" -- "$f"; then
         found=$(git show "$sha:$f" | sed -nE 's/^(public |internal |sealed |static |partial )*class ([A-Za-z0-9_]+).*/\2/p' | tr '\n' ' ')
       fi
-      if [ -z "$found" ]; then classes=whole; break; fi
+      if [ -z "$found" ]; then linked=1; continue; fi
+      echo "$p $f $found" >> "$runs/fast-own-files"
+      # A type of the file that another file of the project names is a helper of that file's tests.
+      names=$(git show "$sha:$f" | sed -nE 's/^(public |internal |sealed |static |partial |readonly )*(class|record struct|record|struct|interface|enum) ([A-Za-z0-9_]+).*/\3/p' | sort -u | paste -sd '|' -)
+      if git grep -qwE "($names)" "$sha" -- "$dir/*.cs" ":(exclude)$f"; then linked=1; fi
       classes="$classes $found"
     done <<< "$files"
+    [ -z "$linked" ] || classes=whole
     [ -n "$classes" ] || continue
     echo "$p" $classes >> "$runs/fast-own-postgres"
     if [ "$classes" = whole ]; then
@@ -640,20 +683,55 @@ test_demo_api() {
   done
   [ -z "$missing" ] || { echo "Demo API classes that ran no test (renamed?):$missing"; return 1; }
 }
-# The changed tests that need PostgreSQL (#965), one project after the other. Each project must have run a test.
+# The changed tests that need PostgreSQL (#965), one project after the other. A project that runs whole must have run a
+# test (a skipped one does not count), and so must every changed test file, unless all its tests are skipped by design.
 test_own_postgres() {
   unset NEWDAY_SKIP_POSTGRES_TESTS
-  local p classes c n=0 expr
+  local p classes c n=0 expr results
   while read -r p classes; do
     n=$((n + 1))
+    results="TestResults/own-postgres-$n"
     expr=""
     if [ "$classes" != whole ]; then
       for c in $classes; do expr="${expr:+$expr|}FullyQualifiedName~.$c.|FullyQualifiedName~.$c+"; done
     fi
     echo "$p${expr:+, filter $expr}"
-    dotnet test "$p" -c Release --no-build --logger trx --results-directory "TestResults/own-postgres-$n" ${expr:+--filter "$expr"} < /dev/null
-    grep -qsE '<Counters total="[1-9]' "TestResults/own-postgres-$n"/*.trx || { echo "No test of $p ran"; return 1; }
+    dotnet test "$p" -c Release --no-build --logger trx --results-directory "$results" ${expr:+--filter "$expr"} < /dev/null
+    own_files_ran "$p" "$results" "$classes"
   done < "$runs/fast-own-postgres"
+}
+own_files_ran() { # <test project> <folder of its result file> <whole, or its classes>
+  local ran project f classes missing=""
+  # A line per test class: its name, tests that ran, tests that were skipped.
+  ran=$(find "$2" -name '*.trx' -print0 | xargs -0 perl -0777 -ne '
+    my %class;
+    while (/<UnitTest [^>]*?\bid="([^"]+)".*?<TestMethod [^>]*?\bclassName="([^"]+)"/gs) { $class{$1} = $2 }
+    while (/<UnitTestResult ([^>]*)>/g) {
+      my $a = $1;
+      my ($id) = $a =~ /\btestId="([^"]+)"/; my ($outcome) = $a =~ /\boutcome="([^"]+)"/;
+      my $c = $class{$id // ""} // "?";
+      ($outcome // "") =~ /^(Passed|Failed)$/ ? $ran{$c}++ : $skipped{$c}++;
+    }
+    END { my %all = (%ran, %skipped); printf "%s %d %d\n", $_, $ran{$_} // 0, $skipped{$_} // 0 for sort keys %all }')
+  [ "$3" != whole ] || awk '{ n += $2 } END { exit n == 0 }' <<< "$ran" || { echo "No test of $1 ran"; return 1; }
+  while read -r project f classes; do
+    [ "$project" = "$1" ] || continue
+    case "$(CLASSES="$classes" awk 'BEGIN { n = split(ENVIRON["CLASSES"], c, " ") }
+        { name = $1; sub(/^.*\./, "", name); sub(/\+.*/, "", name); for (i = 1; i <= n; i++) if (name == c[i]) { ran += $2; skipped += $3 } }
+        END { print ran ? "ran" : skipped ? "skipped" : "missing" }' <<< "$ran")" in
+      ran) ;;
+      skipped) echo "$f: every test is skipped by design" ;;
+      *) missing="$missing $f" ;;
+    esac
+  done < "$runs/fast-own-files"
+  [ -z "$missing" ] || { echo "Changed test files of which no test ran:$missing"; return 1; }
+}
+# Before the build: a stage that needs PostgreSQL needs Docker. The line goes to the terminal as well as the log.
+check_docker() {
+  docker info >/dev/null 2>&1 && return 0
+  echo "local-ci$mode: the PostgreSQL tests of this change need Docker, and Docker does not answer; start it and run again"
+  echo "local-ci$mode: Docker does not answer; this change needs it for its PostgreSQL tests" >&3
+  return 1
 }
 postgres_catching_classes="NewDay.Host.Tests.Identity.InviteLinks.WebClientRedirectTests"
 # With NEWDAY_SKIP_POSTGRES_TESTS=1 a test that uses PostgresFixture is skipped, but two kinds of test fail instead. A
@@ -703,7 +781,7 @@ vulnerable_main() {
   local out
   out=$(dotnet list NewDay.slnx package --vulnerable --include-transitive)
   echo "$out"
-  if echo "$out" | grep -qE '(High|Critical)'; then echo "High or critical vulnerability"; return 1; fi
+  if grep -qE '(High|Critical)' <<< "$out"; then echo "High or critical vulnerability"; return 1; fi
 }
 web_fast_deps() { cd web && npm ci; }
 # System documentation (#446): the generated reference matches the contracts, and (fast mode, the PR gate) every
@@ -751,11 +829,13 @@ count_tests() {
   fi
 }
 
+exec 3>&2 # the terminal, for what must be seen there and not only in the log
 if [ "$fast" -eq 1 ]; then
   {
     run_stage "solutions" check_solutions
     run_stage "system docs" system_docs
     fast_select
+    if [ "$fast_postgres" -eq 1 ] || [ "$fast_demo_api" -eq 1 ] || [ -s "$runs/fast-own-postgres" ]; then run_stage "docker" check_docker; fi
     [ "$fast_web" -eq 0 ] || start_stage web-deps "npm ci" web_fast_deps
     run_stage "build" build_main
     run_stage "third-party notices" third_party_notices

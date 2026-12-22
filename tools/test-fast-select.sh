@@ -9,7 +9,7 @@ set -euo pipefail
 unset NEWDAY_CI_POSTGRES NEWDAY_CI_FAST_DEPENDENTS NEWDAY_CI_BASE
 cd "$(git rev-parse --show-toplevel)"
 # fast_select and its helper, taken from the script itself so the check always tests the current copy.
-eval "$(awk '/^(fast_select|fast_own_postgres|test_own_postgres|changed_files_containing)\(\) \{/,/^}/' tools/local-ci.sh)"
+eval "$(awk '/^(fast_select|fast_own_postgres|test_own_postgres|own_files_ran|check_docker|changed_files_containing)\(\) \{/,/^}/' tools/local-ci.sh)"
 declare -F fast_select >/dev/null && declare -F fast_own_postgres >/dev/null && declare -F changed_files_containing >/dev/null \
   || { echo "test-fast-select: fast_select not found in tools/local-ci.sh" >&2; exit 2; }
 
@@ -131,32 +131,84 @@ expect_own "a core change runs every PostgreSQL test already" "" yes -- "src/New
 expect_own "NEWDAY_CI_POSTGRES=skip skips them too" "" yes NEWDAY_CI_POSTGRES=skip -- "$host/ZzTests.cs=$test_class"
 expect "a changed helper of the demo tests: its whole project runs, no extra API stage" fast_demo_api 0 -- contracts/zz-check.json tests/NewDay.DemoData.Tests/ZzKit.txt
 
+other='namespace A;\n\npublic sealed class ZzOther\n{\n    [Fact]\n    public void T() => ZzTests.Help();\n}'
+expect_own "a changed test class that another file names runs the whole project" "$host/NewDay.Host.Tests.csproj whole" no -- "$host/ZzTests.cs=$test_class" "$host/ZzOther.cs=$other"
+expect_own "a helper that another project links in runs that project too" "tests/NewDay.DemoData.Tests/NewDay.DemoData.Tests.csproj whole
+$host/NewDay.Host.Tests.csproj whole" no -- "$host/Identity/IdentityTestSupport.cs=$helper"
+
+# A change of 3,000 files, what matters first (#970): the list is longer than a pipe holds, and grep -q stops at the first
+# match. expect_many <name> <variable> <value> <path>
+expect_many() {
+  local index=$tmp/index blob got
+  rm -f "$index"
+  GIT_INDEX_FILE=$index git read-tree "$head"
+  blob=$(echo x | git hash-object -w --stdin)
+  { echo "$4"; awk 'BEGIN { for (i = 1; i <= 3000; i++) printf "zz/a-folder-with-a-long-name/file-number-%d.md\n", i }'; } \
+    | awk -v blob="$blob" '{ printf "100644 %s\t%s\n", blob, $0 }' | GIT_INDEX_FILE=$index git update-index --index-info
+  sha=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p "$head" -m "fast_select check (#970)")
+  got=$(export NEWDAY_CI_BASE="$head"; fast_select > "$tmp/out" 2>&1; eval "echo \"\$$2\"") || got="fast_select failed"
+  if [[ "$got" == $3 ]]; then echo "ok   $1"; else echo "FAIL $1: $2=$got, expected $3"; failures=$((failures + 1)); fi
+}
+expect_many "contracts/ before 3,000 files: the web tests run" fast_web 1 contracts/aa.json
+expect_many "contracts/ before 3,000 files: the demo API classes run" fast_demo_api 1 contracts/aa.json
+expect_many "contracts/ before 3,000 files: all contract tests run" fast_contracts 1 contracts/aa.json
+expect_many "a project file before 3,000 files: the vulnerable-package scan runs" fast_vulnerable 1 src/NewDay.Modules.Sales/Aa.csproj
+expect_many "module code before 3,000 files: the drift tests run" fast_contracts 1 src/NewDay.Modules.Sales/Aa.cs
+expect_many "module code before 3,000 files: the note says so" postgres_note "*module-only*" src/NewDay.Modules.Sales/Aa.cs
+expect_many "a core change before 3,000 files: the PostgreSQL tests run" fast_postgres 1 src/NewDay.Host/Aa.cs
+expect_many "a spike before 3,000 files: its tests run" fast_spikes "*[a-z]*" "$(dirname "$(echo "$other_solutions" | head -1)")/Aa.cs"
+
 # What that stage runs, with a dotnet that only writes a result file: a filter for changed classes, none for a whole
-# project, never the variable that skips PostgreSQL, and a failure when a project ran no test.
-run_own() { # <tests each project runs>: runs the stage, its dotnet calls in $tmp/dotnet
+# project, never the variable that skips PostgreSQL; and what counts as having run.
+result() { # <class> <outcome>: one test of a result file, as VSTest writes it
+  printf '<UnitTest name="T" storage="a.dll" id="%s"><Execution id="e" /><TestMethod codeBase="a.dll" adapterTypeName="x" className="%s" name="T" /></UnitTest>\n' "$1" "$1"
+  printf '<UnitTestResult executionId="e" testId="%s" testName="T" outcome="%s" />\n' "$1" "$2"
+}
+run_own() { # <class and outcome of each test>...: runs the stage, its dotnet calls in $tmp/dotnet
   (
-    cd "$tmp" && : > dotnet
-    tests=$1
+    cd "$tmp" && : > dotnet && rm -rf TestResults
     export NEWDAY_SKIP_POSTGRES_TESTS=1
+    given=("$@")
+    set -e
     dotnet() {
       echo "${NEWDAY_SKIP_POSTGRES_TESTS:-with PostgreSQL}: $*" >> "$tmp/dotnet"
-      local results
-      results=$(echo "$*" | sed -E 's/.*--results-directory ([^ ]+).*/\1/')
-      mkdir -p "$results" && echo "<Counters total=\"$tests\" />" > "$results/a.trx"
+      local folder i
+      folder=$(echo "$*" | sed -E 's/.*--results-directory ([^ ]+).*/\1/')
+      mkdir -p "$folder"
+      for ((i = 0; i < ${#given[@]}; i += 2)); do result "${given[i]}" "${given[i + 1]}"; done > "$folder/a.trx"
     }
     printf 'tests/A.Tests/A.Tests.csproj One Two\ntests/B.Tests/B.Tests.csproj whole\n' > "$runs/fast-own-postgres"
-    test_own_postgres > /dev/null
+    printf 'tests/A.Tests/A.Tests.csproj tests/A.Tests/One.cs One OneKit\ntests/A.Tests/A.Tests.csproj tests/A.Tests/Two.cs Two\n' > "$runs/fast-own-files"
+    test_own_postgres > "$tmp/out"
   )
 }
 own_ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: '$2', expected '$3'"; failures=$((failures + 1)); fi; }
-code=0; run_own 3 || code=$?
-own_ok "the stage passes when each project ran tests" "$code" 0
+# A subshell called in a condition does not stop at its first failure, so its code is read after it.
+own_code() { set +e; run_own "$@"; code=$?; set -e; }
+own_code A.Tests.One Passed A.Tests.Two+Nested Failed
+own_ok "the stage passes when each file ran a test, a nested class included" "$code" 0
 own_ok "changed classes run by filter, a whole project without, both with PostgreSQL" \
   "$(sed -E 's/ -c Release .*own-postgres-[0-9]+//' "$tmp/dotnet")" \
   "with PostgreSQL: test tests/A.Tests/A.Tests.csproj --filter FullyQualifiedName~.One.|FullyQualifiedName~.One+|FullyQualifiedName~.Two.|FullyQualifiedName~.Two+
 with PostgreSQL: test tests/B.Tests/B.Tests.csproj"
-code=0; run_own 0 || code=$?
-own_ok "a project that ran no test fails the stage" "$code" 1
+own_code
+own_ok "changed classes of which no test ran fail the stage" "$code $(tail -1 "$tmp/out")" "1 Changed test files of which no test ran: tests/A.Tests/One.cs tests/A.Tests/Two.cs"
+own_code A.Tests.One NotExecuted A.Tests.Two NotExecuted
+own_ok "skipped tests are not tests that ran: a whole project of them fails" "$code $(tail -1 "$tmp/out")" "1 No test of tests/B.Tests/B.Tests.csproj ran"
+own_code A.Tests.One Passed A.Tests.NotTwo Passed
+own_ok "a changed file of which no test ran fails the stage and is named" "$code $(tail -1 "$tmp/out")" "1 Changed test files of which no test ran: tests/A.Tests/Two.cs"
+own_code A.Tests.One Passed A.Tests.Two NotExecuted
+own_ok "a file whose tests are all skipped by design passes" "$code" 0
+own_ok "and the log says so" "$(grep -c '^tests/A.Tests/Two.cs: every test is skipped by design$' "$tmp/out")" 1
+
+# Docker is asked before the build.
+mode=" fast"
+code=0; (docker() { return 1; }; check_docker) > "$tmp/out" 3> "$tmp/terminal" || code=$?
+own_ok "without Docker the run stops" "$code" 1
+own_ok "and says so on the terminal in one line" "$(cat "$tmp/terminal")" "local-ci fast: Docker does not answer; this change needs it for its PostgreSQL tests"
+code=0; (docker() { [ "$1" = info ]; }; check_docker) > "$tmp/out" 3> "$tmp/terminal" || code=$?
+own_ok "with Docker it says nothing" "$code$(cat "$tmp/out" "$tmp/terminal")" 0
+own_ok "Docker is asked before the build" "$(sed -n '/^if \[ "$fast" -eq 1 \]; then$/,/^fi$/p' tools/local-ci.sh | grep -oE 'run_stage "(docker|build)"' | tr '\n' ' ')" 'run_stage "docker" run_stage "build" '
 
 # The filter names the classes whose failure #635 is about (DD77 in SignInRequiredTests, DD120 in ManufacturingApiTests),
 # and every class it names exists.

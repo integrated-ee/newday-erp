@@ -104,6 +104,7 @@ main() {
     exit 1
   fi
   if [ -z "$head" ]; then echo "remote-test: $repo has no branch $branch; push it first" >&2; exit 2; fi
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "remote-test: GitHub named no commit of $branch: '$head'" >&2; exit 1; }
   local_head=$(git rev-parse --verify -q "refs/heads/$branch" 2>/dev/null || true)
   if [ -n "$local_head" ] && [ "$local_head" != "$head" ]; then
     echo "remote-test: note: the local $branch is at ${local_head:0:12}, GitHub's at ${head:0:12}; the run tests GitHub's"
@@ -135,15 +136,14 @@ main() {
   elapsed() { local s=$(($(date +%s) - started)); echo "$((s / 60))m$((s % 60))s"; }
   last=""
   misses=0
-  # One query: the run's status, conclusion and commit, then its jobs (a job is a check run of the run's check suite). A
-  # run has under 40 jobs; past 100 the counts would be wrong, so that is refused.
+  # One query: the run's status, conclusion, commit and number of jobs, then its jobs (a job is a check run of the run's
+  # check suite). A run has under 40 jobs; one with more than the query's 100 is refused, never judged on a part of them.
   read_run() {
     gh_wait 70 api graphql -f url="$url" -f query='query($url: URI!) { resource(url: $url) { ... on WorkflowRun { checkSuite {
         status conclusion commit { oid }
         checkRuns(first: 100) { totalCount nodes { databaseId name status conclusion } } } } } }' \
       --jq '.data.resource.checkSuite
-        | if .checkRuns.totalCount > 100 then error("more than 100 jobs") else . end
-        | ([.status, .conclusion // "-", .commit.oid] | @tsv),
+        | ([.status, .conclusion // "-", .commit.oid, .checkRuns.totalCount] | @tsv),
           (.checkRuns.nodes[] | [.databaseId, .status, .conclusion // "-", .name] | @tsv)' > "$tmp/run" || return 1
     [ -s "$tmp/run" ]
   }
@@ -151,7 +151,11 @@ main() {
     pause=60
     if read_run; then
       misses=0
-      IFS=$'\t' read -r status conclusion run_sha < "$tmp/run"
+      IFS=$'\t' read -r status conclusion run_sha listed < "$tmp/run"
+      if [ "$listed" -ne "$(($(wc -l < "$tmp/run") - 1))" ]; then
+        echo "remote-test: FAILED: run $run_id has $listed jobs, more than can be read at once: $url" >&2
+        exit 1
+      fi
       read -r total finished failing queued <<< "$(tail -n +2 "$tmp/run" | awk -F '\t' '{ n++ } $2 == "COMPLETED" { c++ }
         $3 == "FAILURE" || $3 == "TIMED_OUT" || $3 == "CANCELLED" { f++ }
         $2 != "COMPLETED" && $2 != "IN_PROGRESS" { q++ } END { print n + 0, c + 0, f + 0, q + 0 }')"

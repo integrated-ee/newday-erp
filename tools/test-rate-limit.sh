@@ -44,6 +44,7 @@ case_start() {
 }
 run() { code=0; "$@" > "$FAKE/out" 2>&1 || code=$?; }
 said() { grep -qF -- "$1" "$FAKE/out"; }
+not_said() { ! said "$1"; }
 last_line() { tail -1 "$FAKE/out" | grep -qF -- "$1"; }
 calls() { [ "$(grep -cF -- "$2" "$FAKE/calls")" -eq "$1" ]; } # <times> <text>
 exit_is() { [ "$code" -eq "$1" ]; }
@@ -54,6 +55,8 @@ never_slept() { [ ! -s "$FAKE/sleeps" ]; }
 # --- The shared functions -----------------------------------------------------------------------------------------------
 functions_of() { awk '/^(wait_for_limit|gh_wait)\(\) \{/,/^}/' "$tools/$1"; }
 check "the gate and remote-test.sh have the same functions" [ "$(functions_of merge-when-green.sh)" = "$(functions_of remote-test.sh)" ]
+kept_functions_of() { awk '/^(posted_statuses|may_post_kept)\(\) \{/,/^}/' "$tools/$1"; }
+check "the gate and local-ci.sh judge a kept result alike" [ "$(kept_functions_of merge-when-green.sh)" = "$(kept_functions_of local-ci.sh)" ]
 check "local-ci.sh has them too" [ "$(functions_of merge-when-green.sh)" = "$(functions_of local-ci.sh)" ]
 eval "$(functions_of local-ci.sh)"
 declare -F gh_wait wait_for_limit >/dev/null || { echo "test-rate-limit: gh_wait not found in tools/local-ci.sh" >&2; exit 2; }
@@ -94,32 +97,33 @@ check "no wait" never_slept
 
 # --- remote-test.sh -----------------------------------------------------------------------------------------------------
 # The run: one job queued, then none queued, then the limit, then finished.
-remote_answers() { # <conclusion of the test job> <result in its summary>
-  cat <<EOF
-conclusion=$1 result=$2
-EOF
+remote_answers() { # <conclusion of the run> <of its test job> <result in the summary, or none> [<number of jobs GitHub names>]
+  echo "conclusion=$1 job=$2 result=$3 listed=${4:-2}"
   cat <<'EOF'
+sha=1111111111111111111111111111111111111111
 case "$all" in
   *refs/heads/gone*) exit 0 ;;
-  *"ref(qualifiedName"*) first ref && limited; echo 1111111111111111111111111111111111111111; exit 0 ;;
+  *refs/heads/odd*) echo "not a commit"; exit 0 ;;
+  *"ref(qualifiedName"*) first ref && limited; echo $sha; exit 0 ;;
   "workflow run"*) first dispatch && limited; exit 0 ;;
   *actions/workflows/ci.yml/runs*) echo 77; exit 0 ;;
   *checkSuite*)
-    sha=1111111111111111111111111111111111111111
-    if first q1; then printf 'QUEUED\t-\t%s\n1\tQUEUED\t-\ttest A.Tests\n' $sha; exit 0; fi
-    if first q2; then printf 'IN_PROGRESS\t-\t%s\n1\tIN_PROGRESS\t-\ttest A.Tests\n' $sha; exit 0; fi
+    if first q1; then printf 'QUEUED\t-\t%s\t1\n1\tQUEUED\t-\ttest A.Tests\n' $sha; exit 0; fi
+    if first q2; then printf 'IN_PROGRESS\t-\t%s\t1\n1\tIN_PROGRESS\t-\ttest A.Tests\n' $sha; exit 0; fi
     first q3 && limited
-    printf 'COMPLETED\t%s\t%s\n1\tCOMPLETED\t%s\ttest A.Tests\n2\tCOMPLETED\tSKIPPED\tweb\n' $conclusion $sha $conclusion; exit 0 ;;
+    printf 'COMPLETED\t%s\t%s\t%s\n1\tCOMPLETED\t%s\ttest A.Tests\n2\tCOMPLETED\tSKIPPED\tweb\n' $conclusion $sha $listed $job; exit 0 ;;
   "run download"*)
     dir=$(echo "$all" | sed -E 's/.* -D ([^ ]+) .*/\1/')
     [ ! -e "$dir/test-results-A.Tests" ] || { echo "file exists" >&2; exit 1; }
     mkdir -p "$dir/test-results-A.Tests"
     first download && limited
-    echo "result=$result ran=3 passed=3 failed=0 skipped=0" > "$dir/test-results-A.Tests/summary.txt"; exit 0 ;;
+    [ $result = none ] || echo "result=$result ran=3 passed=3 failed=0 skipped=0" > "$dir/test-results-A.Tests/summary.txt"
+    exit 0 ;;
+  "run view"*--log-failed*) printf 'job\tstep\tthe end of the log\n'; exit 0 ;;
 esac
 EOF
 }
-case_start 300 < <(remote_answers SUCCESS passed)
+case_start 300 < <(remote_answers SUCCESS SUCCESS passed)
 run bash "$tools/remote-test.sh" some/branch A.Tests
 check "remote-test: a run passes although the limit came at every step" exit_is 0
 check "remote-test: it says that it passed" said "remote-test: PASSED"
@@ -130,21 +134,37 @@ check "remote-test: 60 seconds while a job is queued, 20 once none is" [ "$(grep
 check "remote-test: waiting asks only by GraphQL" [ "$(grep -c 'run view\|run list\|/jobs' "$FAKE/calls")" -eq 0 ]
 check "remote-test: the run is started once" [ "$(grep -c '^workflow run' "$FAKE/calls")" -eq 2 ] # refused at the limit, then started
 
-case_start 300 < <(remote_answers FAILURE failed)
-run bash "$tools/remote-test.sh" some/branch A.Tests
-check "remote-test: a failed job fails" exit_is 1
-check "remote-test: and is named" said "FAILED (A.Tests)"
+remote_fails() { # <name> <remote_answers arguments>...
+  local name=$1
+  shift
+  case_start 300 < <(remote_answers "$@")
+  run bash "$tools/remote-test.sh" some/branch A.Tests
+  check "remote-test: $name fails" exit_is 1
+  check "remote-test: $name never says that it passed" not_said "PASSED"
+}
+remote_fails "a failed test job" FAILURE FAILURE failed
+check "remote-test: and the job is named" said "FAILED (A.Tests)"
+remote_fails "a run that failed although its jobs passed" FAILURE SUCCESS passed
+remote_fails "a job that failed although its tests passed" SUCCESS FAILURE passed
+remote_fails "a job that passed although its summary says failed" SUCCESS SUCCESS failed
+remote_fails "a test job without a summary" SUCCESS SUCCESS none
+remote_fails "a run with more jobs than were read" SUCCESS SUCCESS passed 101
 
-case_start 300 < <(remote_answers SUCCESS passed)
+case_start 300 < <(remote_answers SUCCESS SUCCESS passed)
+run bash "$tools/remote-test.sh" odd
+check "remote-test: an answer that is no commit starts no run" calls 0 "workflow run"
+check "remote-test: and fails" exit_is 1
+case_start 300 < <(remote_answers SUCCESS SUCCESS passed)
 run bash "$tools/remote-test.sh" gone
 check "remote-test: a branch GitHub does not have is exit 2" exit_is 2
 
 # --- local-ci.sh: the commit status ---------------------------------------------------------------------------------------
-eval "$(awk '/^(status|post_status|post_unposted)\(\) \{/,/^}/' "$tools/local-ci.sh")"
+eval "$(awk '/^(status|post_status|post_unposted|posted_statuses|may_post_kept)\(\) \{/,/^}/' "$tools/local-ci.sh")"
 declare -F status post_status post_unposted >/dev/null || { echo "test-rate-limit: status not found in tools/local-ci.sh" >&2; exit 2; }
 repo=o/r sha=2222222222222222222222222222222222222222 context=local-ci-fast script_id=abc record_status=1 home_dir=$HOME/.newday-ci
 unposted=$home_dir/unposted/$sha.$context
-posts='case "$all" in *"/statuses/"*) exit 0 ;; esac'
+posts='case "$all" in *"/status "*) cat "$FAKE/statuses"; exit 0 ;; *"/statuses/"*) exit 0 ;; esac'
+: > "$FAKE/statuses"
 
 case_start 600 <<< "first a && limited; $posts"
 run status success "Local CI fast passed"
@@ -170,102 +190,242 @@ run post_unposted
 check "local-ci: the next run after the reset posts it" calls 1 "statuses/$sha -f context=local-ci-fast -f state=success -f description=[ci abc] Local CI fast passed"
 check "local-ci: once" [ ! -e "$unposted" ]
 
+# What GitHub already has decides whether a kept success is posted.
+kept_is() { # <posted|dropped> <name> <GitHub's line for the context>
+  printf 'success\n[ci abc] Local CI fast passed\n' > "$unposted"
+  case_start 0 <<< "$posts"
+  printf '%b' "$3" > "$FAKE/statuses"
+  run post_unposted
+  check "local-ci: a kept success is $1 $2" calls "$([ "$1" = posted ] && echo 1 || echo 0)" "/statuses/"
+  check "local-ci: and is gone then ($2)" [ ! -e "$unposted" ]
+}
+kept_is posted "where GitHub has nothing" ''
+kept_is posted "where the run is pending" 'local-ci-fast\tpending\t[ci abc] running\n'
+kept_is posted "where another script's success is" 'local-ci-fast\tsuccess\t[ci def] passed\n'
+kept_is posted "beside a failure of the other context" 'local-ci\tfailure\t[ci abc] failed\n'
+kept_is dropped "where the same script's success is" 'local-ci-fast\tsuccess\t[ci abc] passed\n'
+kept_is dropped "where GitHub has a failure" 'local-ci-fast\tfailure\t[ci abc] failed\n'
+kept_is dropped "where GitHub has a failure of another script" 'local-ci-fast\tfailure\t[ci def] failed\n'
+
+: > "$FAKE/statuses"
+printf 'failure\n[ci abc] Local CI failed\n' > "$home_dir/unposted/0000000000000000000000000000000000000000.local-ci"
+printf 'failure\n[ci abc] Local CI failed\n' > "$home_dir/unposted/$sha.local-ci"
+case_start 0 <<< 'case "$all" in *statuses/000000*) echo "gh: No commit found (HTTP 422)" >&2; exit 1 ;; *"/statuses/"*) exit 0 ;; esac'
+run post_unposted
+check "local-ci: a result that cannot be posted does not hold up the next" [ ! -e "$home_dir/unposted/$sha.local-ci" ]
+check "local-ci: and is kept" [ -e "$home_dir/unposted/0000000000000000000000000000000000000000.local-ci" ]
+printf 'failure\n[ci abc] Local CI failed\n' > "$home_dir/unposted/$sha.local-ci"
+case_start 600 <<< limited
+run post_unposted
+check "local-ci: at the limit it stops at the first" calls 1 "/statuses/"
+rm -f "$home_dir"/unposted/*
+
 # --- merge-when-green.sh ----------------------------------------------------------------------------------------------------
-# A repository with the real gate and a stand-in local-ci.sh; a branch with one code file is PR 5.
+# A repository with the real gate and a stand-in local-ci.sh. Every case has its own PR 5: a branch from main.
 git init -q --bare -b main "$tmp/origin.git"
 git init -q -b main "$tmp/clone"
 cd "$tmp/clone"
 git remote add origin "$tmp/origin.git"
-mkdir tools
+mkdir -p tools tests docs/specs
 cp "$tools/merge-when-green.sh" tools/
 cat > tools/local-ci.sh <<'EOF'
+commit=$2
 echo ran >> "$FAKE/tests"
+passes() { # as the real one: its own status on GitHub, and no result kept
+  { grep -v '^local-ci-fast' "$FAKE/statuses" || true; printf 'local-ci-fast\tsuccess\t[ci %s] passed\n' "$(git rev-parse main:tools/local-ci.sh | cut -c1-12)"; } > "$FAKE/new"
+  mv "$FAKE/new" "$FAKE/statuses"
+  rm -f "$HOME/.newday-ci/unposted/$commit.local-ci-fast"
+}
 . "$FAKE/local-ci.sh"
 EOF
-git add . && git -C "$tmp/clone" commit -qm main && git push -q origin main
-git checkout -qb pr && echo x > code.cs && git add . && git -C "$tmp/clone" commit -qm pr && git push -q origin pr
-git checkout -q main
-pr_head=$(git rev-parse pr)
+echo test > tests/Approved.cs
+commit() { git add -A && git -C "$tmp/clone" commit -qm "$1"; }
+commit main && git push -q origin main
+base=$(git rev-parse main)
 ci_id=$(git rev-parse main:tools/local-ci.sh | cut -c1-12)
-kept=$HOME/.newday-ci/unposted/$pr_head.local-ci-fast
+success="local-ci-fast\tsuccess\t[ci $ci_id] passed\n"
 gate_answers() {
   echo "pr_head=$pr_head"
   cat <<'EOF'
+fail() { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+trouble() { if [ -e "$FAKE/limit.$1" ] && first "limit.$1"; then limited; elif [ -e "$FAKE/error.$1" ]; then fail; fi; }
 case "$all" in
-  *"--json headRefOid"*) first head && [ -e "$FAKE/limit" ] && limited; echo $pr_head; exit 0 ;;
-  *"--json labels"*) exit 0 ;;
+  *"--json headRefOid,labels"*) trouble again; cat "$FAKE/head"; cat "$FAKE/labels"; exit 0 ;;
+  *"--json headRefOid "*) trouble head; cat "$FAKE/head"; exit 0 ;;
+  *"--json labels"*) trouble labels; cat "$FAKE/labels"; exit 0 ;;
   *"--json state "*) if [ -e "$FAKE/merged" ]; then echo MERGED; else echo OPEN; fi; exit 0 ;;
-  "api repos/"*"/status "*) if [ -e "$FAKE/posted" ]; then echo success; else echo missing; fi; exit 0 ;;
-  *"/statuses/"*) touch "$FAKE/posted"; exit 0 ;;
-  "pr merge"*) [ -e "$FAKE/limit" ] && first merge && { . "$FAKE/at-merge.sh"; limited; }; touch "$FAKE/merged"; exit 0 ;;
-  "pr update-branch"*) echo "fake: behind" >&2; exit 8 ;;
+  "api repos/"*"/status "*) trouble status; cat "$FAKE/statuses"; exit 0 ;;
+  *"/statuses/"*)
+    printf '%s\t%s\t%s\n' "$(echo "$all" | sed -E 's/.* context=([a-z-]+) .*/\1/')" "$(echo "$all" | sed -E 's/.* state=([a-z]+) .*/\1/')" "$(echo "$all" | sed -E 's/.* description=(.*) $/\1/')" >> "$FAKE/statuses"; exit 0 ;;
+  "pr merge"*) if [ -e "$FAKE/limit.merge" ] && first merge; then . "$FAKE/at-merge.sh"; limited; fi; touch "$FAKE/merged"; exit 0 ;;
+  "pr update-branch"*) touch "$FAKE/updated"; echo "fake: conflicts" >&2; exit 8 ;;
+  "pr edit"*) exit 0 ;;
 esac
 EOF
 }
-gate() { # <seconds until the reset> <what local CI does>
-  rm -f "$FAKE/tests" "$FAKE/merged" "$FAKE/posted" "$FAKE/limit"
-  : > "$FAKE/at-merge.sh"
-  echo "$2" > "$FAKE/local-ci.sh"
-  case_start "$1" < <(gate_answers)
+# gate <seconds until the reset> <what local CI does> [<file of the PR>...]: a new PR 5 (code.cs unless files are named)
+gate() {
+  local reset=$1 ci=$2 f
+  shift 2
+  rm -f "$FAKE"/{tests,merged,updated,statuses,labels,head} "$FAKE"/limit.* "$FAKE"/error.*
+  : > "$FAKE/at-merge.sh"; : > "$FAKE/statuses"; : > "$FAKE/labels"
+  echo "$ci" > "$FAKE/local-ci.sh"
+  git push -qf origin "$base:refs/heads/main"
+  git checkout -q --detach "$base" && git branch -qf main "$base"
+  for f in "${@:-code.cs}"; do mkdir -p "$(dirname "$f")"; echo "x$reset" >> "$f"; done
+  ${bulk:-true}
+  commit pr
+  pr_head=$(git rev-parse HEAD)
+  git push -qf origin HEAD:refs/heads/pr
+  git checkout -q main
+  echo "$pr_head" > "$FAKE/head"
+  kept=$HOME/.newday-ci/unposted/$pr_head
+  mkdir -p "$HOME/.newday-ci/unposted"; rm -f "$HOME"/.newday-ci/unposted/*
+  case_start "$reset" < <(gate_answers)
 }
+keep() { printf '%s\n[ci %s] Local CI result\n' "$2" "${3:-$ci_id}" > "$kept.$1"; } # <context> <result> [<script id>]
 tests_ran() { [ "$(cat "$FAKE/tests" 2>/dev/null | wc -l | tr -d ' ')" -eq "$1" ]; }
+merges() { run bash tools/merge-when-green.sh 5; check "gate: $1" [ -e "$FAKE/merged" ]; }
+refuses() { # <name> <the reason it must give>
+  run bash tools/merge-when-green.sh 5
+  check "gate: $1" [ ! -e "$FAKE/merged" ]
+  check "gate: $1: it says why" said "$2"
+  check "gate: $1: the last line says that it did not merge" last_line "merge-when-green: #5 is not merged"
+}
 
-gate 600 'touch "$FAKE/posted"'
-touch "$FAKE/limit"
-run bash tools/merge-when-green.sh 5
-check "gate: it waits for the limit, tests and merges" said "Merged #5 at $pr_head"
+gate 600 passes
+merges "a PR whose tests pass is merged"
 check "gate: exit 0" exit_is 0
-check "gate: it said what it waited for" said "GitHub's API limit is used up; waiting until"
-check "gate: after a limit at the merge everything is checked again" calls 3 "--json headRefOid"
+check "gate: it merges exactly the head it checked, squashed" calls 1 "pr merge 5 -R integrated-ee/newday-erp --squash --delete-branch --match-head-commit $pr_head "
 check "gate: the tests ran once" tests_ran 1
 
-gate 600 'touch "$FAKE/posted"'
-touch "$FAKE/limit"
-echo 'touch "$FAKE/merged"' > "$FAKE/at-merge.sh"
-run bash tools/merge-when-green.sh 5
-check "gate: a limit after the merge itself is a merge" said "Merged #5 at $pr_head"
-check "gate: and is not tried again" calls 1 "pr merge"
-
-gate 2400 'touch "$FAKE/posted"'
-touch "$FAKE/limit"
-run bash tools/merge-when-green.sh 5
-check "gate: a limit longer than 30 minutes stops it" exit_is 75
-check "gate: it says why" said "too long to wait here"
-check "gate: and that nothing was merged, in the last line" last_line "merge-when-green: #5 is not merged"
-check "gate: nothing was merged" [ ! -e "$FAKE/merged" ]
-
-mkdir -p "$(dirname "$kept")"
-gate 0 'touch "$FAKE/posted"'
-printf 'success\n[ci %s] Local CI fast passed\n' "$ci_id" > "$kept"
-run bash tools/merge-when-green.sh 5
-check "gate: a pass that was not posted is posted" said "posting its result"
-check "gate: the tests are not run again for it" tests_ran 0
-check "gate: and the PR is merged" [ -e "$FAKE/merged" ]
-check "gate: the kept result is gone" [ ! -e "$kept" ]
-
-gate 0 'touch "$FAKE/posted"'
-printf 'success\n[ci 000000000000] Local CI fast passed\n' > "$kept"
-run bash tools/merge-when-green.sh 5
-check "gate: a kept pass of another local-ci.sh counts for nothing" tests_ran 1
-rm -f "$kept"
-
-gate 0 'touch "$FAKE/posted"'
-printf 'failure\n[ci %s] Local CI fast failed\n' "$ci_id" > "$kept"
-run bash tools/merge-when-green.sh 5
-check "gate: a kept failure is never posted as a pass" tests_ran 1
-rm -f "$kept"
-
-gate 0 "printf 'success\n[ci $ci_id] passed\n' > '$kept'"
-run bash tools/merge-when-green.sh 5
-check "gate: a pass that could not be posted does not merge yet" [ ! -e "$FAKE/merged" ]
-check "gate: it says to run the gate again" said "Run the gate again"
-run bash tools/merge-when-green.sh 5
-check "gate: run again, it merges" [ -e "$FAKE/merged" ]
-check "gate: without running the tests again" tests_ran 1
-
 gate 0 'exit 1'
-run bash tools/merge-when-green.sh 5
-check "gate: failed tests do not merge" [ ! -e "$FAKE/merged" ]
-check "gate: and the last line says so" last_line "merge-when-green: #5 is not merged (exit 1)"
+refuses "failed tests do not merge" "Local CI is failure"
+gate 0 'true'
+refuses "local CI that ends well without a status does not merge" "Local CI is missing"
+gate 0 passes
+touch "$FAKE/error.status"
+refuses "a status question that fails does not merge" "HTTP 500"
+gate 0 'exit 1'
+printf 'local-ci-fast\tsuccess\t[ci 000000000000] passed\n' > "$FAKE/statuses"
+refuses "a success of another local-ci.sh does not count" "local CI is unverified"
+gate 0 passes
+printf "local-ci\tfailure\t[ci 000000000000] failed\n$success" > "$FAKE/statuses"
+refuses "a failed full run blocks, whatever the fast run says" "local CI is failure"
+gate 0 passes
+echo "no commit" > "$FAKE/head"
+refuses "an answer that is no commit does not merge" "named no head commit"
+
+# Protected paths and approved tests.
+gate 0 passes docs/specs/new.md
+refuses "a protected path without the label is refused" "changes protected paths"
+check "gate: with exit 2" exit_is 2
+check "gate: it asks for the label" calls 1 "--add-label needs-villem"
+gate 0 passes docs/specs/new.md
+echo villem-approved > "$FAKE/labels"
+merges "with the label it is merged"
+gate 0 passes docs/specs/new.md
+echo not-villem-approved > "$FAKE/labels"
+refuses "another label is not the label" "changes protected paths"
+gate 0 passes docs/specs/new.md
+touch "$FAKE/error.labels"
+refuses "a labels question that fails is not an approval" "HTTP 500"
+check "gate: it stops at that question" calls 1 "--json labels"
+check "gate: before it asks for the status" calls 0 "/status "
+gate 600 passes docs/specs/new.md
+touch "$FAKE/limit.labels"
+refuses "nor is one that met the limit" "changes protected paths"
+gate 0 passes tests/Approved.cs
+refuses "a changed approved test without the label is refused" "changes approved tests"
+gate 0 passes tests/New.cs
+merges "a new test needs no label"
+
+# Lists of more than 64 KB, what matters first (a pipe into grep -q would lose it).
+many() { local i; mkdir -p zz/a-folder-with-a-long-name; for i in $(seq 1 3000); do : > "zz/a-folder-with-a-long-name/file-number-$i.md"; done; }
+bulk=many
+gate 0 passes docs/specs/new.md
+refuses "a protected path before 3,000 other files is refused" "changes protected paths"
+gate 0 passes A.cs
+merges "a code file before 3,000 documents is merged"
+check "gate: after its tests" tests_ran 1
+gate 0 passes 'A"quote.md'
+refuses "a file name the gate cannot check, before 3,000 others, is refused" "cannot check it"
+bulk=true
+
+# What changes while the tests run.
+move_main='git -C "$FAKE/../clone" push -q origin "$(git -C "$FAKE/../clone" commit-tree -p main -m moved main^{tree})":refs/heads/main'
+gate 0 "passes; $move_main"
+refuses "main moved while the tests ran: not merged as it is" "main moved while"
+check "gate: the branch is brought up to date instead" [ -e "$FAKE/updated" ]
+gate 0 'passes; echo 3333333333333333333333333333333333333333 > "$FAKE/head"'
+refuses "a new head while the tests ran is not merged" "another head or other labels"
+gate 0 'passes; : > "$FAKE/labels"' docs/specs/new.md A.cs
+echo villem-approved > "$FAKE/labels"
+refuses "the label taken away while the tests ran: not merged" "changes protected paths"
+check "gate: refused for the label" exit_is 2
+gate 0 passes
+touch "$FAKE/error.again"
+refuses "the last look before the merge fails: not merged" "HTTP 500"
+
+# The API limit.
+gate 600 passes
+touch "$FAKE/limit.head" "$FAKE/limit.status" "$FAKE/limit.labels" "$FAKE/limit.again" "$FAKE/limit.merge"
+merges "it waits for the limit at every question and merges"
+check "gate: it said what it waited for" said "GitHub's API limit is used up; waiting until"
+check "gate: after a limit at the merge everything is checked again" calls 3 "--json labels"
+check "gate: the tests ran once all the same" tests_ran 1
+
+gate 600 passes
+touch "$FAKE/limit.merge"
+echo "$move_main" > "$FAKE/at-merge.sh"
+refuses "main moved during a wait at the merge: not merged as it is" "is behind main"
+
+gate 600 passes
+touch "$FAKE/limit.merge"
+echo 'touch "$FAKE/merged"' > "$FAKE/at-merge.sh"
+merges "a limit after the merge itself is a merge"
+check "gate: it says so" said "Merged #5 at $pr_head"
+check "gate: and it is not tried again" calls 1 "pr merge"
+
+gate 2400 passes
+touch "$FAKE/limit.head"
+refuses "a limit longer than 30 minutes stops it" "too long to wait here"
+check "gate: with exit 75" exit_is 75
+check "gate: it says why" said "too long to wait here"
+
+# Results kept on this machine.
+for context in local-ci-fast local-ci; do
+  gate 0 passes
+  keep $context success
+  merges "a kept pass of $context is enough"
+  check "gate: it is posted under its own name" calls 1 "-f state=success -f context=$context -f description=[ci $ci_id] Local CI result"
+  check "gate: the tests are not run again for it" tests_ran 0
+  check "gate: the kept result is gone" [ ! -e "$kept.$context" ]
+done
+gate 0 passes
+keep local-ci-fast success 000000000000
+merges "a kept pass of another local-ci.sh counts for nothing"
+check "gate: it is not posted" calls 0 "/statuses/"
+check "gate: the tests run" tests_ran 1
+gate 0 'exit 1'
+keep local-ci-fast success
+printf 'local-ci-fast\tfailure\t[ci x] failed\n' > "$FAKE/statuses"
+refuses "a kept pass never goes over a failure on GitHub" "local CI is failure"
+check "gate: it is not posted" calls 0 "/statuses/"
+gate 0 'exit 1'
+keep local-ci-fast failure
+refuses "a kept failure is no pass" "Local CI is failure"
+gate 0 passes
+keep local-ci failure
+printf "$success" > "$FAKE/statuses"
+refuses "a kept failure of the full run blocks a passed fast run" "The full local CI failed"
+gate 0 'passes; printf "failure\n[ci x] failed\n" > "$HOME/.newday-ci/unposted/$2.local-ci"'
+refuses "also one that came while the tests ran" "The full local CI failed"
+
+gate 0 'printf "success\n[ci %s] passed\n" "$(git rev-parse main:tools/local-ci.sh | cut -c1-12)" > "$HOME/.newday-ci/unposted/$2.local-ci-fast"'
+refuses "a pass that could not be posted does not merge yet" "could not be posted"
+check "gate: it says to run the gate again" said "Run the gate again"
+merges "run again, it merges"
+check "gate: without running the tests again" tests_ran 1
 
 if [ "$failures" -eq 0 ]; then echo "test-rate-limit: all passed"; else echo "test-rate-limit: $failures failed"; exit 1; fi

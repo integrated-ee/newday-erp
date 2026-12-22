@@ -83,7 +83,8 @@ runs at a time, so it is no longer run on every PR head.
   code, or a read-model or projection registration, and skips them for module-only logic changes
   and for web, docs and tools changes; the log and the status description say which and why. A changed
   test file of a project whose tests need PostgreSQL still runs with it, in a stage of its own (#965):
-  the changed test classes, or the whole project when a helper, a base class or test data changed. When
+  the changed test classes, or the whole project when a helper, a base class, test data or a class that
+  other files name changed. A project that links in a changed file of another one runs too. When
   they are skipped, a test whose class fixture needs PostgreSQL fails with the fixture's skip, and so
   does a CsCheck `Sample`/`SampleAsync` property whose samples reach PostgreSQL (its "Set seed"
   failure wraps the skip; any other CsCheck form stays a real failure). The gate accepts exactly

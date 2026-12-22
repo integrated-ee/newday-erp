@@ -67,6 +67,19 @@ gh_wait() {
   [ -z "$out" ] || printf '%s\n' "$out"
 }
 
+# posted_statuses <minutes> <commit>: local CI's statuses on GitHub, a line each: context, state, description (tabs between).
+posted_statuses() {
+  gh_wait "$1" api "repos/$repo/commits/$2/status" \
+    --jq '.statuses[] | select(.context == "local-ci-fast" or .context == "local-ci") | [.context, .state, .description // ""] | @tsv'
+}
+# may_post_kept <those lines> <context> <kept description>: whether a success kept on this machine may be posted now: only
+# where GitHub has no result of that context, or a success of another local-ci.sh (the "[ci <id>]" tag); never over a failure.
+may_post_kept() {
+  local tag=${3%%]*}
+  awk -F '\t' -v context="$2" -v tag="$tag]" '$1 == context && $2 != "pending" && !($2 == "success" && index($3, tag) != 1) { no = 1 }
+    END { exit no }' <<< "$1"
+}
+
 for attempt in 1 2 3; do
   git fetch -q origin main
   main_sha=$(git rev-parse origin/main)
@@ -76,6 +89,7 @@ for attempt in 1 2 3; do
     exit 1
   fi
   head_sha=$(gh_wait 30 pr view "$pr" -R "$repo" --json headRefOid --jq .headRefOid)
+  [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "GitHub named no head commit of #$pr: '$head_sha'" >&2; exit 1; }
   git fetch -q origin "$head_sha" 2>/dev/null || git fetch -q origin "pull/$pr/head"
   # The files this PR changes, read from the exact head commit that will be merged (#389): not `gh pr diff`, which
   # GitHub refuses over 300 files, nor the files API, which stops at 3000 and can change between the check and the
@@ -85,12 +99,14 @@ for attempt in 1 2 3; do
   # Paths are printed as they are (core.quotePath=false); a path git still quotes (a quote, backslash, tab or newline
   # in its name) cannot be matched reliably, so such a PR is refused.
   files=$(git -c core.quotePath=false diff --name-only --no-renames "$main_sha...$head_sha")
-  if echo "$files" | grep -q '^"'; then
+  # The list goes to grep as a here-string, never through a pipe: grep -q stops at the first match, and with a list of more
+  # than about 64 KB the writer then fails, which pipefail would turn into "no match" (review of #970).
+  if grep -q '^"' <<< "$files"; then
     echo "#$pr changes a file whose name has a quote, backslash, tab or newline; the gate cannot check it. Rename it." >&2
     exit 2
   fi
   labels=$(gh_wait 30 pr view "$pr" -R "$repo" --json labels --jq '.labels[].name')
-  if echo "$files" | grep -qE "$protected" && ! echo "$labels" | grep -qx 'villem-approved'; then
+  if grep -qE "$protected" <<< "$files" && ! grep -qx 'villem-approved' <<< "$labels"; then
     echo "#$pr changes protected paths (specs, design doc, CLAUDE.md, agents, CI, this gate) and needs the villem-approved label." >&2
     gh pr edit "$pr" -R "$repo" --add-label needs-villem >/dev/null || echo "The label needs-villem could not be added to #$pr." >&2
     exit 2
@@ -101,8 +117,8 @@ for attempt in 1 2 3; do
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if git cat-file -e "$main_sha:$f" 2>/dev/null; then changed_tests="$changed_tests $f"; fi
-  done < <(echo "$files" | grep -E '(^|/)tests/' | grep -v '^spikes/' || true)
-  if [ -n "$changed_tests" ] && ! echo "$labels" | grep -qx 'villem-approved'; then
+  done < <(grep -E '(^|/)tests/' <<< "$files" | grep -v '^spikes/' || true)
+  if [ -n "$changed_tests" ] && ! grep -qx 'villem-approved' <<< "$labels"; then
     echo "#$pr changes approved tests:$changed_tests — needs the villem-approved label." >&2
     gh pr edit "$pr" -R "$repo" --add-label needs-villem >/dev/null || echo "The label needs-villem could not be added to #$pr." >&2
     exit 2
@@ -115,7 +131,13 @@ for attempt in 1 2 3; do
     continue
   fi
 
-  if echo "$files" | grep -qvE '^docs/|\.md$'; then
+  # A full run that failed on this commit blocks the merge also while its result waits on this machine to be posted.
+  kept_failure() {
+    [ "$(sed -n 1p "$HOME/.newday-ci/unposted/$head_sha.local-ci" 2>/dev/null)" = failure ] || return 1
+    echo "The full local CI failed on #$pr ($head_sha), a result not yet on GitHub; not merging. Log: ~/.newday-ci/$head_sha.log" >&2
+  }
+  if grep -qvE '^docs/|\.md$' <<< "$files"; then
+    if kept_failure; then exit 1; fi
     # CI runs locally (tools/local-ci.sh; Villem, 2 Dec 2026: no GitHub Actions during development).
     # The head commit needs a `local-ci-fast` or `local-ci` success status (Villem, 3 Dec 2026, #422: the PR
     # gate is fast CI, full CI runs on main per batch); without one, run fast local CI on it now.
@@ -125,11 +147,18 @@ for attempt in 1 2 3; do
     # #459): a status from a stale or modified copy of the script, or from before #455, is ignored and CI runs again.
     ci_id=$(git rev-parse "$main_sha:tools/local-ci.sh" | cut -c1-12)
     ci_state() {
-      gh_wait 30 api "repos/$repo/commits/$head_sha/status" \
-        --jq '[.statuses[] | select(.context == "local-ci-fast" or .context == "local-ci")] as $ci
-          | if any($ci[]; .context == "local-ci" and (.state == "failure" or .state == "error")) then "failure"
-            elif any($ci[]; .state == "success" and ((.description // "") | startswith("[ci '"$ci_id"']"))) then "success"
-            else ($ci[0].state // "missing") | if . == "success" then "unverified" else . end end'
+      local lines
+      lines=$(posted_statuses 30 "$head_sha") || return
+      awk -F '\t' -v tag="[ci $ci_id]" '$1 == "" { next } first == "" { first = $2 }
+        $1 == "local-ci" && ($2 == "failure" || $2 == "error") { failed = 1 }
+        $2 == "success" && index($3, tag) == 1 { passed = 1 }
+        END {
+          if (failed) print "failure"
+          else if (passed) print "success"
+          else if (first == "") print "missing"
+          else if (first == "success") print "unverified"
+          else print first
+        }' <<< "$lines"
     }
     # Waits until GitHub shows the success just posted (the read can lag behind the post).
     await_success() {
@@ -144,9 +173,11 @@ for attempt in 1 2 3; do
     state=$(ci_state)
     # A pass that local-ci.sh could not post (#966) is posted now; the tests are not run again for it.
     if [ "$state" != "success" ]; then
+      lines=$(posted_statuses 30 "$head_sha")
       for context in local-ci-fast local-ci; do
         unposted="$HOME/.newday-ci/unposted/$head_sha.$context"
-        if [ "$(sed -n 1p "$unposted" 2>/dev/null)" = success ] && [[ "$(sed -n 2p "$unposted")" == "[ci $ci_id]"* ]]; then
+        if [ "$(sed -n 1p "$unposted" 2>/dev/null)" = success ] && [[ "$(sed -n 2p "$unposted")" == "[ci $ci_id]"* ]] \
+          && may_post_kept "$lines" "$context" "[ci $ci_id]"; then
           echo "#$pr: $context passed on $head_sha earlier; posting its result."
           gh_wait 30 api -X POST "repos/$repo/statuses/$head_sha" -f state=success -f context="$context" -f description="$(sed -n 2p "$unposted")" >/dev/null
           rm -f "$unposted"
@@ -176,6 +207,19 @@ for attempt in 1 2 3; do
       exit 1
     fi
   fi
+  # The checks above can be old by now: CI takes a quarter of an hour, and a wait for the API limit half an hour. When the
+  # head, the labels or main changed since, everything is checked again. Main is read last, right before the merge.
+  now=$(gh_wait 30 pr view "$pr" -R "$repo" --json headRefOid,labels --jq '.headRefOid, .labels[].name')
+  if [ "$now" != "$head_sha${labels:+$'\n'$labels}" ]; then
+    echo "#$pr has another head or other labels than when the gate checked it; checking again."
+    continue
+  fi
+  git fetch -q origin main
+  if [ "$(git rev-parse origin/main)" != "$main_sha" ]; then
+    echo "main moved while #$pr was checked; checking again."
+    continue
+  fi
+  if kept_failure; then exit 1; fi
   if ! gh pr merge "$pr" -R "$repo" --squash --delete-branch --match-head-commit "$head_sha" 2>"$merge_errors"; then
     cat "$merge_errors" >&2
     grep -qi 'rate limit' "$merge_errors" || exit 1
