@@ -59,6 +59,19 @@ it('reads a request of an agent, for the person it acts for and for another', as
   expect((await admin.listQueue('demo'))[0]).toMatchObject({ id: approvalId, kind: 'approval', labels: { en: 'Post sales invoice' }, actor: { kind: 'agent', name: 'intake' } });
 });
 
+it('keeps apart what a change of a customer leaves out and what it clears, as the server stores it', async () => {
+  const { server, admin } = await asked();
+  await admin.execute('policy.update', { commandId: crypto.randomUUID(), rules: [{ code: 'agent-terms', actorKind: 'agent', command: 'customer.update', level: 'approval-required' }] }, 'demo');
+  // As an agent writes it: one field changed, one cleared, the others left out.
+  const headers = { authorization: 'Bearer dev:intake', 'x-company-id': 'demo' };
+  const change = { commandId: crypto.randomUUID(), customerId: 'cust-1', paymentTermsDays: 30, vatNumber: null };
+  const { body } = server.handle({ method: 'POST', url: '/commands/customer.update', headers, body: JSON.stringify(change) });
+
+  const { input } = (await admin.getApproval((body as { policy: { approvalId: string } }).policy.approvalId, 'demo'))!.steps[0]!;
+  expect(input).toMatchObject({ paymentTermsDays: 30, vatNumber: null, name: null });
+  expect(input).not.toHaveProperty('registrationNumber');
+});
+
 it('simulates an approval as its own step and those of what was asked, and approves what it showed', async () => {
   const { server, admin, approvalId } = await asked();
 

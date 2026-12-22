@@ -52,11 +52,14 @@ function typed(value: unknown, schema: ContractSchema | undefined): unknown {
   return typeof value === 'string' && value !== '' && (types.includes('number') || types.includes('integer')) ? Number(value) : value;
 }
 
-/** A command as it is stored: every member of its contract, null where nothing was sent. The reason stands beside it. */
+/**
+ * A command as it is stored: every member of its contract, null where nothing was sent; one that a null clears is there only
+ * when it was sent. The reason stands beside it.
+ */
 function storedInput(command: string, { provenance: _beside, ...payload }: Record<string, unknown>): unknown {
   const schema = COMMANDS.get(command)?.schema;
-  const members = Object.keys(schema?.properties ?? {}).filter((name) => name !== 'provenance');
-  return typed({ ...Object.fromEntries(members.map((name) => [name, null])), ...payload }, schema);
+  const members = Object.entries(schema?.properties ?? {}).filter(([name, member]) => name !== 'provenance' && !member['x-null-clears']);
+  return typed({ ...Object.fromEntries(members.map(([name]) => [name, null])), ...payload }, schema);
 }
 
 /** The answer of GET /approvals/{approvalId} to `person`. */
