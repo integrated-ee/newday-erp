@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- The test's own model of the Estonian order (list-usability-2 section 7, #327), shared with the Estonian pack's tests. -->
     <Compile Include="..\NewDay.Localization.EE.Tests\EstonianAlphabetModel.cs" Link="Collation\EstonianAlphabetModel.cs" />
+    <!-- The tests' own model of the printed buyer address (invoice-logo-and-address A, #503), shared with the finance and documents tests. -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\BuyerAddressModel.cs" Link="BuyerAddress\BuyerAddressModel.cs" />
   </ItemGroup>
 
 </Project>
