@@ -1,4 +1,4 @@
-import type { CommandResult, ContractCatalog, ExplainTarget, Explanation, RecordData, RecordHistory } from '../contracts/types';
+import type { CommandResult, ContractCatalog, ExplainTarget, Explanation, LocalizedText, RecordData, RecordHistory } from '../contracts/types';
 import type { ViewDefinition } from '../views/viewDefinition';
 import type { LookupOption } from '../widgets/types';
 
@@ -29,7 +29,12 @@ export interface QueueItem {
   actor: { kind: 'agent' | 'person'; name: string };
   /** ISO timestamp (UTC). */
   createdAt: string;
-  status: 'waiting' | 'snoozed';
+  /** `notice` is work that ran by itself (spec approval-review-card RV10). */
+  status: 'waiting' | 'snoozed' | 'notice';
+  /** What it is: only an `approval` has a card (`/approvals/{id}`). Absent on an older server. */
+  kind?: 'approval' | 'notice' | 'problem';
+  /** The title in every language; null for a problem, absent on an older server. */
+  labels?: Partial<LocalizedText> | null;
 }
 
 /**
