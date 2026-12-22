@@ -544,7 +544,15 @@ only at the start of a round is not enough: what was read then may belong to ano
 **What is under way.** A call that was already made cannot be taken back. Its answer is recorded, although the lease is gone;
 the worker does not ask between the call and the record of its answer. If another server takes over before that record is
 committed, it may make the same call again. The at-least-once rule of each worker is for that case, as for a crash: an
-e-mail has the same Message-ID, and the tax authority is asked for the submission first.
+e-mail has the same Message-ID, and the tax authority is asked for the submission first. After a submission that fails, the
+worker asks the authority once whether it has the return all the same. That question belongs to the submission and goes out
+without asking for the lease: it changes nothing there, and only its answer tells what to record.
+
+**The limit.** The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the
+same step: a machine stands still between the answer and the step for longer than the minute after which PostgreSQL gives its
+lease away; or, after a failover, the former primary still answers its servers while the new one has given the lease to
+another. A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that
+the other side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
 | Worker (its lease) | A step, which needs the lease | Also under the lease |
 | --- | --- | --- |
@@ -564,25 +572,28 @@ A new worker with a lease gets a row here and takes the lease with `SubscriberLe
 server runs when it starts. Its command id comes from the tenant and the company (SM56), and the command is refused once the
 company has details. Two servers that start together save one version for each company (SM73).
 
-WL1 to WL9 are on PostgreSQL. "Each worker" is the first eight rows above. WL10 to WL14 were written with the code: WL10 and WL11
-are about the steps inside one piece of work, on the in-memory kernel; the others are on PostgreSQL.
+WL1 to WL9 are on PostgreSQL. "Each worker" is the first eight rows above. WL10 to WL16 were written with the code, and so were
+the case of one round in WL2 and the last two checks of WL9: WL10 and WL11 are about the steps inside one piece of work, on the
+in-memory kernel; the others are on PostgreSQL.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | WL1 | Each worker, idle; its lease connection is cut and another holds the lease | Two units of work come; time passes; then the lease is free | No step while another holds the lease; then both are done, once each |
-| WL2 | Rendering, e-mail, tax filing; two units; the first call has no answer yet when the lease is cut and another holds it | The answer comes; time passes; then the lease is free | The answer is recorded and no further call is made; then the second unit is done. Two calls in all |
+| WL2 | Rendering, e-mail, tax filing; two units; the first call has no answer yet when the lease is cut and another holds it. The number series index, the two inbox workers and tax filing: both units are there before the worker looks, so one round brings both, and the first step is not recorded yet | The answer comes, or the first step is recorded; time passes; then the lease is free | The answer is recorded and no further step is taken; then the second unit is done. One step for each unit |
 | WL3 | Each worker; servers a and b; the lease is cut until b holds it | Four units come | All are done once, and a takes no step |
 | WL4 | One server; every lease is cut at once while there is no work | Time passes; then a unit comes for each worker | Every lease is held again, by a new session; every unit is done once |
 | WL5 | One healthy server without work | Five seconds pass; then a unit comes for each worker | The same session holds each lease all the time |
 | WL6 | The mail server put a message off; the lease is cut and another holds it | The message becomes due; then the lease is free | No call while another holds the lease; then the message is sent once |
 | WL7 | A cost cycle that can always be settled; the lease is cut and another holds it | Time passes; then the lease is free | At most the settlement under way ends; then the pass goes on |
 | WL8 | A server with every module | It has started | The session locks it holds are those of the nine workers above and no others |
-| WL9 | The product's code | It is scanned | Nobody calls `AcquireAsync`; only the register sync calls `TryAcquireAsync`; whoever calls `RunWhileHeldAsync` also calls `EnsureHeldAsync`; no other code takes a session lock, except the two start-up locks |
+| WL9 | The product's code | It is scanned | Nobody calls `AcquireAsync`; only the register sync calls `TryAcquireAsync`; whoever calls `RunWhileHeldAsync` also calls `EnsureHeldAsync`; no other code takes a session lock, except the two start-up locks. A worker class that asks through `BeforeStep` gets it wherever it is made, except for the preview of a document, which records nothing. Whoever follows the event log calls `RunWhileHeldAsync` |
 | WL10 | Item costing and production costing: one event that makes three batches or more; a cycle pass and a period-end pass with two settlements each | The worker does it; or the lease is lost at the first, second or third question, and the work comes again, to the same worker or to another | It asks before each batch and each settlement, after what it needs was read. A lost lease leaves the batches made before it and ends the work at once, also in a pass that goes on after an order that fails. Then the rest is done once, with the batches of a worker that never lost its lease |
 | WL11 | Rendering, e-mail, the two inbox workers and tax filing: one unit; also one that ends in a recorded failure or refusal | The worker does it; or the lease is lost at the question, and the unit comes again | It asks once, after everything was read; tax filing asks again between the question to the authority and the submission. It never asks between a call, or a refused command, and the record of it. Without the lease nothing is called, sent or recorded, and no attempt is counted; then the unit is done once |
 | WL12 | Production costing as the server runs it; an order with a variance in November; another holds the lease | November ends in the company's time zone; time passes; then the lease is free | No `production.settle-variances` while another holds the lease; then one |
 | WL13 | Servers a and b; another holds the lease of `number-series.index`; a new company | Server b starts; time passes; then the lease is free | Neither server goes over the companies while another holds the lease; then the company's index is made once |
 | WL14 | A worker that follows the log under its lease; three events, of which the second fails twice and the last once; or no event at all, and the lock is lost | It runs | It is told of each failure with its number in a row, the event comes again, and none is left out. Without events it still ends when the lock is lost, and that is no failure |
+| WL15 | The work on an event fails on a bug just as the server stops, which ends the work as a lost lease does. Production costing: the event reaches three orders and the first fails. An inbox worker: the last attempt at an item has failed, and recording that fails | The next server starts | The event is not skipped, as it is after a bug at another time (MF346, IN95). It comes again: all three orders are costed, and the item gets its `inbox.hand-on-failed` |
+| WL16 | An inbox worker: the last attempt at an item has failed, and the database cannot record that at the moment: the connection is lost, conflicts do not end, or the lock table is full | The database can again | The event is not skipped. It comes again, the attempts it had still count, and the item gets its `inbox.hand-on-failed` |
 
 ### 4. Receiving
 
