@@ -349,8 +349,8 @@ public sealed class RevaluationOpenItemsPostgresTests(LedgerPostgres postgres) :
     }
 
     /// <summary>False for a history without any document, about 1 of 300: it has no row, so it would compare nothing (#1019).</summary>
-    private static bool HasRows(OpenItemsHistory.Setup setup, OpenItemsHistory.Op[] ops) =>
-        RowSnapshot(new OpenItemsHistory.Runner().Run(setup, ops).Kernel).Count > 0;
+    private static bool HasRows((OpenItemsHistory.Setup Setup, OpenItemsHistory.Op[] Ops) history) =>
+        RowSnapshot(new OpenItemsHistory.Runner().Run(history.Setup, history.Ops).Kernel).Count > 0;
 
     private async Task SameOnPostgresAsync(OpenItemsHistory.Setup setup, OpenItemsHistory.Op[] ops)
     {
