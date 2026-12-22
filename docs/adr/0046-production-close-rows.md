@@ -25,7 +25,9 @@ ever released or costed. The close read five names for each of them, and a compa
   decided makes it decide again; so does any change of the 48 rows.
 - *When an order leaves.* A close, a reopen and a subcontract invoice difference on a closed order record the version of
   the movement row they wrote; the cost batch that reaches it clears it, and an order that is not open leaves the row
-  then. A cancelled order leaves at once unless an earlier close and reopen are not costed. A late cost, a reopen or a new
+  then. A cancelled order leaves at once unless an earlier close and reopen are not costed. A standard order leaves
+  `production-unsettled` when it is settled, or when the batch of a reopen finds it without cost lines and standard outputs:
+  the close that made it pending is undone, its variances are zero on every date, and no settlement would ever run. A late cost, a reopen or a new
   notice lists the order again.
 - *A posting on an open order names no row.* The order is listed from its release and its postings change nothing the open
   row stores, so postings on different orders share no row here. What does rewrite one bucket:

@@ -335,7 +335,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   cost, a reopen or a new notice lists it again. A posting on an open order writes none of these rows, so
   postings on different orders share none. One bucket is written by an order's release, close, reopen and cancel, by the
   cost batch of a closed order or of one without cost lines, by the first unapplied notice and the batch that applies the
-  last, and by the batch that first leaves variances pending and the settlement that clears them. A close reads the 48
+  last, and by the batch that first leaves variances pending and the settlement that clears them. (A reopen costed before
+  the close was settled clears them too, when the order has no cost line and no standard output: nothing is left to settle.) A close reads the 48
   rows, a few names per listed order (cost row, movement rows from the first not costed, inbox) and two per pending variance. The
   worker's retry on `period.opened` / `soft-closed` / `reopened` uses the same rows.
 
