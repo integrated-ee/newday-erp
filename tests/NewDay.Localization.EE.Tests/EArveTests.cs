@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using CsCheck;
@@ -417,46 +416,28 @@ public sealed class EArveTests
     }
 
     /// <summary>
-    /// The official e-arve 1.2 XSD, when <c>NEWDAY_EARVE_XSD</c> points at a local copy of <c>e-invoice_ver1.2.xsd</c>;
-    /// skipped otherwise. The XSD is not committed (its header says "License rules: no"; spec open question 45).
+    /// The official e-arve 1.2 XSD (<see cref="EArveSchema"/>): the local copy <c>NEWDAY_EARVE_XSD</c> names, refused unless
+    /// its SHA-256 is the pinned one, read with DTDs prohibited and no resolver; skipped when the variable is not set,
+    /// failed instead when <c>NEWDAY_REQUIRE_SCHEMAS=1</c>. The XSD is not committed (its header says "License rules: no";
+    /// spec open question 45; e-invoice-channel-seams ES80).
     /// </summary>
-    private static XmlSchemaSet OfficialXsd()
-    {
-        var xsd = Environment.GetEnvironmentVariable("NEWDAY_EARVE_XSD");
-        Assert.SkipWhen(string.IsNullOrEmpty(xsd) || !File.Exists(xsd), "NEWDAY_EARVE_XSD is not set to a local copy of the e-arve 1.2 XSD.");
-        var schemas = new XmlSchemaSet();
-        using var reader = XmlReader.Create(xsd!, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
-        schemas.Add(null, reader);
-        return schemas;
-    }
+    private static XmlSchemaSet OfficialXsd() => EArveSchema.Official();
 
     [Fact]
     public void Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD()
     {
-        // [SCENARIO] N68a: every VAT element (lines and blocks, with the Reference after VATSum) is a valid e-arve 1.2
-        // VATRecord. Only problems inside VAT elements count here: the rest of the document has known deviations from
-        // the XSD (an address without City, PaymentInfo of a credit note) that are not this change's; they are written
-        // to the test output.
+        // [SCENARIO] N68a and e-invoice-channel-seams ES80 (#339): the whole file is a valid e-arve 1.2 document, every VAT
+        // element (lines and blocks, with the Reference after VATSum) included. Every problem anywhere in the file counts:
+        // the deviations this test used to only write to its output (an address without City, decision 25; a credit
+        // note's PaymentInfo without PayToAccount, decision 30) are fixed. EArveSchemaTests checks more models.
         var schemas = OfficialXsd();
-        var vatProblems = new List<string>();
+        var problems = new List<string>();
         foreach (var model in new[] { Si1Model(), Sc1Model(), OutsideScopeModel(), MixedModel() })
         {
-            XDocument.Parse(Encoding.UTF8.GetString(Format.Serialize(model, Context))).Validate(schemas, (sender, e) =>
-            {
-                var element = sender as XElement ?? (sender as XAttribute)?.Parent;
-                var problem = $"{model.Number}: {e.Message}";
-                if (element?.AncestorsAndSelf("VAT").Any() == true)
-                {
-                    vatProblems.Add(problem);
-                }
-                else
-                {
-                    TestContext.Current.TestOutputHelper?.WriteLine(problem);
-                }
-            });
+            problems.AddRange(EArveSchema.Problems(schemas, Format.Serialize(model, Context)).Select(p => $"{model.Number}: {p}"));
         }
 
-        Assert.True(vatProblems.Count == 0, string.Join(Environment.NewLine, vatProblems));
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
     [Fact]
