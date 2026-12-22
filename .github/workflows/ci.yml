@@ -3,27 +3,245 @@ name: ci
 # Paused during development (Villem, 2 Dec 2026): CI runs locally with tools/local-ci.sh, the same
 # checks, and the merge gate requires its `local-ci` commit status. Run this workflow by hand when needed.
 # To turn GitHub CI back on, restore the pull_request and push (main) triggers.
+#
+# By hand, on GitHub's standard runners (Villem, 22 Dec 2026: the repository is public, so they are free, 20 jobs at
+# a time): one job per test project, the build and package checks when every project runs, and the web tests when
+# asked. `tools/remote-test.sh <branch> [<test project>...] [--filter <expr>] [--web]` starts a run, waits for it and
+# prints what failed; or `gh workflow run ci.yml --ref <branch> -f projects=... -f filter=... -f web=true`. A run
+# uses the workflow file of the branch it runs on, so a change to this file can be tried before it merges.
+# A test job that ran no test fails (#455), whatever dotnet test returned.
 on:
   workflow_dispatch:
+    inputs:
+      projects:
+        description: >-
+          Test projects, separated by spaces or commas (NewDay.Kernel.Tests, Kernel.Tests or tests/NewDay.Kernel.Tests).
+          Empty: every test project of every solution, and the build and package checks. "none": no .NET tests.
+        type: string
+        default: ''
+      filter:
+        description: dotnet test --filter for every named project; a project in which it selects no test fails
+        type: string
+        default: ''
+      web:
+        description: Also the web build, unit tests, mock e2e and the real-stack acceptance test
+        type: boolean
+        default: false
+      request:
+        description: Set by tools/remote-test.sh to find the run it started (leave empty)
+        type: string
+        default: ''
 
-# A new push to the same branch cancels the run that is still going.
+run-name: >-
+  ${{ inputs.request && format('[{0}] ', inputs.request) || '' }}ci on ${{ github.ref_name }}:
+  ${{ inputs.projects || 'every test project' }}${{ inputs.filter && ' (filtered)' || '' }}${{ inputs.web && ', web' || '' }}
+
+# A new push to the same branch cancels the run that is still going. A run started by hand is never cancelled by
+# another one: two runs of one branch with different projects go side by side.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  # The .NET SDK feature band the team's machines build with (the Mac: 10.0.102). The runner image's own SDK is newer
+  # (10.0.405 on 22 Dec 2026) and its analyzers report CA2026, which main does not build with yet. Each job installs
+  # this band into a folder of its own, so the image's SDK is not used. A global.json would pin it for every machine.
+  DOTNET_SDK: 10.0.1xx
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
 jobs:
-  build-test:
+  select:
+    name: select test projects
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+      all: ${{ steps.select.outputs.all }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The test projects: every project of a solution (NewDay.slnx and the spikes' solutions) that sits in a tests/
+      # folder, as tools/local-ci.sh tests them. A name that is not one of them fails the run.
+      - name: Test projects
+        id: select
+        shell: python3 {0}
+        env:
+          PROJECTS: ${{ inputs.projects }}
+          FILTER: ${{ inputs.filter }}
+          WEB: ${{ inputs.web }}
+        run: |
+          import json, os, re, subprocess, sys
+          import xml.etree.ElementTree as ET
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          def projects_of(solution):
+              folder = os.path.dirname(solution)
+              if solution.endswith(".slnx"):
+                  paths = [p.get("Path", "") for p in ET.parse(solution).getroot().iter("Project")]
+              else:
+                  text = open(solution, encoding="utf-8-sig").read()
+                  paths = re.findall(r'^Project\("[^"]*"\)\s*=\s*"[^"]*",\s*"([^"]+\.csproj)"', text, re.M)
+              return [os.path.normpath(os.path.join(folder, p.replace("\\", "/"))) for p in paths]
+
+          solutions = subprocess.run(["git", "ls-files", "*.slnx", "*.sln"], check=True, capture_output=True, text=True).stdout.split()
+          tests = {}
+          for solution in solutions:
+              for path in projects_of(solution):
+                  if path.endswith(".csproj") and "tests" in path.split("/")[:-1]:
+                      tests.setdefault(os.path.basename(path)[: -len(".csproj")], path)
+
+          asked = [w for w in re.split(r"[\s,]+", os.environ.get("PROJECTS", "").strip()) if w]
+          if not asked:
+              if os.environ.get("FILTER", "").strip():
+                  fail("Name the test projects to filter: a project in which the filter selects no test fails (#455).")
+              chosen = list(tests)
+          elif asked == ["none"]:
+              if os.environ.get("WEB") != "true":
+                  fail('Projects "none" without the web tests runs no test.')
+              chosen = []
+          else:
+              chosen, unknown = [], []
+              for word in asked:
+                  name = re.sub(r"\.csproj$", "", word.rstrip("/")).rsplit("/", 1)[-1]
+                  if name not in tests and "NewDay." + name in tests:
+                      name = "NewDay." + name
+                  if not re.fullmatch(r"[A-Za-z0-9._/-]+", word) or name not in tests:
+                      unknown.append(re.sub(r"[^A-Za-z0-9._/-]", "?", word))
+                  elif name not in chosen:
+                      chosen.append(name)
+              if unknown:
+                  fail(f"Not a test project: {' '.join(unknown)}. Test projects: {' '.join(tests)}")
+
+          matrix = [{"name": name, "path": tests[name]} for name in chosen]
+          print("Test projects:" + ("".join(f"\n  {m['path']}" for m in matrix) or " none"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"matrix={json.dumps(matrix)}\ncount={len(matrix)}\nall={'false' if asked else 'true'}\n")
+
+  test:
+    name: test ${{ matrix.name }}
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    env:
+      PROJECT: ${{ matrix.path }}
+      NAME: ${{ matrix.name }}
+      FILTER: ${{ inputs.filter }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: ${{ env.DOTNET_SDK }}
+
+      # Restore only: the build and package checks job, which restores every project, saves the cache.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Build (warnings are errors)
+        id: build
+        run: |
+          dotnet --version
+          dotnet build "$PROJECT" -c Release -warnaserror
+
+      - name: Test
+        run: dotnet test "$PROJECT" -c Release --no-build --logger trx --results-directory TestResults ${FILTER:+--filter "$FILTER"}
+
+      # From the result file: how many tests ran and which failed, in the log, in the job summary and in
+      # TestResults/summary.txt (tools/remote-test.sh reads it). Fails when no test ran (#455), a test failed, the run
+      # was aborted, or PostgreSQL tests were skipped (a full run never skips them, as in tools/local-ci.sh).
+      - name: Results
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: python3 {0}
+        run: |
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          files = sorted(glob.glob("TestResults/**/*.trx", recursive=True))
+          counts = {"executed": 0, "passed": 0, "failed": 0, "notExecuted": 0}
+          problems, failed = [], []
+          for path in files:
+              text = open(path, encoding="utf-8-sig").read()
+              root = ET.fromstring(text)
+              summary = root.find(f"{ns}ResultSummary")
+              if summary.get("outcome") in ("Aborted", "Error", "Timeout"):
+                  problems.append(f"the test run ended {summary.get('outcome').lower()}")
+              counters = summary.find(f"{ns}Counters")
+              for key in counts:
+                  counts[key] += int(counters.get(key, "0"))
+              for result in root.iter(f"{ns}UnitTestResult"):
+                  if result.get("outcome") == "Failed":
+                      message = (result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or "").strip()
+                      failed.append(f"{result.get('testName')}: {message.splitlines()[0] if message else '(no message)'}")
+              if "$XunitDynamicSkip$PostgreSQL" in text:
+                  problems.append("PostgreSQL tests were skipped (NEWDAY_SKIP_POSTGRES_TESTS set?)")
+          if not files:
+              problems.append("dotnet test wrote no result file")
+          elif counts["executed"] == 0:
+              problems.append("no test ran" + (" (the filter selects none in this project)" if os.environ.get("FILTER") else ""))
+          if counts["failed"]:
+              problems.append(f"{counts['failed']} failed")
+
+          result = "failed" if problems else "passed"
+          head = (f"result={result} project={os.environ['NAME']} ran={counts['executed']} passed={counts['passed']} "
+                  f"failed={counts['failed']} skipped={counts['notExecuted']}")
+          lines = [head] + [f"problem: {p}" for p in problems] + [f"failed: {f}" for f in failed[:50]]
+          if len(failed) > 50:
+              lines.append(f"failed: ... and {len(failed) - 50} more (in the result file)")
+          os.makedirs("TestResults", exist_ok=True)
+          with open("TestResults/summary.txt", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(f"### {os.environ['NAME']}: {result}\n\n{counts['executed']} ran: {counts['passed']} passed, "
+                        f"{counts['failed']} failed; {counts['notExecuted']} skipped\n\n")
+              out.write("".join(f"- {line}\n" for line in lines[1:]))
+          sys.exit(1 if problems else 0)
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: test-results-${{ matrix.name }}
+          path: TestResults
+          retention-days: 14
+
+  checks:
+    name: build and package checks
+    if: github.event_name != 'workflow_dispatch' || inputs.projects == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK }}
 
       - uses: actions/cache@v4
         with:
@@ -42,20 +260,15 @@ jobs:
           missing=$(comm -23 <(echo "$projects") <(echo "$listed"))
           if [ -n "$missing" ]; then echo "::error::Projects not in any solution: $missing"; exit 1; fi
 
-      - name: Build (warnings are errors) and test every solution
+      - name: Build every solution (warnings are errors)
         run: |
           set -euo pipefail
+          dotnet --version
           for sln in $(git ls-files '*.slnx' '*.sln'); do
             echo "::group::$sln"
             dotnet build "$sln" -c Release -warnaserror
-            dotnet test "$sln" -c Release --no-build --logger trx --results-directory TestResults
             echo "::endgroup::"
           done
-          if [ -n "$(git ls-files '*.slnx' '*.sln')" ]; then
-            count=$(grep -ho 'total="[0-9]*"' TestResults/*.trx 2>/dev/null | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
-            echo "Tests run: $count"
-            if [ "${count:-0}" -eq 0 ]; then echo "::error::Solutions exist but no tests ran"; exit 1; fi
-          fi
 
       - name: Vulnerable packages
         run: |
@@ -66,32 +279,58 @@ jobs:
             if echo "$out" | grep -qE '(High|Critical)'; then echo "::error::High or critical vulnerability in $sln"; exit 1; fi
           done
 
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: test-results
-          path: TestResults
+      # As tools/local-ci.sh: the generated system reference matches the contracts (#446), and the third-party notices
+      # match what ships with every licence allowed (#658; it reads the server's restore from the build above).
+      - name: System reference and third-party notices
+        run: |
+          python3 tools/system-docs.py check --reference-only
+          python3 tools/third-party-notices.py check
 
   web:
+    name: web build, unit tests and mock e2e
+    if: github.event_name != 'workflow_dispatch' || inputs.web
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Build and test the web app
+      - run: npm ci
+
+      # The build's last step writes the licence texts the web image serves (#658), as tools/local-ci.sh checks.
+      - name: Build
         run: |
-          set -euo pipefail
-          if [ ! -f web/package.json ]; then echo "No web app yet."; exit 0; fi
-          cd web
-          npm ci
           npm run build
-          npm test
-          npx playwright install --with-deps chromium
-          npm run test:e2e
+          [ -s dist/third-party-licenses.txt ] || { echo "::error::npm run build wrote no dist/third-party-licenses.txt"; exit 1; }
+
+      # The count checks read the test runner's own summary line: a run that passed no test fails (#455).
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          ran=$(sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/unit.log" | grep -E '^ *Tests +' | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+' | tail -1 || true)
+          echo "Unit tests passed: ${ran:-0}"
+          [ "${ran:-0}" -gt 0 ] || { echo "::error::vitest passed no test"; exit 1; }
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Mock e2e
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+          ran=$(grep -E '^ +[0-9]+ (passed|flaky)' "$RUNNER_TEMP/e2e.log" | grep -oE '[0-9]+' | awk '{ s += $1 } END { print s + 0 }' || true)
+          echo "e2e tests passed: ${ran:-0}"
+          [ "${ran:-0}" -gt 0 ] || { echo "::error::Playwright passed no test"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -102,38 +341,95 @@ jobs:
 
   e2e-real:
     # Slice 1 acceptance test against the real server and a throwaway PostgreSQL.
+    name: web acceptance e2e (real stack)
+    if: github.event_name != 'workflow_dispatch' || inputs.web
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: ${{ env.DOTNET_SDK }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Acceptance test (real stack)
+      # Built here so that a build error shows in the log (the test's web server hides the build's output); the test
+      # then runs the host from this build, as tools/local-ci.sh does.
+      - name: Build the E2E host (warnings are errors)
+        run: dotnet build tools/NewDay.E2EHost -c Release -warnaserror
+
+      - name: Install
+        working-directory: web
         run: |
-          set -euo pipefail
-          if [ ! -f web/package.json ] || ! grep -q '"test:e2e:real"' web/package.json; then echo "No acceptance test yet."; exit 0; fi
-          cd web
           npm ci
           npx playwright install --with-deps chromium
-          npm run test:e2e:real
+
+      - name: Acceptance test (real stack)
+        working-directory: web
+        env:
+          E2E_HOST_RUN_ARGS: -c Release --no-build
+        run: |
+          set -o pipefail
+          npm run test:e2e:real 2>&1 | tee "$RUNNER_TEMP/e2e-real.log"
+          ran=$(grep -E '^ +[0-9]+ (passed|flaky)' "$RUNNER_TEMP/e2e-real.log" | grep -oE '[0-9]+' | awk '{ s += $1 } END { print s + 0 }' || true)
+          echo "Acceptance tests passed: ${ran:-0}"
+          [ "${ran:-0}" -gt 0 ] || { echo "::error::Playwright passed no test"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: e2e-real-report
-          path: web/playwright-report
+          path: |
+            web/playwright-report-real
+            web/test-results-real
           if-no-files-found: ignore
 
+  # One verdict for the run: every job that was asked for passed. Skipped is right only for a job not asked for.
+  result:
+    name: result
+    needs: [select, test, checks, web, e2e-real]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job that was asked for passed
+        env:
+          SELECT: ${{ needs.select.result }}
+          TEST: ${{ needs.test.result }}
+          CHECKS: ${{ needs.checks.result }}
+          WEB: ${{ needs.web.result }}
+          E2E_REAL: ${{ needs.e2e-real.result }}
+          COUNT: ${{ needs.select.outputs.count }}
+          ALL: ${{ needs.select.outputs.all }}
+          WANT_WEB: ${{ github.event_name != 'workflow_dispatch' || inputs.web }}
+        run: |
+          fail=0
+          verdict() { # <job> <its result> <asked for: true or false>
+            if [ "$2" = success ] || { [ "$2" = skipped ] && [ "$3" = false ]; }; then
+              echo "$1: $2"
+            else
+              echo "::error::$1: $2"
+              fail=1
+            fi
+          }
+          verdict "select test projects" "$SELECT" true
+          verdict "test projects (${COUNT:-none selected})" "$TEST" "$([ "$COUNT" = 0 ] && echo false || echo true)"
+          verdict "build and package checks" "$CHECKS" "$([ "$ALL" = false ] && echo false || echo true)"
+          verdict "web build, unit tests and mock e2e" "$WEB" "$WANT_WEB"
+          verdict "web acceptance e2e" "$E2E_REAL" "$WANT_WEB"
+          exit "$fail"
