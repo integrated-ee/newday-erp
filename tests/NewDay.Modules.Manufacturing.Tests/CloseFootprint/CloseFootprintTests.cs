@@ -110,7 +110,37 @@ public sealed class CloseFootprintTests(FinishedOrdersCompany company) : IClassF
         Assert.True(small.Succeeded, $"{FinishedOrdersCompany.Few} finished orders: {Json(small.Errors)}");
         Assert.True(large.Succeeded, $"{FinishedOrdersCompany.Many} finished orders: {Json(large.Errors)}");
         Assert.Equal(PageKit.PerCategory(PageKit.Names(small)), PageKit.PerCategory(PageKit.Names(large)));
-        Assert.Equal(PageKit.Sorted(PageKit.Names(small)), PageKit.Sorted(PageKit.Names(large)));
+        Assert.Equal(Comparable(PageKit.Names(small)), Comparable(PageKit.Names(large)));
+    }
+
+    /// <summary>
+    /// Every name as text, sorted, one entry per name. Only the version at the end of an <c>inventory.movement</c> key is
+    /// masked: the inventory blocker (#771, not this issue) asks for each item's next movement row, whose version grows with
+    /// every stock posting and says nothing about finished orders. How many such rows are read still counts.
+    /// </summary>
+    private static string[] Comparable(IEnumerable<StreamId> names) =>
+    [
+        .. names.Select(n => n.Category == "inventory.movement" ? $"{n.Category}/{n.Key[..n.Key.LastIndexOf(':')]}:*" : n.ToString())
+            .Order(StringComparer.Ordinal),
+    ];
+
+    [Fact]
+    public void F1_the_footprint_comparison_still_catches_one_more_finished_order()
+    {
+        // Guards the mask above: a name of a finished order, added or read instead of an open order's, and one more movement
+        // row of an item already read all make two footprints differ.
+        var names = PageKit.Names(company.LargePeriod);
+        var finished = new Scan(company.Harness.Kernel.Streams()).Orders.Last(o => !company.Open.Contains(o.Order.No)).Order.No;
+        var added = ProductionStreams.Cost(Company, finished);
+        var opens = names.First(n => n.Key.Split(':').Contains(company.Open[0]));
+        var swapped = new StreamId(opens.Category, string.Join(':', opens.Key.Split(':').Select(k => k == company.Open[0] ? finished : k)));
+        var movement = names.First(n => n.Category == "inventory.movement");
+        var another = new StreamId(movement.Category, movement.Key[..movement.Key.LastIndexOf(':')] + ":1");
+
+        Assert.DoesNotContain(names, n => n == added || n == swapped || n == another);
+        Assert.NotEqual(Comparable(names), Comparable(names.Append(added)));
+        Assert.NotEqual(Comparable(names), Comparable(names.Where(n => n != opens).Append(swapped)));
+        Assert.NotEqual(Comparable(names), Comparable(names.Append(another)));
     }
 
     [Fact]
