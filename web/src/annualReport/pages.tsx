@@ -1,9 +1,498 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  annualReportFilePath,
+  AnnualReportRequestError,
+  filedFiles,
+  isAnnualReportsClient,
+  type AnnualReportFilingSummary,
+  type AnnualReportFiscalYear,
+  type AnnualReportList,
+  type AnnualReportPreview,
+  type AnnualReportsClient,
+} from '../api/annualReports';
+import { isDownloadClient } from '../api/downloads';
+import { ApiError } from '../api/http';
+import { useAuth } from '../auth/AuthProvider';
+import type { TypedError } from '../contracts/types';
+import { companyToday, formatDate } from '../format/date';
+import { useI18n } from '../i18n';
+import { localizeWarning } from '../i18n/serverText';
+import { saveBlob } from '../records/DocumentSections';
+import { REPORTING_READ } from '../reports/common';
+import { useSession } from '../shell/session';
+import { useDocumentTitle } from '../shell/useDocumentTitle';
+import { labelIn, periodText } from '../vatReturns/format';
+import { newId } from '../views/formValues';
+import { ComparativesTab } from './ComparativesTab';
+import { ConfirmDialog, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type NextAction } from './common';
+import { MappingTab, type FocusedAccount } from './MappingTab';
+import { StatementsTab } from './StatementsTab';
+
 /*
  * The Annual report page (spec docs/specs/annual-report.md section 7, #89), at `/annual-report`: the statements of a
- * fiscal year, the mapping, the comparatives, the download and the record of a filing. The stub renders nothing.
+ * fiscal year with what is wrong above them and every amount explainable (AR60, AR61), the mapping of the accounts (AR63),
+ * the prior year's figures as entered (AR64), the file to upload (AR62), and the record that a person filed it (AR65,
+ * AR71, AR72). It reads the session: its client (an `AnnualReportsClient`), the company, the catalogue, the person's scopes
+ * (reporting.read) and `permitted` (the three commands). Every amount shown is the server's; only the totals of figures
+ * being typed are computed here (./totals).
  */
+
+/** Why the report could not be shown. */
+type Failure = { kind: 'forbidden' } | { kind: 'refused'; errors: TypedError[] } | { kind: 'failed' };
+
+function failureOf(error: unknown): Failure {
+  if (error instanceof AnnualReportRequestError) return error.status === 403 ? { kind: 'forbidden' } : { kind: 'refused', errors: error.errors };
+  if (error instanceof ApiError && error.status === 403) return { kind: 'forbidden' };
+  return { kind: 'failed' };
+}
 
 /** `/annual-report`, the page view `reporting.annual-report` (AR60). */
 export function AnnualReportPage(): React.JSX.Element {
-  return <></>;
+  const session = useSession();
+  const { user } = useAuth();
+  const scopes = session.userScopes ?? user?.scopes ?? [];
+  if (!scopes.includes(REPORTING_READ) || !isAnnualReportsClient(session.client)) return <NoPermission />;
+  return <Report client={session.client} />;
+}
+
+function NoPermission() {
+  const { t } = useI18n();
+  return (
+    <div className="page">
+      <p className="notice notice-warning">{t('annualReport.noPermission')}</p>
+    </div>
+  );
+}
+
+function FailureNotice({ failure }: { failure: Failure }) {
+  const { t, locale } = useI18n();
+  const { catalog } = useSession();
+  if (failure.kind === 'forbidden') return <p className="notice notice-warning">{t('annualReport.noPermission')}</p>;
+  return (
+    <div className="notice notice-danger" role="alert">
+      {failure.kind === 'failed' ? (
+        <p>{t('annualReport.failed')}</p>
+      ) : (
+        failure.errors.map((error, i) => {
+          const shown = localizeWarning(error, catalog.messages, locale);
+          return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
+        })
+      )}
+    </div>
+  );
+}
+
+/** The ended years newest first, then the ones still running: the first is the year to report on. */
+function byUse(years: readonly AnnualReportFiscalYear[]): AnnualReportFiscalYear[] {
+  return [...years].sort((a, b) => Number(b.ended) - Number(a.ended) || b.start.localeCompare(a.start));
+}
+
+type Loaded<T> = { status: 'loading' } | { status: 'loaded'; value: T } | { status: 'failed'; failure: Failure };
+
+/** A report read, with the address it was read for: another year's report is never shown under this one's name. */
+interface PreviewRead {
+  key: string;
+  state: Loaded<AnnualReportPreview>;
+}
+
+type Tab = 'statements' | 'mapping' | 'comparatives';
+
+function Report({ client }: { client: AnnualReportsClient }) {
+  const { t, locale } = useI18n();
+  const { company } = useSession();
+  useDocumentTitle(t('annualReport.title'));
+
+  const [list, setList] = useState<Loaded<AnnualReportList>>({ status: 'loading' });
+  const [listReads, setListReads] = useState(0);
+  const [chosen, setChosen] = useState<{ definition?: string; year?: string }>({});
+  const [preview, setPreview] = useState<PreviewRead | null>(null);
+  const [reads, setReads] = useState(0);
+  const [tab, setTab] = useState<Tab>('statements');
+
+  useEffect(() => {
+    const abort = new AbortController();
+    client.listAnnualReports(company.id, abort.signal).then(
+      (value) => !abort.signal.aborted && setList({ status: 'loaded', value }),
+      (error: unknown) => !abort.signal.aborted && setList({ status: 'failed', failure: failureOf(error) }),
+    );
+    return () => abort.abort();
+  }, [client, company.id, listReads]);
+
+  const definitions = list.status === 'loaded' ? list.value.definitions : [];
+  const years = useMemo(() => (list.status === 'loaded' ? byUse(list.value.fiscalYears) : []), [list]);
+  const definition = (definitions.find((d) => d.code === chosen.definition) ?? definitions[0])?.code;
+  const year = years.find((y) => y.start === chosen.year) ?? years[0];
+  const start = year?.start;
+  // The filing date is the company's today: the form in force on it applies (decision 6).
+  const on = companyToday(company.timeZone);
+  const key = `${definition}:${start}`;
+
+  useEffect(() => {
+    if (definition === undefined || start === undefined) return;
+    const abort = new AbortController();
+    const put = (state: Loaded<AnnualReportPreview>) => !abort.signal.aborted && setPreview({ key: `${definition}:${start}`, state });
+    // Read again for the same year (after a change): what was shown stays until the new answer is here.
+    setPreview((before) => (before?.key === `${definition}:${start}` && before.state.status === 'loaded' ? before : { key: `${definition}:${start}`, state: { status: 'loading' } }));
+    client.getAnnualReport(definition, start, on, company.id, abort.signal).then(
+      (value) => put({ status: 'loaded', value }),
+      (error: unknown) => put({ status: 'failed', failure: failureOf(error) }),
+    );
+    return () => abort.abort();
+  }, [client, company.id, definition, start, on, reads]);
+
+  const shown: Loaded<AnnualReportPreview> = preview?.key === key ? preview.state : { status: 'loading' };
+  if ((list.status === 'failed' && list.failure.kind === 'forbidden') || (shown.status === 'failed' && shown.failure.kind === 'forbidden')) return <NoPermission />;
+  const empty = list.status === 'loaded' ? (definitions.length === 0 ? t('annualReport.none') : years.length === 0 ? t('annualReport.noYears') : null) : null;
+
+  return (
+    <div className="page">
+      <h1 className="page-title">{t('annualReport.title')}</h1>
+      {list.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
+      {list.status === 'failed' && <FailureNotice failure={list.failure} />}
+      {empty !== null && <p className="empty">{empty}</p>}
+      {definition !== undefined && year !== undefined && (
+        <>
+          <div className="report-parameters annual-report-parameters">
+            {definitions.length > 1 && (
+              <SelectField
+                label={t('annualReport.definition')}
+                value={definition}
+                options={definitions.map((d) => ({ value: d.code, text: labelIn(d.labels, locale, d.code) }))}
+                onChange={(code) => setChosen((c) => ({ ...c, definition: code }))}
+              />
+            )}
+            <SelectField
+              label={t('annualReport.fiscalYear')}
+              value={year.start}
+              options={years.map((y) => ({ value: y.start, text: `${periodText(y.start, y.end, locale)}${y.ended ? '' : ` (${t('annualReport.notEnded')})`}` }))}
+              onChange={(value) => setChosen((c) => ({ ...c, year: value }))}
+            />
+          </div>
+          {shown.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
+          {shown.status === 'failed' && <FailureNotice failure={shown.failure} />}
+          {shown.status === 'loaded' && (
+            <YearReport
+              key={key}
+              client={client}
+              preview={shown.value}
+              filings={year.filings.filter((f) => f.definition === definition)}
+              tab={tab}
+              onTab={setTab}
+              onReread={() => setReads((n) => n + 1)}
+              onFiled={() => {
+                setListReads((n) => n + 1);
+                setReads((n) => n + 1);
+              }}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A filing simulated and waiting for the person's confirmation. */
+interface PendingFiling {
+  payload: { commandId: string; definition: string; fiscalYearStart: string; on: string; expectedHash: string };
+  fileName: string;
+  /** The number the simulated event has; the committed one is told afterwards. */
+  filingNo: string;
+  failed: boolean;
+}
+
+const TABS: readonly Tab[] = ['statements', 'mapping', 'comparatives'];
+
+/** The number of a recorded filing, from its event. */
+function filingNoOf(events: readonly { type: string; data: Record<string, unknown> }[]): string | null {
+  const no = events.find((e) => e.type === 'annual-report.filed-by-hand')?.data.filingNo;
+  return typeof no === 'string' || typeof no === 'number' ? String(no) : null;
+}
+
+function YearReport({
+  client,
+  preview,
+  filings,
+  tab,
+  onTab,
+  onReread,
+  onFiled,
+}: {
+  client: AnnualReportsClient;
+  preview: AnnualReportPreview;
+  /** The year's filings of this report form, oldest first. */
+  filings: readonly AnnualReportFilingSummary[];
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  onReread: () => void;
+  onFiled: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client: commands, company, permitted } = useSession();
+  const id = useId();
+  const tabs = useRef(new Map<Tab, HTMLButtonElement>());
+  // A tab's content loads when it is first opened and then stays, so what was typed survives looking at another tab.
+  const [opened, setOpened] = useState<ReadonlySet<Tab>>(new Set([tab]));
+  const [focusedAccount, setFocusedAccount] = useState<FocusedAccount | null>(null);
+  const [pending, setPending] = useState<PendingFiling | null>(null);
+  const [recorded, setRecorded] = useState<string | null>(null);
+  const [refused, setRefused] = useState<readonly TypedError[]>([]);
+  const [requestFailed, setRequestFailed] = useState<'annualReport.requestFailed' | 'record.downloadFailed' | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const { definition, file, on } = preview;
+  const { start } = preview.fiscalYear;
+  const latest = filings.at(-1);
+  const differs = latest !== undefined && file !== null && file.sha256 !== latest.sha256;
+  const mayFile = permitted?.(RECORD_FILING) ?? true;
+  const blockedId = `${id}-blocked`;
+
+  function open(next: Tab) {
+    setOpened((before) => (before.has(next) ? before : new Set([...before, next])));
+    onTab(next);
+  }
+
+  function clearMessages() {
+    setRefused([]);
+    setRequestFailed(null);
+    setRecorded(null);
+  }
+
+  /** The buttons this page handles itself (AR60); any other suggestion opens its command's form. */
+  function actionOf(message: TypedError): NextAction | null {
+    if (message.suggestion?.command === SET_MAPPING) {
+      return {
+        text: t('annualReport.tab.mapping'),
+        run: () => {
+          const account = message.args?.account;
+          if (account !== undefined) setFocusedAccount((before) => ({ account, n: (before?.n ?? 0) + 1 }));
+          open('mapping');
+        },
+      };
+    }
+    if (message.suggestion?.command === SET_COMPARATIVES) return { text: t('annualReport.tab.comparatives'), run: () => open('comparatives') };
+    if (message.code === 'annual-report.file-changed') {
+      return {
+        text: t('annualReport.reread'),
+        run: () => {
+          clearMessages();
+          onReread();
+        },
+      };
+    }
+    return null;
+  }
+
+  async function download() {
+    if (busy || !isDownloadClient(commands)) return;
+    clearMessages();
+    setBusy(true);
+    try {
+      const answer = await commands.download(annualReportFilePath(definition, start, on), company.id);
+      saveBlob(answer.blob, answer.fileName ?? file?.fileName ?? definition);
+    } catch {
+      setRequestFailed('record.downloadFailed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The exact file of a filing, from the year's record (AR71). */
+  async function downloadFiled(filingNo: number) {
+    if (busy) return;
+    clearMessages();
+    setBusy(true);
+    try {
+      const record = await commands.getRecord('annual-report-year', `${definition}:${start}`, company.id);
+      const filed = record && filedFiles(record.values).get(filingNo);
+      if (!filed) throw new Error(`Filing ${filingNo} is not in the record.`);
+      saveBlob(new Blob([filed.content], { type: filed.mediaType }), filed.fileName);
+    } catch {
+      setRequestFailed('record.downloadFailed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startFiling() {
+    if (busy || file === null) return;
+    clearMessages();
+    const payload = { commandId: newId(), definition, fiscalYearStart: start, on, expectedHash: file.sha256 };
+    setBusy(true);
+    try {
+      const result = await commands.simulate(RECORD_FILING, payload, company.id);
+      if (result.status === 'refused') setRefused(result.errors);
+      else setPending({ payload, fileName: file.fileName, filingNo: filingNoOf(result.events) ?? String((latest?.filingNo ?? 0) + 1), failed: false });
+    } catch {
+      setRequestFailed('annualReport.requestFailed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmFiling() {
+    if (pending === null || busy) return;
+    setBusy(true);
+    try {
+      const result = await commands.execute(RECORD_FILING, pending.payload, company.id);
+      setPending(null);
+      if (result.status === 'refused') {
+        setRefused(result.errors);
+        return;
+      }
+      setRecorded(filingNoOf(result.events) ?? pending.filingNo);
+      onFiled();
+    } catch {
+      // No answer: the same command id is sent again, so the filing is recorded at most once.
+      setPending((p) => p && { ...p, failed: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const step = (event: React.KeyboardEvent) => {
+    const at = TABS.indexOf(tab);
+    const next = { ArrowRight: TABS[(at + 1) % TABS.length], ArrowLeft: TABS[(at + TABS.length - 1) % TABS.length], Home: TABS[0], End: TABS.at(-1) }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    open(next);
+    tabs.current.get(next)?.focus();
+  };
+
+  return (
+    <>
+      <dl className="vat-period-facts">
+        <dt>{t('annualReport.on')}</dt>
+        <dd>{formatDate(on, locale)}</dd>
+      </dl>
+      <div className="annual-report-actions no-print">
+        <div className="button-row">
+          <button type="button" className="button" disabled={file === null} aria-describedby={file === null ? blockedId : undefined} onClick={() => void download()}>
+            {t('annualReport.download')}
+          </button>
+          {mayFile && (
+            <button type="button" className="button button-primary" disabled={file === null || busy} aria-describedby={file === null ? blockedId : undefined} onClick={() => void startFiling()}>
+              {t('annualReport.filing.start')}
+            </button>
+          )}
+        </div>
+        {file === null && (
+          <p id={blockedId} className="muted">
+            {t('annualReport.downloadBlocked')}
+          </p>
+        )}
+      </div>
+      {recorded !== null && (
+        <p className="notice notice-success" role="status">
+          {t('annualReport.filing.recorded', { no: recorded })}
+        </p>
+      )}
+      {requestFailed !== null && (
+        <p className="notice notice-danger" role="alert">
+          {t(requestFailed)}
+        </p>
+      )}
+      <MessageList tone="danger" messages={refused} preview={preview} actionOf={actionOf} />
+      {differs && <p className="notice notice-warning">{t('annualReport.differs', { no: latest.filingNo })}</p>}
+
+      <div className="tabs" role="tablist" aria-label={t('annualReport.tabs')} onKeyDown={step}>
+        {TABS.map((name) => (
+          <button
+            key={name}
+            ref={(element) => {
+              if (element) tabs.current.set(name, element);
+              else tabs.current.delete(name);
+            }}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${name}`}
+            aria-controls={`${id}-panel-${name}`}
+            aria-selected={tab === name}
+            tabIndex={tab === name ? 0 : -1}
+            className="tab"
+            onClick={() => open(name)}
+          >
+            {t(`annualReport.tab.${name}`)}
+          </button>
+        ))}
+      </div>
+      {TABS.map((name) => (
+        <div key={name} role="tabpanel" id={`${id}-panel-${name}`} aria-labelledby={`${id}-tab-${name}`} hidden={tab !== name} className="record-panel annual-report-panel">
+          {name === 'statements' && (
+            <>
+              <MessageList tone="danger" messages={preview.errors} preview={preview} actionOf={actionOf} />
+              <MessageList tone="warning" messages={preview.warnings} preview={preview} actionOf={actionOf} />
+              <StatementsTab preview={preview} />
+              {filings.length > 0 && <Filings filings={filings} busy={busy} onDownload={(no) => void downloadFiled(no)} />}
+            </>
+          )}
+          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} focus={focusedAccount} onSaved={onReread} />}
+          {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} />}
+        </div>
+      ))}
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={t('annualReport.filing.title')}
+        confirmText={t('annualReport.filing.confirm')}
+        busy={busy}
+        failed={pending?.failed ?? false}
+        onConfirm={() => void confirmFiling()}
+        onClose={() => {
+          // Left without an answer: the filing may be recorded, so the list is read again before anyone records another.
+          if (pending?.failed) onFiled();
+          setPending(null);
+        }}
+      >
+        {pending !== null && (
+          <dl className="vat-period-facts">
+            <dt>{t('annualReport.filing.file')}</dt>
+            <dd>{pending.fileName}</dd>
+            <dt>{t('annualReport.filing.hash')}</dt>
+            <dd className="annual-report-hash">{pending.payload.expectedHash}</dd>
+            <dt>{t('annualReport.on')}</dt>
+            <dd>{formatDate(pending.payload.on, locale)}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** What was filed for the year (AR71): each filing with its date and hash, and its file exactly as filed. */
+function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReportFilingSummary[]; busy: boolean; onDownload: (filingNo: number) => void }) {
+  const { t, locale } = useI18n();
+  const titleId = useId();
+  return (
+    <section>
+      <h2 id={titleId} className="section-title">
+        {t('annualReport.filings')}
+      </h2>
+      <div className="grid-scroll">
+        <table className="grid" aria-labelledby={titleId}>
+          <thead>
+            <tr>
+              <th scope="col">{t('annualReport.filings.no')}</th>
+              <th scope="col">{t('annualReport.on')}</th>
+              <th scope="col">{t('annualReport.filing.hash')}</th>
+              <th scope="col">{t('annualReport.filing.file')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filings.map((f) => (
+              <tr key={f.filingNo}>
+                <th scope="row">{f.filingNo}</th>
+                <td className="numeric">{formatDate(f.on, locale)}</td>
+                <td className="annual-report-hash">{f.sha256}</td>
+                <td>
+                  <button type="button" className="button button-small" disabled={busy} onClick={() => onDownload(f.filingNo)}>
+                    {t('annualReport.filings.download', { no: f.filingNo })}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }

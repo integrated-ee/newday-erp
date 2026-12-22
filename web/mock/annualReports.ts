@@ -4,6 +4,7 @@
 
 import {
   AR_DEFINITION,
+  AR_END,
   AR_ON,
   AR_START,
   arFile,
@@ -55,6 +56,18 @@ export class AnnualReportMock {
       body: null,
       text: content.content,
       headers: { 'Content-Type': content.mediaType, 'Content-Disposition': `attachment; filename="${content.fileName}"`, 'X-Content-Type-Options': 'nosniff' },
+    };
+  }
+
+  /** The values of the record `annual-report-year` (AR71): the filings with their files as filed; null before the first one. */
+  yearRecord(id: string): Record<string, unknown> | null {
+    if (id !== `${AR_DEFINITION}:${AR_START}` || this.world.filings.length === 0) return null;
+    return {
+      id,
+      definition: AR_DEFINITION,
+      start: AR_START,
+      end: AR_END,
+      filings: this.world.filings.map(({ filingNo, on, ...file }) => ({ filingNo, on, version: '2020-01-01', file })),
     };
   }
 

@@ -913,6 +913,10 @@ export class MockServer {
   private record(entity: string, id: string, companyId: string) {
     const wrap = (stream: string, values: Record<string, unknown>) => ({ id, entity, stream, version: this.version(stream), values });
     switch (entity) {
+      case 'annual-report-year': {
+        const values = this.annualReport.yearRecord(id);
+        return values && wrap(`annual-report.year/${companyId}:${id}`, values);
+      }
       case 'recurring-journal': {
         const t = this.templates.find((x) => x.code === id && x.companyId === companyId);
         if (!t) return null;

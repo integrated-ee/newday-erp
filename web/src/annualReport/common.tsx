@@ -1,0 +1,180 @@
+import * as Dialog from '@radix-ui/react-dialog';
+import { useId, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import type { AnnualReportPreview, AnnualReportStatement } from '../api/annualReports';
+import type { Locale, SuggestedCommand, TypedError } from '../contracts/types';
+import { formatDate } from '../format/date';
+import { useI18n } from '../i18n';
+import { localizeWarning } from '../i18n/serverText';
+import { useSession } from '../shell/session';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { useReturnFocus } from '../widgets/useReturnFocus';
+import { labelIn, periodText } from '../vatReturns/format';
+
+/*
+ * What the parts of the Annual report page share (spec docs/specs/annual-report.md section 7, #89): the names of lines,
+ * the errors and warnings with their next step, and the dialog that confirms a simulated command.
+ */
+
+export const SET_MAPPING = 'annual-report.set-mapping';
+export const SET_COMPARATIVES = 'annual-report.set-comparatives';
+export const RECORD_FILING = 'annual-report.record-filing';
+
+export type Column = 'current' | 'prior';
+
+/** The lines an amount can be put on, or typed on: every line but the totals and the headings. */
+export const takesAmounts = (line: AnnualReportStatement['lines'][number]): boolean => line.kind === 'mapped' || line.kind === 'year-result';
+
+/** The label of each line, by code. */
+export function lineLabels(statements: readonly AnnualReportStatement[], locale: Locale): ReadonlyMap<string, string> {
+  return new Map(statements.flatMap((s) => s.lines.map((l) => [l.code, labelIn(l.labels, locale, l.code)] as const)));
+}
+
+/** A column's heading in a statement: the day of a balance, the period of a change; empty without a column. */
+export function columnText(statement: AnnualReportStatement, start: string | null, end: string | null, locale: Locale): string {
+  if (end === null) return '';
+  return statement.kind === 'balance-at-end' || start === null ? formatDate(end, locale) : periodText(start, end, locale);
+}
+
+/** `error` with its codes as a person reads them: the line's and the statement's label, and the column's year. */
+function readable(error: TypedError, preview: AnnualReportPreview, locale: Locale): TypedError {
+  if (!error.args) return error;
+  const args = { ...error.args };
+  if (args.line !== undefined) args.line = lineLabels(preview.statements, locale).get(args.line) ?? args.line;
+  const statement = preview.statements.find((s) => s.code === args.statement);
+  if (statement) args.statement = labelIn(statement.labels, locale, statement.code);
+  // The English text says "in the current year". In Estonian the year itself reads naturally ("2026. aastal"); the
+  // column's name is an English word.
+  const year = args.column === 'current' ? preview.fiscalYear.end : args.column === 'prior' ? preview.priorYear.end : null;
+  if (locale === 'et' && year !== null) args.column = `${year.slice(0, 4)}.`;
+  return { ...error, args };
+}
+
+/** What a message's button does: its words and the action. */
+export interface NextAction {
+  text: string;
+  run: () => void;
+}
+
+/**
+ * Errors or warnings of the report as a list, each with its next step and, when it suggests something the person can do,
+ * a button (AR60). `actionOf` gives the button of what the page itself handles; any other suggested command opens its form.
+ */
+export function MessageList({
+  tone,
+  messages,
+  preview,
+  actionOf,
+}: {
+  tone: 'danger' | 'warning';
+  messages: readonly TypedError[];
+  preview: AnnualReportPreview;
+  actionOf: (message: TypedError) => NextAction | null;
+}) {
+  const { t, locale } = useI18n();
+  const { catalog, commandLabel, permitted } = useSession();
+  const navigate = useNavigate();
+  if (messages.length === 0) return null;
+  const formOf = (suggestion: SuggestedCommand | null | undefined): NextAction | null =>
+    suggestion && (permitted?.(suggestion.command) ?? true)
+      ? { text: commandLabel(suggestion.command), run: () => navigate(`/commands/${encodeURIComponent(suggestion.command)}`) }
+      : null;
+  return (
+    <div className={`notice notice-${tone} warning-list`} role={tone === 'danger' ? 'alert' : 'status'}>
+      {tone === 'warning' && <p className="warning-list-title">{t('warnings.title')}</p>}
+      <ul className="warning-items">
+        {messages.map((message, i) => {
+          const shown = localizeWarning(readable(message, preview, locale), catalog.messages, locale, { commandLabel });
+          const action = actionOf(message) ?? formOf(message.suggestion);
+          return (
+            <li key={`${message.code}-${i}`} className="warning-item">
+              <span>{shown.message}</span>
+              {(shown.nextStep !== null || action !== null) && (
+                <div className="warning-next annual-report-next">
+                  {shown.nextStep !== null && <span>{shown.nextStep}</span>}
+                  {action !== null && (
+                    <button type="button" className="button button-small" onClick={action.run}>
+                      {action.text}
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** A simulated command waiting for the person's confirmation; `children` say what it will do. */
+export function ConfirmDialog({
+  open,
+  title,
+  confirmText,
+  busy,
+  failed,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  confirmText: string;
+  busy: boolean;
+  /** The last attempt got no answer: the same command can be sent again. */
+  failed: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const returnFocus = useReturnFocus(open);
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content className="explain-panel" aria-describedby={undefined} onCloseAutoFocus={returnFocus}>
+          <div className="explain-panel-header">
+            <Dialog.Title className="explain-panel-title">{title}</Dialog.Title>
+          </div>
+          <div className="explain-panel-body">
+            {children}
+            {failed && (
+              <p className="notice notice-danger" role="alert">
+                {t('form.requestFailed')}
+              </p>
+            )}
+            <div className="button-row">
+              <button type="button" className="button button-primary" disabled={busy} onClick={onConfirm}>
+                {confirmText}
+              </button>
+              <Dialog.Close className="button" disabled={busy}>
+                {t('annualReport.cancel')}
+              </Dialog.Close>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** A labelled select above the tabs. */
+export function SelectField({ label, value, options, onChange }: { label: string; value: string; options: readonly { value: string; text: string }[]; onChange: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <select {...NO_AUTOFILL} id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.text}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}

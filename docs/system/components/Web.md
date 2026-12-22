@@ -142,7 +142,7 @@ Not consumed. Event labels from the catalog name a command's result events (E21)
 ## Read side
 
 **API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
-and the module clients (documents, reports, bank, downloads, VAT returns, key figures, system). It sends the bearer
+and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system). It sends the bearer
 token and `X-Company-Id`, pages with `after` and the `X-Next-After` header (plus `X-Query-Summary` for grid summaries such as WIP reconciliation unreferenced-balance checks, #538), reloads the catalog after `feature.*` or
 `release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
@@ -152,7 +152,8 @@ A command's own `hints` become `CommandMeta.hint`, per language and without fall
 Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
-`/vat/periods/{returnCode}/{periodStart}`, `/system/modules`, `/bank/statements`, `/attachments/content`,
+`/vat/periods/{returnCode}/{periodStart}`, `/annual-reports`, `/annual-reports/{definition}/{fiscalYearStart}` (and its
+`/file`), `/annual-reports/{definition}/mapping`, `/system/modules`, `/bank/statements`, `/attachments/content`,
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
@@ -336,13 +337,14 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/reports`, `/reports/run/:code`, `/reports/gl-detail`, `/reports/aged/:kind` | Report catalog, statement reports, G/L detail, aged receivables/payables (CSV export guarded against formula injection) |
 | `/bank/statements/upload` | Bank statement upload |
 | `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
+| `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts; only changed rows are simulated and the dialog shows the rows the company will have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. A notice says when the current file differs from this form's latest filing |
 | `/setup/system` | System and modules (`/system/modules`): each country pack's status from the server (Up to date, Update available, Needs confirmation, Automatic update refused); an unread automatic update has a notice under the packs table (a refusal's notice no longer once the pack is up to date) (role `status`) saying what was added, what waits or why it was refused, with *Mark as read* (`countrypack.acknowledge-update`, its own permission) and a link to the activity log of `countrypack.apply-additions` (#505, spec auto-pack-updates §7). `adaptSystemModules` also reads `demoDataAllowed` (false when an older server leaves it out; demo data spec 1.3); the page does not show it (#406) |
 | `/manufacturing/shop-floor` | Shop floor terminal (`page: "shop-floor"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): released order selector with scan/search, shortage warnings, and touch-friendly Time (`production.post-time`), Consumption (`production.post-consumption`), and Output (`production.post-output`) capture gated by `permitted` |
 | `/manufacturing/planning-board` | Planning board (`page: "planning-board"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): 14-day schedule timeline grouped by work center (with remaining load hours) or by order, status filter, order inspector, and rescheduling via `production.change-order` gated by `permitted` |
 | `/crm/follow-ups` | Follow-ups (`page: "follow-ups"`, [sales-assistant](../../specs/sales-assistant.md) SA83, SA84, #582): `follow-up.list` grouped by target in the list's order, with a Kind filter and, for `follow-up.manage-all` (`operationPermitted`), the Salesperson column and filter. Each row: *Done* (a dialog: kind call, meeting or email, contact from the lookup `follow-up.target-contact`, subject, time; an opportunity row also logs on its `opportunityId` (SA62); a target with no contact and no opportunity gets a hint instead of a submit that would be refused; simulates and then executes one plan through `PlanClient`: `crm.log-interaction`, then `follow-up.complete` for every row of the target), *Snooze* (until, one week ahead), *Not relevant* (reason code and the command's reason as `provenance.reason`), and *Open customer*; each row's buttons are described (`aria-describedby`) by the target and the reason |
 | `/catalog` | Widget catalog (development aid) |
 
-Report, bank, VAT and system pages load lazily, so the first load stays small. The app frame has the top bar (company
+Report, bank, VAT, annual report and system pages load lazily, so the first load stays small. The app frame has the top bar (company
 switch, palette, language, user), the grouped sidebar and the page.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
@@ -394,7 +396,8 @@ change with journal lines; admin@dev's dev token carries the production scopes, 
 planning (`mock/planning.ts`, `mock/planningViews.ts`, MRP87: the server's planning views, MRP51's requirement rows
 and proposals for DOOR at PLANT on 7 Dec 2026, the set PLN-1, canned save, accept (the three draft orders from MO-100
 in the production mock) and discard; admin@dev also carries `planning.setup`, `planning.propose` and
-`planning.approve`).
+`planning.approve`), the annual report (`mock/annualReports.ts`: the generic report T-AR of the spec with the account
+1700 unmapped; mapping, comparatives and filings change it, and `POST /__annual-report/late-posting` posts after a filing).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
 | Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
