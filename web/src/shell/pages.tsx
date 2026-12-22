@@ -4,7 +4,7 @@ import type { Company, QueueItem } from '../api/client';
 import { isDocumentsClient, type DocumentsClient } from '../api/documents';
 import { isDownloadClient } from '../api/downloads';
 import { isKeyFiguresClient } from '../api/keyFigures';
-import type { LocalizedText, RecordAction, RecordData, SuggestedCommand, TypedError } from '../contracts/types';
+import type { CommandMeta, LocalizedText, RecordAction, RecordData, SuggestedCommand, TypedError } from '../contracts/types';
 import { companyToday, formatDateTime, isKnownTimeZone } from '../format/date';
 import { useAuth } from '../auth/AuthProvider';
 import { isPlanClient } from '../api/plans';
@@ -13,12 +13,13 @@ import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
 import { LazyRecordView } from '../records/lazy';
-import { actionSearch, lockedFieldsFor, prefillFor, recordHref, recordTitle, rowRecord } from '../records/recordModel';
+import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord, versionFieldsOf } from '../records/recordModel';
 import { applyFieldHints } from '../views/fieldHints';
 import { GridViewRenderer } from '../views/GridViewRenderer';
 import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
 import { listCreateAction } from '../views/listCreate';
 import { listActionPrefill, offeredListActions, readEveryRow } from '../views/listActions';
+import type { ViewDefinition } from '../views/viewDefinition';
 import { Tag } from '../widgets';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { GuardedFormRenderer } from './LeaveGuard';
@@ -32,7 +33,14 @@ export function HomePage() {
   const { client, company } = useSession();
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const { hash } = useLocation();
   useDocumentTitle(t('home.title'));
+
+  // Opened as `/#queue` (an approval's "Open the queue", #812): the queue comes into view once it has loaded.
+  const queueShown = items !== null || failed;
+  useEffect(() => {
+    if (hash === '#queue' && queueShown) document.getElementById('queue')?.scrollIntoView?.({ block: 'start' });
+  }, [hash, queueShown]);
 
   useEffect(() => {
     let live = true;
@@ -133,6 +141,19 @@ function formDocuments(
   return isDocumentsClient(client) && may ? { documents: client } : {};
 }
 
+/**
+ * The metadata of a form view's draft command (docs/specs/sales-invoice-drafts.md, Web), only when the session permits
+ * it: the form then has *Save draft*. Otherwise the form ignores the view's `draft` and is still the designed form (DR79).
+ */
+function draftCommandOf(
+  view: ViewDefinition | undefined,
+  commands: readonly CommandMeta[],
+  permitted: ((command: string) => boolean) | undefined,
+): { draftCommand?: CommandMeta } {
+  const command = view?.draft !== undefined ? commands.find((c) => c.name === view.draft) : undefined;
+  return command && (!permitted || permitted(command.name)) ? { draftCommand: command } : {};
+}
+
 /** /commands/:name — the command's designed form view when there is one, else the generated form. */
 export function CommandPage() {
   const { name = '' } = useParams();
@@ -152,6 +173,7 @@ export function CommandPage() {
       key={prefill ? `${command.name}/${location.key}` : command.name}
       command={command}
       view={view}
+      {...draftCommandOf(view, catalog.commands, permitted)}
       client={client}
       companyId={company.id}
       currency={company.baseCurrency}
@@ -301,6 +323,7 @@ export function ViewPage() {
       key={view.id}
       command={command}
       view={view}
+      {...draftCommandOf(view, catalog.commands, permitted)}
       client={client}
       companyId={company.id}
       currency={company.baseCurrency}
@@ -430,8 +453,10 @@ export function RecordActionPage() {
     return text !== null && /^[1-9]\d*$/.test(text) ? Number(text) : undefined;
   };
   const historyVersion = versionParam('version');
-  // The version the record page showed (review minor 4); without it, the version loaded here.
-  const expectedVersion = versionParam('expected');
+  // The version the record page showed (review minor 4); without it, the version loaded here. An action that prefills the
+  // record's content shows the content loaded here, so it checks against that content's version: after a conflict,
+  // reloading this address shows the new content and "reload and try again" works (review of #876).
+  const expectedVersion = action && !prefillsContent(action) ? versionParam('expected') : undefined;
   const command = catalog.commands.find((c) => c.name === name);
   const [record, setRecord] = useState<RecordData | null | undefined>(undefined);
   useDocumentTitle(command ? commandLabel(command.name) : null);
@@ -470,6 +495,7 @@ export function RecordActionPage() {
         key={`${entity}/${id}/${command.name}`}
         command={command}
         view={view}
+        {...draftCommandOf(view, catalog.commands, permitted)}
         client={client}
         companyId={company.id}
         currency={company.baseCurrency}
@@ -477,6 +503,7 @@ export function RecordActionPage() {
         initialValues={initial}
         lockedFields={lockedFieldsFor(action, initial)}
         landingOrigin={{ entity: meta.entity, id: record.id }}
+        versionFields={action === documentAction ? [] : versionFieldsOf(action)}
         simulateOnOpen
         prefilledFromRecord
         commandLabel={commandLabel}

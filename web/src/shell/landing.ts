@@ -44,15 +44,59 @@ export function landingAfterCommit(
   const target = (origin && !drew && targets.find((x) => x.entity === origin.entity && x.id === origin.id)) || targets[0];
   if (!target) return null;
   const number = result.numbers.find((n) => !n.preview)?.number;
-  const notice: LocalizedText = !number
-    ? { en: 'Saved', et: 'Salvestatud' }
-    : result.journalLines.length > 0
-      ? { en: `Posted ${number}`, et: `Kinnitatud ${number}` }
-      : { en: `Saved ${number}`, et: `Salvestatud ${number}` };
+  // An answer from what the server keeps (a retry of what an earlier send, or an approval, committed): it says that
+  // nothing new was done (review 2 of #871).
+  if (result.duplicate === true) return { ...savedLanding(target.entity, target.id), notice: duplicateNotice(number, result.journalLines.length > 0) };
+  if (!number) return savedLanding(target.entity, target.id);
+  const notice: LocalizedText =
+    result.journalLines.length > 0 ? { en: `Posted ${number}`, et: `Kinnitatud ${number}` } : { en: `Saved ${number}`, et: `Salvestatud ${number}` };
+  return { ...savedLanding(target.entity, target.id), notice };
+}
+
+/** The notice of a commit the server answered from what it keeps: done before, nothing new now. */
+function duplicateNotice(number: string | undefined, posted: boolean): LocalizedText {
+  if (number && posted) return { en: `Already posted as ${number}; nothing new was posted`, et: `Juba kinnitatud numbriga ${number}; uut ei kinnitatud` };
+  if (number) return { en: `Already saved as ${number}; nothing new was saved`, et: `Juba salvestatud numbriga ${number}; uut ei salvestatud` };
+  return { en: 'Already saved; nothing new was saved', et: 'Juba salvestatud; uut ei salvestatud' };
+}
+
+/** The landing with a sentence added to its notice. */
+function withSentence(landing: CommitLanding, sentence: LocalizedText): CommitLanding {
+  return { ...landing, notice: { en: `${landing.notice.en}. ${sentence.en}`, et: `${landing.notice.et}. ${sentence.et}` } };
+}
+
+/**
+ * The landing of a commit sent after an earlier send of the same form got no answer and was not found committed (reviews
+ * 2 and 4 of #871): its notice adds that the earlier one may still wait for a person's approval, or may have been saved
+ * (a lookup the server answered 400, before the kernel, tells nothing).
+ */
+export function withEarlierMayWait(landing: CommitLanding): CommitLanding {
+  return withSentence(landing, {
+    en: 'What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue',
+    et: 'Varem saadetu, mille vastus kadus, võib olla salvestatud või veel kinnitamist oodata: vaata töölauda',
+  });
+}
+
+/**
+ * The landing of a posting committed while a *Save draft* of the same form waits for a person's approval (review 3 of
+ * #871): its notice says that the save still waits, so a draft approved later does not come as a surprise.
+ */
+export function withDraftSaveWaits(landing: CommitLanding): CommitLanding {
+  return withSentence(landing, {
+    en: 'The draft save you sent before still waits for approval: see the queue',
+    et: 'Varem saadetud mustandi salvestamine ootab veel kinnitamist: vaata töölauda',
+  });
+}
+
+/**
+ * The landing on a record with `Saved` / `Salvestatud`: a commit that drew no number, and a draft saved unchanged, which
+ * lands on the draft it was opened from although its commit has no events (spec sales-invoice-drafts, Web, DR74a).
+ */
+export function savedLanding(entity: string, id: string): CommitLanding {
   return {
-    entity: target.entity,
-    id: target.id,
-    path: `/records/${encodeURIComponent(target.entity)}/${encodeURIComponent(target.id)}`,
-    notice,
+    entity,
+    id,
+    path: `/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`,
+    notice: { en: 'Saved', et: 'Salvestatud' },
   };
 }

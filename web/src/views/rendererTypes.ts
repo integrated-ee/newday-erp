@@ -14,6 +14,11 @@ export interface FormRendererProps {
   command: CommandMeta;
   /** A designed form view for this command. Invalid views are ignored (with a notice) and the generated form is shown. */
   view?: ViewDefinition;
+  /**
+   * The view's draft command (`ViewDefinition.draft`, docs/specs/sales-invoice-drafts.md, #350), given only when the session
+   * permits it. Without it the form ignores the view's `draft` and has no *Save draft* button.
+   */
+  draftCommand?: CommandMeta;
   client: ApiClient;
   companyId: string;
   /** Currency for money fields whose currency field is empty (the company's base currency). */
@@ -76,6 +81,12 @@ export interface FormRendererProps {
   onLanding?: (landing: CommitLanding) => void;
   /** The record a record action was started from: the commit lands there when it changed that record (`landingAfterCommit`). */
   landingOrigin?: { entity: string; id: string };
+  /**
+   * The fields that carry the version of `landingOrigin` (the record action's `$version` prefill, e.g. `expectedVersion`).
+   * When an earlier send of the form whose answer was lost turns out to have changed that record, they take its new
+   * version, so the next press sends what is on the form (review 3 of #871).
+   */
+  versionFields?: readonly string[];
   /**
    * Called when the form becomes dirty (a value differs from what it opened with, defaults and prefills
    * included) or clean again (committed, or a new entry started). The page asks before leaving a dirty

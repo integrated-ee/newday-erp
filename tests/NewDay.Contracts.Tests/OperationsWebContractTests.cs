@@ -155,7 +155,8 @@ public sealed class OperationsWebContractTests
             .OrderBy(v => v.GetProperty("navOrder").GetInt32())
             .Select(v => v.GetProperty("title").GetProperty("en").GetString()!)];
 
-        Assert.Equal(["Customers", "Quotes", "Sales orders", "Shipments", "Sales invoices", "Sales credit memos", "Customer returns"], Titles("sales"));
+        // sales-invoice-drafts (#350): Invoice drafts (28), after shipments and before invoices.
+        Assert.Equal(["Customers", "Quotes", "Sales orders", "Shipments", "Invoice drafts", "Sales invoices", "Sales credit memos", "Customer returns"], Titles("sales"));
         Assert.Equal(["Vendors", "Purchase orders", "Receipts", "Purchase invoices", "Purchase credit memos", "Returns to vendors", "Inbound e-invoices"], Titles("purchases"));
         Assert.Equal(
             ["Items", "Locations", "Stock documents", "Stock on hand", "Stock value", "Stock ledger", "Cost versions", "Standard costs", "Inventory posting setup", "Order posting setup"],

@@ -50,9 +50,17 @@ public static class ServiceDefaultsExtensions
                 .AddRuntimeInstrumentation())
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
-                .AddAspNetCoreInstrumentation(o => o.Filter = context =>
-                    !context.Request.Path.StartsWithSegments(HealthPath, StringComparison.Ordinal)
-                    && !context.Request.Path.StartsWithSegments(AlivePath, StringComparison.Ordinal))
+                .AddAspNetCoreInstrumentation(o =>
+                {
+                    o.Filter = context =>
+                        !context.Request.Path.StartsWithSegments(HealthPath, StringComparison.Ordinal)
+                        && !context.Request.Path.StartsWithSegments(AlivePath, StringComparison.Ordinal);
+
+                    // The search text of a read never reaches a trace (docs/specs/global-search.md GS46): once for the tags
+                    // of the request, once for any set until the response.
+                    o.EnrichWithHttpRequest = (activity, _) => SearchTextRedaction.Redact(activity);
+                    o.EnrichWithHttpResponse = (activity, _) => SearchTextRedaction.Redact(activity);
+                })
                 .AddHttpClientInstrumentation());
 
         // ASP.NET Core registers its "Microsoft.AspNetCore" ActivitySource with a factory, so each host's service provider

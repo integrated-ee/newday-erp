@@ -40,6 +40,12 @@ public static class KernelProperties
     /// <param name="maxLength">The most plans in a sequence.</param>
     /// <param name="seed">A CsCheck seed to reproduce a failure; null for random.</param>
     /// <param name="warnings">The warning table every warning must keep (spec command-warnings section 8); null for <see cref="ShippedWarnings.All"/>.</param>
+    /// <param name="context">
+    /// Who runs each plan, asked just before it; null for <see cref="TestContexts.Default"/>, a person whose sign-in time is
+    /// not known. That person is always refused a command with <see cref="RequiresSignedInPersonAttribute"/> or
+    /// <see cref="RequiresRecentSignInAttribute"/>, so a property over one fails until it says who runs it, e.g.
+    /// <c>kernel => TestContexts.SignedIn(kernel.UtcNow)</c>.
+    /// </param>
     public static void Check(
         Func<InMemoryKernel> newKernel,
         Gen<Command> command,
@@ -47,10 +53,11 @@ public static class KernelProperties
         long iterations = 200,
         int maxLength = 25,
         string? seed = null,
-        IReadOnlyList<WarningRule>? warnings = null)
+        IReadOnlyList<WarningRule>? warnings = null,
+        Func<InMemoryKernel, CommandContext>? context = null)
     {
         ArgumentNullException.ThrowIfNull(newKernel);
-        CheckSequences(newKernel, Sequences(command, maxLength), invariant, iterations, seed, warnings);
+        CheckSequences(newKernel, Sequences(command, maxLength), invariant, iterations, seed, warnings, context);
     }
 
     /// <summary>
@@ -64,13 +71,20 @@ public static class KernelProperties
     /// <param name="iterations">How many sequences to try.</param>
     /// <param name="seed">A CsCheck seed to reproduce a failure; null for random.</param>
     /// <param name="warnings">The warning table every warning must keep (spec command-warnings section 8); null for <see cref="ShippedWarnings.All"/>.</param>
+    /// <param name="context">
+    /// Who runs each plan, asked just before it; null for <see cref="TestContexts.Default"/>, a person whose sign-in time is
+    /// not known. That person is always refused a command with <see cref="RequiresSignedInPersonAttribute"/> or
+    /// <see cref="RequiresRecentSignInAttribute"/>, so a property over one fails until it says who runs it, e.g.
+    /// <c>kernel => TestContexts.SignedIn(kernel.UtcNow)</c>.
+    /// </param>
     public static void CheckSequences(
         Func<InMemoryKernel> newKernel,
         Gen<Command[][]> sequences,
         Action<InMemoryKernel>? invariant = null,
         long iterations = 200,
         string? seed = null,
-        IReadOnlyList<WarningRule>? warnings = null)
+        IReadOnlyList<WarningRule>? warnings = null,
+        Func<InMemoryKernel, CommandContext>? context = null)
     {
         var table = warnings ?? ShippedWarnings.All;
         ArgumentNullException.ThrowIfNull(newKernel);
@@ -87,7 +101,7 @@ public static class KernelProperties
                     var commands = plan.DistinctBy(c => c.CommandId).ToArray();
                     var before = ResultText.KernelState(kernel);
                     var audited = kernel.Audit.Count;
-                    var (simulated, executed) = Scenario.SimulateThenExecute(kernel, TestContexts.Default, CommandPlan.Of(commands));
+                    var (simulated, executed) = Scenario.SimulateThenExecute(kernel, Caller(kernel, commands, context), CommandPlan.Of(commands));
                     NextStepAssert.EveryRefusalWithASuggestionHasANextStep(nextSteps, simulated);
                     NextStepAssert.EveryRefusalWithASuggestionHasANextStep(nextSteps, executed);
                     WarningAssert.EveryWarningIsListedWithItsTexts(nextSteps, table, simulated);
@@ -113,6 +127,25 @@ public static class KernelProperties
             iter: iterations,
             threads: 1,
             print: plans => ResultText.Json(plans));
+    }
+
+    /// <summary>
+    /// Who runs a plan. Without <paramref name="context"/> that is somebody not signed in, and a command always refused to
+    /// them fails the property, which would otherwise pass and never have checked it.
+    /// </summary>
+    private static CommandContext Caller(InMemoryKernel kernel, Command[] commands, Func<InMemoryKernel, CommandContext>? context)
+    {
+        if (context is not null)
+        {
+            return context(kernel);
+        }
+
+        var refused = commands.Select(c => c.GetType()).FirstOrDefault(t => RequiresSignedInPersonAttribute.IsOn(t) || RequiresRecentSignInAttribute.IsOn(t));
+        return refused is null
+            ? TestContexts.Default
+            : throw new ScenarioFailedException(
+                $"{ContractNameAttribute.Of(refused)} is always refused to a person who is not signed in, and that is who runs the plans of a property without a context, "
+                + "so it would never commit here. Pass context, e.g. kernel => TestContexts.SignedIn(kernel.UtcNow).");
     }
 }
 

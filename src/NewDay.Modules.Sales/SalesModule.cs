@@ -4,7 +4,8 @@ using NewDay.Modules.Finance;
 namespace NewDay.Modules.Sales;
 
 /// <summary>
-/// The Sales module: customers (versioned master-data records) and posted sales invoices and credit memos.
+/// The Sales module: customers (versioned master-data records), posted sales invoices and credit memos, and invoice
+/// drafts (docs/specs/sales-invoice-drafts.md).
 /// Country-neutral: accounts come from the finance posting setup, tax from the finance tax engine
 /// (country rules plug in there), numbers from the series a country pack defines. Contract names
 /// follow the slice spec: the prefix names the record (<c>customer.*</c>) or the area (<c>sales.*</c>).
@@ -31,9 +32,13 @@ public sealed class SalesModule : IModule
             .Event<SalesCreditMemoReversed>()
             .Event<SalesInternalCorrectionMarked>()
             .Event<SalesInternalCorrectionUnmarked>()
+            .Event<SalesInvoiceDraftSaved>()
+            .Event<SalesInvoiceDraftDiscarded>()
+            .Event<SalesInvoiceDraftPosted>()
             .Record<CustomerState>(SalesStreams.CustomerCategory)
             .Projection<SalesInvoiceState>(SalesStreams.InvoiceCategory, InvoiceHandlers.ApplyInvoice)
             .Projection<SalesCreditMemoState>(SalesStreams.CreditMemoCategory, InvoiceHandlers.ApplyCreditMemo)
+            .Projection<SalesInvoiceDraftState>(SalesStreams.InvoiceDraftCategory, InvoiceHandlers.ApplyDraft)
             .SyncProjection<IssuedNoDocuments>(SalesStreams.IssuedNoCategory, [typeof(SalesInvoicePosted), typeof(SalesCreditMemoPosted)], IssuedNumbers.RowKey, IssuedNumbers.Apply)
             .Handle<CreateCustomer>(CustomerHandlers.Create)
             .Handle<UpdateCustomer>(CustomerHandlers.Update)
@@ -48,6 +53,8 @@ public sealed class SalesModule : IModule
             .Handle<ReverseSalesCreditMemo>(InvoiceHandlers.ReverseCreditMemo)
             .Handle<MarkSalesInternalCorrection>(InternalCorrectionHandlers.Mark)
             .Handle<UnmarkSalesInternalCorrection>(InternalCorrectionHandlers.Unmark)
+            .Handle<SaveSalesInvoiceDraft>(InvoiceHandlers.SaveDraft)
+            .Handle<DiscardSalesInvoiceDraft>(InvoiceHandlers.DiscardDraft)
             .Explain(new TaxLineExplainer())
             .Explain(new PartyLineExplainer())
             .Explain(new PostingLineExplainer());

@@ -110,7 +110,7 @@ public sealed class BankHandOnTests
         // [SCENARIO] IN71
         var (rig, item) = await ProposedAsync();
 
-        var result = Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), item));
+        var result = Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item));
 
         var events = result.Events.ToArray();
         Assert.Equal(ProposalStream(item), events[0].Stream);
@@ -144,9 +144,9 @@ public sealed class BankHandOnTests
     {
         var (rig, item) = await ProposedAsync();
 
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), Guid.NewGuid()), BankErrors.ImportNotFound, "proposalId");
-        Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), item));
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.ImportNotPending, "proposalId");
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), Guid.NewGuid()), BankErrors.ImportNotFound, "proposalId");
+        Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item));
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.ImportNotPending, "proposalId");
         Assert.Single(All<BankStatementImported>(rig.Kernel));
     }
 
@@ -161,7 +161,7 @@ public sealed class BankHandOnTests
         Assert.Equal(new BankImportRejected(item, "not our bank"), Assert.Single(result.Events).Event);
         var state = Proposal(rig.Kernel, item)!;
         Assert.Equal((BankImportStatus.Rejected, "not our bank"), (state.Status, state.Reason));
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.ImportNotPending, "proposalId");
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.ImportNotPending, "proposalId");
         Refused(rig.Kernel, Person, new RejectBankImport(Id(), item, "again"), BankErrors.ImportNotPending, "proposalId");
         Assert.DoesNotContain(rig.Kernel.Log, e => IsBankBookEvent(e.Event));
     }
@@ -181,7 +181,7 @@ public sealed class BankHandOnTests
         var (rig, item) = await ProposedAsync();
         Given(rig.Kernel, Person, ImportS1());
 
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.StatementDuplicate, "statements[0].statementId");
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.StatementDuplicate, "statements[0].statementId");
 
         Assert.Equal(BankImportStatus.Pending, Proposal(rig.Kernel, item)!.Status);
         Assert.Single(All<BankStatementImported>(rig.Kernel));
@@ -193,7 +193,7 @@ public sealed class BankHandOnTests
         var (rig, item) = await ProposedAsync();
         Given(rig.Kernel, Person, new UpdateBankAccount(Id(), Lhv, Blocked: true));
 
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.AccountBlocked, "statements[0].bankAccount");
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.AccountBlocked, "statements[0].bankAccount");
     }
 
     [Fact]
@@ -371,7 +371,7 @@ public sealed class BankHandOnTests
 
         var pending = await read.Read(scope, item.ToString("D"), Ct);
         Assert.Equal("pending", JsonElement.Parse(Json(pending!.Values)).GetProperty("status").GetString());
-        Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), item));
+        Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item));
         var confirmed = await read.Read(scope, item.ToString("D"), Ct);
         Assert.Equal("confirmed", JsonElement.Parse(Json(confirmed!.Values)).GetProperty("status").GetString());
         Assert.Null(await read.Read(new ReadScope(Tenant, OtherCompany, rig.Kernel, rig.Kernel, rig.Kernel.Explainer()), item.ToString("D"), Ct));

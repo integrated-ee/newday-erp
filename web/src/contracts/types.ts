@@ -21,6 +21,8 @@ export interface LocalizedText {
  * - `reference`: the id of another record, picked with a lookup.
  * - `enum`: one of `options`.
  * - `lines`: a list of child records described by `fields` (e.g. invoice lines).
+ * - `object`: one record inside a read record, described by `fields` (a contract's billing problem, #748). Records only;
+ *   shown as text (its label or id) unless its `fields` say more (a list of stored errors, `hints.storedErrors`).
  */
 export type FieldType =
   | 'id'
@@ -33,10 +35,14 @@ export type FieldType =
   | 'reference'
   | 'enum'
   | 'lines'
+  /** One record inside a read record, with its `fields` (records only, never a command form; #748). */
+  | 'object'
   /** A list of texts without a lookup (e.g. serial numbers): typed comma, space or line separated, sent as an array. */
   | 'text-list'
   /** A list of dates (e.g. a calendar's non-working days): sent as an array of yyyy-MM-dd in picked order. */
-  | 'date-list';
+  | 'date-list'
+  /** A record's custom field values (docs/specs/sales-invoice-drafts.md DR59a): never shown, only a source for prefilling. */
+  | 'custom';
 
 /** How prominent a field is. The layout algorithm orders by it; tertiary fields start collapsed. */
 export type Importance = 'primary' | 'secondary' | 'tertiary';
@@ -91,6 +97,12 @@ export interface FieldHints {
    * each warning's localized text, one per line (the activity log's Warnings column).
    */
   warnings?: boolean;
+  /**
+   * For a read member listing stored errors (`StoredError[]`, the C# `[StoredErrors]`; #748): code, field, rule, args and
+   * suggested command, no message. A record shows each by the catalogue's text and next step in the UI language, filled
+   * from its args, never as a table of codes.
+   */
+  storedErrors?: boolean;
 }
 
 /**
@@ -123,6 +135,12 @@ export interface FieldMeta {
   label: LocalizedText;
   help?: LocalizedText;
   maxLength?: number;
+  /**
+   * The member is optional in the contract (`required` false) but must be filled while none of these members of the
+   * same record has a value (`requiredUnless` in the metadata, from `[RequiredUnless]`): a purchase line's account
+   * unless the line names a receipt, a return or a charge (#468). A form marks it required on each line that lacks them.
+   */
+  requiredUnless?: string[];
   /** Decimal places for `decimal`/`money`. Money defaults to 2. */
   scale?: number;
   /** For `money`: the name of the field that holds the currency code, looked up on the same record then on the command. */
@@ -635,6 +653,21 @@ export interface SuggestedCommand {
   reason: string;
 }
 
+/**
+ * An error as a record keeps it (the C# `StoredError` and its kin, e.g. a contract's billing error; #748): its code,
+ * field, rule, args and the suggested command's name, without a message or the suggestion's reason. Its text is the
+ * message catalogue's, filled from the args (`localizeStoredError`).
+ */
+export interface StoredError {
+  code: string;
+  field?: string | null;
+  rule?: string | null;
+  /** Named values as invariant text (dates yyyy-mm-dd, decimals with a dot); null when none. */
+  args?: Record<string, string> | null;
+  /** The contract name of the suggested command, or null. */
+  suggestedCommand?: string | null;
+}
+
 /** A refusal with a stable shape. Mirrors the C# `TypedError`. */
 export interface TypedError {
   /** Stable code, e.g. `customer.name-required`. */
@@ -674,7 +707,26 @@ export interface EventSummary {
 }
 
 export interface CommandResult {
-  status: 'committed' | 'simulated' | 'refused';
+  /**
+   * `pending-approval`: a policy rule held the command for a person's approval (#812; docs/specs/slice-4/policy-engine.md
+   * decisions 5, 10): nothing was committed, the steps are the proposal and its numbers are previews.
+   */
+  status: 'committed' | 'simulated' | 'refused' | 'pending-approval';
+  /** The approval the held command waits for (the queue item's id), only with `pending-approval`. */
+  approvalId?: string;
+  /**
+   * True when the server answered from what it keeps (kernel idempotency, ADR 0001 point 6): this command id, or plan id,
+   * committed before with the same payload, and the answer is that commit's (a simulation's too, with the stored steps).
+   * Nothing ran again. A retry of what waits for approval is not a duplicate (review 2 of #871).
+   */
+  duplicate?: boolean;
+  /**
+   * The HTTP status of a refusal the server gave before the command reached the kernel (review 3 of #871): only the
+   * kernel's refusals are 422 (CommandGateway), so any other status is one of the gateway's checks, which run before the
+   * kernel looks at the command id: a payload the contract does not take (400), access or a feature (403, 404), or a
+   * check that could not run now (503, e.g. `tenant.check-unavailable`). Absent on the kernel's own answers.
+   */
+  gatewayStatus?: number;
   commandId: string;
   events: EventSummary[];
   journalLines: JournalLine[];

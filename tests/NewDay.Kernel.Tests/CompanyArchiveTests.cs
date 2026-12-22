@@ -153,7 +153,7 @@ public sealed class CompanyArchiveTests
     [Fact]
     public void CA2_a_person_unarchives_and_the_record_gets_version_two_with_no_events()
     {
-        var result = Toys()
+        var result = Toys().As(PersonIn(A))
             .GivenExecuted(new ArchiveCompany(Id()))
             .When(new UnarchiveCompany(Id()));
 
@@ -183,7 +183,7 @@ public sealed class CompanyArchiveTests
     [Fact]
     public void CA4_unarchiving_a_company_never_archived_is_accepted_and_saves_nothing()
     {
-        var result = Toys().When(new UnarchiveCompany(Id()));
+        var result = Toys().As(PersonIn(A)).When(new UnarchiveCompany(Id()));
 
         Assert.True(result.Executed.Succeeded, Text(result.Executed));
         Assert.Empty(result.Executed.Records);
@@ -194,7 +194,7 @@ public sealed class CompanyArchiveTests
     [Fact]
     public void CA4_unarchiving_an_unarchived_company_is_accepted_and_saves_nothing()
     {
-        var result = Toys()
+        var result = Toys().As(PersonIn(A))
             .GivenExecuted(new ArchiveCompany(Id()), new UnarchiveCompany(Id()))
             .When(new UnarchiveCompany(Id()));
 
@@ -438,7 +438,7 @@ public sealed class CompanyArchiveTests
     [Fact]
     public void CA17_a_plan_that_unarchives_first_may_run_a_command_in_a_later_step()
     {
-        var result = Toys()
+        var result = Toys().As(PersonIn(A))
             .GivenExecuted(new ArchiveCompany(Id()))
             .When(new UnarchiveCompany(Id()), new ToyNote(Id(), "back in business"));
 

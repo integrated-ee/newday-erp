@@ -27,4 +27,8 @@
     <Compile Include="..\NewDay.Modules.Banking.Tests\ProposalRules\BankRuleToys.cs" Link="BankRules\BankRuleToys.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- What holds for every command only a person signed in now may run (#859), shared as source with NewDay.Kernel.Tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\PersonOnly\*.cs" LinkBase="PersonOnly" />
+  </ItemGroup>
 </Project>

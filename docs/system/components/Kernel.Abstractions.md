@@ -142,8 +142,9 @@ Command-level attributes: `[RequiresReason]` (persons and services must give a r
 person signed in now, i.e. `ActorKind.Person` with a known `SignedInAt` and no window, never as a follow-up, never from a
 schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no args; without arguments
 `kernel.signed-in-person-required`, rule `signed-in-person`; a follow-up gets `kernel.person-only-in-follow-up`, rule
-`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`), `[ClockDate]` (the
-kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
+`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`; the thirteen
+commands that declare it are listed in [Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063)),
+`[ClockDate]` (the kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
 `[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential),
 `[CustomFields]` (the custom values slot), and `ICreatesCompany` (a command that creates a company runs in its context).
 
@@ -222,11 +223,18 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 - `[KeepWhenEmpty]` (`ReadSurface.cs`, #517) marks an optional lines member of a command whose empty list means "keep
   the stored lines": the web leaves an empty grid out instead of sending `[]` (`production.change-order`'s components
   and operations).
+- `[StoredErrors]` (`ReadSurface.cs`, #748) marks a read member that lists stored errors (the members of `StoredError`:
+  code, field, rule, args, suggested command; e.g. a contract's billing errors): a record shows each by its catalogue
+  text and next step in the reader's language, filled from its args, never as a table of codes.
 
 Contract metadata attributes used by the generator (`ContractMetadata.cs`, `UiHints.cs`, `ServerTexts.cs`):
 `[Label]`, `[Hint]`, `[MaxTextLength]`, `[Scale]`, `[RequiredInContract]`, `[OptionalInContract]`, `[FieldGroup]`,
-`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[ArgText]`, `[FactKind]`,
-`[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null" in update commands.
+`[GroupLabel]`, `[Widget]`, `[NewId]`, `[RequiredUnless]`, `[HiddenItemMembers]`, and on error code constants `[Text]`,
+`[NextStep]`, `[ArgText]`, `[FactKind]`, `[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null"
+in update commands. `[RequiredUnless(members)]` (#468) says an optional member must be filled in a form while none of the
+named members of its record has a value (a purchase line's account unless it names a receipt, return or charge);
+`[HiddenItemMembers(members)]` (#468) on a list of records hides those members of its items in that command only (the
+standalone purchase credit memo's receipt cells). Both take `nameof` names and refuse an empty list.
 
 ## Extension points
 
@@ -243,6 +251,7 @@ What a module can register (`IModuleBuilder`, `Modules.cs`):
 | `SyncProjection` (3 overloads), `SyncProjectionByKeys` | rows folded from events in the commit, keyed by the event, the stream, or several keys |
 | `ReadModel<TRow>(name, version, apply)` | an asynchronous read model |
 | `ListIndex<TState>` | sorted, partitioned list entries over a category's states |
+| `Search(definition)` | a record type's source for the global search ([below](#global-search-122)) |
 | `Default`, `Validate`, `Contribute` | command hooks (any module, any command); `Default` supports declared field ownership for conflict checks; `Validate` supports `ValidatorMode` (`Enforcing`, `Advisory`) |
 | `Provide`, `DeclareSlot` | a provider for a slot (exclusive or chained), or declaring slot types without filling it yet |
 | `ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`, `OnCatalogBuilt` | by-contract-name hook registration and `ICatalogTypeLookup` for dynamic/Wasm plugin adapters (#35) |
@@ -436,7 +445,9 @@ wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` s
 ## Archived companies (#699, [ADR 0043](../../adr/0043-company-archive-gate.md))
 
 `CompanyArchive.cs` ([company-archive](../../specs/company-archive.md)): the commands `ArchiveCompany` (`company.archive`) and `UnarchiveCompany`
-(`company.unarchive`), both `[RequiresReason]` with no company id; the record state `CompanyArchiveState(Archived)`;
+(`company.unarchive`), both `[RequiresReason]` with no company id, and `UnarchiveCompany` also
+`[RequiresSignedInPerson(CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "person-required")]` (#859: the kernel refuses
+anyone but a person signed in now before the handler); the record state `CompanyArchiveState(Archived)`;
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
 `person-data.erase`, `person-data.export`); `CompanyArchiveErrorCodes` (`company.archived`,
 `company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
@@ -556,3 +567,41 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–3, 5, 6;
   quoted only when its check digits are correct), which the same answer also shows; a partner plugin's reason is
   passed through as the plugin gives it. The read roots that reach it are warnings and errors of live reads (activity rows, setup
   views, previews, the statement upload answer); only the schedule's stored copy of an old suggestion is untrusted.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md) (increment A: the mechanism, customers and vendors). `Search.cs` and
+`SearchIndex.cs`.
+
+- **`SearchDefinition.For<TState>(entity, category, version, card)`** declares a source: `card` is a pure function from a
+  stream and its state to a `SearchCard(Title, Detail, Terms)` or null (not searchable). Only the terms are searched. A
+  `SearchTerm` is a `Code` (can match exactly) or a `Name`, and says whether it is `Personal`. `NumberTitle` sorts titles
+  in number order; `Exact` is an extra exact match the module reads itself (the party number index). `PersonalTerms` says
+  that the card may return personal terms (false by default); without it a personal term is a fault, and the kernel refuses
+  the state ([Kernel](Kernel.md#search-indexes-122)). `version` is 1 to 999 (`MaxVersion`); raise it when the card changes. `CardOf` drops a card whose title reads `[erased]`, erased personal terms and terms without text.
+- **`SearchIndex`** (internal) is the layout both the kernel's writer and the reader use. The index `search.{entity}` has
+  three partitions per company: `{company}|codes` (whole folded text of each code that is not personal), `|starts` (every
+  term) and `|words` (every term from each later word start). Texts are folded with `ListKeys.SearchFold`. A personal
+  term gives only its first three runes in each. Its version is `GlobalSearch.LayoutVersion × 1000 + version`, which is why a
+  source's version ends at 999.
+- **`GlobalSearch.SearchAsync`** is the same code over both kernels: it checks the text (2 to 100 runes after folding) and
+  the named types, then per type reads `Exact` (at most `limit` + 1 streams), each partition by the whole text (at most
+  4 × (`limit` + 1) rows) and, for a type that declares `PersonalTerms`, the groups below. Every row is matched in memory against the
+  card of the state just read, so a hit is never stale. Hits are ordered by tier (`Exact`, `Prefix`, `Word`), title (the
+  company's collation, or number order), then id; groups by their best tier, then entity.
+- **The groups of a type with personal terms** (spec errata 1 and 9). First the group of the text's first three runes in
+  `|starts` and `|words`, at most `PersonalBudget` (1,000) rows in all; every match is in it. Only when those rows run out:
+  the group of each later word of the text in `|words`, at most `WordBudget` (500) rows each, the first `WordGroups` (4)
+  different ones, until one is finished. A match has an entry in each of these groups too, so one finished group of any
+  kind makes the answer complete. A group is finished when its keys end, or, when the reads by the whole text all ended,
+  once a page is past the entries whose key is exactly the three runes: the personal ones, which come first. So the whole
+  number of a party, or one that does not exist, gives no false `More` however many numbers start alike. A group of
+  one or two runes is finished only by the end of its keys.
+- `More` is true when more records matched than `limit`, or when a read stopped at its bound; a read that ended exactly
+  at its bound counts as stopped, so `More` may promise a record there is not, never hide one. **A group without hits**
+  has `More` true and means that the type's read stopped before it found a match: the record may exist. A longer text alone
+  does not find it (one word reads the same three-character group); another word of the name, the record's whole number, a
+  legal person's whole registration or VAT number (`Exact`), or the type's list can. A whole e-mail address or a natural
+  person's code is not looked up exactly. Such groups follow the ones with hits, by entity. A type read to its end without a match has no group.
+- `readable` decides which types exist for the reader. A type left out gives nothing, and naming it is refused exactly as
+  an unknown one (`search.unknown-type`). Refusals: `SearchErrorCodes`.

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using NewDay.Kernel;
 
 namespace NewDay.Contracts;
@@ -158,6 +159,8 @@ internal static class ReadMetadata
             json["statusField"] = record.StatusField;
         }
 
+        // Whether the global search finds records of this type (docs/specs/global-search.md GS2); always present.
+        json["searchable"] = catalog.Searches.Any(s => string.Equals(s.Entity, record.Entity, StringComparison.Ordinal));
         json["history"] = record.History;
         json["journal"] = record.Journal;
 
@@ -422,7 +425,17 @@ internal static class ReadMetadata
         var reference = member.Get<ReferenceAttribute>();
         var money = member.Get<MoneyAttribute>();
         var options = member.All<OptionAttribute>().ToArray();
-        var itemType = ItemType(clr);
+
+        // Custom field values (docs/specs/sales-invoice-drafts.md, Contracts): a type of their own, not lines of key and
+        // value, and without fields. The web app shows none yet and only prefills a form from them, so the member must be
+        // [Hidden].
+        var custom = clr == typeof(CustomValues);
+        if (custom && !member.Has<HiddenAttribute>())
+        {
+            problems.Add($"{owner.Name}.{property.Name} holds custom field values (CustomValues) but is not [Hidden]; the web app has no display for them.");
+        }
+
+        var itemType = custom ? null : ItemType(clr);
         var untrustedText = member.Has<UntrustedTextAttribute>();
 
         // A column of contract names (spec provenance-and-activity-log section 5): its options are the installed commands
@@ -446,7 +459,11 @@ internal static class ReadMetadata
         }
 
         string type;
-        if (reference is not null || clr == typeof(RecordRef))
+        if (custom)
+        {
+            type = "custom";
+        }
+        else if (reference is not null || clr == typeof(RecordRef))
         {
             type = "reference";
         }
@@ -457,6 +474,11 @@ internal static class ReadMetadata
         else if (itemType is not null)
         {
             type = "lines";
+        }
+        else if (IsNestedRecord(clr))
+        {
+            // A record inside the view (a contract's billing problem, #748): its members as fields, like a line's.
+            type = "object";
         }
         else if (clr == typeof(decimal))
         {
@@ -529,6 +551,12 @@ internal static class ReadMetadata
             problems.Add($"{owner.Name}.{property.Name} has [Warnings] but is not a list of TypedError.");
         }
 
+        var storedErrors = member.Has<StoredErrorsAttribute>();
+        if (storedErrors && (itemType is null || !IsStoredError(itemType)))
+        {
+            problems.Add($"{owner.Name}.{property.Name} has [StoredErrors] but is not a list of stored errors (Code, Field, Rule, Args, SuggestedCommand).");
+        }
+
         if (itemType is not null && !warningList)
         {
             if (depth > 4)
@@ -538,6 +566,17 @@ internal static class ReadMetadata
             else
             {
                 field["fields"] = Fields(itemType, problems, depth + 1);
+            }
+        }
+        else if (type == "object")
+        {
+            if (depth > 4)
+            {
+                problems.Add($"{owner.Name}.{property.Name}: records nest too deep.");
+            }
+            else
+            {
+                field["fields"] = Fields(clr, problems, depth + 1);
             }
         }
 
@@ -584,6 +623,12 @@ internal static class ReadMetadata
             hints["warnings"] = true;
         }
 
+        // A list of stored errors, shown by their catalogue texts (#748).
+        if (storedErrors)
+        {
+            hints["storedErrors"] = true;
+        }
+
         if (hints.Count > 0)
         {
             field["hints"] = hints;
@@ -597,6 +642,21 @@ internal static class ReadMetadata
 
         return field;
     }
+
+    /// <summary>True when <paramref name="type"/> has the members of a <see cref="StoredError"/>: a code and its field, rule, args and suggested command.</summary>
+    private static bool IsStoredError(Type type)
+    {
+        var members = ReadMembers.Of(type).ToDictionary(m => m.Property.Name, m => m.Property.PropertyType, StringComparer.Ordinal);
+        return members.TryGetValue(nameof(StoredError.Code), out var code) && code == typeof(string)
+            && members.TryGetValue(nameof(StoredError.Field), out var field) && field == typeof(string)
+            && members.TryGetValue(nameof(StoredError.Rule), out var rule) && rule == typeof(string)
+            && members.TryGetValue(nameof(StoredError.Args), out var args) && typeof(IReadOnlyDictionary<string, string>).IsAssignableFrom(args)
+            && members.TryGetValue(nameof(StoredError.SuggestedCommand), out var suggested) && suggested == typeof(string);
+    }
+
+    /// <summary>True for a record (an object with members, not text, a list or a reference) nested in a view or row.</summary>
+    private static bool IsNestedRecord(Type type) =>
+        type != typeof(string) && type != typeof(RecordRef) && ContractJson.Options.GetTypeInfo(type).Kind == JsonTypeInfoKind.Object;
 
     private static Type? ItemType(Type type)
     {

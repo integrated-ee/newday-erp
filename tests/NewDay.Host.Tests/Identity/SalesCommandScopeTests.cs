@@ -42,10 +42,11 @@ public sealed class SalesCommandScopeTests
             new[]
             {
                 "customer.accept-vat-treatment", "customer.create", "customer.propose-vat-treatment", "customer.reject-vat-treatment",
-                "customer.restore-version", "customer.update", "sales.mark-internal-correction", // internal correction marks (#435)
+                "customer.restore-version", "customer.update", "sales.discard-invoice-draft", // invoice drafts (#350)
+                "sales.mark-internal-correction", // internal correction marks (#435)
                 "sales.post-credit-memo", "sales.post-invoice",
                 "sales.post-standalone-credit-memo", "sales.reverse-credit-memo", // standalone credit memos SCM64 (#405)
-                "sales.unmark-internal-correction",
+                "sales.save-invoice-draft", "sales.unmark-internal-correction",
             },
             SalesCommands());
     }
@@ -61,6 +62,8 @@ public sealed class SalesCommandScopeTests
     [InlineData("sales.post-credit-memo", NewDayScopes.SalesPost)]
     [InlineData("sales.post-standalone-credit-memo", NewDayScopes.SalesPost)] // SCM64
     [InlineData("sales.reverse-credit-memo", NewDayScopes.SalesPost)] // SCM64
+    [InlineData("sales.save-invoice-draft", NewDayScopes.SalesPost)] // sales-invoice-drafts.md decision 2 (#350)
+    [InlineData("sales.discard-invoice-draft", NewDayScopes.SalesPost)]
     [InlineData("currency.create", NewDayScopes.SetupAdmin)]
     [InlineData("currency.set-exchange-rate", NewDayScopes.SetupAdmin)]
     public void Each_command_has_the_scope_of_the_slice(string contractName, string scope) =>

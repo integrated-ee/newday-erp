@@ -204,7 +204,9 @@ the state, ignoring case), it masks only what cannot be personal data:
 
 - every GUID (the company id that starts a partition, record ids);
 - a sort partition's column, `|sort:{column}`, when an installed query declares that column `[Sortable]` (LV78);
-- the word partition, `|words`;
+- the word partition, `|words`, and, when an installed module declares a search source, the search partitions `|codes` and
+  `|starts` (amended 22 Dec 2026, #122, docs/specs/global-search.md GS45). They are labels of the `search.*` indexes only: in
+  any other index they are searched like any text;
 - each filter's name, `|{name}:`, when an installed query declares that member `[Filter]` or `[RangeFilter]` (LV78);
 - a filter value that is exactly one of the option values declared for that same filter (`status:open`,
   `kind:sales-invoice`, `kind:payment`, …: fixed codes, not a person's text); the code of another filter is not masked

@@ -7,7 +7,7 @@ namespace NewDay.Modules.Purchasing;
 /// <param name="Description">What was bought; required. Kept on the document, never copied into the ledger.</param>
 /// <param name="Quantity">How many; greater than 0, at most 6 decimals.</param>
 /// <param name="UnitPrice">Price of one unit, without tax, in the invoice's currency; 0 or more, at most 6 decimals.</param>
-/// <param name="Account">The G/L account the line's amount is debited to (e.g. an expense account); must exist, not be blocked and allow direct posting. Required, except on a line matched to a receipt, where it is left out (docs/specs/orders.md).</param>
+/// <param name="Account">The G/L account the line's amount is debited to (e.g. an expense account); must exist, not be blocked and allow direct posting. Required, except on a line matched to a receipt, a return or a charge, where it is left out (docs/specs/orders.md); forms mark it required on the other lines (#468).</param>
 /// <param name="TaxCategory">The tax category, e.g. <c>STANDARD</c>: decides the tax rate, tax date, deductible and reverse-charge accounts. Left out, defaulted from <paramref name="ProductGroup"/> and the vendor's VAT treatment (spec vat-from-item).</param>
 /// <param name="Dimensions">Dimension values of the line (e.g. department, project); null or empty for none.</param>
 /// <param name="ProductGroup">The product posting group; optional. A line without a tax category defaults it from the group (spec vat-from-item T19); the account named on the line stays the expense account.</param>
@@ -22,7 +22,8 @@ public sealed record PurchaseLine(
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal Quantity,
     [Label("en", "Unit price"), Label("et", "Ühikuhind"), Scale(6), Money("currency")] decimal UnitPrice,
-    [Label("en", "Account"), Label("et", "Konto"), Reference(FinanceReadNames.PostingAccount), Hint("en", "Left empty on a line matched to a receipt."), Hint("et", "Vastuvõtuga seotud real jääb tühjaks."), OptionalInContract] string? Account,
+    [Label("en", "Account"), Label("et", "Konto"), Reference(FinanceReadNames.PostingAccount), Hint("en", "Left empty on a line matched to a receipt."), Hint("et", "Vastuvõtuga seotud real jääb tühjaks."), OptionalInContract,
+     RequiredUnless(nameof(PurchaseLine.ReceiptNo), nameof(PurchaseLine.ReceiptLineNo), nameof(PurchaseLine.ReturnShipmentNo), nameof(PurchaseLine.ReturnLineNo), nameof(PurchaseLine.ChargeReceiptNo), nameof(PurchaseLine.ChargeReceiptLineNo))] string? Account,
     [Label("en", "Tax category"), Label("et", "Maksukategooria"), Reference(FinanceReadNames.TaxCategory), Hint("en", "Left empty, the product posting group's default for this vendor."), Hint("et", "Tühjaks jättes toote konteerimisgrupi vaikimisi kategooria selle hankija jaoks.")] string? TaxCategory = null,
     [Label("en", "Dimensions"), Label("et", "Dimensioonid")] IReadOnlyList<DimensionValueRef>? Dimensions = null,
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp"), Reference(FinanceReadNames.ProductGroup)] string? ProductGroup = null,
@@ -122,7 +123,7 @@ public sealed record PostStandalonePurchaseCreditMemo(
     [Label("en", "Vendor credit memo no."), Label("et", "Hankija kreeditarve nr"), Hint("en", "As on the vendor's credit memo; at most 50 characters."), Hint("et", "Nagu hankija kreeditarvel; kuni 50 märki.")] string VendorCreditMemoNo,
     [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly DocumentDate,
     [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
-    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PurchaseLine> Lines,
+    [Label("en", "Lines"), Label("et", "Read"), HiddenItemMembers(nameof(PurchaseLine.ReceiptNo), nameof(PurchaseLine.ReceiptLineNo))] IReadOnlyList<PurchaseLine> Lines,
     [Label("en", "Original invoice no."), Label("et", "Algse arve nr")] string? OriginalInvoiceNo = null,
     [Label("en", "Original invoice date"), Label("et", "Algse arve kuupäev")] DateOnly? OriginalInvoiceDate = null,
     [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency = null) : Command(CommandId);

@@ -107,7 +107,13 @@ internal static class ReadTools
         var required = new JsonArray();
         foreach (var member in Members(route))
         {
-            properties[member.Name] = member.Schema.DeepClone();
+            var schema = member.Schema.DeepClone().AsObject();
+            if (SearchTypesNote(route, member.Name, contracts) is { Length: > 0 } note)
+            {
+                schema["description"] = member.Description + note;
+            }
+
+            properties[member.Name] = schema;
             if (member.Required)
             {
                 required.Add(member.Name);
@@ -125,6 +131,18 @@ internal static class ReadTools
 
         return new ToolDefinition(route.ToolName, route.Title, route.Description + ReadOnlyNote, Input(properties, required), ReadOnly: true);
     }
+
+    /// <summary>
+    /// What the description of <c>search</c>'s <c>types</c> adds: the catalog's searchable record types, since several of them
+    /// in one text cannot be an <c>enum</c> (spec global-search, <i>The route</i>); empty for any other member.
+    /// </summary>
+    /// <param name="route">The route.</param>
+    /// <param name="member">The member's wire name.</param>
+    /// <param name="contracts">The caller's contracts.</param>
+    internal static string SearchTypesNote(ReadRoute route, string member, ContractSet contracts) =>
+        route.Input == typeof(SearchReadInput) && member == "types" && contracts.SearchableRecords is { Count: > 0 } searchable
+            ? $" Searchable: {string.Join(", ", searchable)}."
+            : "";
 
     /// <summary>
     /// <c>describe_read</c>: what <c>/contracts</c> says of one query, record or lookup for the caller (decision 3). Its

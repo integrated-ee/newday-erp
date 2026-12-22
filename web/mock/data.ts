@@ -38,6 +38,12 @@ const periodReopen: CommandMeta = {
 /** Every command name the mock answers. */
 export const COMMAND_NAMES = new Set([...SERVER_METADATA.commands.map((c) => c.name), periodReopen.name]);
 
+/** A command's English label from the generated metadata, the title the server gives its approval in the queue; else its name. */
+export function commandLabelEn(command: string): string {
+  const meta = SERVER_METADATA.commands.find((c) => c.name === command) as { labels?: { en?: string } } | undefined;
+  return meta?.labels?.en ?? command;
+}
+
 /** The scope a command needs in the mock: the one the generated metadata names (the server's scope catalog), else by module. */
 export function scopeOf(command: string): string {
   const declared = (SERVER_METADATA.commands.find((c) => c.name === command) as { scopes?: string[] } | undefined)?.scopes?.[0];
@@ -342,9 +348,11 @@ const GENERATED_QUERIES = [
   ...PLANNING_QUERIES,
   // Sales orders (spec price-rules PR56): the list the record's number is found from.
   'sales.order-list',
+  // Invoice drafts (docs/specs/sales-invoice-drafts.md, #350).
+  'sales.invoice-draft-list',
 ];
 // purchase-invoice and open-item: their lists' rows are records (role grid, LU56); the mock serves the lists, not the records.
-const GENERATED_RECORDS = ['account', 'currency', 'schedule', 'purchase-invoice', 'open-item', 'general-journal', 'recurring-journal', ...SETUP_RECORDS, ...PRODUCTION_RECORDS, 'planning-proposal-set', 'sales-order'];
+const GENERATED_RECORDS = ['account', 'currency', 'schedule', 'purchase-invoice', 'open-item', 'general-journal', 'recurring-journal', ...SETUP_RECORDS, ...PRODUCTION_RECORDS, 'planning-proposal-set', 'sales-order', 'sales-invoice-draft'];
 
 /** The navigation sections the server's views name (spec reports-and-navigation-ui, Sections and their entries). */
 const SALES = { id: 'sales', title: { en: 'Sales', et: 'Müük' }, order: 10 };
@@ -377,6 +385,9 @@ export const CONTRACTS_BODY = {
   }),
 };
 
+/** Whether the generated contracts have the invoice drafts (#350): the mock's views name them only then. */
+const HAS_DRAFTS = (GENERATED.queries ?? []).some((q) => q.name === 'sales.invoice-draft-list');
+
 export const VIEWS: ViewDefinition[] = [
   {
     id: 'customer.create',
@@ -400,6 +411,8 @@ export const VIEWS: ViewDefinition[] = [
     kind: 'form',
     title: { et: 'Uus müügiarve', en: 'New sales invoice' },
     command: 'sales.post-invoice',
+    // The Save draft button (docs/specs/sales-invoice-drafts.md, #350), as the server's view.
+    ...(HAS_DRAFTS ? { draft: 'sales.save-invoice-draft' } : {}),
     preview: 'journal-lines',
     // Opens with today's posting date (#238, F18), like the shipped view.
     defaults: { postingDate: '$today' },
@@ -484,6 +497,22 @@ export const VIEWS: ViewDefinition[] = [
     // Spec list-usability LU62: the status and posting date filters, as the server's view.
     filters: [{ field: 'status' }, { field: 'postingDate' }],
   },
+  // The open invoice drafts, before the invoices (docs/specs/sales-invoice-drafts.md, #350), as the server's view.
+  ...(HAS_DRAFTS
+    ? [
+        {
+          id: 'sales.invoice-draft-list',
+          version: 1,
+          kind: 'grid' as const,
+          title: { et: 'Arvete mustandid', en: 'Invoice drafts' },
+          query: 'sales.invoice-draft-list',
+          section: SALES,
+          navOrder: 28,
+          create: { view: 'sales.invoice' },
+          columns: [{ field: 'customerName' }, { field: 'savedOn' }, { field: 'postingDate' }, { field: 'reference' }, { field: 'net' }],
+        },
+      ]
+    : []),
   // Spec ui-polish U10: the posted credit memos, after the invoices.
   {
     id: 'sales.credit-memo-list',

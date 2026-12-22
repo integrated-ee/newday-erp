@@ -16,7 +16,7 @@ B80–B95: callback and four-eyes), [slice-4/parties](../../specs/slice-4/partie
 [standalone-credit-memos](../../specs/standalone-credit-memos.md), [annex-internal-pairs](../../specs/annex-internal-pairs.md).
 **ADRs:** [0010](../../adr/0010-vendors-and-purchase-invoices.md), [0015](../../adr/0015-list-indexes.md),
 [0018](../../adr/0018-multi-key-sync-projections.md), [0023](../../adr/0023-kernel-warnings.md),
-[0024](../../adr/0024-personal-data-crypto-shredding.md).
+[0024](../../adr/0024-personal-data-crypto-shredding.md), [0063](../../adr/0063-person-only-commands.md).
 **Reference:** [commands and events](../reference/purchasing.md) (generated).
 
 ## Concepts
@@ -29,7 +29,8 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
   [Modules.Sales](Modules.Sales.md)), with `vendor.*` codes.
 - **Bank accounts in effect** vs **pending bank account change**: a vendor's IBAN list changes only when a person
   confirms a pending change. Bank accounts given at creation are only a pending change.
-- **Callback phone**: the number on file a bank account change is called back on. Only a person sets it.
+- **Callback phone**: the number on file a bank account change is called back on. Only a person signed in now
+  sets it.
 - **Four-eyes**: the confirmer is neither the requester, nor the person who recorded the latest callback, nor the
   person who last set the callback phone.
 - **Vendor's document number**: the vendor's own invoice or credit memo number. Unique per vendor while it holds.
@@ -78,13 +79,29 @@ restore), with these differences:
 | Command | What it does | Refusals |
 |---|---|---|
 | `vendor.request-bank-account-change` | The whole new list becomes `PendingBankAccounts` (empty removes all); starts the four-eyes data afresh with the requester. The list in effect with nothing pending: no-op. Requires a reason. | `vendor.bank-accounts-required`, IBAN/BIC codes, `vendor.bank-account-change-pending`, `vendor.version-conflict` |
-| `vendor.set-callback-phone` | Saves the callback phone on the bank control record and the setter record. Same number: no-op. Step-up sign-in. | `vendor.callback-phone-needs-person`, `vendor.phone-invalid`, `vendor.version-conflict` (of the control record), `vendor.callback-phone-locked-while-pending` (a number is on file and a change is pending), `vendor.four-eyes-same-person` (the requester putting the first number on file) |
-| `vendor.record-bank-account-callback` | Appends a callback (who, number, `calledAt` as UTC, outcome `confirmed`/`denied`/`no-answer`, contact name) to the pending change. | `vendor.callback-needs-person`, `vendor.no-pending-bank-account-change` (also when the pending change has no recorded requester), `vendor.callback-number-not-on-file` |
-| `vendor.confirm-bank-account-change` | Pending list becomes the accounts in effect; clears the pending change; updates the IBAN index rows of every IBAN added or removed. Requires a reason and step-up sign-in. | `vendor.bank-account-change-needs-person`, `vendor.no-pending-bank-account-change`, `vendor.callback-required`, `vendor.callback-not-confirmed` (latest callback), `vendor.callback-number-not-on-file` (latest callback went to another number than the one on file now), `vendor.four-eyes-same-person` (requester, callback recorder or phone setter) |
+| `vendor.set-callback-phone` | Saves the callback phone on the bank control record and the setter record. Same number: no-op. Step-up sign-in; only a person signed in now. | `vendor.callback-phone-needs-person` (`phone`), `vendor.phone-invalid`, `vendor.version-conflict` (of the control record), `vendor.callback-phone-locked-while-pending` (a number is on file and a change is pending), `vendor.four-eyes-same-person` (the requester putting the first number on file) |
+| `vendor.record-bank-account-callback` | Appends a callback (who, number, `calledAt` as UTC, outcome `confirmed`/`denied`/`no-answer`, contact name) to the pending change. Only a person signed in now. | `vendor.callback-needs-person`, `vendor.no-pending-bank-account-change` (also when the pending change has no recorded requester), `vendor.callback-number-not-on-file` |
+| `vendor.confirm-bank-account-change` | Pending list becomes the accounts in effect; clears the pending change; updates the IBAN index rows of every IBAN added or removed. Requires a reason and step-up sign-in; only a person signed in now. | `vendor.bank-account-change-needs-person`, `vendor.no-pending-bank-account-change`, `vendor.callback-required`, `vendor.callback-not-confirmed` (latest callback), `vendor.callback-number-not-on-file` (latest callback went to another number than the one on file now), `vendor.four-eyes-same-person` (requester, callback recorder or phone setter) |
 | `vendor.reject-bank-account-change` | Drops the pending change and its four-eyes data (anyone). | `vendor.no-pending-bank-account-change` |
 
 These four-eyes rules are module rules until the policy engine (#32) takes them over (comment on
 `ConfirmVendorBankAccountChange`).
+
+**Only a person signed in now** (#859, [ADR 0063](../../adr/0063-person-only-commands.md)).
+`vendor.set-callback-phone`, `vendor.record-bank-account-callback` and `vendor.confirm-bank-account-change` are declared
+`[RequiresSignedInPerson]` with the `…-needs-person` codes above, and their handlers no longer check it. The kernel
+refuses, in simulate and execute and before anything is read:
+
+- an agent, a plugin, the system, and an approval that no person signed in asked for, with the command's own code. It is
+  the only error: an agent that names an unknown vendor gets it too, not `vendor.not-found`;
+- a person whose sign-in time is not known, an approver too: `vendor.callback-needs-person` for the callback, and
+  `kernel.recent-sign-in-required` for the other two, because step-up answers first;
+- a sync reactor's follow-up: `kernel.person-only-in-follow-up` for the callback, `kernel.step-up-in-follow-up` for the
+  other two.
+
+A schedule cannot hold any of the three (`schedule.command-not-schedulable`, rule `signed-in-person`). Anyone may still
+request or reject a change. `vendor.update`, `vendor.accept-vat-treatment` and `vendor.restore-version` keep the module's
+own person checks.
 
 ### Invoices and credit memos
 
@@ -94,6 +111,15 @@ These four-eyes rules are module rules until the policy engine (#32) takes them 
 | `purchase.post-credit-memo` | none (credited once) | Credits a posted invoice in full at its rates, amounts, treatments, accounts and exchange rate; tax date its own. Optional `vendorCreditMemoNo` (≤ 50, unique per vendor among credit memos not reversed). Requires a reason. Crediting frees the vendor's invoice number. |
 | `purchase.post-standalone-credit-memo` | `purchase.reverse-credit-memo` | Own lines like an invoice, posted negated. Requires `vendorCreditMemoNo`; optional `originalInvoiceNo` (≤ 50) and `originalInvoiceDate` (the tax engine's rate date; not after the document date). Allowed for a blocked vendor. |
 | `purchase.reverse-credit-memo` | none | Only a standalone credit memo, once, not before it; negated entry under the same number, tax date = the reversal date. Frees the vendor's credit memo number. Requires a reason. |
+
+**Line account in the forms (#468).** `PurchaseLine.Account` is optional in the contract since orders O1 (a matched line
+takes its accounts from the setup) and carries `[RequiredUnless]` naming the line's receipt, return and charge members
+(`receiptNo`, `receiptLineNo`, `returnShipmentNo`, `returnLineNo`, `chargeReceiptNo`, `chargeReceiptLineNo`), as the
+handlers decide (`CheckLineAccount`), so the generated forms of both documents mark Account required on the other lines
+and say "Required." on submit; `purchase-invoice.account-required` stays the server's refusal. The standalone credit
+memo's `Lines` carry `[HiddenItemMembers(ReceiptNo, ReceiptLineNo)]`: it always refuses receipt matching
+(`purchase.receipt-matching-unavailable`), so its form has no receipt cells, while the invoice keeps them and both
+contracts keep the members.
 
 Main refusals: the `purchase-invoice.*` and `purchase-credit-memo.*` line codes (as Sales), `vendor.not-found`,
 `vendor.blocked`, `purchase-invoice.due-date-before-document-date`, `purchase-invoice.vendor-invoice-no-required`,
@@ -215,6 +241,7 @@ None.
 | Retrying any committed purchase document returns its stored result and changes nothing | `PurchasePropertyTests.Retrying_any_committed_purchase_document_returns_its_stored_result_and_changes_nothing` |
 | A vendor's bank accounts in effect change only through a person's confirmation | `PurchasePropertyTests.A_vendors_bank_accounts_in_effect_change_only_through_a_confirmation_by_a_person` |
 | Callback and four-eyes rules | `VendorFourEyesTests` (B80–B95), `VendorBankAccountTests`, `VendorCallbackPhoneReviewTests` |
+| Only a person signed in now sets the callback phone, records a callback or confirms a change, on every route (#859); `vendor.update` keeps its own check | `SetVendorCallbackPhonePersonOnlyTests`, `RecordVendorBankAccountCallbackPersonOnlyTests`, `ConfirmVendorBankAccountChangePersonOnlyTests`, `VendorUpdateNotPersonOnlyTests` |
 | Standalone credit memos keep payables, numbers, reverse charge and reversals consistent | `StandaloneCreditMemoPropertyTests`, `StandaloneCreditMemoTests`, `StandaloneCreditMemoReversalTests`, `StandaloneCreditMemoPostgresTests` |
 | Simulate equals commit | `PurchaseKernelParityTests` |
 | Person-only VAT treatment | `VendorVatTreatmentPersonOnlyTests` |
@@ -234,3 +261,15 @@ Spec [list-usability-2 section 7](../../specs/list-usability-2.md). `purchasing.
 (v3) displays in that order and folds its word keys; the `vendorName` sorts of `purchasing.invoice-list` (v3) and
 `purchasing.credit-memo-list` (v3) are collated; `purchasing.invoice-lookup` and `purchasing.credit-memo-lookup` (v2)
 fold their word keys.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md). The module declares the search source `vendor` (`PurchaseReads.VendorCard`, list index
+`search.vendor`, see [Kernel](Kernel.md#search-indexes-122)). A hit's title is the name and its detail the number and the
+registration number (`V-0001 · 10000001`). It is found by its number (whole, from its start or from a later word start) and, as
+personal terms, by name, registration number, VAT number and e-mail. A registration or VAT number typed whole, in any
+spelling `PartyDetails.Key` treats as the same, is also read from the party number index (`purchasing.vendor-number-index`), which
+holds no natural person's numbers; a natural person is found by theirs through the three-character group of the text; the source declares
+`PersonalTerms` for it. An erased vendor
+is found by nothing. Raise `VendorSearchVersion` when the card changes.
+Proved with the customers in `NewDay.Modules.Sales.Tests` (`PartySearchTests`, `PartySearchPropertyTests`).

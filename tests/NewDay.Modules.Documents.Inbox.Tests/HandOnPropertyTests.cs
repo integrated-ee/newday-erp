@@ -75,8 +75,9 @@ public sealed class HandOnPropertyTests
             _ => file % 2 == 0 ? new ConfirmBankImport(Id(), ItemAt(3)) : new RejectBankImport(Id(), ItemAt(file < 3 ? 3 : 4), "not ours"),
         };
 
-        // A person's command may be refused (an item already new, no proposal yet): that is part of the sequence.
-        Exec(rig.Kernel, Person, command);
+        // A person's command may be refused (an item already new, no proposal yet): that is part of the sequence. The
+        // person is signed in, or no import could ever be confirmed (#859).
+        Exec(rig.Kernel, SignedInPerson, command);
     }
 
     private static void AssertHandedOnAtMostOnce(HandOnRig rig)
@@ -237,11 +238,21 @@ public sealed class HandOnPropertyTests
             _ => new CompleteInboxItem(Guid.NewGuid(), ItemAt(file)),
         });
 
+    /// <summary>Who runs the commands: a person signed in, or no import could ever be confirmed (#859).</summary>
+    private static CommandContext SignedInNow(InMemoryKernel kernel) => TestContexts.SignedIn(kernel.UtcNow);
+
     [Fact]
     public void The_hand_on_commands_simulate_as_they_commit_refuse_without_writing_and_replay()
     {
         // [INVARIANT] Simulate equals commit; a refusal changes nothing; replay; one audit record per committed step;
-        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it.
+        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it. Random
+        // runs confirm an import only now and then, so the shortest way to one runs first, with the same checks.
+        KernelProperties.CheckSequences(
+            KernelWithItems,
+            Gen.Const(new Command[][] { [ProposeCommand(3, Guid.NewGuid())], [new ConfirmBankImport(Guid.NewGuid(), ItemAt(3))] }),
+            kernel => Assert.Single(kernel.Log, e => e.Event is BankStatementImported),
+            iterations: 1,
+            context: SignedInNow);
         KernelProperties.Check(
             KernelWithItems,
             Commands(),
@@ -263,7 +274,8 @@ public sealed class HandOnPropertyTests
                 }
             },
             iterations: 60,
-            maxLength: 20);
+            maxLength: 20,
+            context: SignedInNow);
     }
 
     /// <summary>

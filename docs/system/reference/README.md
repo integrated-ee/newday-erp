@@ -32,7 +32,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [release-ring](release-ring.md) | 1 | 0 |
 | [reporting](reporting.md) | 4 | 1 |
 | [rule-binding](rule-binding.md) | 1 | 0 |
-| [sales](sales.md) | 12 | 7 |
+| [sales](sales.md) | 14 | 10 |
 | [sales-assistant](sales-assistant.md) | 7 | 7 |
 | [schedule](schedule.md) | 4 | 0 |
 | [schema](schema.md) | 3 | 0 |

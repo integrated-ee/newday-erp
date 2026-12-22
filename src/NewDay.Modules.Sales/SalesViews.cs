@@ -11,7 +11,8 @@ internal static class SalesViews
 {
     /// <summary>
     /// The designed sales invoice (U4): header, lines, live simulate preview with totals from the posted event.
-    /// Opens with today's posting date and shows the supply date, which decides the VAT date (#238).
+    /// Opens with today's posting date and shows the supply date, which decides the VAT date (#238). Its second button
+    /// saves what is typed as a draft (docs/specs/sales-invoice-drafts.md, "Web").
     /// </summary>
     internal const string Invoice = """
         {
@@ -20,6 +21,7 @@ internal static class SalesViews
           "kind": "form",
           "title": { "et": "Uus müügiarve", "en": "New sales invoice" },
           "command": "sales.post-invoice",
+          "draft": "sales.save-invoice-draft",
           "preview": "journal-lines",
           "defaults": { "postingDate": "$today" },
           "fieldHints": {
@@ -73,26 +75,97 @@ internal static class SalesViews
         }
         """;
 
-    /// <summary>The customer form.</summary>
+    /// <summary>
+    /// The customer form: the address in its own section, after every other field of the command
+    /// (docs/specs/invoice-logo-and-address.md BA29). A form with sections hides an optional field that it does not place,
+    /// so a new member of the command is placed here too.
+    /// </summary>
     internal const string CreateCustomer = """
         {
           "id": "customer.create",
-          "version": 1,
+          "version": 2,
           "kind": "form",
           "title": { "et": "Uus klient", "en": "New customer" },
           "command": "customer.create",
-          "defaults": { "vatTreatment": "domestic" }
+          "defaults": { "vatTreatment": "domestic" },
+          "sections": [
+            {
+              "id": "main",
+              "columns": 2,
+              "fields": [
+                { "field": "name" },
+                { "field": "postingGroup" },
+                { "field": "paymentTermsDays" },
+                { "field": "registrationNumber" },
+                { "field": "vatNumber" },
+                { "field": "vatTreatment" },
+                { "field": "email" },
+                { "field": "phone" },
+                { "field": "contactName" },
+                { "field": "languageCode" },
+                { "field": "naturalPerson" }
+              ]
+            },
+            {
+              "id": "address",
+              "title": { "et": "Aadress", "en": "Address" },
+              "columns": 2,
+              "fields": [
+                { "field": "address" },
+                { "field": "street2" },
+                { "field": "postalCode" },
+                { "field": "city" },
+                { "field": "region" },
+                { "field": "countryCode" }
+              ]
+            }
+          ]
         }
         """;
 
-    /// <summary>The customer change form.</summary>
+    /// <summary>The customer change form, laid out like the customer form.</summary>
     internal const string UpdateCustomer = """
         {
           "id": "customer.update",
-          "version": 1,
+          "version": 2,
           "kind": "form",
           "title": { "et": "Muuda klienti", "en": "Change customer" },
-          "command": "customer.update"
+          "command": "customer.update",
+          "sections": [
+            {
+              "id": "main",
+              "columns": 2,
+              "fields": [
+                { "field": "customerId" },
+                { "field": "name" },
+                { "field": "postingGroup" },
+                { "field": "paymentTermsDays" },
+                { "field": "registrationNumber" },
+                { "field": "vatNumber" },
+                { "field": "expectedVersion" },
+                { "field": "vatTreatment" },
+                { "field": "email" },
+                { "field": "phone" },
+                { "field": "contactName" },
+                { "field": "languageCode" },
+                { "field": "blocked" },
+                { "field": "naturalPerson" }
+              ]
+            },
+            {
+              "id": "address",
+              "title": { "et": "Aadress", "en": "Address" },
+              "columns": 2,
+              "fields": [
+                { "field": "address" },
+                { "field": "street2" },
+                { "field": "postalCode" },
+                { "field": "city" },
+                { "field": "region" },
+                { "field": "countryCode" }
+              ]
+            }
+          ]
         }
         """;
 
@@ -141,6 +214,30 @@ internal static class SalesViews
             { "field": "customerId" },
             { "field": "status" },
             { "field": "postingDate" }
+          ]
+        }
+        """;
+
+    /// <summary>
+    /// The open invoice drafts (docs/specs/sales-invoice-drafts.md, "Web"): after shipments, before invoices. The query's
+    /// customer filter is no picker (it is not in the table of spec filter-pickers), so the bar does not offer it.
+    /// </summary>
+    internal const string InvoiceDraftList = """
+        {
+          "id": "sales.invoice-draft-list",
+          "version": 1,
+          "kind": "grid",
+          "title": { "et": "Arvete mustandid", "en": "Invoice drafts" },
+          "query": "sales.invoice-draft-list",
+          "section": { "id": "sales", "title": { "en": "Sales", "et": "Müük" }, "order": 10 },
+          "navOrder": 28,
+          "create": { "view": "sales.invoice" },
+          "columns": [
+            { "field": "customerName" },
+            { "field": "savedOn" },
+            { "field": "postingDate" },
+            { "field": "reference" },
+            { "field": "net" }
           ]
         }
         """;
@@ -212,5 +309,5 @@ internal static class SalesViews
         """;
 
     /// <summary>Every view, in navigation order.</summary>
-    internal static IReadOnlyList<string> All { get; } = [CreateCustomer, UpdateCustomer, Invoice, CreditMemo, StandaloneCreditMemo, CustomerList, InvoiceList, CreditMemoList];
+    internal static IReadOnlyList<string> All { get; } = [CreateCustomer, UpdateCustomer, Invoice, CreditMemo, StandaloneCreditMemo, CustomerList, InvoiceDraftList, InvoiceList, CreditMemoList];
 }

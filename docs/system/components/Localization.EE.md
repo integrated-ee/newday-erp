@@ -399,9 +399,10 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
   - **Address (decision 25).** A party's `ContactData/LegalAddress` (`PostalAddress1`, `City`, `PostalCode` when
     known, `Country`, in the schema's order) is written only when both its street and its city are known; a blank one
     is not known. Otherwise the party has no `ContactData` at all: no city is invented and nothing is refused (the PDF
-    still shows the address). Parties have one-line addresses until #503 gives them a city, so today's files carry no
-    `LegalAddress`, and such a file read back has no address (a received one breaks BR-08 and BR-10, so it needs
-    attention).
+    still shows the address). Each party is judged alone. The buyer has one when its customer has a street and a city in
+    their own fields (#503); a customer with one address text, or without a street, has none. The seller has none yet: the
+    issue snapshot keeps its address as one line. A file read back has the addresses that were written, so a received one
+    still breaks BR-08 (the seller), and BR-10 when the buyer has none, and needs attention.
   - **Account (decision 30).** `PayToAccount`, which the schema requires, is the first payment account and comes right
     before `PayToName`, on credit notes too: the core gives a credit note the seller's accounts like an invoice
     ([Modules.EInvoicing](Modules.EInvoicing.md)). A model without any account is refused with `E-ARVE-02`, so
@@ -491,7 +492,7 @@ with `countrypack.already-applied`.
 | KMD settles to 1350 within rounding | `Settlement/KmdSettlementTests` |
 | INF leaves out internal correction pairs | `AnnexInternalPairs/KmdInternalPairsTests` |
 | e-arve round-trips and refuses hostile input | `EArveTests`, `EstonianEInvoicingTests`, `EstonianOperatorTests`, `EstonianPoisonTests` |
-| An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
+| An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveBuyerAddressTests` (from the customer's record to the received invoice), `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
 | The whole e-arve file of the ES80 models, and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
 | Templates print what the law requires | `EstonianDocumentTemplateTests`, `EstonianPdfATests` |
 | Party number and VAT-number rules | `EstonianPartyNumberTests`, Sales/Purchasing `VatTreatmentPersonOnlyTests` |
@@ -520,7 +521,8 @@ with `countrypack.already-applied`.
 - A document posted while the company details named no bank account cannot be sent in e-arve, not even after the
   account is added: the e-invoice is built from the seller snapshot frozen at posting (spec documents-as-posted), so
   `E-ARVE-02` stays. Only documents posted after `company.set-details` names the account carry it.
-- Until #503 the parties' addresses are one line, so e-arve files carry no `LegalAddress` (decision 25).
+- e-arve files carry no `LegalAddress` for the seller, whose address the issue snapshot keeps as one line, nor for a buyer
+  without a street and a city of its own (decision 25). The seller's is the next step of that decision.
 - Accounts and BICs are written as the model has them; the schema wants an account in capitals and digits without
   spaces. Bank accounts are stored that way, but nothing normalises or refuses others yet (E-ARVE-05, #841).
 

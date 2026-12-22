@@ -86,22 +86,23 @@ public static class EInvoiceBuilder
             [.. document.Notes]);
     }
 
-    /// <summary>The buyer's country (spec N6, open question 4): the VAT number's prefix (EL is GR), else the seller's country.</summary>
+    /// <summary>
+    /// The buyer's country (spec N6, open question 4): the VAT number's prefix (EL is GR), else the seller's country. The
+    /// electronic address follows it; the postal address only when the customer has no country of its own
+    /// (docs/specs/invoice-logo-and-address.md decision A10).
+    /// </summary>
     /// <param name="vatNumber">The buyer's VAT number, or null.</param>
     /// <param name="sellerCountry">The seller's country.</param>
     public static string BuyerCountry(string? vatNumber, string sellerCountry)
     {
         var vat = vatNumber?.Trim();
-        if (vat is { Length: >= 2 } && char.IsAsciiLetter(vat[0]) && char.IsAsciiLetter(vat[1]))
-        {
-            var prefix = vat[..2].ToUpperInvariant();
-
-            // Greece's VAT prefix is EL, its ISO 3166 code GR (VAT directive, article 215).
-            return prefix == "EL" ? "GR" : prefix;
-        }
-
-        return sellerCountry;
+        return vat is { Length: >= 2 } && char.IsAsciiLetter(vat[0]) && char.IsAsciiLetter(vat[1])
+            ? IsoCountry(vat[..2].ToUpperInvariant())
+            : sellerCountry;
     }
+
+    /// <summary>The ISO 3166 code of a country: Greece's VAT prefix is EL, its ISO code GR (VAT directive, article 215); any other code stands.</summary>
+    private static string IsoCountry(string code) => code == "EL" ? "GR" : code;
 
     /// <summary>The VAT category of a tax category on the document; a category the slot did not answer is standard rated.</summary>
     internal static EInvoiceVatCode VatCode(string taxCategory, decimal rate, EInvoiceBuildContext context) =>
@@ -122,8 +123,27 @@ public static class EInvoiceBuilder
         customer.Name,
         Text(customer.RegistrationNumber),
         Text(customer.VatNumber),
-        Text(customer.Address) is { } address ? new EInvoiceAddress(address, null, null, BuyerCountry(customer.VatNumber, context.SellerCountry)) : null,
+        PostalAddress(customer, BuyerCountry(customer.VatNumber, context.SellerCountry)),
         context.BuyerAddress);
+
+    /// <summary>
+    /// The buyer's postal address (BG-8; docs/specs/invoice-logo-and-address.md decision A10): the parts of the posted
+    /// snapshot, both street lines in the first one, else the address in one text. A country or a region alone is no address:
+    /// null, which <see cref="EInvoiceRules"/> refuses with BR-10. No text is empty. The customer's country counts when it is
+    /// two capital letters, as its ISO code (<see cref="IsoCountry"/>).
+    /// </summary>
+    private static EInvoiceAddress? PostalAddress(DocumentParty customer, string fallbackCountry)
+    {
+        if (customer.AddressParts is not { } parts)
+        {
+            return Text(customer.Address) is { } address ? new EInvoiceAddress(address, null, null, fallbackCountry) : null;
+        }
+
+        var line = Text(string.Join(", ", new[] { Text(parts.Street), Text(parts.Street2) }.OfType<string>()));
+        var (city, postalCode) = (Text(parts.City), Text(parts.PostalCode));
+        var country = parts.CountryCode is { Length: 2 } code && code.All(char.IsAsciiLetterUpper) ? IsoCountry(code) : fallbackCountry;
+        return line is null && city is null && postalCode is null ? null : new EInvoiceAddress(line, city, postalCode, country);
+    }
 
     private static EInvoiceLine[] Lines(IReadOnlyList<DocumentLine> lines, EInvoiceBuildContext context, decimal sign) =>
         [.. lines.Select(l => new EInvoiceLine(

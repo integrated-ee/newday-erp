@@ -102,6 +102,64 @@ public sealed class WidgetAttribute : Attribute
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
 public sealed class NewIdAttribute : Attribute;
 
+/// <summary>
+/// The member is optional in the contract but must be filled while none of the named members of the same record has a
+/// value, e.g. a purchase line's account unless the line names a receipt, a return or a charge (#468):
+/// <c>[RequiredUnless(nameof(ReceiptNo), nameof(ReceiptLineNo))]</c>. The handler enforces the rule; this states it to
+/// forms, which mark the member required on each record (line) that lacks the others. Generated as
+/// <c>x-required-unless</c> (the members' JSON names) and the field's <c>requiredUnless</c>. Naming a member the record
+/// does not have, or using it on a member the contract requires, is a generation problem.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
+public sealed class RequiredUnlessAttribute : Attribute
+{
+    /// <summary>Declares the members whose value lifts the requirement.</summary>
+    /// <param name="members">The C# names of members of the same record (use <c>nameof</c>); at least one.</param>
+    /// <exception cref="ArgumentException">No member, or a blank name.</exception>
+    public RequiredUnlessAttribute(params string[] members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        if (members.Length == 0 || members.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("Name at least one member, none blank.", nameof(members));
+        }
+
+        Members = members;
+    }
+
+    /// <summary>The C# names of the members whose value lifts the requirement.</summary>
+    public IReadOnlyList<string> Members { get; }
+}
+
+/// <summary>
+/// Hides members of the items of this list in this command's forms, as <see cref="HiddenAttribute"/> hides a member:
+/// for a record shared by commands (a purchase line) whose member one of them always refuses, e.g. the receipt reference
+/// of a standalone purchase credit memo (#468): <c>[HiddenItemMembers(nameof(PurchaseLine.ReceiptNo))]</c>. The contract
+/// keeps the members (an API caller still gets the typed refusal); the fields get <c>x-ui.hidden</c> in this command only.
+/// Naming a member the items do not have, a member the contract requires, or using it on a member that is not a list of
+/// records is a generation problem.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
+public sealed class HiddenItemMembersAttribute : Attribute
+{
+    /// <summary>Declares the item members to hide.</summary>
+    /// <param name="members">The C# names of members of the list's item record (use <c>nameof</c>); at least one.</param>
+    /// <exception cref="ArgumentException">No member, or a blank name.</exception>
+    public HiddenItemMembersAttribute(params string[] members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        if (members.Length == 0 || members.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new ArgumentException("Name at least one member, none blank.", nameof(members));
+        }
+
+        Members = members;
+    }
+
+    /// <summary>The C# names of the item members to hide.</summary>
+    public IReadOnlyList<string> Members { get; }
+}
+
 /// <summary>Checks shared by the UI hint attributes.</summary>
 internal static partial class UiHintText
 {
