@@ -22,9 +22,12 @@ sent the stored bill-from back.
    moved line, and a line after a removed one, are unchanged; a copy of a stored line is new and is checked
    (`ProjectHandlers.Changed`). When a whole-set check names an unchanged entry (a dimension given twice), its error
    stays. When it names an unchanged entry's own value (a value that no longer exists), its error is left out.
-3. *A single value too.* A member sent equal to the stored value counts as not changed. `contract.update` checks
-   bill-from only when it differs from the stored one, so the contract record can show bill-from and *Change* can prefill
-   it. C44's "the check runs only when bill-from is given" now means "given and different"; the spec text is unchanged.
+3. *A single value too.* A member sent equal to the stored value counts as not changed, the same as left out.
+   `contract.update` checks bill-from only when it differs from the stored one, so the contract record can show bill-from
+   and *Change* can prefill it. C44's "the check runs only when bill-from is given" now means "given and different"; the
+   spec text is unchanged. So an end date moved before the stored bill-from (a contract ended before billing starts) is
+   accepted whether bill-from is left out or sent as stored, and nothing is billed. Before, sending the stored bill-from
+   with that end date was refused `contract.bill-from-not-period-start`.
 4. *Not a decision rule.* This is data integrity: what the server checks again on a change. It is not a company's choice,
    so it has no slot and no rule binding under ADR 0041.
 
@@ -41,5 +44,6 @@ A change is checked as before. Done for `project.update` (#360) and for bill-fro
 `contract.update` are still all checked (#849): `ContractLine.Dimensions` is a list, so record equality compares it by
 reference, and the matching needs a value comparer like `ContractRules.SameLines`. Tests:
 `ProjectEditChangedLinesTests` (PL1–PL4), `ProjectEditMultisetTests` (PL5–PL8; properties PL9 for the budget and PL10
-for dimensions, simulate equals execute), `ContractEditTests` (CE5), `ContractEditBillFromTests` (CE6–CE8). System
-documentation: docs/system/components/Modules.Projects.md and Modules.Contracts.md.
+for dimensions, simulate equals execute), `ContractEditTests` (CE5), `ContractEditBillFromTests` (CE6–CE8), web
+`contractBillFrom.test.tsx` (CE-W7–CE-W10). System documentation: docs/system/components/Modules.Projects.md and
+Modules.Contracts.md.

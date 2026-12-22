@@ -1,5 +1,5 @@
 {
-  "version": "sha256:d5235161b3e6f6fa",
+  "version": "sha256:334ecb15a8a0e83f",
   "languages": [
     "en",
     "et"
@@ -126526,6 +126526,15 @@
           }
         },
         {
+          "name": "billFrom",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Bill from",
+            "et": "Arvelda alates"
+          }
+        },
+        {
           "name": "lines",
           "type": "lines",
           "required": true,
@@ -126727,6 +126736,7 @@
             "et": "Muuda"
           },
           "prefill": {
+            "billFrom": "billFrom",
             "code": "$self",
             "description": "description",
             "endDate": "endDate",

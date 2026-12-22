@@ -64,7 +64,7 @@ said create emits no event; the code emits `contract.created` (spec open questio
 | Command | What it does | Main errors | Writes |
 |---|---|---|---|
 | `contract.create` | Version 1 of the record. Currency defaults to the company's base currency. Customer, start, interval, timing and currency are fixed afterwards. | `finance.company-not-found`, `contract.code-invalid`, `contract.exists`, `contract.description-required`, `sales.customer-not-found`, line errors (below), `finance.currency-not-found`, `contract.end-date-invalid`, `contract.end-date-not-period-end`, `contract.bill-from-not-period-start`, `contract.first-period-not-open` | record + `contract.created` into the directory |
-| `contract.update` | Changes description, lines, end date, reference, bill-from. A member left out keeps its value; `Optional` null clears end date, reference, bill-from. No change → nothing saved. When the contract has an open billing refusal whose period is no longer its first period to bill (`ContractRules.FirstToBill`: the oldest never-invoiced period from bill-from, within the end date), it also emits `contract.billing-refusal-cleared` (C64). | `contract.not-found`, `contract.version-conflict` (`expectedVersion`), `contract.description-required`, line errors, end-date errors, `contract.end-date-billed` (an uncredited invoiced period ends after the new end date; suggests `sales.post-credit-memo`), bill-from errors (checked only when bill-from is given, open question 15) | new record version (+ `contract.billing-refusal-cleared` into the billing ledger) |
+| `contract.update` | Changes description, lines, end date, reference, bill-from. A member left out keeps its value; `Optional` null clears end date, reference, bill-from. No change → nothing saved. When the contract has an open billing refusal whose period is no longer its first period to bill (`ContractRules.FirstToBill`: the oldest never-invoiced period from bill-from, within the end date), it also emits `contract.billing-refusal-cleared` (C64). | `contract.not-found`, `contract.version-conflict` (`expectedVersion`), `contract.description-required`, line errors, end-date errors, `contract.end-date-billed` (an uncredited invoiced period ends after the new end date; suggests `sales.post-credit-memo`), bill-from errors (checked only when bill-from is given and differs from the stored one: open question 15, [ADR 0061](../../adr/0061-update-handlers-check-changed-lines.md)) | new record version (+ `contract.billing-refusal-cleared` into the billing ledger) |
 | `contract.index-prices` | Adds an indexation (new record version), kept sorted by effective-from. | `contract.not-found`, `contract.index-percent-invalid` (must be > −100, ≤ 100, ≠ 0, ≤ 4 decimals), `contract.index-date-not-period-start`, `contract.index-date-billed` (an uncredited invoice exists for a period from that date on), `contract.index-exists` (one per date) | new record version |
 
 Line checks (`ContractRules.CheckLines`, spec C2): at least one line (`contract.lines-required`); description
@@ -170,15 +170,16 @@ billing ledger. The credited period is then billed again only with `contract.bil
 ## Read side
 
 - **Record `contract`** (`/records/contract/{code}`, `ContractView`): the contract with customer name, interval and
-  timing in kebab case, lines, indexations and the billing ledger (`Periods`, linking invoice and credit memo). History
+  timing in kebab case, bill-from ("Bill from", null when billing starts with the first period), lines, indexations
+  and the billing ledger (`Periods`, linking invoice and credit memo). History
   on. `BillingProblem` (`ContractBillingProblemView`, "Billing problem"): the open refusal's period, first and latest
   billing date and errors (code, field, rule, args, suggested command), null without one. The record returns the
   refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). A line
   (`ContractLineView`) carries every member `contract.update`'s line takes, its dimensions too (hidden on the record).
   Record actions: `contract.update` (*Change*, #358: pre-filled code, description, the lines with their dimensions, end
-  date, reference and expected version, so saving it unchanged saves nothing; bill-from is not pre-filled, because a
-  bill-from that is sent is checked again (open question 15) and a first period closed since would refuse an Edit that
-  never touched it, CE5), `contract.index-prices`, `contract.bill-period` (billing date = today).
+  date, reference, bill-from and expected version, so saving it unchanged saves nothing; a bill-from sent back as stored
+  is not checked again, so a first period closed since does not refuse an Edit that never touched it, CE5, CE7),
+  `contract.index-prices`, `contract.bill-period` (billing date = today).
 - **Home queue** (`GET /queue`, MCP `get_queue`): `ContractBillingQueueSource`, an `IQueueSource` registered by the
   module's `IHostedModule.AddServices`, gives one item per contract with an open refusal from the read model
   `contract.billing-refusals` (so it shows a refusal once the projector has run): id `contract-billing:{code}`, title
@@ -192,8 +193,8 @@ billing ledger. The credited period is then billed again only with `contract.bil
 - **Views:** grid `contract.list` (section "Projects and services", nav order 40), form `contract.create` ("New
   contract": code, customer, description, start date, interval, timing, end date, currency, reference, bill-from, then
   the lines under "Lines") and form `contract.update` ("Change contract", #358: code, description, end date, reference
-  and bill-from, which the form sends only when typed, then the lines under the create form's "Lines" heading; no
-  expected version, the Edit action fills it in).
+  and bill-from, then the lines under the create form's "Lines" heading; no expected version, the Edit action fills it
+  in with the rest).
 
 ## Extension points
 
@@ -235,6 +236,7 @@ each occurrence as the schedule's principal (spec C28–C33); the occurrence's p
 | One queue item per contract while it has an open refusal | `ContractBillingRefusalHostTests.A_contract_has_exactly_one_queue_item…` |
 | Two workers on one occurrence commit one plan and one refusal | `RefusedContractPostgresTests.C65_*` |
 | Edit (the record's `contract.update` prefill) saved unchanged saves nothing and keeps every line's dimensions; an untouched bill-from does not refuse it | `ContractEditTests` (CE1–CE5), `ContractEditContractTests`, web `contractEdit.test.tsx` (CE-W1–CE-W6, #358) |
+| The record shows bill-from and Edit prefills it; a bill-from given as stored is treated as left out: not checked again (also when its period is closed since, or the new end date falls before it: nothing is billed), a changed or cleared one is | `ContractEditBillFromTests` (CE6–CE8), web `contractBillFrom.test.tsx` (CE-W7–CE-W10; ADR 0061) |
 
 ## Person texts (#508)
 
@@ -252,5 +254,6 @@ tests, IL19e).
   (#741). The directory is a write hot spot and a run reads every contract (#742).
 - A credited period is never re-billed by a run, only by a person with `contract.bill-period` (open question 9).
 - `contract.update` checks every line it is given against today's master data (product group, tax category,
-  dimension values), also lines sent back as stored; projects check only changed lines since #360. No command erases
-  those today, so an unchanged Edit is not refused for them yet.
+  dimension values), also lines sent back as stored; projects check only changed lines since #360 (ADR 0061). No
+  command erases those today, so an unchanged Edit is not refused for them yet. Follow-up: #849 (the matching needs a
+  value comparer like `ContractRules.SameLines`, as a line's dimensions are a list).

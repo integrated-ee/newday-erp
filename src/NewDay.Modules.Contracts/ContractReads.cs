@@ -58,6 +58,7 @@ public sealed record ContractBilledPeriodView(
 /// <param name="Timing">The billing timing.</param>
 /// <param name="Currency">The currency.</param>
 /// <param name="Reference">The customer's reference, or null.</param>
+/// <param name="BillFrom">The first period to bill, or null when billing starts with the first period (spec C41–C44).</param>
 /// <param name="Lines">The lines.</param>
 /// <param name="Indexations">The indexations, by date.</param>
 /// <param name="Periods">The billing ledger, oldest first.</param>
@@ -80,6 +81,7 @@ public sealed record ContractView(
      Option("in-arrears", "en", "In arrears"), Option("in-arrears", "et", "Tagantjärele")] string Timing,
     [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
+    [Label("en", "Bill from"), Label("et", "Arvelda alates")] DateOnly? BillFrom,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<ContractLineView> Lines,
     [Label("en", "Indexations"), Label("et", "Indekseerimised")] IReadOnlyList<ContractIndexationView> Indexations,
     [Label("en", "Billed periods"), Label("et", "Arveldatud perioodid")] IReadOnlyList<ContractBilledPeriodView> Periods,
@@ -130,10 +132,9 @@ internal static class ContractReads
                 History = true,
                 Actions =
                 [
-                    // Edit opens "Change contract" with what it changes (#358): the lines, end date and reference as stored, so
-                    // saving it unchanged saves nothing. Bill from is not prefilled: a bill-from that is sent is checked again
-                    // (open question 15), so a first period closed since would refuse an Edit that never touched it (CE5).
-                    // The form sends it only when the person types one.
+                    // Edit opens "Change contract" with what it changes (#358): the lines, end date, reference and bill-from as
+                    // stored, so saving it unchanged saves nothing. A bill-from sent back as stored is not checked again (ADR
+                    // 0061), so a first period closed since does not refuse an Edit that never touched it (CE5, CE7).
                     new RecordAction(
                         "contract.update",
                         new Dictionary<string, string>
@@ -143,6 +144,7 @@ internal static class ContractReads
                             ["lines"] = "lines",
                             ["endDate"] = "endDate",
                             ["reference"] = "reference",
+                            ["billFrom"] = "billFrom",
                             ["expectedVersion"] = "$version",
                         },
                         Labels("Change", "Muuda")),
@@ -190,6 +192,7 @@ internal static class ContractReads
             Kebab(contract.Timing),
             contract.Currency,
             contract.Reference,
+            contract.BillFrom,
             [.. contract.Lines.Select(l => new ContractLineView(l.Description, l.Quantity, l.UnitPrice, l.ProductGroup, l.TaxCategory, l.Dimensions))],
             [.. contract.Indexations.Select(i => new ContractIndexationView(i.EffectiveFrom, i.Percent))],
             [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))],
@@ -297,8 +300,8 @@ internal static class ContractViews
 
     /// <summary>
     /// The contract change form ("Change contract", #358): the create form's sections and titles, with the fields
-    /// <c>contract.update</c> takes. Expected version is not shown; the record's Edit action fills it in. Bill from is shown
-    /// empty and sent only when typed (the Edit action does not prefill it).
+    /// <c>contract.update</c> takes. Expected version is not shown; the record's Edit action fills it in, with bill from as
+    /// stored (checked again only when changed, ADR 0061).
     /// </summary>
     internal const string UpdateContract = """
         {
