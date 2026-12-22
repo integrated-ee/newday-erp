@@ -39,6 +39,7 @@
   <!-- #515 E91: a database written by main before #515 (Perf515/CostRowUpgradePostgresTests). -->
   <ItemGroup>
     <None Include="Perf515\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ReversalAfterLateCost\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- #924 COST121: books a version before #889 left stuck (ItemNotice/StuckItemUpgradePostgresTests). -->

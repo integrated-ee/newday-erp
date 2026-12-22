@@ -11,7 +11,7 @@ public sealed record EInvoiceChannelAccount(TenantId Tenant, CompanyId Company, 
 
 /// <summary>An e-invoice handed to a channel.</summary>
 /// <param name="Account">The sender.</param>
-/// <param name="MessageKey">The attempt's key (<see cref="EInvoiceOutboundWorker.RecordCommandId(TenantId, RecordedEvent)"/>): the same attempt always has the same key, so a channel can answer "already sent".</param>
+/// <param name="MessageKey">The attempt's key (<see cref="EInvoiceOutboundWorker.RecordCommandId(TenantId, RecordedEvent)"/>): the same attempt always has the same key and the same content, so a channel recognises it when it comes again (<see cref="IEInvoiceChannel"/>).</param>
 /// <param name="FileId">The file id the format was given (at most 20 characters).</param>
 /// <param name="DocumentNo">The document number.</param>
 /// <param name="Kind">Invoice or credit note.</param>
@@ -37,8 +37,8 @@ public sealed record EInvoiceOutboundMessage(
 /// <summary>What a channel answered to a send: accepted (with its message id) or refused for good (with a typed reason).</summary>
 /// <param name="Accepted">True when accepted.</param>
 /// <param name="MessageId">The channel's message id, when accepted.</param>
-/// <param name="AlreadySent">True when the channel already had this message (counts as accepted).</param>
-/// <param name="Error">The refusal, when not accepted; its code is one of <see cref="EInvoiceErrors"/> where one fits.</param>
+/// <param name="AlreadySent">True when the channel already had this message (counts as accepted). This is also the answer when an operator refuses a message as a duplicate of the one with the same key: the buyer has it, or gets it.</param>
+/// <param name="Error">The refusal, when not accepted; its code is one of <see cref="EInvoiceErrors"/> where one fits. Never that the channel has this message already.</param>
 public sealed record EInvoiceSendResult(bool Accepted, string? MessageId, bool AlreadySent, EInvoiceProblem? Error)
 {
     /// <summary>An acceptance.</summary>
@@ -60,13 +60,33 @@ public sealed record EInvoiceInboundMessage(string MessageId, ReadOnlyMemory<byt
 /// <summary>
 /// The I/O side of an e-invoice channel. Only workers call it, never handlers. A transient failure throws
 /// <see cref="EInvoiceChannelUnavailableException"/>; a refusal for good is a result.
+/// <para>
+/// When the worker does not know what became of a message, it sends the same one again under the same key. That the buyer gets
+/// it once is therefore the channel's duty (spec e-invoice-channel-seams, decision 11):
+/// </para>
+/// <para>
+/// It recognises a message key that comes again and answers <see cref="EInvoiceSendResult.AlreadySent"/>, also when the second
+/// call begins before the first one has ended: a call the worker stopped waiting for may still go on, and a server that lost
+/// its lease during a call has another one beside it that sends the same message. It recognises it for at least as long as a
+/// message can be tried again. That is 24 hours after the first failure and then until the next try, which comes only when a
+/// server runs: one that was off for a week tries again after a week. A channel whose operator forgets keys sooner has to ask
+/// it for the document before it sends one again.
+/// </para>
+/// <para>
+/// Each of its calls to an operator has a time limit of its own, well under the worker's
+/// (<see cref="EInvoiceWorkerOptions.CallTimeout"/>, 3 minutes; <see cref="EInvoiceRegisterSync.ListTimeout"/>, 10 minutes for
+/// the receiver list), and heeds the cancellation. When its own limit passes it throws
+/// <see cref="EInvoiceChannelUnavailableException"/>: a library's own exception, such as the one an HTTP client throws then,
+/// counts as an unexpected error, and after five of those sending is given up. The worker stops waiting at its own limit, but
+/// it cannot stop the call.
+/// </para>
 /// </summary>
 public interface IEInvoiceChannel
 {
     /// <summary>The channel's code (as in its <see cref="EInvoiceChannelInfo"/>).</summary>
     string Code { get; }
 
-    /// <summary>Sends one e-invoice.</summary>
+    /// <summary>Sends one e-invoice; one that comes again under the same key is not sent a second time.</summary>
     /// <param name="message">The message.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     Task<EInvoiceSendResult> SendAsync(EInvoiceOutboundMessage message, CancellationToken cancellationToken = default);
@@ -87,6 +107,19 @@ public interface IEInvoiceChannel
     /// <param name="account">The receiver.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     Task<IReadOnlyList<EInvoiceInboundMessage>> FetchAsync(EInvoiceChannelAccount account, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The environment the channel talks to (<see cref="EInvoiceEnvironments"/>); <c>local</c> unless the channel says otherwise.
+    /// It never changes while the server runs: the live guard asks it once, at start.
+    /// </summary>
+    string Environment => EInvoiceEnvironments.Local;
+
+    /// <summary>Whether the channel reports deliveries; true unless the channel says otherwise.</summary>
+    bool ReportsStatus => true;
+
+    /// <summary>The id the channel wants the document to have in the file, or null for none.</summary>
+    /// <param name="request">The document.</param>
+    string? DocumentId(EInvoiceDocumentIdRequest request) => null;
 }
 
 /// <summary>A delivery status a channel reports.</summary>
@@ -94,11 +127,18 @@ public interface IEInvoiceChannel
 /// <param name="Detail">The channel's detail, or null.</param>
 public sealed record EInvoiceDeliveryReport(EInvoiceDeliveryState Status, string? Detail);
 
-/// <summary>A channel cannot be reached now; nothing was recorded and the call can be repeated.</summary>
+/// <summary>
+/// A channel cannot be reached now, or did not answer in time; nothing was recorded and the call can be repeated. Its message is
+/// the cause: it is kept with a waiting send, shown on the document when sending is given up, and its first line is logged. So a
+/// channel puts one short sentence there, such as "timeout after 120 s", and never credentials, headers or a request's address
+/// with its query, nor anything of the invoice, such as a name, a registry code, an address or an amount.
+/// <see cref="EInvoiceCause"/> cuts it and takes out what looks like a credential, but it cannot know what comes from an invoice.
+/// </summary>
 public sealed class EInvoiceChannelUnavailableException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public EInvoiceChannelUnavailableException()
+        : this("The channel could not be reached.")
     {
     }
 
