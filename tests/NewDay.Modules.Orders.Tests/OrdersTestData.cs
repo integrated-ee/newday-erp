@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
@@ -88,6 +89,13 @@ public static class OrdersTestData
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static string Json(object? value) => KernelJson.Canonical(value);
+
+    /// <summary>
+    /// A property test's sample for CsCheck's failure message: the value tuple's items, each as canonical JSON. The tuple
+    /// itself serializes as "{}" (its items are fields), so a failure showed its seed but not its sample (#591).
+    /// </summary>
+    public static string Print(ITuple sample) =>
+        "(" + string.Join(", ", Enumerable.Range(0, sample.Length).Select(i => Json(sample[i]))) + ")";
 
     /// <summary>
     /// The modules, in hook order: finance, ledger, payments with its purchase side (as the shipped distribution loads

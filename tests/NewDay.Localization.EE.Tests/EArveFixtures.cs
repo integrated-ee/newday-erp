@@ -180,7 +180,11 @@ public static class EArveFixtures
         new EInvoiceTotals(350.00m, 0m, 0m, 350.00m, 84.00m, null, 434.00m, 0m, 0m, 434.00m),
         []);
 
-    /// <summary>SC-1's model (spec N8): positive amounts, SI-1 as preceding invoice.</summary>
+    /// <summary>
+    /// SC-1's model (spec N8): positive amounts, SI-1 as preceding invoice, and the seller's account like SI-1's
+    /// (e-invoice-channel-seams decision 30, #339: a credit note carries the seller's accounts, so <c>PayToAccount</c> is
+    /// always written).
+    /// </summary>
     public static EInvoice Sc1Model() => Si1Model() with
     {
         Kind = EInvoiceKind.CreditNote,
@@ -189,7 +193,6 @@ public static class EArveFixtures
         DueDate = null,
         PaymentReference = null,
         PrecedingInvoice = new EInvoicePrecedingInvoice("SI-1", new DateOnly(2026, 11, 5)),
-        PaymentAccounts = [],
     };
 
     private static readonly (string Code, decimal Rate)[] VatCategories = [("S", 24m), ("S", 13m), ("S", 9m), ("Z", 0m), ("E", 0m), ("O", 0m)];
@@ -198,9 +201,13 @@ public static class EArveFixtures
 
     private static readonly Gen<string> Digits = Gen.Int[1_000_000, 99_999_999].Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+    /// <summary>
+    /// None, or an address with a street and a city: e-arve carries no other (e-invoice-channel-seams decision 25, #339).
+    /// Addresses without a street or a city are left out of the file; <c>EArveAddressTests</c> covers them.
+    /// </summary>
     private static readonly Gen<EInvoiceAddress?> Address = Gen.Frequency(
         (1, Gen.Const<EInvoiceAddress?>(default(EInvoiceAddress))),
-        (3, Gen.Select(Maybe(Gen.OneOf("Pärnu mnt 10", "Läänemere tee 2-5", "Main <Street> & 1")), Maybe(Gen.OneOf("Tallinn", "Tartu")), Maybe(Gen.OneOf("10148", "50090")), Gen.OneOf("EE", "FI", "LV"),
+        (3, Gen.Select(Gen.OneOf("Pärnu mnt 10", "Läänemere tee 2-5", "Main <Street> & 1"), Gen.OneOf("Tallinn", "Tartu"), Maybe(Gen.OneOf("10148", "50090")), Gen.OneOf("EE", "FI", "LV"),
             (l, c, p, k) => (EInvoiceAddress?)new EInvoiceAddress(l, c, p, k))));
 
     private static readonly Gen<EInvoiceLine> Line =
@@ -215,7 +222,8 @@ public static class EArveFixtures
     /// <summary>
     /// Any model whose every field e-arve carries (spec N70): no electronic addresses, unit C62, no tax currency, tax
     /// point date or buyer reference, at most one payment account without a name, a seller registration number, VAT
-    /// codes S, Z, E and O, consistent totals; credit notes have a preceding invoice without a date and nothing to pay to.
+    /// codes S, Z, E and O, consistent totals, addresses that are none or have a street and a city; credit notes have a
+    /// preceding invoice without a date, and their accounts like invoices (e-invoice-channel-seams decisions 25 and 30, #339).
     /// </summary>
     public static readonly Gen<EInvoice> Model =
         Gen.Select(Gen.Bool, Gen.Int[1, 99_999], Gen.Int[0, 364], Gen.Int[0, 60], Line.Array[1, 6], Gen.Select(Gen.OneOf("Demo OÜ", "Õun & Ühik <OÜ>", "Žurnaal AS"), Digits, Maybe(Digits.Select(d => "EE" + d)), Address, (n, r, v, a) => new EInvoiceParty(n, r, v, a, null)))
@@ -246,7 +254,7 @@ public static class EArveFixtures
                         isCredit ? new EInvoicePrecedingInvoice("INV-" + (number + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), null) : null,
                         seller,
                         buyer,
-                        isCredit || accounts == 0 ? [] : [new EInvoicePaymentAccount("EE382200221020145685", withBic ? "LHVBEE22" : null, null)],
+                        accounts == 0 ? [] : [new EInvoicePaymentAccount("EE382200221020145685", withBic ? "LHVBEE22" : null, null)],
                         numbered,
                         breakdown,
                         new EInvoiceTotals(net, 0m, 0m, net, tax, null, net + tax, 0m, 0m, net + tax),

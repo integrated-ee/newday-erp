@@ -8,7 +8,7 @@ namespace NewDay.Contracts;
 /// <summary>
 /// Builds the <c>messages</c> catalogue of the UI metadata (spec <c>docs/specs/explain-palette-et.md</c> decision 6):
 /// the texts of every error code and explain fact code, collected from the <see cref="TextAttribute"/>,
-/// <see cref="NextStepAttribute"/>, <see cref="FactKindAttribute"/> and <see cref="FactValueAttribute"/> on the codes'
+/// <see cref="NextStepAttribute"/>, <see cref="ArgTextAttribute"/>, <see cref="FactKindAttribute"/> and <see cref="FactValueAttribute"/> on the codes'
 /// constants, so the texts are written once, in C#, next to the code. A part of a text in square brackets is optional:
 /// a screen shows it only when it has every argument the part names (<c>Account[ {account}] does not exist.</c>).
 /// A constant with a <see cref="FactKindAttribute"/>
@@ -74,6 +74,11 @@ internal static partial class MessageCatalog
                     entry["nextStep"] = next;
                 }
 
+                if (ArgTexts(field.GetCustomAttributes<ArgTextAttribute>(), texts, where, problems) is { } args)
+                {
+                    entry["args"] = args;
+                }
+
                 Add(errors, code, entry, where, problems);
             }
         }
@@ -84,6 +89,39 @@ internal static partial class MessageCatalog
             ["facts"] = Section(facts),
             ["values"] = Section(values),
         };
+    }
+
+    /// <summary>
+    /// The words of the code's fixed argument values (<see cref="ArgTextAttribute"/>): per argument and value the words by
+    /// language; null when there are none. Each is in every language of the message, and the message names the argument
+    /// without a kind (a kind formats the value itself).
+    /// </summary>
+    internal static JsonObject? ArgTexts(IEnumerable<ArgTextAttribute> words, JsonObject message, string where, List<string> problems)
+    {
+        var args = new JsonObject();
+        foreach (var arg in words.GroupBy(a => a.Arg, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            if (!message.All(m => ((string)m.Value!).Contains($"{{{arg.Key}}}", StringComparison.Ordinal)))
+            {
+                problems.Add($"{where} has words for the argument '{arg.Key}', which its message does not name as {{{arg.Key}}}.");
+            }
+
+            var values = new JsonObject();
+            foreach (var value in arg.GroupBy(a => a.Value, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                var texts = Texts(value.Select(v => (v.Language, v.Text)))!;
+                if (!texts.Select(t => t.Key).SequenceEqual(message.Select(m => m.Key)))
+                {
+                    problems.Add($"{where}: the words of {arg.Key} '{value.Key}' are not in the languages of the message.");
+                }
+
+                values[value.Key] = texts;
+            }
+
+            args[arg.Key] = values;
+        }
+
+        return args.Count == 0 ? null : args;
     }
 
     /// <summary>The scope labels section: per scope, its label by language.</summary>

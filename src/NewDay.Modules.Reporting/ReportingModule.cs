@@ -38,6 +38,27 @@ public sealed class ReportingModule : IHostedModule
         }
         """;
 
+    /// <summary>
+    /// The Annual report page in the navigation (spec docs/specs/annual-report.md AR60): a page view in the Finance section,
+    /// after VAT returns, for people who may read reports. Country-neutral, like its keywords.
+    /// </summary>
+    internal const string AnnualReportView = """
+        {
+          "id": "reporting.annual-report",
+          "version": 1,
+          "kind": "page",
+          "title": { "en": "Annual report", "et": "Majandusaasta aruanne" },
+          "page": "annual-report",
+          "section": { "id": "finance", "title": { "en": "Finance", "et": "Finants" }, "order": 30 },
+          "navOrder": 47,
+          "scope": "reporting.read",
+          "keywords": {
+            "en": ["annual report", "annual accounts", "financial statements", "xbrl"],
+            "et": ["majandusaasta aruanne", "aastaaruanne", "raamatupidamise aastaaruanne", "xbrl"]
+          }
+        }
+        """;
+
     /// <inheritdoc />
     public string Name => ModuleName;
 
@@ -52,14 +73,24 @@ public sealed class ReportingModule : IHostedModule
             .Handle<DefineReport>(ReportingHandlers.Define)
             .View(ReportsView);
 
-        // The annual report (docs/specs/annual-report.md, increment A): the company's mapping overrides and entered
-        // comparatives as versioned records, their commands, and the account-line decision rule (#549). The definitions
-        // and the format are chained slots a localization provides; the core knows no country.
+        // The annual report (docs/specs/annual-report.md, increments A and C): the company's mapping overrides and entered
+        // comparatives as versioned records, their commands, the account-line decision rule (#549), and the filings a person
+        // records, a stream per definition and year with the exact files. The definitions and the format are chained slots a
+        // localization provides; the core knows no country.
         builder
             .Record<AnnualReportMappingState>(AnnualReportStreams.MappingCategory)
             .Record<AnnualReportComparativesState>(AnnualReportStreams.ComparativesCategory)
             .Handle<SetAnnualReportMapping>(AnnualReportHandlers.SetMapping)
             .Handle<SetAnnualReportComparatives>(AnnualReportHandlers.SetComparatives)
+            .Event<AnnualReportFiledByHand>()
+            .Projection<AnnualReportYearState>(AnnualReportStreams.YearCategory, AnnualReportFilings.Apply)
+            .Handle<RecordAnnualReportFiling>(AnnualReportFilings.Record)
+            .RecordRead(RecordReadDefinition.For<AnnualReportYearView>(AnnualReportReadNames.Year, AnnualReportStreams.YearCategory, AnnualReportFilings.ReadYearAsync) with
+            {
+                TitleField = "id",
+                History = true,
+            })
+            .View(AnnualReportView)
             .DecisionRule(
                 AnnualReportSlots.Line,
                 ModuleTexts.Of("Annual report line of an account", "Konto rida majandusaasta aruandes"),

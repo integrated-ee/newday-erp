@@ -241,6 +241,7 @@ export const APP_PAGES: Readonly<Record<string, string>> = Object.freeze({
   reports: '/reports',
   'bank-statement-upload': '/bank/statements/upload',
   'vat-returns': '/vat-returns',
+  'annual-report': '/annual-report',
   'system-modules': '/setup/system',
   'shop-floor': '/manufacturing/shop-floor',
   'planning-board': '/manufacturing/planning-board',

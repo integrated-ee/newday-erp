@@ -31,7 +31,10 @@ internal static class CycleSettlement
     {
         // Every read goes through the counter, so the base B is the number of distinct names read before the page (decision 99).
         var counter = new CountingReads(context);
+        // The reads go through the interface on purpose: the helpers take any IReadContext. Newer SDK analyzers flag it (CA1859).
+#pragma warning disable CA1859
         IReadContext reads = counter;
+#pragma warning restore CA1859
         var company = reads.Context.Company;
         var start = CycleMembers.MonthStart(c.Period);
         var period = CycleMembers.Period(start);

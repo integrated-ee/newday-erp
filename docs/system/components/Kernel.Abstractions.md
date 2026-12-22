@@ -208,7 +208,7 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 
 Contract metadata attributes used by the generator (`ContractMetadata.cs`, `UiHints.cs`, `ServerTexts.cs`):
 `[Label]`, `[Hint]`, `[MaxTextLength]`, `[Scale]`, `[RequiredInContract]`, `[OptionalInContract]`, `[FieldGroup]`,
-`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[FactKind]`,
+`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[ArgText]`, `[FactKind]`,
 `[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null" in update commands.
 
 ## Extension points

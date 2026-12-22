@@ -25,6 +25,11 @@ function middleware(server: MockServer): Connect.NextHandleFunction {
         for (const [key, value] of Object.entries(req.headers)) headers[key.toLowerCase()] = Array.isArray(value) ? value[0] : value;
         const response = server.handle({ method: req.method ?? 'GET', url: url.slice('/api'.length), headers, body });
         res.statusCode = response.status;
+        for (const [name, value] of Object.entries(response.headers ?? {})) res.setHeader(name, value);
+        if (response.text !== undefined) {
+          res.end(response.text);
+          return;
+        }
         if (response.body === null) {
           res.end();
           return;

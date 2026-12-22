@@ -203,9 +203,13 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
     /// </summary>
     private sealed class ThrowingCostAdjust(Func<Exception> failure) : IModule, ICommandValidator<AdjustCost>
     {
+        private readonly ConcurrentQueue<string> _attempts = new();
         private int _throws;
 
         public int Throws => Volatile.Read(ref _throws);
+
+        /// <summary>Every throw: when, and the batch it was for (from–to version and the derived command id).</summary>
+        public string Attempts => string.Join("; ", _attempts);
 
         public string Name => "test-throwing-cost-adjust";
 
@@ -215,6 +219,7 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
         {
             if (command.ItemNo == F)
             {
+                _attempts.Enqueue(FormattableString.Invariant($"{DateTimeOffset.UtcNow:HH:mm:ss.fff} {command.FromVersion}-{command.ToVersion} {command.CommandId}"));
                 Interlocked.Increment(ref _throws);
                 throw failure();
             }
@@ -226,6 +231,11 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
     private sealed class CapturingLogs : ILoggerProvider
     {
         public ConcurrentQueue<(LogLevel Level, string Category, string Message, Exception? Exception)> Entries { get; } = new();
+
+        /// <summary>The costing service's warnings and errors so far (each names the event's log position and attempts), for a failure message.</summary>
+        public string CostingWarnings => string.Join(Environment.NewLine, Entries
+            .Where(e => e.Level >= LogLevel.Warning && e.Category.Contains("Costing", StringComparison.Ordinal))
+            .Select(e => $"{e.Level} {e.Message} ({e.Exception?.GetType().Name}: {e.Exception?.Message})"));
 
         public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
 
@@ -289,7 +299,7 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
         var until = DateTimeOffset.UtcNow.AddSeconds(10);
         while (((await kernel.GetStateAsync(context.Tenant, InventoryStreams.Cost(context.Company, G, Shop), Ct))?.State as CostState)?.Position != 3)
         {
-            Assert.True(DateTimeOffset.UtcNow < until, $"GADGET was not costed within 10 s ({kind} failure on FILTER); FILTER threw {failing.Throws} times.");
+            Assert.True(DateTimeOffset.UtcNow < until, $"GADGET was not costed within 10 s ({kind} failure on FILTER); FILTER threw {failing.Throws} times: {failing.Attempts}{Environment.NewLine}{logs.CostingWarnings}");
             await Task.Delay(50, Ct);
         }
 
@@ -298,7 +308,7 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
         Assert.Contains(ca.Entry.Lines, l => l.Stock == new StockRef(G, Shop) && l.Amount.Amount == 2.50m);
 
         // FILTER: tried, at most the allowed attempts for each of its three events, logged, and still cost pending.
-        Assert.InRange(failing.Throws, 1, 3 * maxAttemptsPerEvent);
+        Assert.True(failing.Throws >= 1 && failing.Throws <= 3 * maxAttemptsPerEvent, $"FILTER threw {failing.Throws} times, not 1 to {3 * maxAttemptsPerEvent}: {failing.Attempts}{Environment.NewLine}{logs.CostingWarnings}");
         Assert.Contains(logs.Entries, e => e.Level >= LogLevel.Warning && (e.Message.Contains(F, StringComparison.Ordinal) || e.Exception?.Message.Contains("injected", StringComparison.Ordinal) == true));
         Assert.Equal(0L, await PositionAsync(kernel, context));
 

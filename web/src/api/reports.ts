@@ -21,7 +21,7 @@ type Schemas = components['schemas'];
  * A wire record as the web app holds it after parseJsonExact and the adapters: every JSON number as its exact text,
  * except the members named in `Small` (small integers the adapters read as numbers).
  */
-type Exact<T, Small extends string = never> = T extends number
+export type Exact<T, Small extends string = never> = T extends number
   ? string
   : T extends readonly (infer U)[]
     ? Exact<U, Small>[]
@@ -135,47 +135,51 @@ export class ReportRequestError extends Error {
   }
 }
 
-type Json = Record<string, unknown>;
+/*
+ * The checks below are shared with the annual report's adapters (./annualReports), whose cells are the same queries.
+ */
 
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+export type Json = Record<string, unknown>;
+
+export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Refuses a body that is not the record being read. */
-function invalid(what: string): never {
+export function invalid(what: string): never {
   throw new Error(`The server's answer is not ${what}.`);
 }
 
-function object(raw: unknown, what: string): Json {
+export function object(raw: unknown, what: string): Json {
   return isObject(raw) ? raw : invalid(what);
 }
 
-function list(raw: unknown, what: string): unknown[] {
+export function list(raw: unknown, what: string): unknown[] {
   return Array.isArray(raw) ? raw : invalid(what);
 }
 
-function text(raw: unknown, what: string): string {
+export function text(raw: unknown, what: string): string {
   return typeof raw === 'string' ? raw : invalid(what);
 }
 
-const nullableText = (raw: unknown): string | null => (typeof raw === 'string' ? raw : null);
+export const nullableText = (raw: unknown): string | null => (typeof raw === 'string' ? raw : null);
 
 /** A wire decimal (exact text after parseJsonExact, or a JS number) as its text: the server's digits are kept. */
-function amount(raw: unknown, what: string): string {
+export function amount(raw: unknown, what: string): string {
   if (typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw.trim())) return raw.trim();
   if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
   return invalid(what);
 }
 
-const nullableAmount = (raw: unknown, what: string): string | null => (raw === null || raw === undefined ? null : amount(raw, what));
+export const nullableAmount = (raw: unknown, what: string): string | null => (raw === null || raw === undefined ? null : amount(raw, what));
 
 /** A long (sequence, position, version) as a digit string, never through a float when the text is exact. */
-function longText(raw: unknown): string {
+export function longText(raw: unknown): string {
   if (typeof raw === 'string' && /^-?\d+$/.test(raw.trim())) return raw.trim();
   if (typeof raw === 'number' && Number.isInteger(raw)) return String(raw);
   return '0';
 }
 
 /** A small integer (a line index, days, a bucket) as a number. */
-function int(raw: unknown): number {
+export function int(raw: unknown): number {
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
   return Number.isFinite(n) ? n : 0;
 }
@@ -210,7 +214,7 @@ const CATALOG_KINDS: readonly string[] = ['statement', 'gl-detail', 'aged-receiv
  * A cell's query. Opaque to the web app (RN20): the object is kept as the server sent it (a copy), so explain sends it
  * back unchanged; only `cell`, `measure` and `operands` are checked, since the page reads them.
  */
-function cellQuery(raw: unknown): ReportCellQuery {
+export function cellQuery(raw: unknown): ReportCellQuery {
   const q = object(raw, 'a cell query');
   cellRef(q.cell);
   if (typeof q.measure !== 'string' || !MEASURES.includes(q.measure)) invalid('a cell query');

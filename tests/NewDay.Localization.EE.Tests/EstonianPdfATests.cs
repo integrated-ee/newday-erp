@@ -121,11 +121,20 @@ public sealed class RenderContainers : IAsyncLifetime
     }
 }
 
+/// <summary>The tests that render real PDFs: they share one set of containers and run one after another.</summary>
+[CollectionDefinition(Name)]
+public sealed class RenderContainersGroup : ICollectionFixture<RenderContainers>
+{
+    /// <summary>The collection's name.</summary>
+    public const string Name = "render containers";
+}
+
 /// <summary>
 /// Spec D40: the Estonian invoice rendered through Gotenberg's Chromium route is a valid PDF/A-3b with embedded fonts,
 /// as veraPDF reports. Needs Docker (Testcontainers), like the PostgreSQL tests.
 /// </summary>
-public sealed class EstonianPdfATests(RenderContainers containers) : IClassFixture<RenderContainers>
+[Collection(RenderContainersGroup.Name)]
+public sealed class EstonianPdfATests(RenderContainers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
