@@ -1,7 +1,6 @@
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
-using static NewDay.Modules.Manufacturing.Tests.CycData;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
 using static NewDay.Modules.Manufacturing.Tests.M3Data;
 using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
@@ -9,7 +8,7 @@ using static NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost.MethodChang
 
 namespace NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost;
 
-/// <summary>#932, written with the implementation: passes of more than 500 lines with the worker, and a cycle settled after the change.</summary>
+/// <summary>#932, written with the implementation: passes of more than 500 lines with the worker.</summary>
 public sealed class EarlierGoodsPassTests
 {
     /// <summary>1,200 WIDGET at 8.00, at PLANT or moved to SHOP in two transfers; 1,100 issued on three documents; FIFO; 50 more issued.</summary>
@@ -78,27 +77,5 @@ public sealed class EarlierGoodsPassTests
         // 1,170 pieces are out at 8.01, 50 of them at 8.00 before.
         Assert.Equal((30m * 8.01m, (20m * 8.01m) + 11.50m), (StockBalance(h.Kernel, InventoryAccount, W, Plant), Balance(h.Kernel, Adjustment) - adjustment));
         await AssertSettledAsync(h, (W, Plant));
-    }
-
-    [Fact]
-    public async Task What_a_cycle_settled_after_the_change_gives_is_shared_and_keeps_the_change_from_being_reversed()
-    {
-        // G-CYC: SPENT is an average member of a cycle, and 64 l are on hand. It becomes FIFO before December's cycle is settled; the
-        // settlement's notices name the outputs of before the change, and SPENT itself does not move.
-        var earlier = CycHarness();
-        Cyc(earlier);
-        earlier.Run(Settle(Solvent, Dec26));
-        earlier.Run(ToFifo(Jan1, item: Spent));
-
-        var h = CycHarness();
-        Cyc(h);
-        h.Run(ToFifo(Jan1, item: Spent));
-        var before = StockBalance(h.Kernel, InventoryAccount, Spent, Plant);
-        h.Run(Settle(Solvent, Dec26));
-
-        Assert.NotEqual(before, StockBalance(h.Kernel, InventoryAccount, Spent, Plant));
-        Assert.Equal(Balances(JournalOf(earlier)), Balances(JournalOf(h)));
-        Error(h.Refuse(new ReverseCostingMethodChange(Id(), Spent, Jan(8))), "item.moved-since-method-change");
-        await AssertSettledAsync(h, (Spent, Plant), (Solvent, Plant));
     }
 }

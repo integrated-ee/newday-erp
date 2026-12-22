@@ -201,8 +201,7 @@ already costed the goods that left, so they got none of it; a worker that was be
    *A customer's return that is reversed* gives its share to the shipment's account, also when its goods are the last in stock
    and the reversal takes the whole value (#929). Only what goes beyond that share is the item's adjustment account's. This holds at
    the receipt's own location too.
-   *Known limit (#932):* a return costed while the item was average and reversed after the change to FIFO. When its goods are the
-   last in stock, its share stays on the item's adjustment account.
+   After a change to FIFO too (#932, COST134).
 4. **Date.** The later of the notice's date and the movement's date, then the first day the period accepts `cost.adjust`.
 5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
    (decision 26), standard items, and the cycle settlement of cycle members.

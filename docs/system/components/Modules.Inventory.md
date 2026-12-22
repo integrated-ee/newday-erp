@@ -362,8 +362,8 @@ postings of the same item and location serialise.
     - *A customer's return of before the change that is reversed after it:* its goods leave from a layer. The shipment's account gets what
       the return cost at the change and what the layer gave those units since, at most what they cost; the item's
       adjustment account gets the rest (`CostWork.OffsetEarlierReturnReversal`).
-    - *The change's reversal* is refused, `item.moved-since-method-change`, after such a late cost, also when a notice from another
-      item's order brought it and no stream moved.
+    - *The change's reversal* is refused, `item.moved-since-method-change`, after such a late cost: its revalue line is a
+      movement of the item after the change.
     - *Books of before #932:* such a late cost stayed on the price-difference account, and nothing is corrected. A credit of it
       booked now is shared, so the stock is then too low by the credit; the spec says how a person corrects it.
   - **Notice numbering.** Several notices to one inbox in one command (one per date) are numbered together

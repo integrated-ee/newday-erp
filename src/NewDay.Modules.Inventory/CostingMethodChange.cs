@@ -122,7 +122,6 @@ internal static partial class StockPosting
         }
 
         var streams = new List<(StreamWork Work, decimal Restatement, decimal Residue)>();
-        MethodChangeLocation? late = null;
         foreach (var changed in change.Streams)
         {
             var work = Streams(company, [item.No], changed.LocationCode, c.PostingDate, reads, errors)[item.No];
@@ -143,11 +142,6 @@ internal static partial class StockPosting
                 continue;
             }
 
-            if (late is null && reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, item.No, changed.LocationCode, changed.Version, 1))?.SinceChange is not null)
-            {
-                late = changed;
-            }
-
             // The residue (the pool value) comes back: minus the method-change line's value, which is −P whatever sign the
             // event's residue had (an M2 event carried −P; review minor 1). If the movement row is absent, preserve the
             // recorded residue's sign rather than assuming positive (#528).
@@ -157,17 +151,6 @@ internal static partial class StockPosting
                     ? -row.Lines[0].Value
                     : changed.Residue;
             streams.Add((work, -changed.Restatement, residue));
-        }
-
-        if (late is not null && !errors.Exists(e => e.Code == InventoryErrors.MovedSinceMethodChange))
-        {
-            // A notice brought it a late cost for goods of before the change; no movement of the item shows it (#932).
-            errors.Add(new TypedError(
-                InventoryErrors.MovedSinceMethodChange,
-                $"{item.No} got a late cost at {late.LocationCode} since its costing method changed.",
-                "itemNo",
-                "unmoved-since-change",
-                args: ErrorArgs.Of(("item", item.No), ("location", late.LocationCode), ("version", late.Version.ToString(CultureInfo.InvariantCulture)))));
         }
 
         if (errors.Count > 0)

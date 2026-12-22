@@ -1922,7 +1922,6 @@ internal static class CostAdjustment
         {
             var arrived = new StockLineRef(_item.No, _location, line.Version, line.Line);
             _revaluation += delta;
-            AddToChangedLayer(0m, notice.Date, line.Note);
             if (Line(arrived) is not { Valuation: StockValuation.Stated or StockValuation.Follows, Quantity: > 0m })
             {
                 AddToChangedLayer(delta, notice.Date, line.Note);
@@ -1947,7 +1946,6 @@ internal static class CostAdjustment
         {
             var note = Source(row, charge, receipt);
             _poolRevaluation -= actual;
-            AddToChangedLayer(0m, row.PostingDate, note);
             ShareFrom(receipt, new CostEarlierGoods(0m, charge.Difference!.Value) { Charge = self }, row.PostingDate, note);
             ShareEarlier();
             return actual;
@@ -2207,19 +2205,18 @@ internal static class CostAdjustment
         /// <summary>
         /// What late costs give the goods that were on hand at the change: its layer's R, spread over all its units and forwarded to its takes.
         /// Where nothing was on hand, the item's adjustment account gets it, as the change gave it what a sold-out pool still held (E19).
-        /// The change's line notes it, 0 too: the change can then not be reversed.
         /// </summary>
         private void AddToChangedLayer(decimal amount, DateOnly date, string? note)
         {
-            var self = new StockLineRef(_item.No, _location, Change()!.Value.Version, 1);
-            var known = CurrentLine(self);
-            _costLines[(self.Version, 1)] = known with { Actual = known.Actual with { Material = known.Actual.Material + amount }, SinceChange = (known.SinceChange ?? 0m) + amount };
-            _costLinesChanged.Add((self.Version, 1));
             if (amount == 0m)
             {
                 return;
             }
 
+            var self = new StockLineRef(_item.No, _location, Change()!.Value.Version, 1);
+            var known = CurrentLine(self);
+            _costLines[(self.Version, 1)] = known with { Actual = known.Actual with { Material = known.Actual.Material + amount } };
+            _costLinesChanged.Add((self.Version, 1));
             if (LayerRow(self.Version, 1) is not { QuantityIn: > 0m } layer)
             {
                 Forwarded(date, Inventory(Self, -amount));
