@@ -953,6 +953,7 @@ kbd {
   white-space: nowrap;
 }
 
+.grid tbody tr:last-child th,
 .grid tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -1620,6 +1621,7 @@ kbd {
     display: none;
   }
   .palette-trigger {
+    flex: none;
     min-width: 0;
     padding: 0 var(--space-2);
   }
@@ -1632,6 +1634,18 @@ kbd {
   }
   .content {
     padding: var(--space-4);
+  }
+}
+
+/* The narrowest phones (#931): the Menu button shows only its icon. Its text stays its name for a screen reader. */
+@media (max-width: 359px) {
+  .menu-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -2093,6 +2107,10 @@ tr[data-actor-kind='agent'] > td {
   width: 16rem;
 }
 
+.report-parameters .report-return {
+  width: min(24rem, 100%);
+}
+
 .report-read-options p {
   margin: 0;
   color: var(--color-text-muted);
@@ -2131,6 +2149,45 @@ tr[data-actor-kind='agent'] > td {
 .report-account {
   display: grid;
   gap: var(--space-2);
+}
+
+/* The VAT reconciliation (spec standard-reports section 5, #95) has eleven columns: periods and amounts stay whole, the
+   rest wraps before the table scrolls, so the last column, Reconciles, is seen as early as possible. */
+.vat-reconciliation-table th,
+.vat-reconciliation-table td {
+  padding-inline: var(--space-2);
+}
+
+.vat-reconciliation-table thead th,
+.vat-reconciliation-table tbody .vat-reconciliation-text {
+  white-space: normal;
+}
+
+/* The amounts take no more room than they need, so a check's name is the last to wrap, and then into two lines. */
+.vat-reconciliation-table thead th[data-align='right'] {
+  width: 1px;
+}
+
+.vat-reconciliation-table tbody th.vat-reconciliation-text {
+  min-width: 7rem;
+}
+
+.vat-reconciliation-table th[scope='row'] {
+  font-weight: var(--font-weight-normal);
+}
+
+/* A row that does not reconcile says No; the colour only helps to find it. */
+.vat-reconciliation-table tr[data-reconciles='false'] > * {
+  background: var(--color-danger-subtle);
+}
+
+.vat-reconciliation-table tr[data-reconciles='false'] > td:last-child {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+
+.vat-reconciliation-verdict {
+  font-weight: var(--font-weight-semibold);
 }
 
 .vat-period-facts {
@@ -2322,6 +2379,15 @@ td.annual-report-hash {
   }
   .report-table tr {
     break-inside: avoid;
+  }
+  /* A browser shrinks a page only so far, then cuts it off: all eleven columns must fit the paper. */
+  .vat-reconciliation-table,
+  .vat-reconciliation-table thead th {
+    font-size: var(--font-size-xs);
+  }
+  .vat-reconciliation-table th,
+  .vat-reconciliation-table td {
+    padding-inline: var(--space-1);
   }
   .explain-amount {
     color: inherit;

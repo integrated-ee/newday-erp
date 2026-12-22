@@ -36,7 +36,11 @@ public sealed partial class ShippedWarningsTests
         "vat.first-period-hides-periods",
         "kernel.reason-required",
         "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
+        "e-invoice.buyer-country-missing", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
     ];
+
+    /// <summary>The codes specified without args.</summary>
+    private static readonly string[] WithoutArgs = [KernelErrorCodes.ReasonRequired, "e-invoice.buyer-country-missing"];
 
     private static HashSet<string> Listed() => new(ShippedWarnings.All.Select(r => r.Code), StringComparer.Ordinal);
 
@@ -151,7 +155,8 @@ public sealed partial class ShippedWarningsTests
     [Fact]
     public void Each_listed_rule_names_every_arg_with_a_kind_and_enum_args_with_their_values()
     {
-        foreach (var rule in ShippedWarnings.All.Where(r => r.Code != KernelErrorCodes.ReasonRequired))
+        Assert.All(ShippedWarnings.All.Where(r => WithoutArgs.Contains(r.Code)), r => Assert.Empty(r.Args));
+        foreach (var rule in ShippedWarnings.All.Where(r => !WithoutArgs.Contains(r.Code)))
         {
             Assert.NotEmpty(rule.Args);
             Assert.Equal(rule.Args.Count, rule.Args.Select(a => a.Name).Distinct(StringComparer.Ordinal).Count());

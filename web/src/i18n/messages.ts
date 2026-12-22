@@ -408,6 +408,8 @@ export const en = {
   'reports.csvFailed': 'Could not read every line for the CSV. Try again.',
   'reports.csvTooMany': 'The CSV would hold more than {count} lines. Narrow the period or the accounts.',
   'reports.dateRequired': 'Enter a valid date.',
+  'reports.vatReconciliation': 'VAT reconciliation',
+  'reports.tryAgainIn': 'Try again in {seconds} seconds.',
 
   'record.downloadFailed': 'Could not download the file.',
 
@@ -661,6 +663,20 @@ export const en = {
   'vat.declared': 'Declared',
   'vat.booked': 'Booked',
   'vat.ledger': 'Ledger',
+  // The VAT reconciliation across periods (spec standard-reports SR71, SRG4-SRG6, #95).
+  'vat.reconciled': 'The return reconciles with the books.',
+  'vat.notReconciled': 'It is not confirmed that the return reconciles with the books.',
+  'vat.failingChecks': 'Checks that do not reconcile: {count}.',
+  'vat.boxDifference': 'Box difference',
+  'vat.ledgerDifference': 'Ledger difference',
+  'vat.allowance': 'Allowance',
+  'vat.reconciles': 'Reconciles',
+  'vat.reconcilesPartly': 'Yes, without the ledger',
+  'vat.taxAccounts': 'Movement on the tax accounts',
+  'vat.movement': 'Movement',
+  'vat.settlements': 'Settlements',
+  'vat.taxDateDifference': 'Tax date difference',
+  'vat.glDetailDates': 'The linked G/L detail is by posting date and the Ledger columns are by tax date, so the two can differ.',
 
   'wip.summary.title': 'WIP account reconciliation',
   'wip.summary.accountBalance': 'WIP account balance',
@@ -1202,6 +1218,8 @@ export const et: Messages = {
   'reports.csvFailed': 'CSV-faili jaoks ei õnnestunud kõiki ridu lugeda. Proovi uuesti.',
   'reports.csvTooMany': 'CSV-faili tuleks üle {count} rea. Kitsenda perioodi või kontosid.',
   'reports.dateRequired': 'Sisesta kehtiv kuupäev.',
+  'reports.vatReconciliation': 'Käibemaksu võrdlus',
+  'reports.tryAgainIn': 'Proovi uuesti {seconds} sekundi pärast.',
 
   'record.downloadFailed': 'Faili allalaadimine ebaõnnestus.',
 
@@ -1455,6 +1473,19 @@ export const et: Messages = {
   'vat.declared': 'Deklareeritud',
   'vat.booked': 'Kirjendatud dokumentidega',
   'vat.ledger': 'Pearaamat',
+  'vat.reconciled': 'Deklaratsioon klapib raamatupidamisega.',
+  'vat.notReconciled': 'Pole kinnitatud, et deklaratsioon klapib raamatupidamisega.',
+  'vat.failingChecks': 'Kontrolle, mis ei klapi: {count}.',
+  'vat.boxDifference': 'Lahtrite vahe',
+  'vat.ledgerDifference': 'Pearaamatu vahe',
+  'vat.allowance': 'Lubatud vahe',
+  'vat.reconciles': 'Klapib',
+  'vat.reconcilesPartly': 'Jah, pearaamatuta',
+  'vat.taxAccounts': 'Liikumine maksukontodel',
+  'vat.movement': 'Liikumine',
+  'vat.settlements': 'Tasaarveldused',
+  'vat.taxDateDifference': 'Maksukuupäeva vahe',
+  'vat.glDetailDates': 'Lingitud pearaamatu kanded on kande kuupäeva järgi ja veerud „Pearaamat“ maksukuupäeva järgi, seega võivad need erineda.',
 
   'wip.summary.title': 'Lõpetamata toodangu konto võrdlus',
   'wip.summary.accountBalance': 'Lõpetamata toodangu konto saldo',

@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthProvider';
 import type { ExplainTarget, TypedError } from '../contracts/types';
 import { companyToday } from '../format/date';
 import { useI18n } from '../i18n';
-import { localizeError } from '../i18n/serverText';
+import { localizeWarning } from '../i18n/serverText';
 import { LazyExplainPanel } from '../records/lazy';
 import { useSession, type Session } from '../shell/session';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
@@ -33,7 +33,11 @@ export function useReports(): { session: Session; client: ReportsClient | null; 
 }
 
 /** Why a report could not be shown. */
-export type Failure = { kind: 'forbidden' } | { kind: 'not-found' } | { kind: 'refused'; errors: TypedError[] } | { kind: 'failed' };
+export type Failure =
+  | { kind: 'forbidden' }
+  | { kind: 'not-found' }
+  | { kind: 'refused'; errors: TypedError[]; retryAfterSeconds?: number }
+  | { kind: 'failed' };
 
 /** A rejected report request as a failure; null for an aborted request (the page moved on). */
 export function failureOf(error: unknown): Failure | null {
@@ -41,7 +45,7 @@ export function failureOf(error: unknown): Failure | null {
   if (error instanceof ReportRequestError) {
     if (error.status === 403) return { kind: 'forbidden' };
     if (error.status === 404 && error.errors.some((e) => e.code === 'report.not-found')) return { kind: 'not-found' };
-    return { kind: 'refused', errors: error.errors };
+    return { kind: 'refused', errors: error.errors, retryAfterSeconds: error.retryAfterSeconds };
   }
   if (error instanceof ApiError && error.status === 403) return { kind: 'forbidden' };
   return { kind: 'failed' };
@@ -68,8 +72,11 @@ export function ReportNotFound() {
   );
 }
 
-/** A failure inside a report page: refusals in the UI language, never an error dump. */
-export function FailureNotice({ failure }: { failure: Failure }) {
+/**
+ * A failure inside a report page: refusals in the UI language, never an error dump. With `nextSteps` each refusal's next
+ * step follows its text; when the server said how long to wait, that is the next step (spec standard-reports SRG7).
+ */
+export function FailureNotice({ failure, nextSteps = false }: { failure: Failure; nextSteps?: boolean }) {
   const { t, locale } = useI18n();
   const { catalog } = useSession();
   if (failure.kind === 'forbidden') return <p className="notice notice-warning">{t('reports.noPermission')}</p>;
@@ -88,14 +95,20 @@ export function FailureNotice({ failure }: { failure: Failure }) {
       </p>
     );
   }
+  const seconds = failure.retryAfterSeconds;
   return (
     <div className="notice notice-danger" role="alert">
-      {failure.errors.map((error, i) => (
-        <p key={`${error.code}-${i}`}>{localizeError(error, catalog.messages, locale).message}</p>
-      ))}
+      {failure.errors.map((error, i) => {
+        const { message, nextStep } = localizeWarning(error, catalog.messages, locale);
+        return <p key={`${error.code}-${i}`}>{nextSteps && seconds === undefined && nextStep !== null ? `${message} ${nextStep}` : message}</p>;
+      })}
+      {nextSteps && seconds !== undefined && <p>{t('reports.tryAgainIn', { seconds })}</p>}
     </div>
   );
 }
+
+/** True for a zero amount, however many decimals the server wrote. */
+export const isZero = (value: string) => /^-?0*(\.0*)?$/.test(value);
 
 /** Today and this month in the company's time zone (RN16): the defaults a report without dates runs for. */
 export function useCompanyDates(): { today: string; monthStart: string; monthEnd: string } {
