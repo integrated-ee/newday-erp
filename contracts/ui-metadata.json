@@ -1,5 +1,5 @@
 {
-  "version": "sha256:c6d59a2448f220e2",
+  "version": "sha256:7f41486320da9f95",
   "languages": [
     "en",
     "et"
@@ -64986,18 +64986,18 @@
                     "null"
                   ],
                   "properties": {
-                    "from": {
-                      "title": "From",
+                    "before": {
+                      "title": "Before",
                       "type": "number",
                       "x-labels": {
-                        "en": "From"
+                        "en": "Before"
                       }
                     },
-                    "to": {
-                      "title": "To",
+                    "after": {
+                      "title": "After",
                       "type": "number",
                       "x-labels": {
-                        "en": "To"
+                        "en": "After"
                       }
                     },
                     "charge": {
@@ -65104,8 +65104,8 @@
                     }
                   },
                   "required": [
-                    "from",
-                    "to"
+                    "before",
+                    "after"
                   ],
                   "additionalProperties": false,
                   "x-labels": {
