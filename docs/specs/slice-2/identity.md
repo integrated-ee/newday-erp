@@ -240,6 +240,12 @@ Entra app and setting `Identity:Entra` on dev Azure is a later step Villem appro
 - Re-checking the Entra account hourly (design: disabled upstream loses access within an hour).
 - Any real Entra registration, Azure resource or Key Vault secret.
 
+## Erratum, 22 Dec 2026: approvals and schedules with identity commands
+
+I61: The history and versions of an approval or a schedule that carries `identity.*` or `person-data.*` commands in any version (in
+its steps or follow-ups), and its record while it carries them, are read only by a person who may read those commands' own
+history; anyone else gets the same 404 as for one that does not exist.
+
 ## Open questions (choices made)
 
 1. **Where identity state lives.** The source of truth is the identity module's records in the
