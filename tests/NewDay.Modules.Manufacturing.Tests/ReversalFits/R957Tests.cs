@@ -93,8 +93,8 @@ public sealed class R957Tests
     public void C_random_standard_documents()
     {
         int runs = 0, over = 0, diffs = 0, changed = 0; var perKind = new SortedDictionary<string, int>(); var worst = new SortedDictionary<string, string>();
-        var gen = from kind in Gen.OneOfConst(Kinds)
-                  from t in Gen.OneOfConst(ItemTracking.None, ItemTracking.Lot, ItemTracking.Serial)
+        var gen = from kind in Gen.OneOf(Kinds)
+                  from t in Gen.OneOf(ItemTracking.None, ItemTracking.Lot, ItemTracking.Serial)
                   from i in Gen.Int[1, 3] from l in Gen.Int[1, 3] from u in Gen.Int[1, 4]
                   from bins in Gen.Bool from known in Gen.Bool
                   from std in Gen.Int[1, 9_999_999] from std2 in Gen.Int[1, 9_999_999]

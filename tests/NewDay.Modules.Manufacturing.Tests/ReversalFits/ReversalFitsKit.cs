@@ -23,8 +23,10 @@ public static class ReversalFitsKit
     public const int Limit = CommandPlan.DefaultMaxPlanFootprint;
 
     private const string Order = "MO-1";
+#pragma warning disable CA2211 // a throwaway branch
     public static Func<int, string> GroupOf = _ => Goods;
     public static string? Offset;
+#pragma warning restore CA2211
 
     /// <summary>The documents that move goods or production, each with a compensating command.</summary>
     public enum Kind
