@@ -22,7 +22,7 @@ namespace NewDay.Modules.EInvoicing;
 /// spec docs/specs/platform-hooks-invites.md): with a database, a hosted service runs the outbound worker as a subscriber of the event log (send requests, auto-send) and,
 /// every <see cref="PollIntervalKey"/>, polls each set-up company's channel and refreshes delivery statuses. Polls and
 /// refreshes each take a lease of their own kind in the database (<see cref="PostgresEInvoicePollLeases"/>), so one
-/// instance polls or refreshes a company at a time and the operator's limits hold across instances (#290, #307). The I/O of a
+/// instance polls or refreshes a company at a time and the limits hold across instances (#290, #307). The I/O of a
 /// channel (<see cref="IEInvoiceChannel"/>) is registered by the composition root, so the host never names a country.
 /// </summary>
 public static class EInvoicingServer
@@ -39,7 +39,7 @@ public static class EInvoicingServer
     /// <summary>
     /// The delivery-status refresh interval the hosted worker uses for a poll interval (spec N121, open question 46): half
     /// the poll interval, never under <see cref="EInvoiceWorkerOptions.DefaultStatusRefreshInterval"/> (2 minutes, the
-    /// operator's limit), so a company reached later in one cycle than in the next is not skipped for a cycle.
+    /// limit), so a company reached later in one cycle than in the next is not skipped for a cycle.
     /// </summary>
     /// <param name="pollInterval">The time between polls (<see cref="PollIntervalKey"/>).</param>
     public static TimeSpan StatusRefreshInterval(TimeSpan pollInterval) =>
@@ -281,7 +281,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 new EInvoiceInboundWorker(kernel, kernel, content, installed.Providers, channels, t, services.GetService<TimeProvider>(), leases, _holder));
         });
 
-    /// <summary>The time between polls: <see cref="EInvoicingServer.PollIntervalKey"/>, never under the operator's limit.</summary>
+    /// <summary>The time between polls: <see cref="EInvoicingServer.PollIntervalKey"/>, never under the limit.</summary>
     private TimeSpan PollInterval()
     {
         var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.PollIntervalKey) ?? TimeSpan.FromMinutes(10);

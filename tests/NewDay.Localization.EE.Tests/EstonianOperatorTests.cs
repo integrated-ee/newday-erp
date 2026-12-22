@@ -51,7 +51,7 @@ public sealed class EstonianOperatorTests
     [Fact]
     public void N73_the_file_id_is_short_stable_and_unique_per_message()
     {
-        // [SCENARIO] N73: RIK V3 — FileId at most 20 characters and unique; the same on every retry of one message.
+        // [SCENARIO] N73: FileId at most 20 characters and unique; the same on every retry of one message.
         var keys = Enumerable.Range(0, 2000).Select(i => new Guid($"00000000-0000-4000-8000-{i:D12}")).ToArray();
         var ids = keys.Select(EstonianOperator.FileId).ToArray();
 
