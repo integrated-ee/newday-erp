@@ -31,11 +31,19 @@ public sealed class PdfRequiredTests
 
         public bool Broken { get; set; } = true;
 
+        /// <summary>Nobody answers: the render subscriber records nothing and tries again.</summary>
+        public bool Unreachable { get; set; }
+
         public int Tries { get; private set; }
 
         public Task<RenderedPdf> RenderAsync(RenderedHtml html, CancellationToken cancellationToken = default)
         {
             Tries++;
+            if (Unreachable)
+            {
+                return Task.FromException<RenderedPdf>(new PdfRendererUnavailableException("The renderer cannot be reached."));
+            }
+
             return Broken ? Task.FromException<RenderedPdf>(new InvalidOperationException("The renderer broke.")) : _inner.RenderAsync(html, cancellationToken);
         }
     }
@@ -77,6 +85,10 @@ public sealed class PdfRequiredTests
                 try
                 {
                     await Rig.Render.HandleAsync(recorded, Ct);
+                }
+                catch (PdfRendererUnavailableException)
+                {
+                    return; // delivered again later, before anything else
                 }
                 catch (InvalidOperationException e)
                 {
@@ -318,6 +330,60 @@ public sealed class PdfRequiredTests
 
         Assert.Empty(world.Rig.Channel.Sends);
         Assert.Equal(1, world.RenderRequests);
+    }
+
+    /// <summary>SI-1 is requested while the renderer cannot be reached, and the log delivered it as often as it does without a row.</summary>
+    private static async Task<(World World, RecordedEvent Request)> WithoutARendererAsync()
+    {
+        var world = new World(1);
+        world.Renderer.Unreachable = true;
+        await world.RenderAsync();
+        Assert.Null(world.Pdf()?.LastFailure); // Test setup: nothing says that it failed.
+        RunOk(world.Kernel, Send());
+        var request = Request(world.Kernel);
+        for (var delivery = 1; delivery < 30; delivery++)
+        {
+            await Assert.ThrowsAnyAsync<EInvoicePdfNotReadyException>(() => world.Rig.DeliverAsync(request));
+        }
+
+        Assert.Empty(await world.Rig.RowsAsync());
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await world.Rig.DeliverAsync(request)).Kind);
+        return (world, request);
+    }
+
+    [Fact]
+    public async Task ES29v9_a_renderer_that_cannot_be_reached_is_waited_for_like_a_rendering_that_failed()
+    {
+        // [SCENARIO] ES29v9: the posting's own rendering is still to come, so a request for another would make a second version.
+        var (world, request) = await WithoutARendererAsync();
+        var row = Assert.Single(await world.Rig.RowsAsync());
+        Assert.Equal((request.Stream, request.Version, T, T + Minutes(1), 1), (row.Stream, row.Version, row.FirstFailureAt, row.NextAt, row.Failures));
+        Assert.Contains("PDF", row.LastError, StringComparison.Ordinal);
+        await world.RunUntilAsync(T + TimeSpan.FromHours(3));
+        Assert.Equal(OutboundEInvoiceStatus.Requested, OutboundState(world.Kernel)!.Status);
+
+        world.Renderer.Unreachable = false;
+        world.Renderer.Broken = false;
+        await world.RunUntilAsync(T + TimeSpan.FromHours(4));
+
+        Assert.NotNull(Assert.Single(world.Rig.Channel.Sends).Message.Pdf);
+        Assert.Single(world.Pdf()!.Versions);
+        Assert.Equal(0, world.RenderRequests);
+        Assert.Empty(await world.Rig.RowsAsync());
+    }
+
+    [Fact]
+    public async Task ES29v10_a_renderer_that_never_answers_ends_as_not_sent_after_24_hours()
+    {
+        // [SCENARIO] ES29v10
+        var (world, _) = await WithoutARendererAsync();
+        await world.RunUntilAsync(T + Day - Minutes(1));
+        Assert.Equal(OutboundEInvoiceStatus.Requested, OutboundState(world.Kernel)!.Status);
+
+        await world.RunUntilAsync(T + LongestWait);
+
+        await AssertNotSentAsync(world, "PDF");
+        Assert.Equal(0, world.RenderRequests);
     }
 
     private enum Step
