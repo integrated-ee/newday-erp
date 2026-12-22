@@ -560,14 +560,22 @@ Spec [global-search](../../specs/global-search.md) (increment A: the mechanism, 
   source's version ends at 999.
 - **`GlobalSearch.SearchAsync`** is the same code over both kernels: it checks the text (2 to 100 runes after folding) and
   the named types, then per type reads `Exact` (at most `limit` + 1 streams), each partition by the whole text (at most
-  4 × (`limit` + 1) rows) and, for a type that declares `PersonalTerms`, the group of the first three runes of the whole
-  text in `|starts` and `|words`, at most `PersonalBudget` (1,000) rows in all. A match starts with the whole text, so the
-  groups of the text's later words cannot hold one and are not read. Every row is matched in memory against the
+  4 × (`limit` + 1) rows) and, for a type that declares `PersonalTerms`, the groups below. Every row is matched in memory against the
   card of the state just read, so a hit is never stale. Hits are ordered by tier (`Exact`, `Prefix`, `Word`), title (the
   company's collation, or number order), then id; groups by their best tier, then entity.
+- **The groups of a type with personal terms** (spec errata 1 and 9). First the group of the text's first three runes in
+  `|starts` and `|words`, at most `PersonalBudget` (1,000) rows in all; every match is in it. Only when those rows run out:
+  the group of each later word of the text in `|words`, at most `WordBudget` (500) rows each, the first `WordGroups` (4)
+  different ones, until one is finished. A match has an entry in each of these groups too, so one finished group of any
+  kind makes the answer complete. A group is finished when its keys end, or, when the reads by the whole text all ended,
+  once a page is past the entries whose key is exactly the three runes: the personal ones, which come first. So the whole
+  number of a party, or one that does not exist, gives no false `More` however many numbers start alike. A group of
+  one or two runes is finished only by the end of its keys.
 - `More` is true when more records matched than `limit`, or when a read stopped at its bound; a read that ended exactly
   at its bound counts as stopped, so `More` may promise a record there is not, never hide one. **A group without hits**
-  has `More` true and means that the type's read stopped before it found a match: the record may exist, and a narrower text
-  can find it. Such groups follow the ones with hits, by entity. A type read to its end without a match has no group.
+  has `More` true and means that the type's read stopped before it found a match: the record may exist. A longer text alone
+  does not find it (one word reads the same three-character group); another word of the name, the record's whole number, a
+  legal person's whole registration or VAT number (`Exact`), or the type's list can. A whole e-mail address or a natural
+  person's code is not looked up exactly. Such groups follow the ones with hits, by entity. A type read to its end without a match has no group.
 - `readable` decides which types exist for the reader. A type left out gives nothing, and naming it is refused exactly as
   an unknown one (`search.unknown-type`). Refusals: `SearchErrorCodes`.

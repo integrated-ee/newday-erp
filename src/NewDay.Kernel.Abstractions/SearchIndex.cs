@@ -104,7 +104,7 @@ internal static class SearchIndex
 
     /// <summary>
     /// The first three runes (Unicode scalar values) of a folded text, all of it when shorter: how a personal term is listed,
-    /// and so the only group a match of a search text can be in.
+    /// and so the group every match of a search text is in.
     /// </summary>
     internal static string Group(string text)
     {
@@ -118,6 +118,15 @@ internal static class SearchIndex
 
         return text[..end];
     }
+
+    /// <summary>True when a group has all its three runes, so a personal term in it is listed by exactly the group.</summary>
+    internal static bool IsWholeGroup(string group) => group.EnumerateRunes().Count() == PersonalDataSortKey.PrefixLength;
+
+    /// <summary>
+    /// The different groups of a folded search text's later words, in the order of the text: a match has an entry in each of
+    /// them in <see cref="Words"/>.
+    /// </summary>
+    internal static IEnumerable<string> LaterWordGroups(string q) => LaterWordStarts(q).Select(i => Group(q[i..])).Distinct(StringComparer.Ordinal);
 
     /// <summary>Every word start of a text but one at its very beginning.</summary>
     private static IEnumerable<int> LaterWordStarts(string text)

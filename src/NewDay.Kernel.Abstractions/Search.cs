@@ -141,7 +141,9 @@ public sealed record SearchHitResult(StreamId Stream, string Id, string Title, s
 /// <param name="Hits">The hits, best first; none when the type's read stopped before it found one.</param>
 /// <param name="More">
 /// True when the type held more than the hits, or its read stopped at its bound. With no hits it says only that: the record
-/// may exist, and a narrower search text can find it.
+/// may exist. A longer text alone does not find it, because only the first three characters of a personal term are looked up;
+/// another word of the name, the record's whole number, a legal person's whole registration or VAT number, or the type's
+/// list can.
 /// </param>
 public sealed record SearchGroupResult(string Entity, IReadOnlyList<SearchHitResult> Hits, bool More);
 
@@ -159,8 +161,17 @@ public static class GlobalSearch
     /// <summary>The version of the layout of the search indexes' entries.</summary>
     public const int LayoutVersion = 1;
 
-    /// <summary>The most index rows the three-character reads of one type read.</summary>
+    /// <summary>The most index rows one type reads of the group of the search text's first three characters.</summary>
     public const int PersonalBudget = 1000;
+
+    /// <summary>
+    /// The most index rows one type reads of the group of each later word of the search text, besides
+    /// <see cref="PersonalBudget"/> and only when that ran out.
+    /// </summary>
+    public const int WordBudget = 500;
+
+    /// <summary>The most different groups of later words one type reads.</summary>
+    public const int WordGroups = 4;
 
     /// <summary>The fewest runes of a search text after folding.</summary>
     public const int MinLength = 2;
@@ -302,7 +313,8 @@ public static class GlobalSearch
 
         /// <summary>
         /// True when a read stopped at its bound. A read that took exactly its bound cannot know whether its keys ended there,
-        /// so it counts as stopped: <c>more</c> may then promise a record there is not, never hide one.
+        /// so it counts as stopped: <c>more</c> may then promise a record there is not, never hide one. For a type with personal
+        /// terms: none of its groups was finished.
         /// </summary>
         public bool Stopped { get; private set; }
 
@@ -311,17 +323,16 @@ public static class GlobalSearch
             await ReadExactAsync(cancellationToken).ConfigureAwait(false);
 
             // The order of the partitions is the order of the tiers, so an exact code is found before any prefix.
-            var stopped = false;
+            var ends = new List<PrefixEnd>();
             foreach (var partition in SearchIndex.Partitions)
             {
-                stopped |= await ReadPrefixAsync(partition, cancellationToken).ConfigureAwait(false);
+                ends.Add(await ReadPrefixAsync(partition, cancellationToken).ConfigureAwait(false));
             }
 
-            if (source.PersonalTerms)
-            {
-                // The three-character reads cover every key of the prefix reads, so read to their end nothing was missed.
-                stopped = await ReadGroupAsync(cancellationToken).ConfigureAwait(false);
-            }
+            // The groups hold every key of the prefix reads, so one group that is finished missed nothing.
+            var stopped = source.PersonalTerms
+                ? !await ReadGroupsAsync(ends.TrueForAll(e => e == PrefixEnd.Ended), cancellationToken).ConfigureAwait(false)
+                : ends.Contains(PrefixEnd.Bound);
 
             Stopped |= stopped;
         }
@@ -351,8 +362,21 @@ public static class GlobalSearch
             Stopped = own.Length > limit + 1;
         }
 
-        /// <summary>Reads a partition by the whole search text until enough records match; true when it stopped at its bound.</summary>
-        private async Task<bool> ReadPrefixAsync(string partition, CancellationToken cancellationToken)
+        /// <summary>How the read of a partition by the whole search text ended.</summary>
+        private enum PrefixEnd
+        {
+            /// <summary>Its keys ended: every match under it was seen.</summary>
+            Ended,
+
+            /// <summary>More records match than asked for: the answer says so without the rest.</summary>
+            Enough,
+
+            /// <summary>Its bound was reached first.</summary>
+            Bound,
+        }
+
+        /// <summary>Reads a partition by the whole search text until its keys end, enough records match or its bound is reached.</summary>
+        private async Task<PrefixEnd> ReadPrefixAsync(string partition, CancellationToken cancellationToken)
         {
             var left = 4 * (limit + 1);
             ListIndexCursor? after = null;
@@ -360,45 +384,74 @@ public static class GlobalSearch
             {
                 if (Matches.Count > limit)
                 {
-                    return false; // More matches than asked for: the answer says so without this read.
+                    return PrefixEnd.Enough;
                 }
 
                 var take = Math.Min(limit + 1, left);
                 var page = await PageAsync(partition, ListKeys.Cut(q), after, take, cancellationToken).ConfigureAwait(false);
                 if (page.Count < take)
                 {
-                    return false;
+                    return PrefixEnd.Ended;
                 }
 
                 after = page[^1].Cursor;
                 left -= take;
             }
 
-            return true;
+            return PrefixEnd.Bound;
         }
 
         /// <summary>
-        /// Reads the entries that share the first three characters with the search text, at the start of a term and at a later
-        /// word start in turn, to their end or until <see cref="PersonalBudget"/> rows; true when the budget ended first. A term
-        /// that matches holds the whole search text from such a place, so no other group can hold a match.
+        /// Reads the three-character groups the matches are in; true when one of them was finished, so no match was missed. A
+        /// term that matches holds the whole search text from its start or from a word start, so it is in the group of the
+        /// text; and it holds each later word of the text at a word start too, so it is also in the group of each of those in
+        /// <c>|words</c>. The later ones are read only when the first ran out of rows, each with its own rows: a rare second
+        /// word finds a name whose first word is in thousands (docs/specs/global-search.md erratum 1).
         /// </summary>
-        private async Task<bool> ReadGroupAsync(CancellationToken cancellationToken)
+        /// <param name="prefixesEnded">Whether the reads by the whole search text saw every key under it.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        private async Task<bool> ReadGroupsAsync(bool prefixesEnded, CancellationToken cancellationToken)
         {
-            var prefix = SearchIndex.Group(q);
-            var reads = new Queue<(string Partition, ListIndexCursor? After)>([(SearchIndex.Starts, null), (SearchIndex.Words, null)]);
-            var left = PersonalBudget;
+            if (await ReadGroupAsync(SearchIndex.Group(q), [SearchIndex.Starts, SearchIndex.Words], PersonalBudget, prefixesEnded, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            foreach (var group in SearchIndex.LaterWordGroups(q).Take(WordGroups))
+            {
+                if (await ReadGroupAsync(group, [SearchIndex.Words], WordBudget, prefixesEnded, cancellationToken).ConfigureAwait(false))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Reads the entries of a group in the given partitions, a page of each in turn, until the group is finished or
+        /// <paramref name="budget"/> rows are read; true when it is finished. A partition is finished when its keys ended. When the
+        /// reads by the whole text saw every open term, only the personal ones are left, and their key is the group itself, which
+        /// comes before every longer key: then a page that ends on a longer key finishes the partition too (erratum 9). A
+        /// group of one or two characters holds longer personal keys, so only the end of its keys finishes it.
+        /// </summary>
+        private async Task<bool> ReadGroupAsync(string group, string[] partitions, int budget, bool prefixesEnded, CancellationToken cancellationToken)
+        {
+            var personalFirst = prefixesEnded && SearchIndex.IsWholeGroup(group);
+            var reads = new Queue<(string Partition, ListIndexCursor? After)>(partitions.Select(p => (p, (ListIndexCursor?)null)));
+            var left = budget;
             while (left > 0 && reads.TryDequeue(out var read))
             {
                 var take = Math.Min(PersonalPage, left);
-                var page = await PageAsync(read.Partition, prefix, read.After, take, cancellationToken).ConfigureAwait(false);
+                var page = await PageAsync(read.Partition, group, read.After, take, cancellationToken).ConfigureAwait(false);
                 left -= page.Count;
-                if (page.Count == take)
+                if (page.Count == take && !(personalFirst && page[^1].SortKey != group))
                 {
                     reads.Enqueue((read.Partition, page[^1].Cursor));
                 }
             }
 
-            return reads.Count > 0;
+            return reads.Count == 0;
         }
 
         private async Task<IReadOnlyList<ListIndexRow>> PageAsync(string partition, string prefix, ListIndexCursor? after, int take, CancellationToken cancellationToken)
