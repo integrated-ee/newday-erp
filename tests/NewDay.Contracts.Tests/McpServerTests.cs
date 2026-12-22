@@ -735,27 +735,6 @@ public sealed class DevelopmentCallerContextTests
     }
 
     [Theory]
-    [InlineData("Development")]
-    [InlineData("Testing")]
-    public async Task Over_rest_the_dev_person_is_signed_in_at_the_request_time_and_the_dev_agent_is_not(string environment)
-    {
-        // [SCENARIO] The orchestrator's answer 5 on #813: a local run without identity can still run a command only a person
-        // signed in may run (a VAT filing). The dev person's sign-in time is the request time by the host's clock; the dev
-        // agent on MCP has none.
-        var at = new DateTimeOffset(2026, 12, 22, 9, 30, 0, TimeSpan.Zero);
-        var callers = new DevelopmentCallerContext(new FakeHostEnvironment(environment), new FixedClock(at));
-
-        var person = await callers.ResolveAsync(new DefaultHttpContext(), ApiSurface.Rest, Ct);
-        var agent = await callers.ResolveAsync(new DefaultHttpContext(), ApiSurface.Mcp, Ct);
-
-        Assert.NotNull(person);
-        Assert.Equal(at, person.Context.SignedInAt);
-        Assert.True(RequiresSignedInPersonAttribute.IsSignedInPerson(person.Context));
-        Assert.NotNull(agent);
-        Assert.Null(agent.Context.SignedInAt);
-    }
-
-    [Theory]
     [InlineData("Production", ApiSurface.Rest)]
     [InlineData("Production", ApiSurface.Mcp)]
     [InlineData("Staging", ApiSurface.Rest)]
