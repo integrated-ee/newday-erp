@@ -132,7 +132,26 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
             var items = new List<PersonalDataItem>();
             void Add(object value, string source, string location, long? version, string contract)
             {
-                foreach (var text in PersonalDataInventory.Texts(value))
+                if (!PersonalDataInventory.Holds(value.GetType()))
+                {
+                    return;
+                }
+
+                var texts = new List<PersonalText>();
+                var shared = new List<SharedPersonalText>();
+                PersonalDataInventory.Transform(
+                    value,
+                    text =>
+                    {
+                        texts.Add(text);
+                        return null;
+                    },
+                    text =>
+                    {
+                        shared.Add(text);
+                        return null;
+                    });
+                foreach (var text in texts)
                 {
                     if (!wanted.Contains(text.Subject) || text.Value == ErasedPersonalData.Placeholder)
                     {
@@ -146,6 +165,23 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
                     if (!hidden)
                     {
                         items.Add(new PersonalDataItem(text.Subject, source, location, version, contract, text.Path, text.Value, restricted));
+                    }
+                }
+
+                // A provenance text of several people, as the PostgreSQL kernel (spec provenance-shared-key decisions 10 and
+                // 11): listed for each exported person of its list when nobody is erased; a restricted person's only with
+                // restricted data and when that person is exported too; marked restricted when any of its people is.
+                foreach (var text in shared)
+                {
+                    var exported = text.People.Where(p => wanted.Contains(p.Subject)).Select(p => p.Subject).Distinct().ToArray();
+                    if (exported.Length == 0 || SharedHidden(text, includeRestricted ? wanted : null, out var restricted))
+                    {
+                        continue;
+                    }
+
+                    foreach (var subject in exported)
+                    {
+                        items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, text.Value, restricted));
                     }
                 }
             }
@@ -241,6 +277,36 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         }
 
         return Task.FromResult(shredded);
+    }
+
+    /// <summary>
+    /// True when a provenance text of several people reads as erased in an export: one of them erased, or restricted and
+    /// not allowed to open (<paramref name="restrictedMayOpen"/>); <paramref name="restricted"/> when one of them is
+    /// restricted. The lock is held.
+    /// </summary>
+    private bool SharedHidden(SharedPersonalText text, HashSet<PersonalDataSubject>? restrictedMayOpen, out bool restricted)
+    {
+        restricted = false;
+        foreach (var person in text.People)
+        {
+            var kind = person.Key ?? PersonalDataKeyKind.Master;
+            var masterErased = Status(person.Subject, PersonalDataKeyKind.Master) == PersonalDataKeyStatus.Erased;
+            if (kind == PersonalDataKeyKind.Master ? masterErased : Status(person.Subject, PersonalDataKeyKind.Document) == PersonalDataKeyStatus.Erased)
+            {
+                return true;
+            }
+
+            if (kind == PersonalDataKeyKind.Document && masterErased)
+            {
+                restricted = true;
+                if (restrictedMayOpen is null || !restrictedMayOpen.Contains(person.Subject))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Where one of a subject's keys stands, in the key store of the tenant that sealed for it; the lock is held.</summary>

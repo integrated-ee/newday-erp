@@ -3,6 +3,13 @@ using System.Text;
 using CsCheck;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
+using NewDay.Localization.EE;
+using NewDay.Localization.EU;
+using NewDay.Modules.Banking;
+using NewDay.Modules.Finance;
+using NewDay.Modules.Payments;
+using NewDay.Modules.Purchasing;
+using NewDay.Modules.Sales;
 using static NewDay.Modules.Documents.Tests.DocumentsTestData;
 
 namespace NewDay.Modules.Documents.Tests;
@@ -220,6 +227,18 @@ public sealed class AttachmentUploadRuleTests
 
     // --- FU16: purchase documents and vendors carry attachments ------------------------------------------------
 
+    /// <summary>
+    /// FU16's givens: the company with the purchasing module, vendor <paramref name="vendor"/>, its invoice PI-1 and the
+    /// credit memo PC-1 of that invoice. Since #407 <c>attachment.add</c> links a file only to a record that exists.
+    /// </summary>
+    private static Scenario WithPurchases(Guid vendor) =>
+        Scenario.For([new FinanceModule(), new SalesModule(), new PurchasingModule(), new PaymentsModule(), new BankModule(), new DocumentsModule(), new EuLocalizationModule(), new EstonianLocalizationModule()])
+            .GivenExecutedAs(TestContexts.SignedInNow, [
+                NewCompany(), ApplyPack(), NewCustomer(), .. SellerSetup(),
+                new CreateVendor(Id(), vendor, "Paberipood OÜ", EstonianPostingGroups.Domestic, 14, VatTreatment: PartyVatTreatment.Domestic),
+                new PostPurchaseInvoice(Id(), vendor, "A-1", Nov5, Nov5, [new PurchaseLine("Paper", 1m, 100.00m, EstonianAccounts.Purchases, EstonianTaxCategories.Standard)]),
+                new PostPurchaseCreditMemo(Id(), "PI-1", Nov6)]);
+
     [Fact]
     public void FU16_a_purchase_invoice_a_purchase_credit_memo_and_a_vendor_each_get_the_attachment_on_their_own_stream()
     {
@@ -228,7 +247,7 @@ public sealed class AttachmentUploadRuleTests
         {
             var command = Add(record);
 
-            WithCompany().When(command).ThenEventsIn(
+            WithPurchases(vendor).When(command).ThenEventsIn(
                 DocumentStreams.Attachments(Company, record),
                 new AttachmentAdded(command.CommandId, record, command.Sha256, command.Length, "invoice.pdf", Pdf, AttachmentSource.Upload, RetentionClasses.SourceDocument, TestContexts.Default.Actor.Id));
         }
@@ -263,13 +282,16 @@ public sealed class AttachmentUploadRuleTests
     public void Invariant_attachment_add_accepts_every_cleaned_name()
     {
         // [SCENARIO] FU6: whatever a browser sends as the name, the route's answer can be linked as it is.
-        var kernel = NewKernel();
-        var record = 0;
+        // Since #407 a file is linked only to a record that exists: every sample goes to the posted SI-1, each with its
+        // own content (a record takes a content once, attachment.duplicate).
+        var kernel = NewKernel(null, V1Invoice());
+        var sample = 0;
         Gen.Select(AnyName, Gen.Int[0, Allowed.Length - 1].Select(i => Allowed[i])).Sample(
             (declared, mediaType) =>
             {
                 var name = AttachmentUploads.FileName(declared, mediaType);
-                var result = Run(kernel, Add($"sales.invoice/{Company.Value:D}:X-{Interlocked.Increment(ref record)}", mediaType, name));
+                var content = Ascii("FU6 sample " + Interlocked.Increment(ref sample).ToString(CultureInfo.InvariantCulture));
+                var result = Run(kernel, Add(InvoiceRecord("SI-1"), mediaType, name, content: content));
 
                 Assert.True(result.Committed, $"'{declared}' → '{name}': {Json(result.Errors)}");
             },

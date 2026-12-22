@@ -13,8 +13,8 @@ public sealed class ProvenanceSealingNulTests
 
     private static string Sealed(string path, string text) => PersonalDataCipher.Seal(Key, PersonalDataKeyKind.Master, Subject, path, text);
 
-    private static string? Open(PersonalText text) =>
-        PersonalDataCipher.TryOpen(Key, text.Subject, text.Path, text.Value, out var plaintext) ? plaintext : null;
+    private static string Open(SharedPersonalText text) =>
+        PersonalDataCipher.TryOpen(Key, Assert.Single(text.People).Subject, text.Path, text.Value, out var plaintext) ? plaintext : ErasedPersonalData.Placeholder;
 
     [Fact]
     public void A_sealed_reason_and_label_that_open_to_a_NUL_read_back_with_U_FFFD()

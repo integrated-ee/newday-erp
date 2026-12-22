@@ -849,7 +849,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     }
 
     /// <inheritdoc />
-    /// <remarks>A database holds one tenant, so <paramref name="tenant"/> does not filter, as for entries and events.</remarks>
+    /// <remarks>
+    /// A database holds one tenant, so <paramref name="tenant"/> does not filter, as for entries and events. The rows are
+    /// read first; then the keys of their commands' personal data and of the candidates of every sealed provenance text
+    /// are fetched in one call (spec provenance-shared-key decision 13), and each text is opened once with its candidates.
+    /// </remarks>
     public async Task<IReadOnlyList<AuditRecord>> FindAuditAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(commandIds);
@@ -864,38 +868,87 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             FROM audit_record WHERE command_id = ANY($1) ORDER BY id
             """,
             commandIds.ToArray());
-        var records = new List<AuditRecord>();
-        var keyring = _personal.Keyring();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        var rows = new List<StoredAudit>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
-            var name = reader.GetString(3);
-            var type = CommandTypeOf(name);
-            var reads = Json<StoredRead[]>(reader.GetString(13)).Select(r => r.ToRead()).ToArray();
-            records.Add(new AuditRecord(
-                reader.GetGuid(0),
-                reader.GetInt32(1),
-                reader.GetGuid(2),
-                name,
-                (Command)keyring.Deserialize(reader.GetString(4), type)!,
-                new TenantId(reader.GetGuid(5)),
-                new CompanyId(reader.GetGuid(6)),
-                Json<Actor>(reader.GetString(7)),
-                reader.IsDBNull(8) ? null : Json<Actor>(reader.GetString(8)),
-                reader.IsDBNull(9) ? null : reader.GetGuid(9),
-                reader.GetFieldValue<DateTimeOffset>(10),
-                ProvenanceSealing.Open(Json<Provenance>(reader.GetString(11)), ProvenanceSealing.Subjects(reads), keyring.OpenIfSealedFor),
-                Json<PolicyDecisionRecord[]>(reader.GetString(12)),
-                reads,
-                Json<DrawnNumber[]>(reader.GetString(14)),
-                reader.IsDBNull(15) ? null : Json<string[]>(reader.GetString(15)))
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                Warnings = Warnings(reader.IsDBNull(16) ? null : reader.GetString(16)),
-            });
+                var name = reader.GetString(3);
+                var reads = Json<StoredRead[]>(reader.GetString(13)).Select(r => r.ToRead()).ToArray();
+                rows.Add(new StoredAudit(
+                    reader.GetGuid(0),
+                    reader.GetInt32(1),
+                    reader.GetGuid(2),
+                    name,
+                    CommandTypeOf(name),
+                    reader.GetString(4),
+                    new TenantId(reader.GetGuid(5)),
+                    new CompanyId(reader.GetGuid(6)),
+                    Json<Actor>(reader.GetString(7)),
+                    reader.IsDBNull(8) ? null : Json<Actor>(reader.GetString(8)),
+                    reader.IsDBNull(9) ? null : reader.GetGuid(9),
+                    reader.GetFieldValue<DateTimeOffset>(10),
+                    Json<Provenance>(reader.GetString(11)),
+                    Json<PolicyDecisionRecord[]>(reader.GetString(12)),
+                    reads,
+                    Json<DrawnNumber[]>(reader.GetString(14)),
+                    reader.IsDBNull(15) ? null : Json<string[]>(reader.GetString(15)),
+                    reader.IsDBNull(16) ? null : reader.GetString(16)));
+            }
         }
 
-        return records;
+        var keyring = _personal.Keyring();
+        var candidates = rows.Select(r => ProvenanceSealing.Subjects(r.Reads)).ToArray();
+        await keyring.FetchAsync(
+            PersonalDataKeyring.SubjectsSealedIn(rows.Select(r => ((string?)r.CommandJson, (Type?)r.CommandType)))
+                .Concat(rows.SelectMany((r, i) => HasSealedText(r.Provenance) ? candidates[i] : [])),
+            cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select((r, i) => new AuditRecord(
+            r.PlanId,
+            r.Step,
+            r.CommandId,
+            r.Name,
+            (Command)keyring.Deserialize(r.CommandJson, r.CommandType)!,
+            r.Tenant,
+            r.Company,
+            r.Actor,
+            r.OnBehalfOf,
+            r.CorrelationId,
+            r.CommittedAt,
+            ProvenanceSealing.Open(r.Provenance, candidates[i], keyring.OpenShared),
+            r.PolicyDecisions,
+            r.Reads,
+            r.Numbers,
+            r.AuthenticationMethods)
+        {
+            Warnings = Warnings(r.Warnings),
+        })];
     }
+
+    /// <summary>True when the provenance's reason or a label has a sealed form.</summary>
+    private static bool HasSealedText(Provenance provenance) =>
+        ProvenanceSealing.HasSealedForm(provenance.Reason) || provenance.Sources.Any(s => ProvenanceSealing.HasSealedForm(s.Label));
+
+    /// <summary>An audit row as read, before its personal data is opened.</summary>
+    private sealed record StoredAudit(
+        Guid PlanId,
+        int Step,
+        Guid CommandId,
+        string Name,
+        Type CommandType,
+        string CommandJson,
+        TenantId Tenant,
+        CompanyId Company,
+        Actor Actor,
+        Actor? OnBehalfOf,
+        Guid? CorrelationId,
+        DateTimeOffset CommittedAt,
+        Provenance Provenance,
+        PolicyDecisionRecord[] PolicyDecisions,
+        AuditRead[] Reads,
+        DrawnNumber[] Numbers,
+        string[]? AuthenticationMethods,
+        string? Warnings);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1775,7 +1828,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         // simulation), the tenant's erasure log has its header, and the ids are compared on the sealed commands.
         var rows = projected ?? Project(decided, view);
         var sealing = keyring;
-        await sealing.CreateAsync(SealingKeys(decided, rows), cancellationToken).ConfigureAwait(false);
+        await sealing.CreateAsync(SealingKeys(context, decided, rows), cancellationToken).ConfigureAwait(false);
         var sealedKeys = new Keys(context, committing, sealing);
         var head = await LogHeaderAsync(connection, transaction, context.Tenant, cancellationToken).ConfigureAwait(false);
         var personal = await ErasureWritesAsync(connection, transaction, context, decided, rows, head, now, cancellationToken).ConfigureAwait(false);
@@ -2066,7 +2119,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             now,
             // The reason and the source labels are sealed with the document keys of the subjects the step named (spec
             // provenance-and-activity-log section 6); a step that names nobody keeps them as written.
-            audit.Select((a, i) => KernelJson.Serialize(ProvenanceSealing.Seal(a.Provenance, ProvenanceSealing.SealsOf(steps[i]), sealing.Seal))).ToArray(),
+            audit.Select((a, i) => KernelJson.Serialize(ProvenanceSealing.Seal(a.Provenance, ProvenanceSealing.SealsOf(steps[i]), sealing.SealShared))).ToArray(),
             audit.Select(a => JsonSerializer.Serialize(a.PolicyDecisions, KernelJson.Options)).ToArray(),
             audit.Select(a => JsonSerializer.Serialize(a.Reads.Select(StoredRead.From).ToArray(), KernelJson.Options)).ToArray(),
             audit.Select(a => JsonSerializer.Serialize(a.Numbers, KernelJson.Options)).ToArray(),
@@ -2769,7 +2822,12 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         public string MaskedCommand(Command command) =>
             Hash(PersonalDataViews.MaskedCommandFingerprint(_context, _submitted.GetValueOrDefault(command.CommandId) ?? command));
 
-        private Command Sealed(Command command) => PersonalDataInventory.Transform(command, _keyring.SealIfKnown);
+        /// <summary>
+        /// The command with its personal texts sealed as stored; a provenance text it carries (the kernel's
+        /// <c>approval.request</c>) masked, so the fingerprints of plan_log and command_log hold no randomness and no hash
+        /// of a person's text (spec provenance-shared-key decision 7).
+        /// </summary>
+        private Command Sealed(Command command) => PersonalDataInventory.Transform(command, _keyring.SealIfKnown, _ => PersonalDataViews.Mask);
 
         private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }

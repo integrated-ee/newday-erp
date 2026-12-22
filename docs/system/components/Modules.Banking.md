@@ -21,11 +21,14 @@ warning), [slice-4/inbox-hand-on.md](../../specs/slice-4/inbox-hand-on.md) §2 (
 counts), [slice-4/seller-master-data.md](../../specs/slice-4/seller-master-data.md) (decisions 4 and 12),
 [provenance-and-activity-log.md](../../specs/provenance-and-activity-log.md) (source kind `bank-entry`),
 [bank-entry-rules.md](../../specs/bank-entry-rules.md) (BER1–BER109: the decision rule `bank.entry-proposal` and
-`bank-entry.propose`, #549).
+`bank-entry.propose`, #549), [slice-4/period-close.md](../../specs/slice-4/period-close.md) (decisions 17 and 19: the
+footprint and open sets the close reads, #773).
 **ADRs:** [0011 payments and settlements](../../adr/0011-payments-and-settlements.md),
 [0027 bank postings and amount ranges](../../adr/0027-bank-postings-and-amount-ranges.md),
 [0030 home key figures read models](../../adr/0030-home-key-figures-read-models.md),
-[0041 replaceable decision rules](../../adr/0041-replaceable-decision-rules.md).
+[0041 replaceable decision rules](../../adr/0041-replaceable-decision-rules.md),
+[0017 multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md) and
+[0045 state-aware projection keys](../../adr/0045-state-aware-projection-keys.md) (the open set, #773).
 **Reference:** [commands and events](../reference/bank.md) (generated).
 
 ## Concepts
@@ -83,10 +86,32 @@ Synchronous projections (updated in the commit of their event):
 | `bank.payment-entry` | company:paymentNo | `BankPaymentEntryIndex` | `BankEntryMatched` | one entry per payment |
 | `bank.payment-file-day` | company:executionDate | `PaymentFileDayIndex` | `PaymentFileCreated` | one open file per payment |
 | `bank.vendor-invoices` | company:vendorId | `VendorInvoiceIndex` | payments' `OpenItemOpened` (vendor invoices) | `vendor-iban` proposal |
-| `bank.entry-month` | company:yyyy-MM | `BankEntryMonthIndex` | `BankEntryImported` | period-close warning |
+| `bank.entry-month` | company:yyyy-MM | `BankEntryMonthIndex` | `BankEntryImported` | nothing since #773 (the close warning read it); still registered, removal is a follow-up |
 | `bank.account-statements` | company:account | `BankAccountStatementsIndex` | `BankStatementImported` | "imported last" tie-break |
 | `bank.account-uncleared` | company | `BankUnclearedState` (per account: open count, proposed count) | every entry event (before/after fold) | home key figures |
+| `bank.open-entries` | company | `BankOpenEntriesRow`: every open entry (id, bank account, booking date), in ordinal order of the id | the entry events that set its status: imported (not a duplicate), matched, unmatched, voided, posted, posting reversed (before/after fold) | period-close warning (#773) |
 | `bank.customer-group-codes`, `bank.vendor-group-codes`, `bank.tax-category-codes` | company | `BankSetupCodes` | finance's creation events | control-account check of postings |
+
+**The open set (#773).** `bank.open-entries` holds the entries that are open now and nothing else, so the period-close
+warning reads one row instead of every entry booked in the period. It follows ADR 0045's rule "no key without a
+change": the proposal events are not registered and a duplicate import gives no key (it lands only on a new or void
+entry, which is not open before or after); only the void of a duplicate entry keys the row without changing it. Two
+choices differ from the projects' close rows (period-close decision 19):
+
+- **One row per company, not 16 buckets.** Decision 19 buckets a row where one row per company would be a hot spot.
+  Here it is not: every bank-entry command already writes the company's one `bank.account-uncleared` row, so the open
+  set adds no lock those commands do not already take. Buckets would add up to 16 names to every plan of many entries,
+  and the line cap (bank.md decision 28) is measured against those plans: a 500-line import is 1,010 names with the
+  open set (1,009 before) under B110's limit of 1,020, and B124 holds the inbox's 500-line confirmation to 1,030.
+- **The ADR 0017 key, not ADR 0045's state-aware keys.** The key comes from the entry's stream (its company) and the
+  event; the fold still sees the entry's state before and after. A bank-entry event is also routed by stream and
+  event alone (`ModuleCatalog.SyncProjectionRowsOf(stream, event)`, as Reporting's `KeyFiguresProjectionGuardTests`
+  routes every entry event to `bank.account-uncleared`), and that routing refuses a state-aware registration.
+
+The fold keeps the row as an immutable list in id order, built once from the row as read and handed from fold to fold
+within the plan: an entry entering or leaving costs a binary search and one insert or removal, not a copy of the row.
+The row is still read and written whole once per plan (Known limits). Existing databases build the row on first use
+(the kernel folds a category that is not yet built); no migration.
 
 List indexes (`BankReads`): `bank.entry-list` (v2; by booking date per company, status, bank account, statement; by
 amount; open entries per statement and per account), `bank.proposal-list` (open entries with a standing proposal, per
@@ -135,14 +160,16 @@ longer one becomes k = ⌈n / 500⌉ ordinary statements: part j has lines 500(j
 file's IBAN and currency, opening the previous part's closing (the file's for part 1), closing its opening plus its
 lines; part 1 starts on the file's from date, the last ends on its to date, every other boundary is the part's earliest
 or latest booking date. Each part is imported and de-duplicated as any statement (by its id and its own content hash),
-and voided on its own with `bank-statement.void` (about 504 names for 500 entries). `PartOf(id)` recognises a part id:
+and voided on its own with `bank-statement.void` (505 names for 500 entries). `PartOf(id)` recognises a part id:
 a last `~` followed by `[1-9][0-9]*` to the end.
 
-Measured plan footprints (in-memory kernel, smallest `MaxPlanFootprint` that commits, 16 Dec 2026): a 500-line import
-whose lines read nothing for proposals 1,009 names; a 500-line import where every credit proposes an invoice by its
-structured reference 2,009; the void of a 500-line part 504. Time per 500-line part on the PostgreSQL kernel
-(Testcontainers, PostgreSQL 17, developer laptop): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a
-50,000-line file in about 80 s, holding its upload slot meanwhile.
+Measured plan footprints (in-memory kernel, smallest `MaxPlanFootprint` that commits, 22 Dec 2026): a 500-line import
+whose lines read nothing for proposals 1,010 names; a 500-line import where every credit proposes an invoice by its
+structured reference 2,010; the void of a 500-line part 505. Each is one name more than before #773: the company's
+`bank.open-entries` row. Time per 500-line part on the PostgreSQL kernel (Testcontainers, PostgreSQL 17, developer
+laptop, 16 Dec 2026): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a 50,000-line file in about 80 s,
+holding its upload slot meanwhile. Since #773 a 50,000-line file whose lines stay open takes about 10 s more (about
+90 s), because each part rewrites the open set (Known limits).
 
 `bank-statement.void` — compensating command. Needs a reason (`reason-required`); refuses `not-found`,
 `already-void`, and statements with matched or posted entries (`has-matched-entries`, suggests unmatch or reverse).
@@ -279,6 +306,8 @@ Payment files post nothing.
   `bank-posting-reversal`); TaxReturns also contributes "amendment due" checks to both commands.
 - Every entry event feeds `bank.account-uncleared`; `BankAccountFigures` and `BankStatementImported` are read by
   Reporting's key figures (home page cash card and work counts).
+- An entry event that opens or clears an entry (imported, matched, unmatched, voided, posted, posting reversed) feeds
+  `bank.open-entries`, the period-close warning's open set.
 - `bank.import-proposed` completes the inbox item in the same commit.
 - `bank.entry-proposed` sets the entry's current proposal; it feeds `bank.proposal-list` and the uncleared figures like
   every entry event.
@@ -334,7 +363,10 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
   partial; `Recognizes`: structural sniff) and `IPaymentFileFormat` (`Write`: deterministic bytes). Localization.EU
   implements them in `IsoBankFiles.cs`.
 - **Fills** finance's `CompanyBankAccounts.Slot` (company bank account by IBAN, for documents) and
-  `PeriodSlots.CloseBlockers` (`BankCloseWarnings`).
+  `PeriodSlots.CloseBlockers` (`BankCloseWarnings`: per bank account, the entries booked in the period that are
+  neither matched nor posted, a warning `bank-entry.not-cleared`, spec bank-web BW70–BW73). Since #773 it reads the
+  company's `bank.open-entries` row and no entry stream, so cleared entries cost the close nothing; the row is in the
+  close's read set, so an entry opened or cleared while the close is decided makes it rerun.
 - **Validators and contributors** on the four payment-recording commands and `payment.reverse` (see Matching).
 - **Reads** payments' `PaymentReferences.Schemes` provider for the company's reference scheme (`remittance-reference`
   rule; RF is always accepted).
@@ -413,6 +445,10 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | Retries of committed commands return the stored result and change nothing (also after the sign-in window) | `BankPropertyTests.Retrying_*`, `PostToAccountPropertyTests.Retrying_*` |
 | The uncleared row equals what the lists show as unmatched and proposed (also with parallel commands) | `BankUnclearedPropertyTests`; `BankPostgres.Parallel_matches_postings_unmatches_and_reversals_on_two_bank_accounts_keep_the_uncleared_row_exact` |
 | Postgres and in-memory kernels agree | `BankPostgres.Import_matching_and_payment_files_agree_on_postgres_and_in_memory` |
+| `bank.open-entries` holds exactly the open entries, each once, as they leave it and come back; replay rebuilds it; the close warning from it equals the full scan for any period; the close reads no matched, posted, void, duplicate or out-of-period entry; an event that moves no entry writes no row (#773) | `BankCloseOpenSetPropertyTests` (`The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_entry`, `The_close_warning_equals_the_full_scan_for_any_period`); `BankCloseOpenSetTests` |
+| The close's footprint does not grow with cleared entries: 500 add at most 2 names; on PostgreSQL a month with a 500-line statement voided and 40 entries posted closes under a limit of 150 | `BankCloseOpenSetTests.Five_hundred_cleared_entries_in_the_period_add_nothing_to_the_close_footprint`; `BankCloseOpenSetPostgresTests.A_month_with_hundreds_of_cleared_entries_closes_under_a_small_footprint_limit` |
+| On PostgreSQL the open set and the warning are the in-memory kernel's; a database written without the open set gets it before its first command; an entry opened or cleared between the close's phases makes it rerun | `BankCloseOpenSetPostgresTests` |
+| A statement whose every line is a duplicate leaves the open-set row's version as it was; an entry voided and imported again in another month of a two-month period is counted once by that period's close (the month rows read before #773 counted it twice) | `BankOpenSetEdgeTests` |
 | Person-only and step-up rules | `BankAccountPersonOnlyTests`, `BankPostgres.Step_up_is_checked_on_postgres_too` |
 
 Bank entry rules (BER1–BER109): `ProposalRules/*` in the banking tests (built-in, gatherer, validator, refusals,
@@ -420,7 +456,8 @@ Bank entry rules (BER1–BER109): `ProposalRules/*` in the banking tests (built-
 `BankEntryRulesContractTests`, `BankEntryRulesHostTests`, `BankRuleHandOnTests` (inbox).
 
 Other tests: `ProposalTests` (B22–B29), `FxMatchingTests`, `RefundMatchingTests`, `PostToAccountTests` /
-`PostToAccountReviewTests` (BW1–BW19, BW79), `BankCloseWarningTests` (BW70–BW73), `BankReadTests` (BW40–BW58),
+`PostToAccountReviewTests` (BW1–BW19, BW79), `BankCloseWarningTests` (BW70–BW73), `BankCloseOpenSet*` and
+`BankOpenSetEdgeTests` (#773), `BankReadTests` (BW40–BW58),
 `BankPersonalDataTests`, `BankSurfaceTests`, `BankWebSurfaceTests`; host tests `BankHostTests`,
 `BankUploadSimulationTests`, `BankDownloadTests`, `BankWebHostTests`, `InboxHandOnHostTests`; format tests in
 `NewDay.Localization.EU.Tests`.
@@ -444,3 +481,14 @@ refused with `QuotesOutsideText()`, and the upload answer goes through `Contract
 - The control-account check reads the setup as it is now, not every account ever used as a control account.
 - A reversal copies the vendor snapshot kept by the posting; after erasure both hold the placeholder (ADR 0027).
 - Only the first installed payment file format is used for downloads.
+- `bank.open-entries` is one row per company, so every plan that opens or clears an entry reads and rewrites the
+  company's whole open set: 98 bytes of JSON an entry, 1.96 MB at 20,000 entries. Measured 22 Dec 2026 (PostgreSQL
+  kernel, Testcontainers PostgreSQL 17, developer laptop with other test runs going; fee lines imported in 500-line
+  parts, then 20 single `bank-entry.post` commands; "without" is the same build with the open set not registered):
+  a single post (the 19 after a first, warm-up one) took 74–98 ms at 20,000 open entries and 201–226 ms at 50,000,
+  against 8–12 ms without, so about 4 ms more per 1,000 open entries. A 20,000-line import took 10.4–10.9 s against 9.0 s; a 50,000-line import took
+  39.0 s against 29.0 s, its last part about 600 ms against 400 ms. The fold is O(log n). The cost is the row: 12 ms
+  to deserialize and 4 ms to serialize at 20,000 entries, and the rest is PostgreSQL reading and writing the jsonb
+  value. Shrinking the row (buckets by entry id, which raise bank.md decision 28's bounds, or counts per bank account
+  and booking date) is #867.
+- `bank.entry-month` is no longer read since #773; it stays registered until a follow-up removes it.

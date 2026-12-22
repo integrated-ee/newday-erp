@@ -52,6 +52,12 @@ sender and recipient), which follow-up #349 seals.
    without storing a hash of plaintext. The only leak is equality of one person's value in one member, which record
    history shows anyway. The format is pinned by vectors from OpenSSL's AES-GCM-SIV (which reproduces RFC 8452
    appendix C.2). Rejected: random-nonce AES-GCM; a home-made HMAC-derived nonce.
+   *Amended by [docs/specs/provenance-shared-key.md](../specs/provenance-shared-key.md) (#811):* a provenance text
+   (reason or source label) of two or more people is sealed once as `pd2:{kinds}:{body}:{shares}`, with a random text
+   key that is the XOR of one random share per person, each share sealed with that person's key by the same cipher.
+   The shares are drawn in the kernel's commit, never in a decision or simulation. So "no randomness in the kernel's
+   write path" and "identical bytes" hold for `pd1:` only; a `pd2:` text sealed again (a rebuilt state) has other
+   bytes and the same meaning.
 5. **No personal plaintext anywhere else.** List-index sort keys built from personal data keep a 3-character prefix
    (`PersonalDataSortKey.Prefix`); the kernel refuses longer pieces. Ledger texts name parties only by `PartyRef`; the
    kernel refuses a ledger text containing a sealed text of the step. Stream keys and keyed-projection keys hold no data

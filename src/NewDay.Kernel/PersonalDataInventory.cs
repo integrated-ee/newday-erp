@@ -23,6 +23,38 @@ public readonly record struct PersonalText(PersonalDataSubject Subject, Personal
 /// </summary>
 public static class PersonalDataInventory
 {
+    /// <summary>
+    /// As <see cref="Transform{T}(T, Func{PersonalText, string?})"/>, but a provenance text goes to <paramref name="shared"/>
+    /// once, with its whole list, and every other text to <paramref name="replace"/> (spec provenance-shared-key decision
+    /// 9): sealing, opening and the fingerprints use this form.
+    /// </summary>
+    /// <typeparam name="T">The declared type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <param name="replace">The replacement of one text that is not a provenance text.</param>
+    /// <param name="shared">The replacement of one provenance text.</param>
+    public static T Transform<T>(T value, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared)
+    {
+        ArgumentNullException.ThrowIfNull(replace);
+        ArgumentNullException.ThrowIfNull(shared);
+        return TransformWith(value, replace, shared);
+    }
+
+    /// <summary>
+    /// As <see cref="Walk(JsonNode?, Type, Func{PersonalText, string?})"/>, but a provenance text goes to
+    /// <paramref name="shared"/> once, with its whole list, and every other text to <paramref name="replace"/>.
+    /// </summary>
+    /// <param name="node">The JSON.</param>
+    /// <param name="type">Its type.</param>
+    /// <param name="replace">The replacement of one text that is not a provenance text.</param>
+    /// <param name="shared">The replacement of one provenance text.</param>
+    public static bool Walk(JsonNode? node, Type type, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(replace);
+        ArgumentNullException.ThrowIfNull(shared);
+        return WalkWith(node, type, replace, shared);
+    }
+
     private static readonly ConcurrentDictionary<Type, TypePlan> Plans = new();
 
     /// <summary>
@@ -100,7 +132,10 @@ public static class PersonalDataInventory
 
     /// <summary>
     /// A copy of <paramref name="value"/> with each personal text replaced by what <paramref name="replace"/> returns (null:
-    /// kept). The value itself when its type holds no personal data or nothing changed.
+    /// kept). The value itself when its type holds no personal data or nothing changed. For hiding, masking and listing: a
+    /// provenance text is asked for each person of its list with the text as stored, <c>[erased]</c> from anyone wins,
+    /// else the first answer; an answer that has a sealed form is an <see cref="InvalidOperationException"/>, since this
+    /// form cannot seal (use the form with a shared replacement).
     /// </summary>
     /// <typeparam name="T">The declared type.</typeparam>
     /// <param name="value">The value.</param>
@@ -108,19 +143,13 @@ public static class PersonalDataInventory
     public static T Transform<T>(T value, Func<PersonalText, string?> replace)
     {
         ArgumentNullException.ThrowIfNull(replace);
-        if (value is null || !Holds(value.GetType()))
-        {
-            return value;
-        }
-
-        var type = value.GetType();
-        var node = JsonSerializer.SerializeToNode(value, type, KernelJson.Options);
-        return Walk(node, type, replace) ? (T)node.Deserialize(type, KernelJson.Options)! : value;
+        return TransformWith(value, replace, null);
     }
 
     /// <summary>
     /// Replaces each personal text of a JSON value of <paramref name="type"/> in place with what <paramref name="replace"/>
-    /// returns (null: kept). True when anything changed.
+    /// returns (null: kept). True when anything changed. A provenance text is handled as in
+    /// <see cref="Transform{T}(T, Func{PersonalText, string?})"/>.
     /// </summary>
     /// <param name="node">The JSON.</param>
     /// <param name="type">Its type.</param>
@@ -129,6 +158,23 @@ public static class PersonalDataInventory
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(replace);
+        return WalkWith(node, type, replace, null);
+    }
+
+    private static T TransformWith<T>(T value, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?>? shared)
+    {
+        if (value is null || !Holds(value.GetType()))
+        {
+            return value;
+        }
+
+        var type = value.GetType();
+        var node = JsonSerializer.SerializeToNode(value, type, KernelJson.Options);
+        return WalkWith(node, type, replace, shared) ? (T)node.Deserialize(type, KernelJson.Options)! : value;
+    }
+
+    private static bool WalkWith(JsonNode? node, Type type, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?>? shared)
+    {
         if (node is null || !Holds(type))
         {
             return false;
@@ -140,10 +186,12 @@ public static class PersonalDataInventory
             Visit(node, type, "", null, replace, ref changed, (_, _) => { });
         }
 
-        // A stored provenance's free text is personal data of the subjects the value lists (spec provenance-and-activity-log PV93).
+        // A stored provenance's free text is personal data of the subjects the value lists (spec provenance-and-activity-log
+        // PV93): with a shared replacement each text goes to it once with the whole list (spec provenance-shared-key
+        // decision 9), else each person is asked with the text as stored.
         if (typeof(IProvenanceCarrier).IsAssignableFrom(type) && node is JsonObject carrier)
         {
-            changed |= ProvenanceSealing.WalkCarrier(carrier, replace);
+            changed |= ProvenanceSealing.WalkCarrier(carrier, replace, shared);
         }
 
         return changed;

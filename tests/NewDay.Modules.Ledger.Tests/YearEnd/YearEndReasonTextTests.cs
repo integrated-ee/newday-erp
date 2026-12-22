@@ -58,8 +58,9 @@ public sealed class YearEndReasonTextTests(LedgerPostgres postgres) : IClassFixt
         {
             var reopen = ReopenYear(reason: reason);
 
-            var simulated = await Record.ExceptionAsync(async () => AssertInvalidReason(await kernel.SimulateAsync(TestContexts.Default, CommandPlan.Of(reopen), Ct)));
-            var executed = await Record.ExceptionAsync(async () => AssertInvalidReason(await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(reopen), Ct)));
+            // A person signed in (#813): year-end.reopen runs only for one, so the reason is what is refused.
+            var simulated = await Record.ExceptionAsync(async () => AssertInvalidReason(await kernel.SimulateAsync(DefaultContext, CommandPlan.Of(reopen), Ct)));
+            var executed = await Record.ExceptionAsync(async () => AssertInvalidReason(await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(reopen), Ct)));
 
             Assert.Null(simulated);
             Assert.Null(executed);
@@ -84,7 +85,7 @@ public sealed class YearEndReasonTextTests(LedgerPostgres postgres) : IClassFixt
         var kernel = await KernelAsync(kind);
         try
         {
-            var result = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(ReopenYear(reason: "Late supplier invoice")), Ct);
+            var result = await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(ReopenYear(reason: "Late supplier invoice")), Ct);
 
             Assert.True(result.Committed && result.Succeeded, Json(result.Errors));
         }

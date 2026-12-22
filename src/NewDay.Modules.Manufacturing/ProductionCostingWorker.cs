@@ -57,10 +57,11 @@ public sealed partial class ProductionCostingWorker
 
     /// <summary>
     /// The committed state store the period-end pass lists a company's <c>production-variance-pending</c> rows from, in
-    /// pages of <see cref="PendingPage"/> (one query each) instead of one read per key of the directory (#602). When null,
-    /// <see cref="Reads"/> is used if it is also a state store (both kernels are); else the pass reads the directory and
-    /// then each row. Either way it reads committed state only, and the result is the same. It must be the same store as
-    /// <see cref="Reads"/> (the same database, or a wrapper of it): the pass lists from one and settles from the other.
+    /// pages of <see cref="PendingPage"/> (one query each) instead of one read per standard order ever costed (#602). When
+    /// null, <see cref="Reads"/> is used if it is also a state store (both kernels are); else the pass reads the kernel's
+    /// rows of pending orders (<see cref="ProductionCloseRows.UnsettledCategory"/>). Either way it reads committed state only,
+    /// and the result is the same. It must be the same store as <see cref="Reads"/> (the same database, or a wrapper of it):
+    /// the pass lists from one and settles from the other.
     /// Internal: hosts get the store through <see cref="Reads"/>; tests set it to count what the pass reads.
     /// </summary>
     internal IStateStore? State { get; init; }
@@ -209,7 +210,7 @@ public sealed partial class ProductionCostingWorker
                 // A closed order's settlement refused period.not-open may run now too (#598, decision 93, MF297).
                 var unsettled = await Reads.ReadCommittedAsync(
                     new CommandContext(Tenant, company, Actor),
-                    reads => VariancePendingOrders(company, reads).Where(o => ClosedDue(company, o, reads)).ToArray(),
+                    reads => ProductionCloseRows.Unsettled(company, reads).Where(o => ClosedDue(company, o, reads)).ToArray(),
                     cancellationToken).ConfigureAwait(false);
                 foreach (var order in unsettled.Except(pending, StringComparer.Ordinal))
                 {
@@ -309,8 +310,8 @@ public sealed partial class ProductionCostingWorker
                         return (false, day, (string[]?)null);
                     }
 
-                    // No state store: the directory's keys, then each row (one read per key).
-                    return (false, day, VariancePendingOrders(company, reads));
+                    // No state store: the kernel's rows that name the pending orders (#809).
+                    return (false, day, ProductionCloseRows.Unsettled(company, reads).ToArray());
                 },
                 cancellationToken).ConfigureAwait(false);
             if (archived)
@@ -521,15 +522,6 @@ public sealed partial class ProductionCostingWorker
         };
         attempts.Add(new ProductionCostBatchAttempt(company, rule, 0, 0, null, null, id, outcome, outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate ? null : error));
     }
-
-    /// <summary>The orders listed as pending on <c>production-variance-pending</c>, in ordinal order no. order.</summary>
-    private static string[] VariancePendingOrders(CompanyId company, IReadContext reads) =>
-        [.. (reads.Get<RecordKeys>(ProductionStreamsM2.VariancePendingDirectory(company))?.Keys ?? [])
-            .Select(key => reads.Get<ProductionVariancePendingRow>(StreamId.For(ProductionStreams.VariancePendingCategory, key)))
-            .Where(row => row is { Pending: true })
-            .Select(row => row!.OrderNo)
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)];
 
     /// <summary>
     /// A closed standard order that is caught up (nothing cost-pending) and has an unsettled month is settled at once

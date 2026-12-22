@@ -128,7 +128,37 @@ public sealed class RecordingReadContext : IReadContext
     }
 
     /// <inheritdoc />
+    public bool Exists(StreamId stream)
+    {
+        if (_catalog.StateType(stream.Category) is null)
+        {
+            // No installed module stores state under the category, so no such stream can exist: configuration, not state.
+            return false;
+        }
+
+        // The footprint counts the name before the stream is loaded, as for every other read.
+        Footprint?.Read(stream);
+        var snapshot = _view.Load(stream);
+        var exists = snapshot.State is not null;
+        if (_view is OverlayStateView overlay && overlay.TryGetBase(stream, out _))
+        {
+            // An earlier step of the plan changed the stream: what this step saw is not a value of committed state, so
+            // depend on the committed version, as Use does.
+            RecordVersion(stream, snapshot);
+        }
+        else
+        {
+            _reads.Add(new ValueRead(stream, exists, HasState));
+        }
+
+        return exists;
+    }
+
+    /// <inheritdoc />
     public SlotDescription? DescribeSlot(string name) => _catalog.DescribeSlot(name);
+
+    /// <inheritdoc />
+    public bool TakesAttachments(string category) => _catalog.TakesAttachments(category);
 
     /// <summary>The read-side rule session this context asks rules for, or null on the command side (docs/specs/rule-bindings.md §3).</summary>
     internal IRuleSessionHooks? RuleHooks { get; init; }
@@ -245,6 +275,9 @@ public sealed class RecordingReadContext : IReadContext
                 .All(p => HasValueEquality(p.PropertyType, depth + 1))
             && (!type.IsGenericType || type.GetGenericArguments().All(a => HasValueEquality(a, depth + 1)));
     }
+
+    /// <summary>The predicate of an <see cref="Exists"/> read, applied again in phase 2: the stream has a state.</summary>
+    private static object? HasState(object? state) => state is not null;
 
     private void RecordVersion(StreamId stream, StreamSnapshot snapshot)
     {

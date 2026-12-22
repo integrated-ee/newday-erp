@@ -135,6 +135,7 @@ public sealed class CountryNeutralityTests
     [InlineData("query the Äriregister over X-tee", "Äriregister", "X-tee")]
     [InlineData("An Estonian company", "Estonia")]
     [InlineData("Import the ECB rates except on TARGET closing days", "ECB", "TARGET")]
+    [InlineData("new XbrlNamespace(\"et-gaap\", \"http://xbrl.eesti.ee/taxonomy/\")", "et-gaap", "xbrl.eesti.ee")]
     public void The_scanner_finds_country_terms(string text, params string[] expected) =>
         Assert.Equal(expected, CountryTerms.FindIn(text));
 

@@ -71,8 +71,8 @@ public sealed record AnnualReportMappingState(IReadOnlyList<AnnualReportMappingR
 public sealed record AnnualReportComparativesState(DateOnly PriorStart, DateOnly PriorEnd, IReadOnlyList<AnnualReportComparativeAmount> Amounts);
 
 /// <summary>
-/// Records that a person uploaded exactly this annual report file by hand (decision 17). Person only, scope
-/// <c>annual-report.file</c>; it locks nothing and may be repeated.
+/// Records that a person uploaded exactly this annual report file by hand (decision 17). Only a person signed in now
+/// (the kernel refuses anyone else, #813), scope <c>annual-report.file</c>; it locks nothing and may be repeated.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Definition">The definition's code.</param>
@@ -81,6 +81,7 @@ public sealed record AnnualReportComparativesState(DateOnly PriorStart, DateOnly
 /// <param name="ExpectedHash">The SHA-256 of the file the person uploaded, as the preview showed it.</param>
 [ContractName("annual-report.record-filing")]
 [Label("en", "Record annual report filing"), Label("et", "Märgi majandusaasta aruanne esitatuks")]
+[RequiresSignedInPerson(AnnualReportErrors.PersonRequired, "file-by-person")]
 public sealed record RecordAnnualReportFiling(
     Guid CommandId,
     [Label("en", "Definition"), Label("et", "Aruande vorm")] string Definition,

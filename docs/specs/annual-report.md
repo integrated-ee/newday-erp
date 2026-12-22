@@ -864,6 +864,15 @@ as EE21 says.
     is the same either way. The mapping holds for both columns, so if the net changes sign between the years one
     column is on the other line, as in E9.
 
+- **E13. Details the spec left open** (22 Dec 2026).
+  - `EE-ANNUAL` is offered to a company whose country is Estonia, whether or not the country pack is applied, as KMD is.
+  - `{yyyy}` in the file name is the calendar year in which the fiscal year ends.
+  - An empty or blank registry code counts as missing (rule `registry-code-required`); any other invalid one has the
+    rule `registry-code-valid`. Spaces around a valid code are ignored, and it is written without them.
+  - `missing` in `format-unconfirmed` is separated by a comma and a space.
+  - The file states amounts in EUR. Before the portal's values are filled in, the format must refuse a company whose
+    base currency is not EUR (#822).
+
 ## Errata, 22 Dec 2026 (review of increment C)
 
 - **Reads.** A filing in `list_annual_reports` also has its `definition`; the latest filing of a definition is the one
