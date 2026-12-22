@@ -49,7 +49,7 @@ specified later.
 
 | Increment | What | Scenarios |
 | --- | --- | --- |
-| **A** | Kernel and contract: `SearchDefinition`, the `search.*` indexes and the personal-data mask (decision 3), `GlobalSearch`, `GET /search` and the MCP tool, the readability seam (decision 7), and the customer and vendor sources | GS1–GS3, GS6–GS8, GS12, GS15–GS17, GS19–GS24, GS30–GS39, GS40, GS41, GS43–GS46, GS50–GS57, GS60–GS62, GS80, GS81 (parties) |
+| **A** | Kernel and contract: `SearchDefinition`, the `search.*` indexes and the personal-data mask (decision 3), `GlobalSearch`, `GET /search` and the MCP tool, the readability seam (decision 7), and the customer and vendor sources | GS1–GS3, GS6–GS8, GS12, GS15–GS17, GS19–GS29, GS30–GS39, GS40, GS41, GS43–GS46, GS50–GS57, GS60–GS62, GS80, GS81 (parties) |
 | **B** | The other module sources of section 1 | GS2 (whole table), GS3 (new sources), GS4, GS5, GS9, GS10, GS11, GS13, GS14, GS18, GS42, GS63, GS81 (all) |
 | **C** | The web palette | GS70–GS78 |
 | **D** | A real per-type read gate, with the ui-permissions follow-up "read permissions on lists" | Not in this spec (open question 5) |
@@ -167,6 +167,7 @@ public static class GlobalSearch
 {
     public const int LayoutVersion = 1;
     public const int PersonalBudget = 1000;
+    public const int WordBudget = 500;             // rows of each later word's group (erratum 1)
     public const int MinLength = 2, MaxLength = 100, DefaultLimit = 5, MaxLimit = 20;
 
     /// Refuses with QueryRefusedException(TypedError) carrying a SearchErrorCodes code.
@@ -256,6 +257,11 @@ custom field values, line descriptions, notes, reasons, interaction texts and pa
 | GS22 | A | — | `q` absent, blank or one rune after folding; 101 runes; `limit=0`, `21`, `x`; `types=widget`; a record type without a search source; `types` given twice; an unknown parameter `sort=x` | 400 `search.query-too-short` (field `q`); 400 `search.query-too-long` (field `q`); 400 `query.invalid-paging` (field `limit`); 400 `search.unknown-type` (field `types`; the message lists the searchable types the reader may read) twice; 400 `query.repeated-filter` (field `types`); 400 `query.unknown-filter` (field `sort`) |
 | GS23 | A | Random customers (names repeating in mixed case and with Estonian letters, legal and natural persons, numbers, registration and VAT numbers, e-mails) and toy parts; the world kept **within budget**: the three-character keys any search reads hold at most `PersonalBudget` rows in all, and for a type without personal terms no prefix of `q` matches more than `limit` records under one partition | Any `q` of two to six runes from their texts, any `types` and `limit` | Each group equals the oracle (every state's card matched in memory, ranked by tier, title order and id): its first `limit` records, `more` exactly when it has more; no group for a type without matches. The same answer twice, on the replayed kernel and on PostgreSQL (property) |
 | GS24 | A | A source whose `Exact` returns a stream of another category, a stream of company B, and 50 streams of its own | `q` matching, `limit` 5 | The foreign streams are ignored; at most 6 of the 50 are opened (`CountingStateStore`) |
+| GS25 | A | 1 200 customers *Kala 1 OÜ* … *Kala 1200 OÜ*, then *Kala Zulu OÜ* and *Kala Puit Zebra AS*, whose ids sort after all of them; no numbers, codes or e-mails | `q=kala zulu`; `q=kala zu`; `q=kala puit zebra`; `types=customer`, `limit` 5 | *Kala Zulu OÜ* `prefix`, `more` false; the same; *Kala Puit Zebra AS* `prefix`, `more` false. The group `KAL` runs out of its 1 000 rows; `ZUL`, `ZU` and `PUI` are finished (erratum 1) |
+| GS26 | A | 1 200 customers *Kala 1 Puit* … *Kala 1200 Puit*, then *Kala Puitmaja* and *Kala Puitmaja Zulu*, whose ids sort after all of them | `q=kala puitmaja`; `q=kala puitmaja zulu` | `customer` with no hits and `more` true: `KAL` and `PUI` are both larger than their budgets; *Kala Puitmaja Zulu* `prefix`, `more` false: the group `ZUL` is finished, after `PUI` was not |
+| GS27 | A | 1 200 customers *Kala 1* … *Kala 1200*, then *Kalamaja*, whose id sorts after all of them | `q=kalamaja` | `customer` with no hits and `more` true: one word has no later group, and a longer text reads the same group |
+| GS28 | A | 1 200 customers named *Kala 1* …, numbered C-0001 … C-1200 | `q=c-0007` with `limit` 5 and 20; `q=c-000` with 20; `q=c-000` with 5 | *Kala 7* `exact`, `more` false, though 999 numbers start with `C-0` (erratum 9); *Kala 1* … *Kala 9*, `more` false; *Kala 1* … *Kala 5*, `more` true (nine match). The first three read at most 3 × 4 × (`limit` + 1) + 500 index rows |
+| GS29 | A | As GS28 | `q=c-0000`; `q=c-1201` | No group: the number does not exist, and the answer says so instead of `more` true |
 
 ## 3. Permissions and leaks
 
@@ -336,7 +342,7 @@ Targets for one company with **100 000 parties** (70 000 customers, 20 000 vendo
 
 | # | Inc. | Given | When | Then |
 | --- | --- | --- | --- | --- |
-| GS80 | A | The in-memory kernel with a `CountingStateStore`; 20 000 customers sharing ten three-character name prefixes and 50 000 toy parts | Every search of GS12–GS24 over all types, `limit` 5 and 20 | Per type at most 3 × 4 × (`limit` + 1) + `PersonalBudget` index rows and as many states, plus at most `limit` + 1 `Exact` streams; the count does not grow with the number of records (the same bound at 2 000 customers and 5 000 parts). The CI gate |
+| GS80 | A | The in-memory kernel with a `CountingStateStore`; 20 000 customers sharing ten three-character name prefixes and 50 000 toy parts | Every search of GS12–GS29 over all types, `limit` 5 and 20 | Per type at most 3 × 4 × (`limit` + 1) index rows, for a type with personal terms also `PersonalBudget`, and `WordBudget` for each different group of the later words of `q` (erratum 1: `acme oü` one, `ee 100 000 001` three, `acme` none); as many states, plus at most `limit` + 1 `Exact` streams; the count does not grow with the number of records (the same bound at 2 000 customers and 5 000 parts). The CI gate |
 | GS81 | A (parties), B (all) | PostgreSQL 17, the benchmark tool's company of the sizes above, warm, on the reference machine (a developer laptop as in `tools/local-ci.sh`) | 1 000 searches of each kind: an exact document number, a document number prefix, a code, a non-personal name word, a three-character party name, a longer party name in the largest prefix group, a registration number of a legal person; a first start on the database without search indexes | Server time p95 ≤ 150 ms for each kind but the longer party name, ≤ 400 ms for it; `sales.post-invoice` commit time grows by at most 10 %; the index adds at most 4 entries per document on average. The first-start build of the `search.*` indexes is measured (time and peak memory) and reported: it runs under the list index build's lock, which blocks writers while it lasts. A benchmark run by hand and reported in the PR, not a CI gate |
 
 ## 9. Later: attachments and their content
@@ -358,6 +364,8 @@ decision first.
 - **Deterministic.** The same committed state gives the same answer: twice, on the replayed kernel, on both kernels
   (GS23, GS52).
 - **Oracle.** Within budget (as GS23 defines it) each group equals the brute-force answer over the cards (GS23).
+- **Complete or said so.** In a world of any size, a type with `more` false has exactly the oracle's hits, and a type
+  without a group has no match by the oracle (errata 1 and 9; GS25–GS29).
 - **Exact first.** When at most `limit` records of a type match exactly by a `Code` term that is not personal or
   through `Exact`, all of them are among its hits, before every `prefix` and `word` hit (GS20).
 - **Personal data.** No search entry holds more than three runes of a personal term; no term declared not personal
@@ -481,14 +489,40 @@ None is edited by this PR; each is made by the PRs of #122 under this spec's app
 
 Decided by the orchestrator. Where an erratum and the text above differ, the erratum holds.
 
-1. **One three-character group per search** (*Reading one type*, decision 5). A type with personal terms is read by the
-   first three runes of the whole search text, in `|starts` and `|words`; the groups of its later words are not read. A
-   term matches when it, or its text from a word start, starts with the whole of `q`, so a match is always in that one
-   group. The later words only used up `PersonalBudget`: `acme oü` read every company named *… OÜ*.
+1. **The first group, then the later words' groups** (*Reading one type*, decision 5; the rule for later words was
+   amended after the second review). The *group* of a text is its first three runes, all of it when shorter; a personal
+   term is listed by its group only. A type with personal terms is read in two steps after the prefix reads:
+   1. **The first group**: the group of the whole of `q`, in `|starts` and `|words`, at most `PersonalBudget` = 1 000 rows
+      for the two together. A term matches when it, or its text from a word start, starts with the whole of `q`, so every
+      match is in this group. If it is finished (erratum 9), nothing more is read: `acme oü` does not read every company
+      named *… OÜ*.
+   2. **The later words' groups**, only when step 1 ran out of rows before it was finished. For each word start of `q`
+      after its first character (split as `|words` is, so `mari@example.com` has the later words `example.com` and `com`), in
+      the order of the text and each different group once: the group of `q` from there on, in `|words` only, at most
+      `GlobalSearch.WordBudget` = 500 rows **each**. These rows never come out of the 1 000 of step 1. The read stops at the
+      first of these groups that is finished.
+   A record that matches `q` has an entry in **every** one of these groups: where the term holds the whole of `q`, it
+   holds each later word too, at a word start. So one finished group, of either step, has shown every match: the
+   answer is complete, and this type's read counts as not stopped. When none is finished, it stopped. A group that gives
+   exactly its 500 rows is not known to have ended, so it counts as not finished. The matches found on the way are kept in
+   every case. There is no new index entry, layout version or rebuild. **Row bound** of a type with personal terms:
+   3 × 4 × (`limit` + 1) + `PersonalBudget` + `WordBudget` × (the number of different groups of the later words of `q`)
+   (GS80). For one word it is the bound as before.
 2. **A type whose read stopped without a match is in the answer** (*Ranking*, decision 11): a group with no hits and
-   `more` true, after the groups with hits, by entity name. The record looked for may exist; the caller narrows the text. A type
+   `more` true, after the groups with hits, by entity name. The record looked for may exist. A type
    read to its end without a match has no group. A read that ends exactly at its bound counts as stopped, so `more` may
    promise a record there is not, never hide one. A type the reader may not read has no empty group either (GS34).
+   **What the caller can do.** A longer text is no help by itself: of a name, an e-mail address or a personal code only the
+   first three characters are looked up, so `kalamaja` reads what `kal` reads. These help, and the descriptions of the
+   route and the tool say so:
+   - another word of the name, added (`kala zulu`, step 2 of erratum 1) or alone (`zulu`): one word in few names is enough;
+   - the record's own number, whole (erratum 9);
+   - the whole registration or VAT number of a legal person: `Exact` finds it in the party number index. Not a natural
+     person's, which that index does not hold;
+   - the list of the type (`query`, for example `customer.list`) with the same `q`, page by page to the end: it reads
+     every record, and finds a natural person's code too. It does not search e-mail addresses.
+   A whole e-mail address is **not** looked up exactly. It is found when its first three characters, or those of a later
+   word of it (its domain), are shared by few entries.
 3. **A source declares its personal terms**: `SearchDefinition.PersonalTerms` (`bool`, `init`, false by default) decides
    which types get the three-character read, not the sealed members of the state. A card that returns a personal term
    without the declaration is a fault of the source, refused as in GS57: the search would never read that term's group.
@@ -506,3 +540,14 @@ Decided by the orchestrator. Where an erratum and the text above differ, the err
 8. **Decision 3 and #752.** #752 landed first, so this change states how the two masks meet (personal-data decision 16):
    the keys of terms declared not personal are left out of the check of a `search.*` index as a whole, whatever they
    hold; the marks of `ListKeys.Number` play no part, because a search key is the folded text.
+9. **When a group is finished: its personal part is enough** (second review). In a partition the keys of a group are in
+   order, so with a group of three runes the entries of personal terms, whose key is exactly the group, come before every
+   longer key; and only open terms have longer keys. The *personal part* of a group in a partition is therefore done
+   when a page ends on a longer key, or the keys end. An open term that matches is under the whole of `q`, so the prefix
+   reads show it. Hence a group is **finished** when, in each partition it is read in, either its keys were read to
+   their end, or its personal part is done and the prefix reads ended. *The prefix reads ended* means that all three
+   (`|codes`, `|starts`, `|words`) reached the end of their keys: not that they stopped at their bound, nor that they
+   broke off because `limit` + 1 records matched. Reading a group stops as soon as it is finished. With a `q` of one or
+   two runes in a group (the first group of `po`, the later word of `kala zu`) there is no such order, and only the end of the
+   keys finishes it. So the whole number of a party, or a number that does not exist, is answered with `more` false
+   although thousands of numbers share its first three characters (GS28, GS29).
