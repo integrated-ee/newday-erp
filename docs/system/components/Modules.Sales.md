@@ -258,7 +258,8 @@ Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md). Code: `Invoice
   another customer are accepted.
 - **Reads** (`InvoiceDraftReads`). Record `sales-invoice-draft` (`SalesInvoiceDraftView`, `GuidIds`, title the
   customer, status `draft` / `posted` / `discarded`, history): the content as stored, `netCurrency` hidden, each line's
-  `amount` when it has a quantity and a price (rounded as the net), `invoiceNo` once posted, and `custom` (`[Hidden]`,
+  `amount` when it has a quantity and a price (rounded as the net), `invoiceNo` once posted (a reference to the
+  `sales-invoice`), and `custom` (`[Hidden]`,
   contract type `custom`) without the values of fields the company has removed since, so the content can be sent back.
   Actions while `draft`: `sales.post-invoice` (*Open in the invoice form*, prefilled `draftId` from `$self`,
   `draftVersion` from `$version` and every content member) and `sales.discard-invoice-draft`. Query
@@ -268,8 +269,11 @@ Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md). Code: `Invoice
   sort's direction (newest first by default, so ties come in descending id order).
 - **Scope.** Both commands fall under `sales.post` (pattern `sales.*`); no decision rule is added (ADR 0041).
 - Test-author decisions taken over (issue #350): a missing company is refused alone first; blank line texts, product
-  groups and tax categories are stored as null; no limit beyond the posting's; a retry after a lost answer reuses the
-  command id; optional members may be absent or null.
+  groups and tax categories are stored as null, other texts as typed; the record's `invoiceNo` is a reference to the
+  `sales-invoice`; no limit beyond the posting's; a retry after a lost answer reuses the command id; optional members
+  may be absent or null. One was changed: the test author chose ties in the list by id ascending, but here they follow
+  the sort's direction, as on every document list (`ListIndexReads.DocumentScan`). DR50 allows either, and only this
+  way is a descending sort the exact reverse of the ascending one; the default, newest first, is `savedOn` descending.
 
 ## Known limits and follow-ups
 
