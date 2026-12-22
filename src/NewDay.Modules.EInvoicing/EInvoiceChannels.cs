@@ -129,9 +129,10 @@ public sealed record EInvoiceDeliveryReport(EInvoiceDeliveryState Status, string
 
 /// <summary>
 /// A channel cannot be reached now, or did not answer in time; nothing was recorded and the call can be repeated. Its message is
-/// the cause: it is kept with a waiting send, shown on the document when sending is given up, and logged. So a channel puts one
-/// short sentence there, such as "timeout after 120 s", and never credentials, headers or a request's address with its query.
-/// <see cref="EInvoiceCause"/> cuts and cleans it all the same.
+/// the cause: it is kept with a waiting send, shown on the document when sending is given up, and its first line is logged. So a
+/// channel puts one short sentence there, such as "timeout after 120 s", and never credentials, headers or a request's address
+/// with its query, nor anything of the invoice, such as a name, a registry code, an address or an amount.
+/// <see cref="EInvoiceCause"/> cuts it and takes out what looks like a credential, but it cannot know what comes from an invoice.
 /// </summary>
 public sealed class EInvoiceChannelUnavailableException : Exception
 {

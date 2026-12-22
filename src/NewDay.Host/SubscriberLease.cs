@@ -15,7 +15,10 @@ namespace NewDay.Host;
 /// </summary>
 public sealed class SubscriberLease : IAsyncDisposable
 {
-    /// <summary>How many seconds the database has to answer whether the lock is still held, and to take it back.</summary>
+    /// <summary>
+    /// How many seconds the database has to answer whether the lock is still held, and to take it back. After them the driver
+    /// tries to cancel the question and waits for that too, so with a frozen database it takes about half a minute.
+    /// </summary>
     private const int AnswerSeconds = 5;
 
     /// <summary>
@@ -143,7 +146,7 @@ public sealed class SubscriberLease : IAsyncDisposable
     /// <summary>
     /// Returns when the lock is still held, and throws <see cref="OperationCanceledException"/> when it is gone; <see cref="Lost"/>
     /// is cancelled then as well. The question goes over the lock's own connection: its session is what holds the lock, so an
-    /// answer means that nobody else does. No answer within a few seconds counts as gone.
+    /// answer means that nobody else does. No answer counts as gone; that can take about half a minute, and whoever asks waits.
     /// </summary>
     /// <param name="cancellationToken">Cancels the question; that says nothing about the lock.</param>
     public async Task EnsureHeldAsync(CancellationToken cancellationToken = default)

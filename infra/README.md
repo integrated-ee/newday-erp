@@ -812,7 +812,18 @@ would refuse removing the rule again): the work runs as a job inside the environ
    service it was meant for, so the server here would send it through its own connection, for example a
    test invoice to a real buyer. Look while the source's server still runs, a minute after the last
    posting: `SELECT count(*) FROM e_invoicing.send_wait` must give 0, and in every company the query
-   `e-invoice.outbound-list` with the filter `status` = `requested` must give no rows.
+   `e-invoice.outbound-list` with the filter `status` = `requested` must give no rows. Neither shows a
+   posted invoice that is marked to be sent and that the send loop has not come to. So see first that the
+   loop has read the event log to its end; this must give 0 as well:
+
+   ```sql
+   SELECT count(*) FROM event e WHERE NOT EXISTS (
+     SELECT 1 FROM subscriber_position p
+     WHERE p.name = 'e-invoicing.send' AND (p.tx_id, p.position) >= (e.tx_id, e.position));
+   ```
+
+   It gives more when the loop is stuck or its server has no lease. The server's log then repeats 4902
+   (sending failed) or 4918 (no lease to send), with the cause: put that right first.
 3. **Stop `server`** ("Stop and tear down" below).
 4. **Look at what live holds** before replacing it, and note the time now that nothing writes: it is the
    point to restore to ("Restore" above) if the move goes wrong.
