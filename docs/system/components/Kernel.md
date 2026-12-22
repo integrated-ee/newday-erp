@@ -11,7 +11,7 @@
 
 **Specs:** [kernel-ids-audit](../../specs/kernel-ids-audit.md), [kernel-event-command-index](../../specs/kernel-event-command-index.md),
 [paged-read-models](../../specs/paged-read-models.md), [balance-projection](../../specs/balance-projection.md),
-[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [period-close](../../specs/slice-4/period-close.md),
+[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [provenance-shared-key](../../specs/provenance-shared-key.md), [period-close](../../specs/slice-4/period-close.md),
 [policy-engine](../../specs/slice-4/policy-engine.md), [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md), [policy-order-totals](../../specs/policy-order-totals.md), [feature-flags](../../specs/slice-4/feature-flags.md),
 [custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
 [company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
@@ -22,7 +22,8 @@
 [0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
 [0022 record directories](../../adr/0022-record-directories.md), [0023 warnings](../../adr/0023-kernel-warnings.md),
 [0024 personal data](../../adr/0024-personal-data-crypto-shredding.md), [0028 provenance](../../adr/0028-provenance-envelope-and-activity-log.md),
-[0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md).
+[0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md),
+[0063 person-only commands](../../adr/0063-person-only-commands.md).
 **Reference:** [period](../reference/period.md), [schedule](../reference/schedule.md), [feature](../reference/feature.md),
 [release-ring](../reference/release-ring.md), [policy](../reference/policy.md), [approval](../reference/approval.md),
 [notice](../reference/notice.md), [schema](../reference/schema.md), [queries](../reference/queries.md), [policy facts](../reference/policy-facts.md) (generated).
@@ -72,7 +73,14 @@ what lives where.
   in the same batch as the read set. Neither records a read: the read set, the plan footprint and every outcome are
   the same as without them.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
-  `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
+  `VersionRead` like `Get` and also returns the stream version the read saw (overlay included). `Exists` (#407) loads
+  the stream without a state type and records `ValueRead(stream, exists, state is not null)`, or the committed
+  `VersionRead` when an earlier step of the plan changed the stream (as `Use`); for a category with no registered state
+  type it answers false and records nothing (the footprint counts nothing either). Phase 2 flags the read only when the
+  answer changes: a "does not exist" read once the stream appears, never for a new event in an existing stream
+  (`ExistsReadTests`; on PostgreSQL `AttachmentRecordBetweenPhasesTests`, no rerun). `TakesAttachments` answers
+  `ModuleCatalog.TakesAttachments`: the categories of the record reads marked `Attachments`, a frozen set built once
+  from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
@@ -165,7 +173,11 @@ schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos
 principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
 command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
 that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
-input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`.
+input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`. Nobody is signed
+in when a schedule runs (#813, below): `create`, `update` and `resume` refuse a step whose command is declared
+`[RequiresSignedInPerson]` (`schedule.command-not-schedulable`, field `steps[i].command`, rule `signed-in-person`;
+`resume` became an instance handler to read the catalog), the runner refuses such a step of a schedule saved earlier
+before it authorises the principal (recorded Refused, no approval asked), and its run context has no `SignedInAt`.
 
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
@@ -199,7 +211,9 @@ company's rules (CEL conditions, `PolicyConditions`) and the consequence classes
 plan into: run silently, run with `notice.raised`, store as `approval.requested` (nothing else commits), or refuse as
 a suggestion (`AutonomyLevel` `SuggestOnly`). An approval runs exactly the stored commands, with their ids, as the
 stored actor on behalf of the approver, within the intersection of both tokens' scopes. Rules and consequence classes
-judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below).
+judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
+records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
+approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.
 
 ### Policy on sync-reactor follow-ups (#562)
 
@@ -252,7 +266,8 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
 else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
-keys (`PersonalDataKeyring`, `PersonalDataCipher`); erasure shreds the keys after commit and appends to the
+keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
+they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
 hash-chained erasure log; a restart re-applies pending erasures before any public call (`StartPersonalDataAsync`).
 
 **Kernel error codes** (`KernelErrorCodes`): `kernel.unknown-command`, `kernel.command-id-reused`,
@@ -260,6 +275,7 @@ hash-chained erasure log; a restart re-applies pending erasures before any publi
 `CommandPlan.DefaultMaxSteps` = 250 steps since ADR 0032, before 100; duplicate ids), `kernel.no-provider`, `kernel.reserved-stream`, `kernel.wrong-stream-kind`,
 `kernel.invalid-projection-key`, `kernel.invalid-index-key`, `kernel.reserved-id`,
 `kernel.recent-sign-in-required`, `kernel.step-up-in-follow-up`, `kernel.governance-not-follow-up`, `kernel.reason-required`,
+`kernel.signed-in-person-required` and `kernel.person-only-in-follow-up` (#813, below),
 `kernel.policy-facts-failed` (#566), `kernel.plan-too-large` and `kernel.locks-exhausted` (#318, below), and `provenance.invalid-reason` (`KernelErrorCodes.ReasonInvalid`, #201, below).
 
 ## Events
@@ -421,7 +437,7 @@ costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(20 migrations, the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(21 migrations, the 21st a mark only: a comment on `audit_record.provenance` naming the `pd1:` and `pd2:` forms (#811, below), the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `MaxPlanFootprint` `CommandPlan.DefaultMaxPlanFootprint` (5,000, #318, below), `HotStreams` lock-first, `HotStreamWindow` 10 s,
 `MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
@@ -610,6 +626,60 @@ payload is #777. `ProvenanceSealing` maps every opened (or sealed, hidden) reaso
 `ProvenanceText.WithoutNul`, so a text sealed before provenance refused U+0000 reads back with U+FFFD instead of
 throwing.
 
+## Provenance texts of several people: one shared key (#811)
+
+Spec: [provenance-shared-key](../../specs/provenance-shared-key.md); it corrects ADR 0024 item 4, ADR 0028 items 6 and
+10, provenance-and-activity-log sections 6 and 7 and personal-data decision 3 (errata listed in the spec). Before #811
+the PostgreSQL kernel sealed a step's reason and each source label once per person in turn (`pd1:` inside `pd1:`), so a
+text grew by about a third per person and a command that named many people could fail.
+
+- **Forms.** Whom a text is sealed for and with which key is unchanged (`ProvenanceSealing.SealsOf`, people in kind, then
+  id order). One person: `pd1:` as before. Two or more: `pd2:{kinds}:{body}:{shares}` (`PersonalDataSharedCipher`), one
+  letter `m`/`d` per person, the text sealed once (AES-256-GCM-SIV of BouncyCastle, zero nonce, the `pd1:` padding) with
+  a random text key, and per person a 48-byte share (the 32-byte share sealed with that person's key). The text key is
+  the XOR of all `n` shares, so any `n - 1` say nothing. Associated data binds the body to the member path and the list
+  (`pd2/{path}` and a line `{person}/{m|d}` per person) and share `i` to `{person}/{path}/pd2-share/{i}/{n}`. Only the
+  canonical unpadded base64url is the form (`SealedWith` is null otherwise; `TryOpen` never throws). Length is
+  `6 + 65n + ceil(4/3 * (16 * (floor(b/16) + 1) + 16))`, linear in `n`.
+- **Randomness only in the commit.** `PersonalDataSharedCipher.Seal(path, text, people)` draws the shares from
+  `RandomNumberGenerator` and clears its buffers; it runs while the commit serialises (`PersonalDataKeyring.SealShared`),
+  never in a decision or simulation. The internal overload that takes the shares exists for the pinned vectors (PSK1);
+  an architecture test (`SharedCipherSharesArchitectureTests`) fails when any product assembly references it. The
+  kernel's `approval.request` carries the provenance, so its fingerprints in `plan_log` and `command_log` are computed
+  with the provenance texts masked (`*`, `PersonalDataInventory.Transform` with a shared-text callback).
+- **The surface.** `SharedPersonalText` (member path, stored value, people: `PersonalTextHolder` with a key kind for an
+  exact list, null for candidates) is what `PersonalDataInventory.Transform` / `Walk` and `PersonalDataViews.Deserialize`
+  hand to their optional shared-text callback, once per text with its whole list; without one each person is asked as
+  before (`[erased]` from anyone wins). `ProvenanceSealing.Seal` / `Open` take that callback; `ProvenanceSealing.WithoutSealedForms`
+  turns a reason or label that already has either sealed form into `[erased]`, called by `AuditTrail.Build` (through
+  `AuditTrail.ProvenanceOf`) and `PlanPolicy` (the approval request), so a copied ciphertext is never sealed or opened
+  again. `ReasonRules.TextProblem` refuses a typed reason with a sealed form (`provenance.invalid-reason`, rule
+  `plain-text`) on every surface, reason members and schedules included; a schedule saved without its own reason copies
+  the context's and the schedule handler checks the copy the same way. "pd2: see the note" is plain text.
+- **Reading** (`PersonalDataKeyring.OpenShared`). Old nested `pd1:` texts open from the last person backwards, each person
+  at most one layer; a result that still has a sealed form reads `[erased]` (PV104). With an exact list (an approval's
+  `provenanceSealedFor`) each share opens with its own person; with candidates (an audit record's read set) the shares are
+  matched to the candidates in order, each candidate tried about once, and the first share nobody opens gives `[erased]`.
+  Anybody erased or restricted reads `[erased]` first; then a lost key, letters that do not match the list or a body
+  that does not open are a fault (`PersonalDataKeyMissingException`) with an exact list and `[erased]` with candidates.
+  Sealing when a person's key is erased, or the person is being erased in the same commit, stores `[erased]`. An
+  approval whose list names nobody kept its texts as written; a text there that has a sealed form (pasted before
+  decision 3 refused one) is handed to the keyring with no people and reads `[erased]` (`ProvenanceSealing.WalkCarrier`).
+  A stored value that is no longer exactly a form (damaged) is plain text and shows as written (spec Known limits).
+- **Keys in batches.** `IPersonalDataKeyStoreSync.LookupMany` (PostgreSQL: one statement) fetches the keys a read needs
+  at once; a deferred read notes every person of a text; `FetchForAsync` / `SubjectsSealedIn` recognise both forms.
+  The commit creates, in its one key call, the keys of every step whose provenance has a reason or a label
+  (`SealingKeys`); `FindAuditAsync` reads its rows first and then fetches all keys in one call.
+- **Export** (`person-data.export`, both kernels alike). A provenance text is listed for each exported person of its
+  list when every share opens; a restricted person's share opens only with restricted data and when that person is
+  exported too; the item is marked restricted when any of its people is.
+- **Schema 21** is a mark only: `COMMENT ON COLUMN audit_record.provenance` naming both forms; no column or row changes.
+  A kernel before it refuses to start on the database ("newer than this kernel") instead of showing `pd2:` ciphertext.
+- **Proved by** PSK1-PSK32 and PSK-P1-PSK-P5 (`PersonalDataSharedCipherTests`, `PersonalDataKeyringSharedTests`,
+  `ProvenanceSharedSealingTests`, `ProvenanceSealingNulTests`, `ScheduleReasonTests`, `ScheduleContextReasonTests`;
+  `SharedKeyProvenanceScenarios` on both kernels, `SharedKeyProvenancePostgresScenarios`, `SealedReasonMemberScenarios`;
+  `ProvenanceWireTests`; `ProvenanceNulUploadHostTests`).
+
 ## Decision rules and rule bindings (#549, ADR 0041)
 
 Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](../../adr/0041-replaceable-decision-rules.md).
@@ -671,6 +741,27 @@ section 9 (RDN96–RDN105), invariant RDN215.
   refuses it `policy.suggest-only`; approval-required stores an approval only for a plan that succeeded, so a refused
   define never waits. A refused outcome keeps only its steps' own reads (`PlanPolicy.WithReads` adds the policy's
   reads only to a plan that succeeded; a refused plan commits nothing).
+
+## Commands only a person signed in now may run (#813, ADR 0063)
+
+Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/0063-person-only-commands.md).
+
+- **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
+  `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan
+  runner, by contract name for the scheduler). A declared `[InternalCommand]` and a code that is not an error code are
+  catalog problems. Declared today: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`
+  (`vat.person-required`, rule `file-by-person`), `annual-report.record-filing` (`annual-report.person-required`, rule
+  `file-by-person`), `year-end.reopen`, `year-end.hard-close` (`year-end.person-only`, field `start`, rule
+  `person-only`); the modules' own checks are gone.
+- **Checked per step by `PlanRunner.Decide`** (`PersonOnly`), in simulate and execute alike, after the step-up rule and
+  before the reason checks and the step's hooks: a follow-up at any depth is refused `kernel.person-only-in-follow-up`
+  (rule `person-only-not-follow-up`, no args) and nothing of the plan commits; any other step passes only for a
+  `Person` whose `SignedInAt` is known (no window), else it gets the command's own code, field and rule, without args
+  or suggestion. A step an approval runs passes only when the approval's `RequestedBySignedInPerson` is `true` and the
+  approver is a person signed in now; an approval stored before the flag (null) is refused with the command's code and
+  stays pending. Asking for approval decides the plan first, so an agent's or an unsigned person's proposal is refused
+  and stores nothing. The idempotency check comes first: a retry of a committed id returns its stored result.
+- **Schedules** never run such a command (above); `ScheduleRunner` clears `SignedInAt` from the principal's context.
 
 ## Derived policy facts (#566)
 

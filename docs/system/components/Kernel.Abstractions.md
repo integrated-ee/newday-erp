@@ -71,6 +71,18 @@
   read), `Provide(slot, request)`, `Context`; recorded as `VersionRead`, `ValueRead`, `NumberRead`. `GetWithVersion` lets a
   handler compare a version an earlier read saw without folding a counter into the state (a counter added to a fold later
   would be missing from states already stored, so stored and replayed states would differ).
+  `Exists(stream)` (#407): whether the stream has state as the command sees it, earlier steps of the plan included,
+  without a state type; recorded as a `ValueRead` of the predicate "exists", not the version (a stream an earlier step
+  wrote is recorded at its committed version, as `Use` does); a category no module stores state under is false and
+  records nothing. It says that a stream has state, not which plan created it: a key that a posting draws from a number
+  series can belong to another plan's record by the time the plan is decided again, so naming a record an earlier step
+  creates is safe only for keys the caller chooses (#856). `TakesAttachments(category)` (#407): whether a record read of
+  an installed module marks the category `RecordReadDefinition.Attachments`; catalog configuration like `DescribeSlot`,
+  so it records nothing. Both have defaults, so other implementations of `IReadContext` keep compiling: `Exists` reads
+  through `Use`, and `TakesAttachments` throws `NotSupportedException` like `GetWithVersion`, never answering a "no" a
+  context without a catalog does not know (`ExistsAndTakesAttachmentsDefaultTests`). The modules' own wrappers
+  (`CountingReads` in Manufacturing, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
+  implementation.
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
 
 ## Streams and state
@@ -105,7 +117,7 @@ The project declares, but does not handle, the kernel's built-in commands and ev
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
-| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562 and `facts`, `PolicyFactsEntry`, since #566), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
 | Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
 
@@ -121,7 +133,12 @@ Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSe
 `auth.internal-command`).
 
 Command-level attributes: `[RequiresReason]` (persons and services must give a reason; agents always must),
-`[RequiresRecentSignIn]` (a person signed in within `Window` = 15 minutes; never as a follow-up), `[ClockDate]` (the
+`[RequiresRecentSignIn]` (a person signed in within `Window` = 15 minutes; never as a follow-up),
+`[RequiresSignedInPerson(Code, Rule)]` (`PersonOnly.cs`, #813, [ADR 0063](../../adr/0063-person-only-commands.md): only a
+person signed in now, i.e. `ActorKind.Person` with a known `SignedInAt` and no window, never as a follow-up, never from a
+schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no args; without arguments
+`kernel.signed-in-person-required`, rule `signed-in-person`; a follow-up gets `kernel.person-only-in-follow-up`, rule
+`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`), `[ClockDate]` (the
 kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
 `[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential),
 `[CustomFields]` (the custom values slot), and `ICreatesCompany` (a command that creates a company runs in its context).
@@ -388,7 +405,9 @@ Spec [policy-order-totals](../../specs/policy-order-totals.md). `IPolicyFacts<TC
 `TFacts Derive(TCommand decided, IReadContext reads)`, pure, reads through the context. `IModuleBuilder.PolicyFacts`
 registers one on a command; it is an interface member without a default (the kernel's catalog builder implements it).
 `PolicyFactsEntry` is a stored facts record of an approval; `ApprovalRequested`, `ApprovalState` and `RequestApproval`
-carry `Facts`. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
+carry `Facts`. `ApprovalRequested` and `ApprovalState` also carry `RequestedBySignedInPerson` (#813, trailing and
+optional): true when a person signed in asked, false otherwise, null on an approval stored before it, which never runs
+a command declared `[RequiresSignedInPerson]`. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
 `KernelErrorCodes.PolicyFactsFailed` (`kernel.policy-facts-failed`), with en and et texts.
 
 ## Whole-word matching of personal data (#508)

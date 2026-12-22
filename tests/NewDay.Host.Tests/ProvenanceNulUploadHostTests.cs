@@ -175,6 +175,62 @@ public sealed class ProvenanceNulUploadHostTests(Postgres postgres) : IClassFixt
         Assert.Empty(await ActivityAsync(host, "inbox.receive"));
     }
 
+    /// <summary>A valid <c>pd1:</c> value: PD6's first pinned vector (PersonalDataCipherTests).</summary>
+    private const string SealedPd1 = "pd1:m:FEz6j3oOJgCWHB-e6MXi64q2QSjRXJiZFbSeB67N_sI";
+
+    /// <summary>A valid <c>pd2:</c> value: vector (a) of spec docs/specs/provenance-shared-key.md, PSK1.</summary>
+    private const string SealedPd2 = "pd2:dm:3fm4GjgCCqZvq2EwS6Jle4L5HT1kRTmQHc4laNKDlmSWnU26OLYcokLvJ5-u3n5KxRNCPkfM3SfyvSLSBqe_1A:6KIFg7HveK-CARQE8eDi4QwmUznMb-rPtfrLOH-299VGVv_DyhwDRP5GRrWA_AsWPRZ4mo85bcfpuYctlg_r_j2fr2Nyeaj1OmzgLswXiL4LNDI6eiinjBgBTJmhHctQ";
+
+    [Fact]
+    public async Task PSK27_a_bank_statement_upload_reason_that_has_a_sealed_form_is_invalid_reason_and_nothing_is_imported()
+    {
+        // [SCENARIO] PSK27 (spec provenance-shared-key, decision 3): the multipart reason is a typed reason; a sealed form is
+        // not plain text, so a copied ciphertext is never stored as an upload's reason for the server to open.
+        await using var host = await StartAsync();
+
+        using var pd1 = await UploadAsync(host, "/bank/statements", Encoding.UTF8.GetBytes(Camt("LHV-PSK27-1")), "application/xml", "statement.xml", SealedPd1);
+        using var pd2 = await UploadAsync(host, "/bank/statements", Encoding.UTF8.GetBytes(Camt("LHV-PSK27-2")), "application/xml", "statement.xml", SealedPd2);
+
+        foreach (var response in new[] { pd1, pd2 })
+        {
+            var error = await ErrorAsync(response);
+            Assert.Equal((ProvenanceErrorCodes.InvalidReason, ProvenanceEnvelope.UploadReasonField, "plain-text"), (error.Code, error.Field, error.Rule));
+        }
+
+        Assert.Empty(await ActivityAsync(host, "bank-statement.import"));
+    }
+
+    [Fact]
+    public async Task PSK27_an_inbox_upload_reason_that_has_a_sealed_form_is_invalid_reason_and_nothing_is_received()
+    {
+        // [SCENARIO] PSK27, the inbox's upload.
+        await using var host = await StartAsync();
+
+        using var pd1 = await UploadAsync(host, "/files", Pdf, "application/pdf", "invoice.pdf", SealedPd1);
+        using var pd2 = await UploadAsync(host, "/files", Pdf, "application/pdf", "invoice.pdf", "  " + SealedPd2 + "  ");
+
+        foreach (var response in new[] { pd1, pd2 })
+        {
+            var error = await ErrorAsync(response);
+            Assert.Equal((ProvenanceErrorCodes.InvalidReason, ProvenanceEnvelope.UploadReasonField, "plain-text"), (error.Code, error.Field, error.Rule));
+        }
+
+        Assert.Empty(await ActivityAsync(host, "inbox.receive"));
+    }
+
+    [Fact]
+    public async Task PSK27_an_upload_reason_that_only_starts_like_the_new_form_is_imported_and_read_as_written()
+    {
+        // [SCENARIO] PSK27: "pd2: see the note" is accepted; the kernel stores it as plain text, not as [erased].
+        await using var host = await StartAsync();
+
+        using var response = await UploadAsync(host, "/bank/statements", Encoding.UTF8.GetBytes(Camt("LHV-PSK27-3")), "application/xml", "statement.xml", "pd2: see the note");
+
+        await AssertStatusAsync(response, HttpStatusCode.OK);
+        var audit = Assert.Single(await ActivityAsync(host, "bank-statement.import")).Audit;
+        Assert.Equal("pd2: see the note", audit.Provenance.Reason);
+    }
+
     /// <summary>A camt.053 statement of the seeded LHV account with one entry.</summary>
     private static string Camt(string statementId) =>
         $$"""

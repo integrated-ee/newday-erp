@@ -378,6 +378,11 @@ public enum RejectionReason
 /// (spec policy-order-totals decision 8): approving refuses when they changed. Empty when none; null only on an approval
 /// stored before facts were recorded.
 /// </param>
+/// <param name="RequestedBySignedInPerson">
+/// True when a person signed in now asked for the approval (#813), false when anyone else did (an agent, a plugin, the
+/// system, or a person whose sign-in time was not known): only an approval asked for by a person signed in may run a
+/// command marked <see cref="RequiresSignedInPersonAttribute"/>. Null on an approval stored before the flag was recorded.
+/// </param>
 [ContractName("approval.requested")]
 [Label("en", "Approval requested")]
 [Label("et", "Kinnitust taotletud")]
@@ -393,7 +398,8 @@ public sealed record ApprovalRequested(
     IReadOnlyList<string>? Scopes = null,
     IReadOnlyList<ProvenanceSeal>? ProvenanceSealedFor = null,
     IReadOnlyList<ProposedStep>? FollowUps = null,
-    IReadOnlyList<PolicyFactsEntry>? Facts = null) : Event, IProvenanceCarrier;
+    IReadOnlyList<PolicyFactsEntry>? Facts = null,
+    bool? RequestedBySignedInPerson = null) : Event, IProvenanceCarrier;
 
 /// <summary>A person approved; the stored commands follow in the same plan.</summary>
 /// <param name="ApprovalId">The approval id.</param>
@@ -436,6 +442,11 @@ public sealed record ApprovalRejected(Guid ApprovalId, Actor RejectedBy, Rejecti
 /// an approval stored before follow-ups were recorded.
 /// </param>
 /// <param name="Facts">The stored derived policy facts (spec policy-order-totals decision 8); null only for an approval stored before facts were recorded.</param>
+/// <param name="RequestedBySignedInPerson">
+/// Whether a person signed in asked for it (<see cref="ApprovalRequested.RequestedBySignedInPerson"/>, #813); null only
+/// for an approval stored before the flag was recorded, which never runs a command marked
+/// <see cref="RequiresSignedInPersonAttribute"/>.
+/// </param>
 public sealed record ApprovalState(
     Guid ApprovalId,
     Guid PlanId,
@@ -452,7 +463,8 @@ public sealed record ApprovalState(
     IReadOnlyList<string>? Scopes = null,
     IReadOnlyList<ProvenanceSeal>? ProvenanceSealedFor = null,
     IReadOnlyList<ProposedStep>? FollowUps = null,
-    IReadOnlyList<PolicyFactsEntry>? Facts = null) : IProvenanceCarrier;
+    IReadOnlyList<PolicyFactsEntry>? Facts = null,
+    bool? RequestedBySignedInPerson = null) : IProvenanceCarrier;
 
 /// <summary>
 /// The kernel's internal command that stores a plan for approval (spec policy-engine decision 5): the kernel commits it

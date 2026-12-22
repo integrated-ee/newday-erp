@@ -233,7 +233,7 @@ Testing):
 
 | Interface | Stand-in | Production (host) |
 |---|---|---|
-| `ICallerContext` | `DevelopmentCallerContext` | token-based caller |
+| `ICallerContext` | `DevelopmentCallerContext` (REST: person `dev-user`, signed in at the request time since #813; MCP: agent `dev-agent` for `dev-user`, no sign-in time) | token-based caller |
 | `ICommandAccessPolicy` | `AllowAllCommandAccess` | identity's command access |
 | `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access |
 | `ICompanyAccess` | `AllCompaniesInDevelopment` | memberships |
@@ -347,6 +347,23 @@ longer in the named company's activity log, and that company's policy rules do n
 still checked in the company the caller names. `person-data.*` and a plan that mixes in a company-scoped command keep
 the company. `company.create` then moves the context to its new company, also when the header already names that id
 (CA22a).
+
+## Person-only commands in the contracts (#813, ADR 0063)
+
+A command declared `[RequiresSignedInPerson]` ([Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063))
+is marked in every generated contract, from the attribute alone (`CommandContract.PersonOnly`; never for a partner
+command, whose manifest cannot declare it yet): the UI metadata command gets `"personOnly": true`
+(`ContractSet.WithPersonOnly`, after `requiresReason`), its REST operations `POST /commands/{name}` and
+`POST /commands/{name}/simulate` get `"x-person-only": true`, and the execute operation's description and the MCP
+tool's description end with one generated sentence (`McpTools.PersonOnlyNote`): only a person who is signed in can run
+the command; an agent, a plugin, a schedule and a follow-up are refused, in a simulation too. Other commands are
+unchanged. The web client does not read the flag yet.
+
+The development caller (`DevelopmentCallerContext`, Development and Testing only) gives its REST person
+`SignedInAt` = the request time from the host's `TimeProvider` (set in the host, never in the kernel), so a local
+`aspire run` without identity can still file a return; its MCP agent has none. Since that sign-in is always now, the
+dev person also passes step-up (`[RequiresRecentSignIn]`, a sign-in within the last 15 minutes) in Development and
+Testing. Outside Development and Testing it still authenticates nobody.
 
 ## Known limits and follow-ups
 

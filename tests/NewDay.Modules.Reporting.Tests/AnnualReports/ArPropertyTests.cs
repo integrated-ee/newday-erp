@@ -296,10 +296,10 @@ public sealed class ArPropertyTests
                         Run(kernel, ArFilingData.LatePosting($"GJ-{Id():N}"));
                         break;
                     case 1:
-                        Assert.False(kernel.Execute(TestContexts.Default, CommandPlan.Of(ArFilingData.FilingOf(ArFilingData.OtherHash))).Committed);
+                        Assert.False(kernel.Execute(DefaultContext, CommandPlan.Of(ArFilingData.FilingOf(ArFilingData.OtherHash))).Committed);
                         break;
                     case 2 when last is not null:
-                        Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(last)).Duplicate);
+                        Assert.True(kernel.Execute(DefaultContext, CommandPlan.Of(last)).Duplicate);
                         break;
                     default:
                         var file = Read(kernel).File!;

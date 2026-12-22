@@ -6,6 +6,8 @@
     <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <!-- FU16 attaches files to a purchase invoice, a purchase credit memo and a vendor, which must exist (#407). -->
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />

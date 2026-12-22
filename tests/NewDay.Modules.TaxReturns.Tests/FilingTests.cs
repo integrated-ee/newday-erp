@@ -30,6 +30,7 @@ public sealed class FilingTests
     {
         // The DSL simulates, checks nothing changed, executes and compares both (design rule 3).
         Scenario.For(CoreModules())
+            .As(DefaultContext)
             .GivenExecuted([NewCompany(), ApplyPack(), .. Parties(), .. NovemberDocuments()])
             .When(File(Test, November))
             .ThenEventsIn(TaxReturnStreams.Period(Company, Test, November), Filed(Simulate(NovemberKernel(), File(Test, November))));

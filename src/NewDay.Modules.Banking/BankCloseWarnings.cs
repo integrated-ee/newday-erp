@@ -9,6 +9,12 @@ namespace NewDay.Modules.Banking;
 /// nor posted (<see cref="BankErrors.EntryNotCleared"/>), with their count and first booking date. Duplicate and void
 /// entries do not count. A warning, not a blocker: the close records it. Pure; reads through the close's context.
 /// </summary>
+/// <remarks>
+/// It reads the company's one row of the open set (<see cref="BankOpenEntries"/>, #773), which holds every open entry
+/// with its bank account and booking date, and nothing else: no entry stream, so a cleared entry of the period costs the
+/// close nothing. The row is in the close's read set, so an entry that enters or leaves the open set while the close is
+/// decided makes it rerun.
+/// </remarks>
 internal sealed class BankCloseWarnings : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
 {
     public IReadOnlyList<CloseBlocker> Provide(CloseBlockersRequest request, IReadOnlyList<CloseBlocker> previous, IReadContext reads)
@@ -16,22 +22,16 @@ internal sealed class BankCloseWarnings : IChainedProvider<CloseBlockersRequest,
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(reads);
         var open = new SortedDictionary<string, (int Count, DateOnly First)>(StringComparer.Ordinal);
-        for (var month = new DateOnly(request.Start.Year, request.Start.Month, 1); month <= request.End; month = month.AddMonths(1))
+        foreach (var entry in reads.Get<BankOpenEntriesRow>(BankOpenEntries.Row(request.Company))?.Entries ?? [])
         {
-            foreach (var id in reads.Get<BankEntryMonthIndex>(BankStreams.EntryMonth(request.Company, month))?.EntryIds ?? [])
+            if (entry.BookingDate < request.Start || entry.BookingDate > request.End)
             {
-                if (reads.Get<BankEntryState>(BankStreams.Entry(request.Company, id)) is not { Status: BankEntryStatus.Open } state
-                    || state.Entry.BookingDate < request.Start
-                    || state.Entry.BookingDate > request.End)
-                {
-                    continue;
-                }
-
-                var account = state.Entry.BankAccount;
-                open[account] = open.TryGetValue(account, out var found)
-                    ? (found.Count + 1, state.Entry.BookingDate < found.First ? state.Entry.BookingDate : found.First)
-                    : (1, state.Entry.BookingDate);
+                continue;
             }
+
+            open[entry.BankAccount] = open.TryGetValue(entry.BankAccount, out var found)
+                ? (found.Count + 1, entry.BookingDate < found.First ? entry.BookingDate : found.First)
+                : (1, entry.BookingDate);
         }
 
         var blockers = new List<CloseBlocker>(previous);

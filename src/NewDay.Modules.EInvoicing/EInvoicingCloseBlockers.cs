@@ -6,7 +6,9 @@ namespace NewDay.Modules.EInvoicing;
 
 /// <summary>
 /// The received e-invoices of a company whose parsed invoice is dated (issue date) in one month (synchronous projection
-/// <see cref="EInvoicingCloseBlockers.MonthCategory"/>, key <c>{company}:{yyyy-MM}</c>), in receive order.
+/// <see cref="EInvoicingCloseBlockers.MonthCategory"/>, key <c>{company}:{yyyy-MM}</c>), in receive order. The close
+/// warning read it until #773; it now reads <see cref="InboundOpenSet"/>, and nothing reads this row. It stays registered
+/// until a follow-up removes it.
 /// </summary>
 /// <param name="InboundIds">The inbound e-invoices.</param>
 public sealed record InboundMonthRow(IReadOnlyList<Guid> InboundIds);
@@ -17,9 +19,15 @@ public sealed record InboundMonthRow(IReadOnlyList<Guid> InboundIds);
 /// neither converted to a purchase invoice nor discarded (<see cref="EInvoiceErrors.NotPosted"/>). A warning: a late
 /// purchase invoice is booked in the current period. Pure; reads through the close's context.
 /// </summary>
+/// <remarks>
+/// It reads the company's 16 rows of the open set (<see cref="InboundOpenSet"/>, #773), which hold every open inbound
+/// e-invoice with its issue date and number, and nothing else: no inbound stream, so a converted or discarded e-invoice
+/// of the period costs the close nothing. The rows are in the close's read set, so an inbound e-invoice that enters or
+/// leaves the open set while the close is decided makes it rerun.
+/// </remarks>
 internal sealed class EInvoicingCloseBlockers : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
 {
-    /// <summary>The category of <see cref="InboundMonthRow"/>.</summary>
+    /// <summary>The category of <see cref="InboundMonthRow"/> (no longer read since #773).</summary>
     public const string MonthCategory = "e-invoicing.inbound-by-month";
 
     /// <summary>The row of a company's month.</summary>
@@ -56,29 +64,30 @@ internal sealed class EInvoicingCloseBlockers : IChainedProvider<CloseBlockersRe
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(reads);
-        var blockers = new List<CloseBlocker>(previous);
-        for (var month = new DateOnly(request.Start.Year, request.Start.Month, 1); month <= request.End; month = month.AddMonths(1))
+        // Every bucket is read, so the close's fixed set of rows does not depend on which buckets hold e-invoices.
+        var open = new SortedDictionary<string, InboundOpenEntry>(StringComparer.Ordinal);
+        for (var bucket = 0; bucket < InboundOpenSet.Buckets; bucket++)
         {
-            foreach (var id in reads.Get<InboundMonthRow>(Month(request.Company, month))?.InboundIds ?? [])
+            foreach (var entry in reads.Get<InboundOpenRow>(InboundOpenSet.Row(request.Company, bucket))?.Entries ?? [])
             {
-                if (reads.Get<InboundEInvoiceState>(EInvoicingStreams.Inbound(request.Company, id)) is not { Received.Invoice: { } invoice } state
-                    || state.Status is InboundEInvoiceStatus.Converted or InboundEInvoiceStatus.Discarded
-                    || invoice.IssueDate < request.Start
-                    || invoice.IssueDate > request.End)
+                if (entry.IssueDate >= request.Start && entry.IssueDate <= request.End)
                 {
-                    continue;
+                    open[entry.InboundId.ToString("D")] = entry;
                 }
-
-                var subject = id.ToString("D");
-                var date = ErrorArgs.Date(invoice.IssueDate);
-                blockers.Add(new CloseBlocker(CloseBlockerSeverity.Warning, subject, new TypedError(
-                    EInvoiceErrors.NotPosted,
-                    $"The received e-invoice {invoice.Number} of {date} is not posted as a purchase invoice.",
-                    "start",
-                    "inbound-booked",
-                    new SuggestedCommand(ContractNameAttribute.Of(typeof(PostPurchaseInvoice))!, "Post it as a purchase invoice, or discard it if it is not the company's."),
-                    ErrorArgs.Of(("date", date), ("inboundId", subject), ("number", invoice.Number)))));
             }
+        }
+
+        var blockers = new List<CloseBlocker>(previous);
+        foreach (var (subject, entry) in open)
+        {
+            var date = ErrorArgs.Date(entry.IssueDate);
+            blockers.Add(new CloseBlocker(CloseBlockerSeverity.Warning, subject, new TypedError(
+                EInvoiceErrors.NotPosted,
+                $"The received e-invoice {entry.Number} of {date} is not posted as a purchase invoice.",
+                "start",
+                "inbound-booked",
+                new SuggestedCommand(ContractNameAttribute.Of(typeof(PostPurchaseInvoice))!, "Post it as a purchase invoice, or discard it if it is not the company's."),
+                ErrorArgs.Of(("date", date), ("inboundId", subject), ("number", entry.Number)))));
         }
 
         return blockers;

@@ -316,7 +316,7 @@ public sealed class SettlementPropertyTests(ITestOutputHelper output)
     /// <summary>Simulates, then executes one command; both must agree, a refusal must change nothing and have an expected reason.</summary>
     private static ExecutionResult RunChecked(InMemoryKernel kernel, Command given, Coverage coverage)
     {
-        var context = given is RecordTaxFilingResult ? As(ActorKind.System) : TestContexts.Default;
+        var context = given is RecordTaxFilingResult ? As(ActorKind.System) : DefaultContext;
         var (command, confirmed) = Confirmed(kernel, context, given);
         var plan = CommandPlan.Of(command);
         var before = StatesJson(kernel);
