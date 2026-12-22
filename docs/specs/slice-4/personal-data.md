@@ -154,8 +154,10 @@ day.
    with source `command`, the command's id and name, the member `provenance.reason` or `provenance.sources[n].label`, and
    `at`, the time the command was committed (null for every other item). It is listed for each exported person it is
    sealed for, by the rule of [provenance-shared-key](../provenance-shared-key.md) decision 10: when one of its people is
-   erased, for nobody. `approval.request` lists its texts from the command itself, not a second time. The reason of a
-   command that stores nothing about anyone is kept as written, belongs to nobody and is not listed (PD101-PD105).
+   erased, for nobody. `approval.request` lists its texts once per source, from the command and from its event, not from
+   its audit record again. A text that does not open although nobody it can be sealed for is erased is a fault
+   (`PersonalDataKeyMissingException`), as for the person's other data: the export never leaves it out unsaid. The reason of a
+   command that stores nothing about anyone is kept as written, belongs to nobody and is not listed (PD101-PD106).
 9. **Retention** is the exclusive slot `person-data.retention` (`RetentionRequest(company, recordDate)` → last day,
    inclusive). `Localization.EE`: the last day of the company's **opened financial year that contains the date** (from
    its fiscal-year history, so a shortened or extended first year counts) plus seven years (RPS §12).
@@ -563,8 +565,9 @@ ledger text check, `BuiltFrom` with the key format, the collation refusal) (revi
 | PD101 | a command about P with a reason and a label, one about P with neither; export [P]; [Q] | [P]: the reason and the label of the first, with its id, name and time; nothing of the second. [Q]: neither |
 | PD102 | a command that stores data about P and Q and only reads N; one that only reads P; export each and together | the first's texts in full for each exported one of P and Q, never for N; the second's for nobody |
 | PD103 | a shared reason of P and Q, one of P alone, one of Q alone; P erased during retention; then the retention ends | during retention: P's own only with `includeRestricted`, marked restricted; the shared one only with it and with both exported. Afterwards: P's own and the shared one for nobody, Q's own still for Q |
-| PD104 | an agent's command that waits for approval, then approved; export [P] | waiting: the request's reason and label once; approved: also those of the command, with its own time |
+| PD104 | an agent's command that waits for approval, then approved; export [P] | waiting: the request's reason and label once from the command, with the time of the request; approved: also those of the command, with its own time |
 | PD105 | PostgreSQL: a reason stored in the nested form from before #811 for P and Q, N only read | listed for P and Q as written, never for N |
+| PD106 | PostgreSQL: a shared reason of P, Q and N; P's key rows deleted, not erased; export [N]; then Q erased, export [N] | `PersonalDataKeyMissingException` that names the command; then no fault and the reason is not listed (erased wins over lost, as PSK13) |
 
 ## Approved tests changed
 
@@ -622,6 +625,7 @@ yet (earlier commits of this branch); each changes only the call, its assertions
   in a pending or rejected approval (the proposed customer or vendor was never created) cannot be erased or exported
   yet: `FindSubjectsAsync` does not return such a subject, and erase and export refuse it as
   `personal-data.unknown-subject` (PD78). The sealed copies stay readable meanwhile. Follow-up #354.
+- An item of an export does not say which company its command, event or record is of.
 - Find, export and erasure work per company (12 (a), 12 (aa)): a human who is a customer in company A and a customer
   in company B is two subjects, found with each company and erased by one `person-data.erase` per company (PD81).
   There is no tenant-wide erase in one command; the operator repeats find and erase in every company that knows the

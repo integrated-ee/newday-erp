@@ -732,7 +732,8 @@ text grew by about a third per person and a command that named many people could
   command are listed too, from its audit record (#815, [personal-data](../../specs/slice-4/personal-data.md) decision 8):
   source `command`, member `provenance.reason` or `provenance.sources[n].label`, and `At`, the time it was committed. Whom
   a text is sealed for is known once it opens among the people the command read (`PersonalDataKeyring.OpenShared`). A text
-  kept as written belongs to nobody and is not listed. The shape is `PersonalDataExportDocument` (`IPersonalDataExport`);
+  kept as written belongs to nobody and is not listed; one that does not open although no candidate is erased is a
+  `PersonalDataKeyMissingException`. The shape is `PersonalDataExportDocument` (`IPersonalDataExport`);
   no REST or MCP route returns it yet.
 - **Schema 21** is a mark only: `COMMENT ON COLUMN audit_record.provenance` naming both forms; no column or row changes.
   A kernel before it refuses to start on the database ("newer than this kernel") instead of showing `pd2:` ciphertext.

@@ -130,7 +130,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         lock (_gate)
         {
             var items = new List<PersonalDataItem>();
-            void Add(object value, string source, string location, long? version, string contract)
+            void Add(object value, string source, string location, long? version, string contract, DateTimeOffset? at = null)
             {
                 if (!PersonalDataInventory.Holds(value.GetType()))
                 {
@@ -170,7 +170,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
 
                 foreach (var text in shared)
                 {
-                    AddShared(text, source, location, version, contract, null);
+                    AddShared(text, source, location, version, contract, at);
                 }
             }
 
@@ -203,7 +203,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
 
             foreach (var audit in _audit.Where(a => a.Tenant == tenant))
             {
-                Add(audit.Command, PersonalDataSources.Command, audit.CommandId.ToString("D"), null, audit.CommandName);
+                Add(audit.Command, PersonalDataSources.Command, audit.CommandId.ToString("D"), null, audit.CommandName, audit.CommittedAt);
                 if (audit.CommandName == ProvenanceSealing.CarrierCommand)
                 {
                     continue;

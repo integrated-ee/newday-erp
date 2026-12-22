@@ -386,7 +386,7 @@ internal sealed class PersonalDataKeyring
     /// <param name="text">The stored text.</param>
     /// <param name="restrictedMayOpen">The restricted people whose share may open; null: none.</param>
     /// <param name="restricted">True when one of the text's people is restricted.</param>
-    /// <param name="people">The people the opened text is sealed for. Only to be read when the text opened.</param>
+    /// <param name="people">The people the text is sealed for; empty when none of an audit record's candidates open it.</param>
     internal string OpenShared(SharedPersonalText text, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted, out IReadOnlyList<PersonalDataSubject> people)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -568,8 +568,31 @@ internal sealed class PersonalDataKeyring
             }
         }
 
+        if (opened is null)
+        {
+            return ErasedPersonalData.Placeholder;
+        }
+
         people = [.. found.Select(f => f.Subject)];
-        return opened is null ? ErasedPersonalData.Placeholder : Shown(opened);
+        return Shown(opened);
+    }
+
+    /// <summary>
+    /// True when one of the people is erased, wholly or during retention: why a text sealed for some of them may not open.
+    /// Only for people whose keys were fetched.
+    /// </summary>
+    internal bool AnyErased(IEnumerable<PersonalDataSubject> people) =>
+        people.Any(p => _erasing.Contains(p)
+            || _cache[(p, PersonalDataKeyKind.Master)].Status == PersonalDataKeyStatus.Erased
+            || _cache[(p, PersonalDataKeyKind.Document)].Status == PersonalDataKeyStatus.Erased);
+
+    /// <summary>Forgets the keys the store did not have, so the next fetch asks again: a commit elsewhere may have created them since.</summary>
+    internal void ForgetMissing()
+    {
+        foreach (var key in _cache.Where(k => k.Value.Status == PersonalDataKeyStatus.None).Select(k => k.Key).ToArray())
+        {
+            _cache.Remove(key);
+        }
     }
 
     /// <summary>What comes out of a sealed text: never opened again; when it still has a sealed form, <c>[erased]</c> (PV104).</summary>

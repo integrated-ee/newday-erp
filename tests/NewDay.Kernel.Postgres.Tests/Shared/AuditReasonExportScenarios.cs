@@ -4,21 +4,21 @@ using static NewDay.Kernel.Postgres.Tests.SharedKeyData;
 namespace NewDay.Kernel.Postgres.Tests;
 
 /// <summary>
-/// Spec docs/specs/slice-4/personal-data.md PD101-PD105 (#815) on both kernels: a person's export lists the reason and the source labels
+/// Spec docs/specs/slice-4/personal-data.md PD101-PD106 (#815) on both kernels: a person's export lists the reason and the source labels
 /// of every command they are sealed for that person with, in full, with the command and the time it was committed.
 /// </summary>
 public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory)
 {
     protected const string Reason = "Mari and Jaan agreed to the refund by phone";
     protected const string Label = "Call notes Mari Maasikas.txt";
-    private const string Group = "pd-test.post-group";
+    protected const string Group = "pd-test.post-group";
 
-    private readonly PdClock _clock = new();
+    protected PdClock Clock { get; } = new();
 
     protected async Task<SharedKeyKernel> StartAsync()
     {
-        _clock.Now = PdData.Nov5;
-        var kernel = await factory.StartAsync(_clock);
+        Clock.Now = PdData.Nov5;
+        var kernel = await factory.StartAsync(Clock);
         await kernel.Under.GivenAsync(PdData.RegisterP(), PdData.RegisterQ(), PdData.RegisterN());
         return kernel;
     }
@@ -48,7 +48,7 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
         var given = new PostGroup(PdData.Id(), [PdData.P], []);
         var without = new PostGroup(PdData.Id(), [PdData.P], []);
         var later = PdData.Nov5.AddDays(2);
-        _clock.Now = later;
+        Clock.Now = later;
         await kernel.Under.GivenAsync(Person(Reason, Label), given);
         await kernel.Under.GivenAsync(Ctx with { Provenance = null }, without);
 
@@ -88,7 +88,7 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
         var ofP = new PostGroup(PdData.Id(), [PdData.P], []);
         var ofQ = new PostGroup(PdData.Id(), [], [PdData.Q]);
         await kernel.Under.GivenAsync(Person(Reason, Label), shared, ofP, ofQ);
-        await EraseAsync(kernel, _clock, PdData.InRetention, PdData.P);
+        await EraseAsync(kernel, Clock, PdData.InRetention, PdData.P);
 
         Assert.Empty(await ReasonsAsync(kernel, ofP.CommandId, false, PdData.P));
         Assert.Equal(Expected(ofP.CommandId, Group, PdData.Nov5, true, PdData.P), await ReasonsAsync(kernel, ofP.CommandId, true, PdData.P));
@@ -96,7 +96,7 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
         Assert.Empty(await ReasonsAsync(kernel, shared.CommandId, true, PdData.Q));
         Assert.Equal(Expected(shared.CommandId, Group, PdData.Nov5, true, PdData.P, PdData.Q), await ReasonsAsync(kernel, shared.CommandId, true, PdData.P, PdData.Q));
 
-        _clock.Now = PdData.ErasureDay;
+        Clock.Now = PdData.ErasureDay;
         await kernel.Pd.Maintenance.RunPersonalDataMaintenanceAsync(Ct);
 
         Assert.Empty(await ReasonsAsync(kernel, ofP.CommandId, true, PdData.P));
@@ -112,19 +112,19 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
     {
         // [SCENARIO] PD104
         await using var kernel = await StartAsync();
-        await kernel.Under.GivenAsync(PdData.Person(_clock), ApprovalRule());
+        await kernel.Under.GivenAsync(PdData.Person(Clock), ApprovalRule());
         var group = new PostGroup(PdData.Id(), [PdData.P], [PdData.Q]);
         var (approval, request) = await ProposeAsync(kernel, group, Reason, Label);
 
-        string[] once = ["provenance.reason", "provenance.sources[0].label"];
-        Assert.Equal(once, (await ReasonsAsync(kernel, request, false, PdData.P)).Select(i => i.Member));
+        var requested = Expected(request, "approval.request", PdData.Nov5, false, PdData.P);
+        Assert.Equal(requested, await ReasonsAsync(kernel, request, false, PdData.P));
         Assert.Empty(await ReasonsAsync(kernel, group.CommandId, false, PdData.P));
 
         var later = PdData.Nov5.AddDays(1);
-        _clock.Now = later;
-        await ApproveAsync(kernel, _clock, approval);
+        Clock.Now = later;
+        await ApproveAsync(kernel, Clock, approval);
 
-        Assert.Equal(once, (await ReasonsAsync(kernel, request, false, PdData.P)).Select(i => i.Member));
+        Assert.Equal(requested, await ReasonsAsync(kernel, request, false, PdData.P));
         Assert.Equal(Expected(group.CommandId, Group, later, false, PdData.P), await ReasonsAsync(kernel, group.CommandId, false, PdData.P));
     }
 }
@@ -153,5 +153,24 @@ public sealed class PostgresAuditReasonExportScenarios(PostgresServer server) : 
         Assert.Equal(Expected(old.CommandId, contract, PdData.Nov5, false, PdData.P), await ReasonsAsync(kernel, old.CommandId, false, PdData.P));
         Assert.Equal(Expected(old.CommandId, contract, PdData.Nov5, false, PdData.P, PdData.Q), await ReasonsAsync(kernel, old.CommandId, false, PdData.P, PdData.Q, PdData.N));
         Assert.Empty(await ReasonsAsync(kernel, old.CommandId, true, PdData.N));
+    }
+
+    [Fact]
+    public async Task PD106_a_reason_whose_key_is_lost_is_a_fault_of_the_export_until_an_erasure_explains_it()
+    {
+        // [SCENARIO] PD106
+        await using var kernel = await StartAsync();
+        var shared = new PostGroup(PdData.Id(), [PdData.P], [PdData.Q, PdData.N]);
+        await kernel.Under.GivenAsync(Person(Reason, Label), shared);
+        Assert.Equal(Expected(shared.CommandId, Group, PdData.Nov5, false, PdData.N), await ReasonsAsync(kernel, shared.CommandId, false, PdData.N));
+        Assert.True(await SharedKeyDb.DeleteKeyRowsAsync(kernel.KeysConnectionString!, PdData.P) > 0, "The test must delete P's key rows.");
+
+        await using var fresh = await kernel.RestartAsync();
+        var fault = await Assert.ThrowsAsync<PersonalDataKeyMissingException>(() => ReasonsAsync(fresh, shared.CommandId, false, PdData.N));
+        Assert.Contains(shared.CommandId.ToString("D"), fault.Message, StringComparison.Ordinal);
+
+        await EraseAsync(fresh, Clock, PdData.ErasureDay, PdData.Q);
+
+        Assert.Empty(await ReasonsAsync(fresh, shared.CommandId, true, PdData.N));
     }
 }

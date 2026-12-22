@@ -23,7 +23,7 @@ public sealed partial class PostgresKernel
         var wanted = subjects.ToHashSet();
         var keyring = _personal.Keyring(tenant);
         var items = new HashSet<PersonalDataItem>();
-        void Add(string json, Type type, string source, string location, long? version, string contract)
+        void Add(string json, Type type, string source, string location, long? version, string contract, DateTimeOffset? at = null)
         {
             if (!PersonalDataInventory.Holds(type))
             {
@@ -61,7 +61,7 @@ public sealed partial class PostgresKernel
 
             foreach (var text in shared)
             {
-                AddShared(text, source, location, version, contract, null);
+                AddShared(text, source, location, version, contract, at);
             }
         }
 
@@ -78,6 +78,13 @@ public sealed partial class PostgresKernel
             var opened = keyring.OpenShared(text, includeRestricted ? wanted : null, out var restricted, out var people);
             if (opened == ErasedPersonalData.Placeholder)
             {
+                // An ordinary read of an audit record shows [erased] here (decision 6). An export does not leave a text out
+                // unsaid: when nobody it can be sealed for is erased, the key is lost (PD106).
+                if (people.Count == 0 && !keyring.AnyErased(text.People.Select(p => p.Subject)))
+                {
+                    throw new PersonalDataKeyMissingException($"The text at '{text.Path}' of {contract} {location} does not open although nobody it can be sealed for is erased; restore the key store.");
+                }
+
                 return;
             }
 
@@ -96,16 +103,7 @@ public sealed partial class PostgresKernel
                 null,
                 [
                     Sql.Command("SELECT category, key, version, state::text FROM record_version WHERE strpos(state::text, $1) > 0 ORDER BY id", id),
-                    Sql.Command("SELECT command_id, command_name, command::text FROM audit_record WHERE strpos(command::text, $1) > 0 ORDER BY id", id),
-
-                    // A command's reason and labels are sealed for people its step read (PD101); a sealed text starts with pd1: or pd2:.
-                    Sql.Command(
-                        """
-                        SELECT command_id, command_name, committed_at, provenance::text, reads::text FROM audit_record
-                        WHERE strpos(reads::text, $1) > 0 AND strpos(provenance::text, '"pd') > 0 AND command_name <> $2 ORDER BY id
-                        """,
-                        id,
-                        ProvenanceSealing.CarrierCommand),
+                    Sql.Command("SELECT command_id, command_name, command::text, committed_at FROM audit_record WHERE strpos(command::text, $1) > 0 ORDER BY id", id),
                 ],
                 cancellationToken).ConfigureAwait(false));
             foreach (var row in versions[0])
@@ -126,18 +124,49 @@ public sealed partial class PostgresKernel
             {
                 if (Catalog.CommandType((string)row[1]!) is { } type)
                 {
-                    Add((string)row[2]!, type, PersonalDataSources.Command, ((Guid)row[0]!).ToString("D"), null, (string)row[1]!);
+                    Add((string)row[2]!, type, PersonalDataSources.Command, ((Guid)row[0]!).ToString("D"), null, (string)row[1]!, new DateTimeOffset((DateTime)row[3]!));
                 }
             }
+        }
 
-            foreach (var row in versions[2])
+        // Every other command's reason and labels, from its audit record (PD101): sealed for people its step read, so only
+        // rows whose reads name an exported person's subject stream; a sealed text starts with pd1: or pd2:.
+        await using var command = Sql.Statement(
+            connection,
+            null,
+            """
+            SELECT command_id, command_name, committed_at, provenance::text, reads::text FROM audit_record
+            WHERE strpos(provenance::text, '"pd') > 0 AND command_name <> $2 AND tenant = $3
+              AND EXISTS (SELECT 1 FROM unnest($1::text[]) AS named(subject) WHERE strpos(reads::text, named.subject) > 0)
+            ORDER BY id
+            """,
+            wanted.Select(s => s.ToString()).ToArray(),
+            ProvenanceSealing.CarrierCommand,
+            tenant.Value);
+        var reasons = new List<(SharedPersonalText Text, Guid CommandId, string Name, DateTimeOffset At)>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                PersonalTextHolder[] candidates = [.. ProvenanceSealing.Subjects(Json<StoredRead[]>((string)row[4]!).Select(r => r.ToRead())).Select(c => new PersonalTextHolder(c, null))];
-                foreach (var (path, text) in ProvenanceSealing.Texts(Json<Provenance>((string)row[3]!)).Where(t => ProvenanceSealing.HasSealedForm(t.Text)))
+                var candidates = ProvenanceSealing.Subjects(Json<StoredRead[]>(reader.GetString(4)).Select(r => r.ToRead()));
+                if (!candidates.Any(wanted.Contains))
                 {
-                    AddShared(new SharedPersonalText(path, text, candidates), PersonalDataSources.Command, ((Guid)row[0]!).ToString("D"), null, (string)row[1]!, new DateTimeOffset((DateTime)row[2]!));
+                    continue;
+                }
+
+                PersonalTextHolder[] people = [.. candidates.Select(c => new PersonalTextHolder(c, null))];
+                foreach (var (path, text) in ProvenanceSealing.Texts(Json<Provenance>(reader.GetString(3))).Where(t => ProvenanceSealing.HasSealedForm(t.Text)))
+                {
+                    reasons.Add((new SharedPersonalText(path, text, people), reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2)));
                 }
             }
+        }
+
+        keyring.ForgetMissing();
+        await keyring.FetchAsync(reasons.SelectMany(r => r.Text.People).Select(p => p.Subject), cancellationToken).ConfigureAwait(false);
+        foreach (var (text, commandId, name, at) in reasons)
+        {
+            AddShared(text, PersonalDataSources.Command, commandId.ToString("D"), null, name, at);
         }
 
         return new PersonalDataExportDocument(
