@@ -277,6 +277,7 @@ export const CATALOG_JSON = toWire([
   { kind: 'gl-detail', code: null, name: 'G/L detail', translations: et('Pearaamatu kanded'), parameters: 'period' },
   { kind: 'aged-receivables', code: null, name: 'Aged receivables', translations: et('Nõuete vanuseline analüüs'), parameters: 'as-of' },
   { kind: 'aged-payables', code: null, name: 'Aged payables', translations: et('Võlgade vanuseline analüüs'), parameters: 'as-of' },
+  { kind: 'vat-reconciliation', code: null, name: 'VAT reconciliation', translations: et('Käibemaksu võrdlus'), parameters: 'period' },
   { kind: 'statement', code: 'PL', name: 'Profit and loss', translations: [], parameters: 'period' },
 ]);
 

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:bc36c90dade076e9",
+  "version": "sha256:c003bfee62972576",
   "languages": [
     "en",
     "et"
@@ -64641,6 +64641,16 @@
                       "x-labels": {
                         "en": "Actual"
                       }
+                    },
+                    "share": {
+                      "title": "Share",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Share"
+                      }
                     }
                   },
                   "required": [
@@ -64653,6 +64663,16 @@
                   "default": null,
                   "x-labels": {
                     "en": "Follow"
+                  }
+                },
+                "share": {
+                  "title": "Share",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Share"
                   }
                 }
               },
@@ -64872,6 +64892,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "backListedFrom": {
+            "title": "Back listed from",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Back listed from"
             }
           },
           "shares": {
@@ -109723,6 +109753,15 @@
             "et": "Ühiku hind"
           },
           "scale": 6
+        },
+        {
+          "name": "laterCostsLeft",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Later costs left",
+            "et": "Hilisemaid kulusid alles"
+          }
         }
       ],
       "filters": [
@@ -139426,6 +139465,16 @@
           "et": "Kirjenda varasemad kuud, näiteks algsaldode ja kuu kokkuvõtetena."
         }
       },
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -139594,6 +139643,12 @@
         "message": {
           "en": "This type of file cannot be attached. Attach a PDF, an image (PNG, JPEG or TIFF), XML or CSV.",
           "et": "Sellist faili ei saa lisada. Lisa PDF, pilt (PNG, JPEG või TIFF), XML või CSV."
+        }
+      },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
         }
       },
       "auth.company-required": {
@@ -149029,7 +149084,7 @@
         },
         "nextStep": {
           "en": "Compare the tax accounts with the return in the G/L detail report.",
-          "et": "Võrdle maksukontosid deklaratsiooniga pearaamatu detailaruandes."
+          "et": "Võrdle maksukontosid deklaratsiooniga aruandes „Pearaamatu kanded“."
         }
       },
       "vat.return-already-filed": {

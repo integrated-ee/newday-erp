@@ -192,7 +192,7 @@ export interface paths {
         };
         /**
          * List reports
-         * @description Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail and the aged receivables and payables, each with the parameters it takes.
+         * @description Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail, the aged receivables and payables and, where tax returns are installed, the VAT reconciliation (get_vat_reconciliation), each with the parameters it takes.
          */
         get: operations["list_reports"];
         put?: never;
@@ -1868,7 +1868,7 @@ export interface components {
              * Kind
              * @enum {unknown}
              */
-            kind: "statement" | "gl-detail" | "aged-receivables" | "aged-payables";
+            kind: "statement" | "gl-detail" | "aged-receivables" | "aged-payables" | "vat-reconciliation";
             /** Code */
             code: string | null;
             /** Name */

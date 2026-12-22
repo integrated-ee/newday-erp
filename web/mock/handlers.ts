@@ -666,11 +666,11 @@ export class MockServer {
     if (path === '/home/key-figures') return keyFiguresResponse(request.method, companyId, user.scopes, params.get('asOf'), eePackNeedsAttention(this.eePacks.get(companyId)));
 
     // The VAT returns routes (spec vat-returns-web): the spec's example periods; reading needs reporting.read.
-    if (path === '/vat/periods' || path.startsWith('/vat/periods/')) {
+    if (path === '/vat/periods' || path.startsWith('/vat/periods/') || path.startsWith('/vat/reconciliation/')) {
       if (!user.scopes.includes('reporting.read')) {
         return { status: 403, body: { errors: [{ code: 'auth.missing-scope', message: 'Reading VAT returns needs the scope reporting.read.', field: null, rule: 'reporting.read' }] } };
       }
-      return vatReturnsResponse(request.method, path);
+      return vatReturnsResponse(request.method, path, params);
     }
 
     // The annual report routes (spec annual-report section 7): the generic report T-AR; reading needs reporting.read.
