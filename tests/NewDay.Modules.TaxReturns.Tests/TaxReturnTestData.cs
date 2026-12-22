@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using CsCheck;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
@@ -130,6 +131,43 @@ public static class TaxReturnTestData
 
     public static AmendTaxReturn Amend(string returnCode, DateOnly periodStart, string? channel = null, string? expectedHash = null) =>
         new(Id(), returnCode, periodStart, channel, expectedHash);
+
+    /// <summary>
+    /// <see cref="KernelProperties.Check"/> as a person who is signed in, for nobody else may file or amend a return
+    /// (#813), then the same checks with <paramref name="amendment"/> between random commands, which on their own amend
+    /// a return only now and then. Fails unless returns were filed and amended: without that the property says nothing
+    /// about either.
+    /// </summary>
+    /// <param name="newKernel">Creates a kernel with the modules and givens under test.</param>
+    /// <param name="commands">A generator for one command; it files returns too.</param>
+    /// <param name="amendment">A filing, a late document of its period and the amendment, each its own plan.</param>
+    /// <param name="invariants">Extra checks on the final kernel; they may file and amend themselves, which does not count.</param>
+    /// <param name="iterations">How many random sequences to try.</param>
+    /// <param name="maxLength">The most plans in a random sequence.</param>
+    public static void CheckWithFilings(
+        Func<InMemoryKernel> newKernel, Gen<Command> commands, Gen<Command[]> amendment, Action<InMemoryKernel> invariants, long iterations, int maxLength)
+    {
+        var filed = 0;
+        var amended = 0;
+        void CountedInvariants(InMemoryKernel kernel)
+        {
+            filed += kernel.Log.Count(e => e.Event is TaxReturnFiled);
+            amended += kernel.Log.Count(e => e.Event is TaxReturnAmended);
+            invariants(kernel);
+        }
+
+        KernelProperties.Check(newKernel, commands, CountedInvariants, iterations, maxLength, context: _ => DefaultContext);
+        Assert.True(filed > 0, "The random commands must file some return.");
+
+        var some = KernelProperties.Sequences(commands, maxLength: 4);
+        KernelProperties.CheckSequences(
+            newKernel,
+            Gen.Select(some, amendment, some, (before, steps, after) => (Command[][])[.. before, .. steps.Select(s => (Command[])[s]), .. after]),
+            CountedInvariants,
+            iterations: 10,
+            context: _ => DefaultContext);
+        Assert.True(amended > 0, "Some return must be amended.");
+    }
 
     /// <summary>A kernel with the company, the pack, the parties and <paramref name="more"/>, each executed as its own plan.</summary>
     public static InMemoryKernel NewKernel(IModule[] modules, params Command[] more)
