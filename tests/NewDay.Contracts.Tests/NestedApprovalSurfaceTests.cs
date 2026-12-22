@@ -156,6 +156,19 @@ public sealed class NestedApprovalSurfaceTests
     private static void Lacks(IEnumerable<TypedError> errors, params string[] commands) =>
         Assert.Equal(commands.Select(c => (AllowOnlyPolicy.Code, (string?)("scope:" + c))), errors.Select(e => (e.Code, e.Rule)).Distinct());
 
+    /// <summary>What an error says of one command: the access policy's own code for the approver, one code for whoever asked for a plan around it.</summary>
+    private static (string Code, string? Rule, string? Command) Refusal(string command, bool approverLacksIt) => approverLacksIt
+        ? (AllowOnlyPolicy.Code, "scope:" + command, null)
+        : (ApprovalErrorCodes.AskerNotPermitted, "asker-may-run-the-commands", command);
+
+    /// <summary>These refusals in this order (a command named twice counts once), each asker's with the command as its argument.</summary>
+    private static void Refuses(IEnumerable<TypedError> errors, params (string Code, string? Rule, string? Command)[] expected) =>
+        Assert.Equal(expected, errors.Select(e => (e.Code, e.Rule, e.Code == ApprovalErrorCodes.AskerNotPermitted ? e.Args?["command"] : null)).Distinct());
+
+    /// <summary>The approver may run them all; someone who asked for a plan around these commands may not.</summary>
+    private static void AskerLacks(IEnumerable<TypedError> errors, params string[] commands) =>
+        Refuses(errors, [.. commands.Select(c => Refusal(c, approverLacksIt: false))]);
+
     private static int Count(Started s, string contract) => s.Kernel.Log.Count(e => e.ContractName == contract);
 
     [Fact]
@@ -182,13 +195,14 @@ public sealed class NestedApprovalSurfaceTests
 
         var (errors, _) = await RefusedAsync(s, "y", wrapped, HttpStatusCode.Forbidden);
 
+        // Both lack it: the approver reads about their own right.
         Lacks(errors, DepositMoney);
         Assert.Equal(ApprovalStatus.Pending, Status(s, waiting));
         Assert.Equal(0, Count(s, "toy.deposited"));
 
         // Y's right alone is not enough: the plan approves the deposit in X's name, and X may not deposit any more.
         s.Rights.Give("y", Approve, Open, DepositMoney);
-        Lacks((await RefusedAsync(s, "y", wrapped, HttpStatusCode.Forbidden)).Errors, DepositMoney);
+        AskerLacks((await RefusedAsync(s, "y", wrapped, HttpStatusCode.Forbidden)).Errors, DepositMoney);
 
         // Decided when approving, with the rights of that moment: once both have it, Y approves the same plan.
         s.Rights.Give("x", Approve, Open, DepositMoney);
@@ -256,13 +270,13 @@ public sealed class NestedApprovalSurfaceTests
         s.Rights.Give("y", Approve, Open, DepositMoney);
         s.Rights.Give("wrapper-" + lost, Approve, Open);
 
-        Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, DepositMoney);
+        AskerLacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, DepositMoney);
 
         s.Rights.Give("wrapper-" + lost, Approve, DepositMoney);
         if (lost > 1)
         {
             // The accounts of the levels inside theirs are theirs to answer for too.
-            Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, Open);
+            AskerLacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, Open);
             s.Rights.Give("wrapper-" + lost, Approve, DepositMoney, Open);
         }
 
@@ -421,10 +435,11 @@ public sealed class NestedApprovalSurfaceTests
     public async Task PE_P5_an_approval_runs_only_when_everyone_who_approves_it_may_run_everything_in_it()
     {
         // [INVARIANT] PE-P5: random trees of approvals and random rights. Approving, simulated and executed, is refused naming the
-        // commands that would run and that the approver or a wrapper around them may not run; without any, exactly the tree's
-        // commands run, each once.
+        // commands that would run and that the approver or a wrapper around them may not run, in the order they would run: with the
+        // access policy's error where the approver lacks the right, else with approval.asker-not-permitted; without any, exactly the
+        // tree's commands run, each once.
         await using var s = await StartAsync();
-        var (refused, byWrapper, ran, nested) = (0, 0, 0, 0);
+        var (refused, byWrapper, both, ran, nested) = (0, 0, 0, 0, 0);
         await TreeGen.SampleAsync(async sample =>
         {
             var loose = new List<(Guid Id, Run[] Runs)>();
@@ -451,9 +466,12 @@ public sealed class NestedApprovalSurfaceTests
             string[] missing = [.. runs.Where(run => run.Through.Append("y").Any(p => !may[p].Contains(run.Command, StringComparer.Ordinal))).Select(run => run.Command).Distinct()];
             if (missing.Length > 0)
             {
-                Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, missing);
+                (string Code, string? Rule, string? Command)[] expected = [.. missing.Select(c => Refusal(c, approverLacksIt: !may["y"].Contains(c, StringComparer.Ordinal)))];
+                Refuses((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, expected);
                 refused++;
-                byWrapper += missing.All(c => may["y"].Contains(c, StringComparer.Ordinal)) ? 1 : 0;
+                var askers = expected.Count(e => e.Code == ApprovalErrorCodes.AskerNotPermitted);
+                byWrapper += askers == missing.Length ? 1 : 0;
+                both += askers > 0 && askers < missing.Length ? 1 : 0;
                 return;
             }
 
@@ -466,8 +484,8 @@ public sealed class NestedApprovalSurfaceTests
         }, iter: 150, threads: 1);
 
         Assert.True(
-            refused > 10 && byWrapper > 3 && ran > 10 && nested > 10,
-            $"The samples must reach every answer and nested approvals: {refused} refused, {byWrapper} of them for a wrapper only, {ran} ran, {nested} nested.");
+            refused > 10 && byWrapper > 3 && both > 0 && ran > 10 && nested > 10,
+            $"The samples must reach every answer and nested approvals: {refused} refused, {byWrapper} of them for a wrapper only and {both} for the approver and a wrapper, {ran} ran, {nested} nested.");
     }
 }
 
