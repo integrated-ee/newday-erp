@@ -234,11 +234,14 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    (`openingValues`: the start values without the lists its caller did not give). An optional list the form opened
    without (a blank Ctrl+K *Change project*, *Change contract* or *Change recurring journal*) is left out while it has
    no line, so the server keeps the stored lines (a list that is sent replaces them); once it has a line it is sent. A
-   list the caller gave (a record's Edit, a list action) is always sent: unchanged as it is, emptied as `[]` (the
-   person removed its lines; a list prefilled empty, J77, too). A required list is always sent, so the server names it
-   when it is empty. A cell of a given line that still holds what the caller gave counts as filled, also empty text
-   (`givenRows`, `cellFilled` in `FormRenderer`): a budget line stored with an empty description neither holds back the
-   simulation nor is marked "Required."; the server judges it. A new line still waits for its required cells.
+   list the caller gave (a record's Edit, a list action) is sent: unchanged as it is, emptied as `[]` (the person
+   removed its lines; a list prefilled empty, J77, too). A `keepWhenEmpty` list is the exception: emptied, it is left
+   out and the stored lines stay (production mechanism 3 below). A required list is always sent, so the server names it when it is
+   empty. In a form opened from a record (`prefilledFromRecord`, the record's actions), a cell of a prefilled line that
+   still holds the record's value counts as filled, also empty text (`givenRows` in `formValues.ts`, read by
+   `cellFilled` in `FormRenderer`): a budget line stored with an empty description neither holds back the simulation
+   nor is marked "Required."; the server judges it. A form given lines by another caller, and a new line, still wait
+   for their required cells.
    `prefillFor` keeps a required text line member the record holds empty as `""` (#360 item 3), so the line goes out
    with it rather than without a member the command requires.
    **One plan from a list** (`each`, spec operations-web OW55–OW58; `records/eachPlan.ts`, `records/EachAction.tsx`).
