@@ -23,7 +23,7 @@ public sealed class TempRows(ManufacturingRunFixture baseline)
             string Strip(string head, string json)
             {
                 var found = Regex.Matches(json, Member);
-                if (!strip || found.Count == 0) { return json; }
+                if (!strip || found.Count == 0 || !head.StartsWith("inventory.cost", StringComparison.Ordinal) && !head.StartsWith("record inventory.cost", StringComparison.Ordinal)) { return json; }
                 rows.Append(head + " " + string.Join(" ", found.GroupBy(m => m.Groups[1].Value).Select(g => g.Key + "x" + g.Count())) + "\n");
                 return Regex.Replace(Regex.Replace(json, Member + ",", ""), "," + Member, "");
             }
