@@ -52,7 +52,7 @@ public sealed class LateCostBackPostgresTests(ManufacturingPostgres postgres) : 
 
         public async Task CostAsync()
         {
-            for (var log = await kernel.ReadLogAsync(Ct); _delivered < log.Count; log = await kernel.ReadLogAsync(Ct))
+            for (var (log, round) = (await kernel.ReadLogAsync(Ct), 1); _delivered < log.Count; (log, round) = (await kernel.ReadLogAsync(Ct), NextRound(round)))
             {
                 for (; _delivered < log.Count; _delivered++)
                 {

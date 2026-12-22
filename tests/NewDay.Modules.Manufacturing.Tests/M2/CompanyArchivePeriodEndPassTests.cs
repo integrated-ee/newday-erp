@@ -59,7 +59,7 @@ public sealed class CompanyArchivePeriodEndPassTests(ManufacturingPostgres postg
         var costing = new CostingWorker(pg, pg, TestContexts.Default.Tenant);
         var production = new ProductionCostingWorker(pg, pg, TestContexts.Default.Tenant);
         var delivered = 0;
-        while (true)
+        for (var round = 1; ; round = NextRound(round))
         {
             var log = await pg.ReadLogAsync(Ct);
             if (delivered >= log.Count)

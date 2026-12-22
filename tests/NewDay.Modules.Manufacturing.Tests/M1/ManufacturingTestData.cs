@@ -119,6 +119,16 @@ public static class ManufacturingTestData
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// The next round of a loop that delivers to the cost workers what their own commits added, until nothing new is left. Fails after
+    /// 100: workers that give each other work without end (#910) then fail their test, instead of running until the job is stopped.
+    /// </summary>
+    public static int NextRound(int round)
+    {
+        Assert.True(round < 100, "The cost workers do not come to rest: after 100 rounds their own commits still add events.");
+        return round + 1;
+    }
+
     public static string Json(object? value) => KernelJson.Canonical(value);
 
     /// <summary>round(x) at the accounting currency's 2 decimals, away from zero (Money.Round), computed independently.</summary>
