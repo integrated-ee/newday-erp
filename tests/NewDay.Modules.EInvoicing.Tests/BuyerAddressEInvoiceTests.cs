@@ -134,11 +134,11 @@ public sealed class BuyerAddressEInvoiceTests
     }
 
     [Theory]
-    [InlineData("FI", "DE811569869", "FI")]
-    [InlineData("fi", "DE811569869", "DE")]
-    [InlineData("FIN", "DE811569869", "DE")]
-    [InlineData("F1", "DE811569869", "DE")]
-    [InlineData(" ", "DE811569869", "DE")]
+    [InlineData("FI", "DE123456789", "FI")]
+    [InlineData("fi", "DE123456789", "DE")]
+    [InlineData("FIN", "DE123456789", "DE")]
+    [InlineData("F1", "DE123456789", "DE")]
+    [InlineData(" ", "DE123456789", "DE")]
     [InlineData(null, null, null)]
     public void The_snapshots_country_counts_when_it_is_two_capital_letters_else_todays_rule(string? country, string? vat, string? expected)
     {
