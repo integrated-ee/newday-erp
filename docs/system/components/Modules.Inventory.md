@@ -131,10 +131,11 @@ keys' dates and document numbers carry the kernel's fixed-format marks ([Kernel.
   at most what is left of its value (valuation `fixed`), the difference going to the adjustment account; an issue
   line puts the stock back at its original value (`follows`). A transfer comes back from the destination at most at
   what is left there (`fixed`, paired with the transfer-in) and arrives at the source at that value (`follows`, paired
-  with the destination's reversal line); a bin move moves back; a count's surplus leaves `fixed` (the cap difference to
-  the adjustment account) and its shortage comes back `follows`; a count with no differences reverses with no
-  movement. Insufficient stock and serial refusals of a reversal go on `documentNo`. Each line's `Paired` names the
-  reversed line. Draws no number. It never touches more names than the posting did (see *Invariants*).
+  with the destination's reversal line); a bin move moves back, with no entry and so without reading a posting setup; a
+  count's surplus leaves `fixed` (the cap difference to the adjustment account) and its shortage comes back `follows`; a
+  count with no differences reverses with no movement. Insufficient stock and serial refusals of a reversal go on
+  `documentNo`. Each line's `Paired` names the reversed line. Draws no number. It touches no more names than the posting
+  did, but for two cases (see *Invariants*).
 
 Common refusals: `stock.no-lines`, `stock.too-many-lines`, `location.not-found`/`blocked`, `item.not-found`/`blocked`,
 `stock.quantity-invalid`, `inventory.setup-missing` (suggests `inventory.set-posting-setup`), `stock.bin-not-used`,

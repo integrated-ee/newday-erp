@@ -13,8 +13,9 @@ namespace NewDay.Modules.Manufacturing.Tests.ReversalFits;
 using Size = ReversalFitsKit.Size;
 
 /// <summary>
-/// #922 (docs/specs/inventory.md, "Reversal", erratum of 22 Dec 2026, point 1): INV110 for items that each have an adjustment account of
-/// their own and for time with fixed overhead hours, and the two cases in which a reversal does need more names than its posting.
+/// #922 (docs/specs/inventory.md, "Reversal", erratum of 22 Dec 2026, points 1 and 2): INV110 for items that each have a posting setup and
+/// an adjustment account of their own and for time with fixed overhead hours, and the two cases in which a reversal does need more names
+/// than its posting.
 /// </summary>
 public sealed class ReversalReadsTests
 {
@@ -78,10 +79,11 @@ public sealed class ReversalReadsTests
 
     [Theory]
     [MemberData(nameof(OfGoods))]
-    public void INV110_holds_when_each_item_has_an_adjustment_account_of_its_own(Kind kind, string? offset)
+    public void INV110_holds_when_each_item_has_a_posting_setup_and_an_adjustment_account_of_its_own(Kind kind, string? offset)
     {
-        // [SCENARIO] INV110. The name of an account is a name of the plan too. A line that names its offset account needs no other to
-        // be posted, and its reversal needs the adjustment account's only to post a difference there. (An output has one item.)
+        // [SCENARIO] INV110. A posting setup and the name of an account are names of the plan too. A line that names its offset account
+        // needs no other to be posted, and its reversal needs the adjustment account's only to post a difference there. A bin move posts
+        // no entry, so neither it nor its reversal needs a setup. (An output has one item.)
         foreach (var ware in new[] { new Ware(ItemTracking.None, CostingMethod.Fifo), new Ware(ItemTracking.Lot, CostingMethod.Standard) })
         {
             Doc Of(int items) => new(kind, ware, new Size(items, 1, 2), Bins: kind == Kind.BinMove);

@@ -448,7 +448,8 @@ so some documents could be posted and never reversed. The reversal of a transfer
      month (`production.reversal-before-closed-return-month`, `manufacturing.md`, #650) reads two rows of each such month.
 2. **The reversal of a transfer or a bin move asks for no trace row.** Neither is traced (`manufacturing.md`, E69), so the rows
    never exist; until now the reversal asked for two for each serial number and each line with a lot. A line of these two kinds
-   is known by having no offset account. What the trace shows does not change.
+   is known by having no offset account. What the trace shows does not change. The reversal of a bin move reads no posting
+   setup either: like the bin move, it posts no entry.
 3. **A receipt of standard items keeps the value it moved.** Until now its reversal read the receipt's movement row again for
    each standard item. The posted line gets the value as an optional member. A line without it was posted before this change,
    and the row is read as before. The reversal of a customer's return read that row too and never used it. It no longer reads it,
@@ -692,7 +693,7 @@ Names are counted as the kernel counts them for the limit.
 
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
-| INV110 | A | Each kind of document of rule 1, for goods without tracking, with lots and with serial numbers, average, FIFO, standard and specific, with and without bins, at a place that has had the item and at one that has not, in two sizes by items, by lines and by pieces; also with an adjustment account of its own for each item, and time with fixed overhead hours after some months of them | Post it and reverse it | At each size the reversal needs no more names than the posting, and it grows by no more: so the rule holds at every size |
+| INV110 | A | Each kind of document of rule 1, for goods without tracking, with lots and with serial numbers, average, FIFO, standard and specific, with and without bins, at a place that has had the item and at one that has not, in two sizes by items, by lines and by pieces; also with a posting setup and an adjustment account of its own for each item, and time with fixed overhead hours after some months of them | Post it and reverse it | At each size the reversal needs no more names than the posting, and it grows by no more: so the rule holds at every size |
 | INV111 | A | Every kind of stock movement | — | It has a row in INV110, or a stated reason why not |
 | INV112 | A | Transfers of 480, 499 and 500 lots of different items, and of 100 items with 14 serial numbers each; a bin move of lots and serial numbers | Reverse it under the default limit | It commits, with 3,845, 3,997, 4,005 and 4,705 names, and at most 256 rows of the cost list (`inventory.cost-posted`; which ones depends on the item numbers); none is a trace row. Stock, bins, serial numbers, accounts and trace rows are as before the document. The same on PostgreSQL |
 | INV113 | A | For each kind, the largest document that can be posted under the default limit: 500 lines, or as many serial numbers as fit | Reverse it | It commits under the same limit, and every holding is as before |
