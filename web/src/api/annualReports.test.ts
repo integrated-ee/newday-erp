@@ -1,7 +1,7 @@
 import { AR40, AR_FILE_NAME, AR_ON, arFile, arGivens, arListJson, arMappingJson, arNextFiling, arPreviewJson, arUnmapped } from '../test/annualReportFixtures';
 import { parseJsonExact } from './adapt';
 import { adaptAnnualReportList, adaptAnnualReportMapping, adaptAnnualReportPreview, annualReportFilePath, AnnualReportRequestError, isAnnualReportsClient, type AnnualReportsClient } from './annualReports';
-import { HttpApiClient } from './http';
+import { ApiError, HttpApiClient } from './http';
 
 // docs/specs/annual-report.md section 7 (#89): the annual report client over the hosted routes and the adapters of the
 // server's JSON. Amounts stay exact decimal text; a leg goes back to explain exactly as it came (AR61).
@@ -101,6 +101,18 @@ describe('HttpApiClient', () => {
 
     expect(refused).toBeInstanceOf(AnnualReportRequestError);
     expect(refused).toMatchObject({ status: 404, errors: [{ code: 'annual-report.fiscal-year-not-found', args: { start: '2026-02-01' } }] });
+  });
+
+  it.each(reads)('rejects a typed 503 with its reason, and any other 503 as a failed request: $name', async ({ read }) => {
+    const typed = client(503, JSON.stringify({ errors: [{ code: 'read.not-available', message: 'Reading is not available on this server.', field: null, rule: 'kernel-installed' }] }));
+    const untyped = client(503, 'Service Unavailable');
+
+    const refused = await read(typed.api).catch((e: unknown) => e);
+    const failed = await read(untyped.api).catch((e: unknown) => e);
+
+    expect(refused).toBeInstanceOf(AnnualReportRequestError);
+    expect(refused).toMatchObject({ status: 503, errors: [{ code: 'read.not-available' }] });
+    expect(failed).toBeInstanceOf(ApiError);
   });
 
   it('names the download route with the filing date', () => {

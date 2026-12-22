@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   annualReportFilePath,
-  AnnualReportRequestError,
   filedFiles,
   isAnnualReportsClient,
   type AnnualReportFilingSummary,
@@ -11,12 +10,10 @@ import {
   type AnnualReportsClient,
 } from '../api/annualReports';
 import { isDownloadClient } from '../api/downloads';
-import { ApiError } from '../api/http';
 import { useAuth } from '../auth/AuthProvider';
 import type { TypedError } from '../contracts/types';
 import { companyToday, formatDate } from '../format/date';
 import { useI18n } from '../i18n';
-import { localizeWarning } from '../i18n/serverText';
 import { saveBlob } from '../records/DocumentSections';
 import { REPORTING_READ } from '../reports/common';
 import { useSession } from '../shell/session';
@@ -26,7 +23,7 @@ import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandId
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
-import { ConfirmDialog, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type NextAction } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction } from './common';
 import { MappingTab, type FocusedAccount } from './MappingTab';
 import { StatementsTab } from './StatementsTab';
 
@@ -38,15 +35,6 @@ import { StatementsTab } from './StatementsTab';
  * (reporting.read) and `permitted` (the three commands). Every amount shown is the server's; only the totals of figures
  * being typed are computed here (./totals).
  */
-
-/** Why the report could not be shown. */
-type Failure = { kind: 'forbidden' } | { kind: 'refused'; errors: TypedError[] } | { kind: 'failed' };
-
-function failureOf(error: unknown): Failure {
-  if (error instanceof AnnualReportRequestError) return error.status === 403 ? { kind: 'forbidden' } : { kind: 'refused', errors: error.errors };
-  if (error instanceof ApiError && error.status === 403) return { kind: 'forbidden' };
-  return { kind: 'failed' };
-}
 
 /** `/annual-report`, the page view `reporting.annual-report` (AR60). */
 export function AnnualReportPage(): React.JSX.Element {
@@ -62,24 +50,6 @@ function NoPermission() {
   return (
     <div className="page">
       <p className="notice notice-warning">{t('annualReport.noPermission')}</p>
-    </div>
-  );
-}
-
-function FailureNotice({ failure }: { failure: Failure }) {
-  const { t, locale } = useI18n();
-  const { catalog } = useSession();
-  if (failure.kind === 'forbidden') return <p className="notice notice-warning">{t('annualReport.noPermission')}</p>;
-  return (
-    <div className="notice notice-danger" role="alert">
-      {failure.kind === 'failed' ? (
-        <p>{t('annualReport.failed')}</p>
-      ) : (
-        failure.errors.map((error, i) => {
-          const shown = localizeWarning(error, catalog.messages, locale);
-          return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
-        })
-      )}
     </div>
   );
 }
