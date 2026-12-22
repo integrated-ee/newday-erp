@@ -177,7 +177,7 @@ public sealed record RequestVendorBankAccountChange(
 
 /// <summary>
 /// Confirms a vendor's pending bank account change: the pending list becomes the vendor's bank accounts. Only
-/// a person may confirm (an agent, a plugin or the system is refused), and only the version the person looked
+/// a person signed in now may confirm (the kernel refuses anyone else, #859), and only the version the person looked
 /// at, so a change swapped in afterwards cannot ride on the confirmation. Four-eyes (spec
 /// docs/specs/slice-3/bank.md B84–B95): the latest callback recorded for the change must be <see cref="CallbackOutcome.Confirmed"/>
 /// and to the vendor's callback phone as it is now, and the confirmer must be neither the person who requested the
@@ -190,6 +190,7 @@ public sealed record RequestVendorBankAccountChange(
 [ContractName("vendor.confirm-bank-account-change")]
 [RequiresReason]
 [RequiresRecentSignIn]
+[RequiresSignedInPerson(PurchaseErrors.VendorBankAccountChangeNeedsPerson, "confirm-by-person")]
 [Label("en", "Confirm bank account change")]
 [Label("et", "Kinnita pangakonto muudatus")]
 public sealed record ConfirmVendorBankAccountChange(
@@ -276,12 +277,13 @@ public sealed record VendorState(
 
 /// <summary>
 /// Puts the number a bank account change is called back on on file (spec docs/specs/slice-3/bank.md B80). Only a person
-/// may set it, so an agent reading "call us on ..." in an e-mail can never choose the number that confirms a bank
-/// change. Spaces, dashes and brackets are removed; the result is an optional <c>+</c> and 7 to 15 digits. Null or
-/// empty clears it. Saves the vendor's bank control record (<see cref="VendorBankAccountControlState"/>), not the vendor,
-/// so vendor versions do not move; a value equal to the current one saves nothing. A step-up command (a sign-in within 15
-/// minutes); while a bank account change is pending only the first number can be put on file, and whoever last set the
-/// number may not confirm a change (orchestrator decisions on the #215 review).
+/// signed in now may set it (the kernel refuses anyone else, #859), so an agent reading "call us on ..." in an e-mail can
+/// never choose the number that confirms a bank change. Spaces, dashes and brackets are removed; the result is an
+/// optional <c>+</c> and 7 to 15 digits. Null or empty clears it. Saves the vendor's bank control record
+/// (<see cref="VendorBankAccountControlState"/>), not the vendor, so vendor versions do not move; a value equal to the
+/// current one saves nothing. A step-up command (a sign-in within 15 minutes); while a bank account change is pending only
+/// the first number can be put on file, and whoever last set the number may not confirm a change (orchestrator decisions
+/// on the #215 review).
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="VendorId">The vendor.</param>
@@ -289,6 +291,7 @@ public sealed record VendorState(
 /// <param name="ExpectedVersion">The version of the bank control record (<see cref="PurchaseStreams.VendorBankAccountControl"/>) the caller looked at, 0 for none yet; when given and not the current one, the command is refused. Null skips the check.</param>
 [ContractName("vendor.set-callback-phone")]
 [RequiresRecentSignIn]
+[RequiresSignedInPerson(PurchaseErrors.VendorCallbackPhoneNeedsPerson, "callback-phone-by-person", Field = "phone")]
 [Label("en", "Set callback phone")]
 [Label("et", "Määra tagasihelistamise telefon")]
 public sealed record SetVendorCallbackPhone(
@@ -312,8 +315,9 @@ public enum CallbackOutcome
 
 /// <summary>
 /// Records a callback to the vendor about its pending bank account change (spec docs/specs/slice-3/bank.md B81–B83):
-/// who called (the actor, a person), which number (the vendor's callback phone on file), when, and the outcome. The
-/// latest callback decides whether the change can be confirmed. Saves the vendor's bank control record, not the vendor.
+/// who called (the actor: only a person signed in now, the kernel refuses anyone else, #859), which number (the vendor's
+/// callback phone on file), when, and the outcome. The latest callback decides whether the change can be confirmed. Saves
+/// the vendor's bank control record, not the vendor.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="VendorId">The vendor.</param>
@@ -323,6 +327,7 @@ public enum CallbackOutcome
 /// <param name="Outcome">What the vendor said.</param>
 /// <param name="ContactName">Who answered, as the person noted it; optional.</param>
 [ContractName("vendor.record-bank-account-callback")]
+[RequiresSignedInPerson(PurchaseErrors.VendorCallbackNeedsPerson, "callback-by-person")]
 [Label("en", "Record bank account callback")]
 [Label("et", "Registreeri pangakonto tagasihelistamine")]
 [AgentVisible(TrustReasons.CompanyText)]

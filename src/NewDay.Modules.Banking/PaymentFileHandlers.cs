@@ -8,7 +8,9 @@ namespace NewDay.Modules.Banking;
 /// <summary>
 /// Handlers of payment files (spec docs/specs/slice-3/bank.md §5): built by a person from payments made from one bank
 /// account on one execution date, each to a vendor bank account in effect when the file is generated; regenerated with a
-/// reason (never to an account no longer in effect), marked sent, or cancelled. Files post nothing.
+/// reason (never to an account no longer in effect), marked sent, or cancelled. Files post nothing. Only a person signed
+/// in now creates or regenerates one: the kernel refuses anyone else before these run
+/// (<see cref="RequiresSignedInPersonAttribute"/>, #859).
 /// </summary>
 internal static class PaymentFileHandlers
 {
@@ -17,11 +19,6 @@ internal static class PaymentFileHandlers
 
     public static Decision Create(CreatePaymentFile c, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(NeedsPerson());
-        }
-
         if (BankRules.Company(reads) is not { } company)
         {
             return Decision.Refuse(BankRules.CompanyNotFound());
@@ -102,11 +99,6 @@ internal static class PaymentFileHandlers
 
     public static Decision Regenerate(RegeneratePaymentFile c, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(NeedsPerson());
-        }
-
         var errors = new List<TypedError>();
         if (string.IsNullOrWhiteSpace(c.Reason))
         {
@@ -361,11 +353,6 @@ internal static class PaymentFileHandlers
         PaymentFileStatus.Cancelled => new TypedError(BankErrors.FileCancelled, $"Payment file {state.File.FileId:D} was cancelled.", "fileId", "file-not-cancelled"),
         _ => null,
     };
-
-    private static TypedError NeedsPerson() => new(
-        BankErrors.FileNeedsPerson,
-        "Only a signed-in person can generate a payment file; an agent, a plugin or the system cannot.",
-        rule: "payment-file-by-person");
 
     private static TypedError ReasonRequired() =>
         new(BankErrors.FileReasonRequired, "A reason is required.", "reason", "reason-required");

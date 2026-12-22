@@ -36,14 +36,21 @@ public sealed class CompanyArchivePropertyTests
     private static bool IsArchived(InMemoryKernel kernel, CompanyId company) => kernel.State<CompanyArchiveState>(CompanyArchive.RecordOf(company))?.Archived ?? false;
 
     [Fact]
-    public void Random_plans_of_archives_unarchives_and_notes_keep_the_kernel_invariants() =>
+    public void Random_plans_of_archives_unarchives_and_notes_keep_the_kernel_invariants()
+    {
         // The standard properties as a person in A: simulate equals execute, a refused plan changes nothing, one audit
-        // record per committed step, replay rebuilds identical state.
-        KernelProperties.Check(NewKernel, Steps, invariant: kernel =>
+        // record per committed step, replay rebuilds identical state. The person is signed in, or no unarchive could ever
+        // commit (#859).
+        var unarchived = 0;
+        KernelProperties.Check(NewKernel, Steps, context: kernel => TestContexts.SignedIn(kernel.UtcNow), invariant: kernel =>
         {
             var last = kernel.Audit.Where(a => a.CommandName is "company.archive" or "company.unarchive").LastOrDefault();
             Assert.Equal(last?.CommandName == "company.archive", IsArchived(kernel, A));
+            unarchived += kernel.RecordVersions.Count(v => v.State is CompanyArchiveState { Archived: false });
         });
+
+        Assert.True(unarchived > 0, "An archived company must be unarchived in some runs, or the property says nothing about it.");
+    }
 
     [Fact]
     public void A_company_is_archived_exactly_when_the_last_committed_archive_command_archived_it_and_no_note_of_a_non_system_actor_commits_while_archived() =>
@@ -183,7 +190,7 @@ public sealed class CompanyArchivePropertyTests
                             archived = true;
                             break;
                         case 1:
-                            kit.Given(new UnarchiveCompany(Guid.NewGuid()));
+                            kit.GivenAs(TestContexts.SignedIn(at), new UnarchiveCompany(Guid.NewGuid()));
                             if (archived)
                             {
                                 lastUnarchive = at;
