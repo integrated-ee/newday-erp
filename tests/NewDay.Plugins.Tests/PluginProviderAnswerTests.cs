@@ -18,7 +18,7 @@ public sealed class PluginProviderAnswerTests
     {
         using var plugin = AnsweringPlugin.Module((
             new ExtensionHookDeclaration(ExtensionHookKind.Provider, PeriodSlots.CloseBlockers.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
-        return Scenario.For([.. before, plugin]).GivenExecuted(new OpenPeriod(Guid.NewGuid(), Nov1, Nov30)).When(new ClosePeriod(Guid.NewGuid(), Nov1));
+        return Scenario.For([new Slots(), .. before, plugin]).GivenExecuted(new OpenPeriod(Guid.NewGuid(), Nov1, Nov30)).When(new ClosePeriod(Guid.NewGuid(), Nov1));
     }
 
     [Theory]
@@ -60,12 +60,20 @@ public sealed class PluginProviderAnswerTests
         using var plugin = AnsweringPlugin.Module((
             new ExtensionHookDeclaration(ExtensionHookKind.Provider, PersonalDataSlots.Subjects.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
 
-        var refused = await Assert.ThrowsAsync<HookRefusedException>(() => new InMemoryKernel(plugin).ReadCommittedAsync(
+        var refused = await Assert.ThrowsAsync<HookRefusedException>(() => new InMemoryKernel(new Slots(), plugin).ReadCommittedAsync(
             TestContexts.Default,
             reads => reads.Provide(PersonalDataSlots.Subjects, new PersonalDataSubject("customer", Guid.NewGuid())),
             TestContext.Current.CancellationToken));
 
         Assert.Equal((PluginErrorCodes.InvalidOutput, "plugin-output-valid"), (refused.Error.Code, refused.Error.Rule));
+    }
+
+    /// <summary>Declares the slots, so that the plugin can be their only provider.</summary>
+    private sealed class Slots : IModule
+    {
+        public string Name => "slots";
+
+        public void Register(IModuleBuilder builder) => builder.DeclareSlot(PeriodSlots.CloseBlockers).DeclareSlot(PersonalDataSlots.Subjects);
     }
 
     private sealed class Reporting : IModule, IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>

@@ -15,6 +15,9 @@ public sealed class PluginCommandReaderTests
 
     private static readonly ModuleCatalog Catalog = ModuleCatalog.Build([new Commands(), new QualityToys()]);
 
+    // As the API reads it. From a catalog without Price, whose lines contain lines: such a command can have no contract.
+    private static readonly CommandContract Inspect = ContractSet.Generate(ModuleCatalog.Build([new QualityToys()])).FindCommand("acme-quality.inspect")!;
+
     private static JsonElement Json(string input) => JsonElement.Parse(input.Replace("ID", Id, StringComparison.Ordinal));
 
     private static (Command? Command, PluginCommandProblem? Problem) Read(string command, string input) =>
@@ -169,7 +172,7 @@ public sealed class PluginCommandReaderTests
     {
         // [SCENARIO] WPH41: the reader of the API gives the same rule for the same member.
         var (command, problem) = Read("acme-quality.inspect", input);
-        var error = Assert.Single(CommandReader.Read(ContractSet.Generate(Catalog).FindCommand("acme-quality.inspect")!, Json(input)).Errors);
+        var error = Assert.Single(CommandReader.Read(Inspect, Json(input)).Errors);
 
         Assert.Null(command);
         Assert.Equal((rule, member), (problem?.Rule, problem?.Member));
