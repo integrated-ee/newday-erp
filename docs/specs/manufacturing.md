@@ -932,7 +932,7 @@ against the take's offset:
 | Shipment | COGS (the movement row's adjustment account), with the customer | — |
 | Issue | Its offset account and dimensions | — |
 | Count shortage, reversal of a stated line | The inventory adjustment account | — |
-| Purchase return (O3) | The price-difference account, with the vendor (the late cost belongs to the vendor's goods) | — |
+| Purchase return (O3) | The price-difference account, with the vendor (the late cost belongs to the vendor's goods). Its base cost too: `orders.md`, erratum to C1 (#919) | — |
 | Consumption | WIP with the order's production reference | A cost notice to the order |
 | Output reversal (a consumption-like take of an output layer) | WIP with the order's production reference | A cost notice to the order (its retraction of R, *Frozen lines*) |
 | Shipment later partly returned (O3 sales return, a partial `follows` of the shipment line) | COGS for the part not returned; the returned part round(share × returned / shipped), cumulative over the returns, goes to the return's layer as R | The return's layer gets that R; on a later take of it, it is forwarded again |

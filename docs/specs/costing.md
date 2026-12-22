@@ -272,6 +272,7 @@ dimension value blocked since posting still takes its adjustment (COST18).
 | An issue or an issue's reversal | Its own offset account and dimensions, from the movement row |
 | A count shortage | The adjustment account |
 | A `fixed` line reversing a `stated` line (a receipt or count surplus) | The item's **adjustment account**. The original offset was already reversed at the original value (`inventory.md`, *Reversal*) |
+| A purchase return | The price-difference account with the vendor (`orders.md`, erratum to C1, #919) |
 | A transfer-out, or a destination's transfer-reversal line | The paired stream's inventory line, with that stream's stock reference |
 
 **The adjustment entry.** There is one per batch, with document no. from series **`CA`**:
