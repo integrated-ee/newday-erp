@@ -1,5 +1,7 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
+using NewDay.Localization.EE;
+using NewDay.Modules.Finance;
 using NewDay.Modules.Sales;
 using NewDay.Modules.TaxReturns.Tests.History;
 using NewDay.Modules.TaxReturns.Tests.Reconciliation;
@@ -12,7 +14,7 @@ namespace NewDay.Modules.TaxReturns.Tests.Estonia.Reconciliation;
 /// <summary>
 /// SR133 of docs/specs/standard-reports.md: what the VAT reconciliation of 12 periods loads, in memory. The journal and the
 /// tax period states are scanned once for the whole range, not once a period; every other state is one that the period pages
-/// read, and none is loaded twice.
+/// read, and none is loaded twice. How many customers without a registration number the annex lists changes none of it.
 /// </summary>
 public sealed class VatReconciliationReadCostTests
 {
@@ -83,5 +85,74 @@ public sealed class VatReconciliationReadCostTests
         var twice = range.States.Streams.GroupBy(s => s).Where(g => g.Count() > 1).Select(g => $"{g.Key} ×{g.Count()}").ToArray();
         Assert.True(twice.Length == 0, "No state is loaded twice; got: " + string.Join(", ", twice));
         Assert.Empty(range.States.Streams.Except(page.States.Streams));
+    }
+
+    /// <summary>
+    /// Counts how often the return definitions are asked for, which every computation of a return starts with: a read that
+    /// starts over asks again, whichever states it keeps.
+    /// </summary>
+    private sealed class AskedDefinitions : IModule, IChainedProvider<TaxReturnDefinitionRequest, IReadOnlyList<TaxReturnDefinition>>
+    {
+        public int Count { get; private set; }
+
+        public string Name => "reconciliation-asked-definitions";
+
+        public void Register(IModuleBuilder builder) => builder.Provide(TaxReturnSlots.Definitions, this);
+
+        public IReadOnlyList<TaxReturnDefinition> Provide(TaxReturnDefinitionRequest request, IReadOnlyList<TaxReturnDefinition> previous, IReadContext reads)
+        {
+            Count++;
+            return previous;
+        }
+    }
+
+    /// <summary>
+    /// What one read of the twelve months cost: the customers it loaded, its other states in order of their names, and how often
+    /// it asked for the definitions.
+    /// </summary>
+    private sealed record Cost(string[] Customers, string[] Others, int Asked);
+
+    /// <summary>
+    /// VAT-data with <paramref name="buyers"/> more customers without a registration number, each of whom buys for 1500.00 in
+    /// every month: above the annex threshold, so the period page looks each of them up and warns.
+    /// </summary>
+    private static async Task<Cost> CostOfBuyersAsync(int buyers)
+    {
+        var asked = new AskedDefinitions();
+        var kernel = new InMemoryKernel(ModuleCatalog.Build([.. VatData.Modules(), asked]));
+        await GivenNaidisAsync(kernel);
+        foreach (var buyer in Enumerable.Range(1, buyers))
+        {
+            var id = new Guid(FormattableString.Invariant($"00000000-0000-4000-8000-0000000d{buyer:x4}"));
+            await GivenAsync(kernel, Company, new CreateCustomer(Id(), id, FormattableString.Invariant($"Buyer {buyer}"), EstonianPostingGroups.Domestic, 14, VatTreatment: PartyVatTreatment.Domestic));
+            await GivenAsync(kernel, Company, [.. Enumerable.Range(0, Periods).Select(month => Sale(id, new DateOnly(2026, 11, 20).AddMonths(month), Services(1m, 1500.00m)))]);
+        }
+
+        // The givens: the period page does warn about each of them, and does look each of them up.
+        var (pages, page) = Measured(kernel);
+        var november = await pages.PeriodAsync(Kmd, November, Ct);
+        Assert.Equal(buyers, november.Preview.Warnings.Count(w => w.Code == TaxReturnErrors.AnnexIdentifierMissing));
+        Assert.Equal(buyers, page.States.Streams.Count(s => s.Category == SalesStreams.CustomerCategory));
+
+        var (reader, range) = Measured(kernel);
+        var before = asked.Count;
+        var report = await reader.ReconciliationAsync(Kmd, November, LastDay, Ct);
+
+        Assert.Equal(Periods, report.Periods.Count);
+        var streams = range.States.Streams.ToLookup(s => s.Category == SalesStreams.CustomerCategory, s => s.ToString());
+        return new Cost([.. streams[true]], [.. streams[false].Order(StringComparer.Ordinal)], asked.Count - before);
+    }
+
+    [Fact]
+    public async Task SR133_the_cost_does_not_grow_with_a_restart_for_each_customer_without_a_registration_number()
+    {
+        // Each of them is in all twelve periods. Loading each once is the most a read may do; computing the periods again
+        // after each of them is what makes a book with many such customers slow.
+        var one = await CostOfBuyersAsync(1);
+        var six = await CostOfBuyersAsync(6);
+
+        Assert.True(one.Customers.Length <= 1 && six.Customers.Length <= 6, $"At most one load each; got {one.Customers.Length} for one customer and {six.Customers.Length} for six.");
+        Assert.Equal(one.Others, six.Others);
+        Assert.True(one.Asked == six.Asked, $"The return is computed again for each customer: the definitions were asked for {one.Asked} times with one of them and {six.Asked} times with six.");
     }
 }
