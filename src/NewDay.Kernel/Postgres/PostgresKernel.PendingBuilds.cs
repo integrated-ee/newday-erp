@@ -1,9 +1,12 @@
+using System.Data;
+
 namespace NewDay.Kernel.Postgres;
 
-// stub for tests (#826): the release asks the new server, before it starts, whether its first start would build a
-// projection, so that a server of the version before it never commits beside it once the rows are built (ADR 0022
-// "Rolling deploys", ADR 0023 item 7, ADR 0015 item 4). The tests are PendingProjectionBuildTests and OldServerGapTests
-// (NewDay.Kernel.Postgres.Tests) and ProjectionReleaseModesTests (NewDay.Host.Tests).
+/// <summary>
+/// What a start would build, asked before it (#826): a release stops the old server first when it names anything, so that
+/// no server of the version before commits beside the new one once the rows are built (ADR 0022 "Rolling deploys", ADR 0023
+/// item 7, ADR 0015 item 4).
+/// </summary>
 public sealed partial class PostgresKernel
 {
     /// <summary>
@@ -19,6 +22,15 @@ public sealed partial class PostgresKernel
     /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> says), build, record or forget anything, creates no key
     /// database, and takes no lock that makes a commit wait, so it can run while the old server works.
     /// </para>
+    /// <para>
+    /// It takes no tenant and needs none: it returns only the names of projection categories and list indexes, which come
+    /// from the installed modules, for the whole database. No stream, record, event or other tenant data is read or returned.
+    /// </para>
+    /// <para>
+    /// Not in it (#877): a category or index the database has and the catalog no longer registers, which a start forgets
+    /// and whose rows it deletes; and a projection whose fold changed without a mark for a refold, which nothing in the
+    /// database shows.
+    /// </para>
     /// </summary>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The names of the categories and list indexes, in ordinal order.</returns>
@@ -26,6 +38,17 @@ public sealed partial class PostgresKernel
     /// The kernel schema is missing or not at <see cref="KernelSchema.CurrentVersion"/> (run the migration first); nothing
     /// is created.
     /// </exception>
-    public Task<IReadOnlyList<string>> PendingProjectionBuildsAsync(CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("stub for tests (#826)");
+    public async Task<IReadOnlyList<string>> PendingProjectionBuildsAsync(CancellationToken cancellationToken = default)
+    {
+        // Never EnsureMigratedAsync: it would migrate, build and start what this only asks about.
+        await KernelSchema.EnsureCurrentAsync(_db, cancellationToken).ConfigureAwait(false);
+        await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // One snapshot of both tables, so another kernel's build is seen whole or not at all; and READ ONLY, so
+        // PostgreSQL itself refuses a write.
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+        await Sql.ExecuteAsync(connection, snapshot, "SET TRANSACTION READ ONLY", cancellationToken).ConfigureAwait(false);
+        var pending = await PendingBuildAsync(connection, snapshot, cancellationToken).ConfigureAwait(false);
+        return [.. pending.SyncProjections.Concat(pending.ListIndexes).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
 }
