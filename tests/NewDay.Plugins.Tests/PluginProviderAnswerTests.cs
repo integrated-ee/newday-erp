@@ -1,0 +1,62 @@
+using NewDay.Kernel;
+using NewDay.Kernel.Testing;
+
+namespace NewDay.Plugins.Tests;
+
+/// <summary>
+/// Spec docs/specs/slice-4/period-close.md erratum #909, PC106, for a plugin: an answer the slot does not take refuses what asked for it
+/// and names the plugin, wherever in the chain it stands.
+/// </summary>
+public sealed class PluginProviderAnswerTests
+{
+    private static readonly DateOnly Nov1 = new(2026, 11, 1);
+
+    private static readonly DateOnly Nov30 = new(2026, 11, 30);
+
+    /// <summary>Closes November; the plugin answers after the modules given.</summary>
+    private static ScenarioResult Close(string answer, params IModule[] before)
+    {
+        using var plugin = AnsweringPlugin.Module((
+            new ExtensionHookDeclaration(ExtensionHookKind.Provider, PeriodSlots.CloseBlockers.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
+        return Scenario.For([.. before, plugin]).GivenExecuted(new OpenPeriod(Guid.NewGuid(), Nov1, Nov30)).When(new ClosePeriod(Guid.NewGuid(), Nov1));
+    }
+
+    [Theory]
+    [InlineData("""{"result":[null]}""")]
+    [InlineData("""{"result":[{"severity":"hard","subject":"X"}]}""")]
+    [InlineData("""{"result":[{"severity":"hard","subject":"X","error":null}]}""")]
+    [InlineData("""{"result":[{"severity":"hard","subject":null,"error":{"code":"acme.open","message":"Open."}}]}""")]
+    [InlineData("""[null]""")]
+    public void PC106_an_answer_of_a_plugin_that_the_slot_does_not_take_refuses_the_close(string answer)
+    {
+        // [SCENARIO] PC106: after a module that reported a blocker, and as the only provider, where nothing is compared.
+        foreach (var result in new[] { Close(answer, new Reporting()), Close(answer) })
+        {
+            result.ThenRefused(PluginErrorCodes.InvalidOutput);
+            var error = Assert.Single(result.Executed.Errors);
+            Assert.Equal((null, "plugin-output-valid"), (error.Field, error.Rule));
+            Assert.Equal((AnsweringPlugin.Id, "answer"), (error.Args?["plugin"], error.Args?["function"]));
+            Assert.Equal(PeriodStatus.Open, Assert.Single(result.Kernel.State<PeriodCalendar>(Periods.Calendar(TestContexts.Default.Company))!.Periods).Status);
+        }
+    }
+
+    [Fact]
+    public void PC106_an_answer_the_slot_takes_counts()
+    {
+        // [SCENARIO] PC106, the control: a member the answer may leave out is left out.
+        var result = Close("""{"result":[{"severity":"hard","subject":"X","error":{"code":"acme.open","message":"Open."}}]}""")
+            .ThenRefused(PeriodErrorCodes.CloseBlocked);
+
+        Assert.Equal(["period.close-blocked", "acme.open"], result.Executed.Errors.Select(e => e.Code));
+    }
+
+    private sealed class Reporting : IModule, IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
+    {
+        public string Name => "reporting";
+
+        public void Register(IModuleBuilder builder) => builder.Provide(PeriodSlots.CloseBlockers, this);
+
+        public IReadOnlyList<CloseBlocker> Provide(CloseBlockersRequest request, IReadOnlyList<CloseBlocker> previous, IReadContext reads) =>
+            [.. previous, new CloseBlocker(CloseBlockerSeverity.Hard, "ITEM-1", new TypedError("reporting.pending", "Not done.", "start", "step-done"))];
+    }
+}

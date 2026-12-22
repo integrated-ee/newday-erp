@@ -1,8 +1,10 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
+using NewDay.Modules.Crm;
 using NewDay.Modules.Finance;
 using NewDay.Modules.Inventory;
 using NewDay.Modules.Orders;
+using NewDay.Modules.Projects;
 using NewDay.Modules.Purchasing;
 using NewDay.Modules.Sales;
 using NewDay.Modules.TaxReturns;
@@ -11,8 +13,8 @@ namespace NewDay.Architecture.Tests;
 
 /// <summary>
 /// Spec docs/specs/slice-4/period-close.md erratum #909: the shipped providers of the guarded slots keep what a module before them
-/// reported, so the guard (<see cref="ChainedSlotGuardTests"/>) does not refuse a command because of one of ours. The books are
-/// empty here: about a filed period, a known person and a member of the company the one module that owns them answers alone.
+/// reported, so the guard (<see cref="ChainedSlotGuardTests"/>) does not refuse a command because of one of ours. But for the four kinds
+/// of person the books are empty here: about a filed period and a member of the company the one module that owns them answers alone.
 /// </summary>
 public sealed class ShippedProvidersKeepTests
 {
@@ -51,10 +53,12 @@ public sealed class ShippedProvidersKeepTests
         public TResult Provide(TRequest request, TResult previous, IReadContext reads) => answer;
     }
 
-    private static readonly Lazy<InMemoryKernel> Shipped = new(() => new InMemoryKernel(ModuleCatalog.Build([new First(), .. global::NewDay.Server.Distribution.Modules()])));
+    private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build([new First(), .. global::NewDay.Server.Distribution.Modules()]));
 
-    private static Task<TResult> AskAsync<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request) =>
-        Shipped.Value.ReadCommittedAsync(TestContexts.Default, reads => reads.Provide(slot, request), TestContext.Current.CancellationToken);
+    private static readonly Lazy<InMemoryKernel> Shipped = new(() => new InMemoryKernel(Catalog.Value));
+
+    private static Task<TResult> AskAsync<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request, InMemoryKernel? kernel = null) =>
+        (kernel ?? Shipped.Value).ReadCommittedAsync(TestContexts.Default, reads => reads.Provide(slot, request), TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task Every_shipped_provider_of_a_guarded_slot_keeps_what_was_reported_before_it()
@@ -70,5 +74,25 @@ public sealed class ShippedProvidersKeepTests
         Assert.Equal([Error], (await AskAsync(PurchasingSlots.ReceiptMatch, new ReceiptMatchRequest(Guid.NewGuid(), "EUR", [])))!.Errors);
         Assert.Equal([Error], (await AskAsync(SalesSlots.ShipmentMatch, new ShipmentMatchRequest(Guid.NewGuid(), "EUR", [])))!.Errors);
         Assert.Equal([Error], (await AskAsync(OrderSlots.SubcontractLink, new SubcontractLinkRequest(Guid.NewGuid(), SubcontractLinkPurpose.OrderLines, Nov1, [])))!.Errors);
+    }
+
+    [Fact]
+    public async Task What_a_module_of_ours_holds_about_a_person_adds_to_what_was_reported_before_it()
+    {
+        // [SCENARIO] Erratum #909: ours says of the first three that they are companies, and of none that it is linked to another.
+        var id = Customer.Id;
+        var kernel = new InMemoryKernel(Catalog.Value)
+            .SeedRecord(SalesStreams.Customer(Company, id), new CustomerState(id, "Acme", "domestic", 14, "1", "1", null, 1))
+            .SeedRecord(PurchaseStreams.Vendor(Company, id), new VendorState(id, "Acme", "domestic", 14, "1", "1", null, [], null, 1))
+            .SeedRecord(CrmStreams.Contact(Company, id), new ContactState(id, ContactKind.Company, "Acme", null, null, null, null, "1", null, [], 1))
+            .SeedRecord(ProjectStreams.Resource(Company, id), new ResourceState(id, "Alice", "calendar", null, false, [], 1));
+
+        foreach (var kind in new[] { "customer", "vendor", "contact", "resource" })
+        {
+            var facts = await AskAsync(PersonalDataSlots.Subjects, new PersonalDataSubject(kind, id), kernel);
+
+            Assert.True(facts!.NaturalPerson, kind);
+            Assert.Equal([Linked], facts.Linked);
+        }
     }
 }

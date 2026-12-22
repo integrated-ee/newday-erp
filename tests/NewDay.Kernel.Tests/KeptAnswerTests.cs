@@ -106,6 +106,23 @@ public sealed class KeptAnswerTests
     }
 
     [Fact]
+    public async Task An_answer_that_cannot_be_compared_is_refused_and_its_module_named()
+    {
+        // [SCENARIO] PC106: from the only provider, one before others and one after them.
+        var broken = new Answering("broken", Reports, _ => [new("a"), null!]);
+        var sound = new Answering("sound", Reports, previous => [.. previous!, new("b")]);
+        foreach (var modules in new IModule[][] { [broken], [broken, sound], [sound, broken] })
+        {
+            var refused = await Assert.ThrowsAsync<HookRefusedException>(() => AskAsync(Reports, modules));
+
+            var error = refused.Error;
+            Assert.Equal(("kernel.provider-answer-invalid", "provider-answer-valid", null), (error.Code, error.Rule, error.Field));
+            Assert.Equal(("test.reports", "broken"), (error.Args?["slot"], error.Args?["provider"]));
+            Assert.Equal("The module broken gave an answer that cannot be used (test.reports).", error.Message);
+        }
+    }
+
+    [Fact]
     public async Task In_any_other_chained_slot_a_provider_replaces_the_answer()
     {
         // [SCENARIO] Erratum #909: the control; null stays an answer there.
