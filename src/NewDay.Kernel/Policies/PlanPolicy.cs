@@ -566,8 +566,9 @@ internal static class PlanPolicy
         IReadOnlyList<PolicyFactsEntry> facts = [.. proposal.Lineage.Where(l => l.ApprovalId is null && l.Facts is not null).SelectMany(l => l.Facts!)];
 
         // The reason and labels may name a person: the request, its event and the approval's state seal them for the
-        // subjects the proposal names, with the key kind of the data it seals for them (review M2 of #368, PV93).
-        var stored = context.Provenance;
+        // subjects the proposal names, with the key kind of the data it seals for them (review M2 of #368, PV93). A text
+        // that already has a sealed form is stored as [erased] (spec provenance-shared-key decision 3).
+        var stored = context.Provenance is { } given ? ProvenanceSealing.WithoutSealedForms(given) : null;
         IReadOnlyList<ProvenanceSeal> sealedFor = stored is null ? [] : ProvenanceSealing.SealsOf(proposal.Steps);
         var request = new RequestApproval(
             Approvals.RequestId(context.Tenant, context.Company, plan.PlanId),

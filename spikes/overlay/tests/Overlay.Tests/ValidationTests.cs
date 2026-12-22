@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Overlay.Contracts;
 using Overlay.Fields;
 using Overlay.Tenancy;
@@ -151,7 +152,28 @@ public class FieldValidationTests
 /// <summary>Tenant patterns must mean the same in .NET and in ECMA-262 (browser, partner plugins).</summary>
 public class SafePatternTests
 {
-    private static bool Match(string pattern, string input) => CompiledField.CreatePattern(pattern).IsMatch(input);
+    /// <summary>
+    /// Matches with the translation and options <see cref="CompiledField.CreatePattern"/> gives, but without its 50 ms match
+    /// timeout: what a pattern means must not depend on the clock (#568). The first match of a fresh NonBacktracking regex
+    /// builds its states lazily and, on a loaded machine, can pass 50 ms. Then .NET either throws RegexMatchTimeoutException
+    /// or, when the deadline passes while it builds the transition for the input's last character, returns "no match"
+    /// (.NET 10.0.2 <c>SymbolicRegexMatcher.FindEndPositionDeltasDFAOptimized</c> reads the old state's nullability when
+    /// <c>TryCreateNewTransition</c> gives up on the timeout); both were seen in CI. The timeout itself is checked below.
+    /// </summary>
+    private static bool Match(string pattern, string input)
+    {
+        var timed = CompiledField.CreatePattern(pattern);
+        return new Regex(timed.ToString(), timed.Options).IsMatch(input);
+    }
+
+    [Fact]
+    public void Patterns_run_on_the_linear_engine_with_a_match_timeout()
+    {
+        var regex = CompiledField.CreatePattern("^[^a]{2}$");
+        Assert.Equal(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, regex.Options);
+        Assert.NotEqual(Regex.InfiniteMatchTimeout, regex.MatchTimeout);
+        Assert.Equal(Regex.InfiniteMatchTimeout, new Regex(regex.ToString(), regex.Options).MatchTimeout);
+    }
 
     [Theory]
     // What JavaScript says (checked with Node, /u flag): .NET's own reading differs for each.
