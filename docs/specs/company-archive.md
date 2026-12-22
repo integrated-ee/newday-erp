@@ -81,7 +81,7 @@ command, `toy.note` (text), which emits `toy.noted`; host and web scenarios use 
 | CA17 | A archived | One plan in A by a person: `company.unarchive`, then `toy.note` | Both commit: the gate sees the plan's own unarchive |
 | CA18 | A not archived | One plan in A: `company.archive`, then `toy.note` | The second step is refused `company.archived` and the whole plan with it: A is not archived and there is no `toy.noted` |
 | CA19 | A not archived; `toy.note` in A has been decided but not committed | `company.archive` in A commits first | The decision is rerun (the archive record is a value read) and refused `company.archived`; no `toy.noted` |
-| CA20 | A archived | Kernel commands in A by a person: `period.close`, `schedule.create`, `record.restore-version`, `approval.approve` | `company.archived`: kernel commands are gated like module commands |
+| CA20 | A archived | Kernel commands in A by a person: `period.close`, `schedule.create`, `record.restore-version`, `approval.approve` | `company.archived`: kernel commands are gated like module commands *(erratum #885: but for a waiting request to unarchive)* |
 | CA21 | A archived | `toy.note` in A without a reason, by an agent | `kernel.reason-required` (rule `agent-reason`): the plan-level checks come before the gate. Simulated, the plan carries that code as a warning and is refused `company.archived` |
 | CA22 | A archived; the caller's session names A | A tenant-level command (`feature.enable`, `identity.invite-person`, `company.create`), alone or in a plan of tenant-level commands only, over REST or MCP | Accepted: it runs with no company in its context, as the command routes of the host already run it (identity ADR 0003). So it is not in the named company's activity log, and that company's policy rules do not apply to it. `person-data.*` and a plan that mixes in a company-scoped command keep the company |
 | CA22a | The caller's `X-Company-Id` header already names the id of the company about to be created | `company.create` with that id; then the same command (same id) again | The company is created in its own context with its first fiscal year and periods, exactly as when the header names another company or none; the retry is a duplicate |
@@ -89,6 +89,31 @@ command, `toy.note` (text), which emits `toy.noted`; host and web scenarios use 
 | CA24 | A archived; a person whose data is in A and in B; the caller names B | `person-data.erase` for that person | The erasure reaches the data in A as it does today (the key is destroyed for the whole tenant); an archive never shelters personal data |
 | CA25 | A archived; an event in A committed before the archive, which a worker that follows events has not yet answered | The worker commits its follow-up command in A as the system actor | Accepted (decision 3): what was started before the archive is finished |
 | CA26 | Catalog build | A command of a module carries `[AllowedInArchivedCompany]` | `ModuleCatalogException`: only kernel commands may be exempt. A test lists the exempt commands: `company.archive`, `company.unarchive`, `person-data.erase` and `person-data.export`, nothing else |
+
+### Erratum #885 (22 Dec 2026): a request to unarchive can be answered
+
+A company's policy may hold `company.unarchive` for approval. While the company was archived nobody could then answer the
+request, so the company stayed archived for good. The approval rule stays; the gate lets the answer through.
+
+- While a company is archived, `approval.approve` and `approval.reject` pass the gate when the approval they name waits
+  in that company and its plan is exactly one command, `company.unarchive`. Any other approval is refused
+  `company.archived` as before: one that holds anything beside it, one that approves another approval (even one to
+  unarchive), one that is already answered, and one that does not exist.
+- The two commands do not carry `[AllowedInArchivedCompany]`; the list of CA26 is unchanged. `policy.update` stays
+  refused. The gate reads the approval through the read context, so an answer given at the same moment reruns the decision.
+- Everything else about an approval holds: the approver's rights (policy-engine decision 16), four eyes, and that both the
+  asker and the approver are persons signed in. Those refusals keep their own codes.
+- Once the approval has run, the company is not archived, also for the later steps of the same plan (as CA17).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CA65 | A's policy holds `company.unarchive`; A is archived; Ann asks to unarchive it, and it waits | Ben approves | A is unarchived, simulated and executed alike; the approval is approved. The same command again is a duplicate. The policy still holds the command: the next time it waits again |
+| CA66 | as CA65 | Ben rejects; Ann asks again and Ben approves | Rejected, A still archived; then unarchived |
+| CA67 | A request asked for before A was archived: `company.unarchive` with a memo after or before it, twice `company.unarchive`, a memo alone, or a plan that approves a waiting request to unarchive and writes a memo | Ben approves it / rejects it | `company.archived` (args `command` the command sent); nothing changes. After A is unarchived it can be rejected |
+| CA68 | as CA65 | Ann approves her own / an agent approves / Ben with no known sign-in time approves | `approval.self-approval` / `approval.person-required` / `company.unarchive-needs-person`; A stays archived |
+| CA69 | as CA65, approved; then A is archived again | That approval is approved or rejected once more | `company.archived`; A stays archived |
+| CA70 | as CA65 | Ben approves, and then writes a memo, in one plan; the memo first | Both run; `company.archived` for the memo |
+| CA71 | as CA65 | A person who may approve but not unarchive approves, over REST, simulated and executed; then one who may do both | 403, the access policy's error naming `company.unarchive`, and A stays archived; then A is unarchived |
 
 ## 3. Reading and the company list
 
