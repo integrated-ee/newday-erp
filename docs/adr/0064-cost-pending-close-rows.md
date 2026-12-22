@@ -173,6 +173,10 @@ the second run). With 12 rows it took 52 and 72, without the lists and the block
   what handlers read and write. They leave out the ledger's balance rows, which have no named lock: a posting and a batch that
   posts a CA entry both add to them, last in their commits (ADR 0029). That was so before and stays so.
 
-**When to look at this again.** When a company moves so many items between two closes that its postings feel the posted rows
-(the table has the cost per entry); when `period.closed` gets a last day, so that the closed period's own movements can go at
-once; or when the design doc's rule changes: one shared list would then be the smaller one.
+**When to look at this again.**
+- When inbound movements may be backdated, which the [inventory spec](../specs/inventory.md) (decision 1) leaves for costing
+  increment 2. The pruning and the single read of what moved after the period both rest on dates that never go back.
+- When a company moves so many items between two closes that its postings feel the posted rows ("Measured" has the cost with
+  50,000).
+- When `period.closed` gets a last day, so that the closed period's own movements can go at once.
+- When the design doc's rule changes: one shared list would then be the smaller one.
