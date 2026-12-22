@@ -105,6 +105,15 @@ internal static class CostFolds
             layers.AddRange(opened);
         }
 
+        foreach (var added in applied.LayerValues ?? [])
+        {
+            var at = layers.FindIndex(l => l.Version == added.LayerVersion && l.Line == added.LayerLine);
+            if (at >= 0)
+            {
+                layers[at] = layers[at] with { ValueLeft = layers[at].ValueLeft + added.Value };
+            }
+        }
+
         total += applied.Revaluation;
         poolValue += applied.PoolRevaluation;
         var positionDate = applied.FromNotice is not null || applied.ToVersion < applied.FromVersion ? state?.PositionDate : applied.MovementDate;

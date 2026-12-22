@@ -142,6 +142,18 @@ internal static partial class StockPosting
                 continue;
             }
 
+            if (reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, item.No, changed.LocationCode, changed.Version, 1))?.SinceChange is not null)
+            {
+                // A notice brought it a late cost for goods of before the change; no movement shows it (#932).
+                errors.Add(new TypedError(
+                    InventoryErrors.MovedSinceMethodChange,
+                    $"{item.No} got a late cost at {changed.LocationCode} since its costing method changed.",
+                    "itemNo",
+                    "unmoved-since-change",
+                    args: ErrorArgs.Of(("item", item.No), ("location", changed.LocationCode), ("version", changed.Version.ToString(CultureInfo.InvariantCulture)))));
+                continue;
+            }
+
             // The residue (the pool value) comes back: minus the method-change line's value, which is −P whatever sign the
             // event's residue had (an M2 event carried −P; review minor 1). If the movement row is absent, preserve the
             // recorded residue's sign rather than assuming positive (#528).

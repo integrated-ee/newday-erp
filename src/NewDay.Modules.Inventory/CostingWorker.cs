@@ -332,7 +332,14 @@ public sealed class CostingWorker
             if (work.Forward is { } forward)
             {
                 // A layer with more than 1,000 takes: its next forwarding page goes first (part C).
-                var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.Cursor));
+                string[] page = [Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.Cursor)];
+                if (forward.Earlier is { } earlier)
+                {
+                    // It reads the same movements back and then forth, and so does the next one that waits (#932).
+                    page = [.. page, earlier.Units is null || earlier.OnHand is not null ? "back" : "forth", Text(work.Forwards)];
+                }
+
+                var id = DerivedIds.For(_tenant, "inventory.cost-forward", page);
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Forwarding = true };
             }
@@ -452,7 +459,7 @@ public sealed class CostingWorker
         var cursor = forward is null ? 0 : reads.Get<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, forward.Version, forward.Line))?.Cursor ?? 0;
         if (inbox is null || inbox.Applied >= inbox.Counter)
         {
-            return new Pending(position, newest, forward, cursor, inbox?.Applied ?? 0, null, false);
+            return new Pending(position, newest, forward, state?.Forwarding.Count ?? 0, cursor, inbox?.Applied ?? 0, null, false);
         }
 
         var sequence = new ItemCostSequence(company, inbox.Target, position, inbox, reads);
@@ -461,10 +468,10 @@ public sealed class CostingWorker
 
         // The run's notices are read only when it is sent. While the movements go first it is all that is left.
         var last = first && forward is null && sequence.NextRun() is { Count: > 0 } run ? run[^1].N : inbox.Counter;
-        return new Pending(position, newest, forward, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
+        return new Pending(position, newest, forward, state?.Forwarding.Count ?? 0, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
     }
 
-    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);
+    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, int Forwards, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);
 
     private CommandContext Context(CompanyId company) => new(_tenant, company, Actor);
 
