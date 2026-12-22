@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { MockServer } from '../../mock/handlers';
 import type { CommandPayload } from '../api/client';
@@ -10,9 +10,9 @@ import { renderIn } from '../test/render';
 import { ApprovalPage } from './pages';
 
 /*
- * Spec docs/specs/approval-review-card.md, RV34, and company-archive, erratum #885 (#116), written with the implementation: in an
- * archived company only the request to take it out of the archive can be answered, and the app then shows that it is out. The app's
- * frame, session and pages over the mock server, for the person who approves and the one who asked.
+ * Spec docs/specs/approval-review-card.md, RV34 and RV34a (erratum #885; #116), written with the implementation: in an archived
+ * company only the request to take it out of the archive can be answered, and the app then shows that it is out. The app's frame,
+ * session and pages over the mock server, for the person who approves and the one who asked.
  */
 
 const ASKER = 'admin@dev';
@@ -20,16 +20,9 @@ const APPROVER = 'accountant@dev';
 const BANNER = 'This company is archived. Everything can be looked at; nothing can be changed.';
 const ACTIONS = ['Approve', 'Reject', 'Withdraw'];
 
-const auth = { user: '' };
-vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({
-    user: { id: auth.user, name: auth.user, email: auth.user, tenant: 'dev', scopes: [], accessToken: `dev:${auth.user}` },
-    service: { kind: 'dev', getUser: async () => ({ accessToken: `dev:${auth.user}` }) },
-    loading: false,
-    signOut: async () => {},
-    signInAgain: async () => {},
-  }),
-}));
+/** Who is signed in: the same object at every render, as the session makes its client from it. */
+const signedIn: { auth: unknown } = { auth: null };
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => signedIn.auth }));
 
 /** The server of the test; `losing` keeps the answer to an approval from arriving, once. */
 let server: MockServer;
@@ -59,16 +52,17 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** The asker asks for the command, which waits. */
-async function asked(command: string, input: Record<string, unknown> = {}): Promise<string> {
-  const { approvalId } = await asker().execute(command, payload({ provenance: { reason: 'Back in use' }, ...input }), 'demo');
+/** The asker asks to unarchive the company, which waits. */
+async function asked(): Promise<string> {
+  const { approvalId } = await asker().execute('company.unarchive', payload({ provenance: { reason: 'Back in use' } }), 'demo');
   return approvalId!;
 }
 const archive = () => asker().execute('company.archive', payload(), 'demo');
 
 /** Opens a card in the app as `person`. */
 function openAs(person: string, approvalId: string) {
-  auth.user = person;
+  const user = { id: person, name: person, email: person, tenant: 'dev', scopes: [], accessToken: `dev:${person}` };
+  signedIn.auth = { user, service: { kind: 'dev', getUser: async () => user }, loading: false, signOut: async () => {}, signInAgain: async () => {} };
   const router = createMemoryRouter(
     [
       {
@@ -88,7 +82,6 @@ function openAs(person: string, approvalId: string) {
   return renderIn(<RouterProvider router={router} />);
 }
 
-const effect = () => screen.findByRole('region', { name: 'What happens if you approve' });
 const offered = () => ACTIONS.filter((name) => screen.queryByRole('button', { name }));
 
 describe('the request to take the company out of the archive', () => {
@@ -97,7 +90,7 @@ describe('the request to take the company out of the archive', () => {
     ['its answer is lost', true],
   ])('is approved in there, and the company is archived no more, when %s', async (_, lost) => {
     await archive();
-    const { user } = openAs(APPROVER, await asked('company.unarchive'));
+    const { user } = openAs(APPROVER, await asked());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
     expect(offered()).toEqual(['Approve', 'Reject']);
     expect(screen.getByText(BANNER)).toBeInTheDocument();
@@ -111,7 +104,7 @@ describe('the request to take the company out of the archive', () => {
 
   it('is rejected in there: the company stays archived', async () => {
     await archive();
-    const { user } = openAs(APPROVER, await asked('company.unarchive'));
+    const { user } = openAs(APPROVER, await asked());
     await user.click(await screen.findByRole('button', { name: 'Reject' }));
     await user.click(screen.getByRole('radio', { name: 'It is not needed' }));
     await user.click(screen.getByRole('button', { name: 'Reject request' }));
@@ -122,7 +115,7 @@ describe('the request to take the company out of the archive', () => {
 
   it('is withdrawn in there by the one who asked', async () => {
     await archive();
-    const { user } = openAs(ASKER, await asked('company.unarchive'));
+    const { user } = openAs(ASKER, await asked());
     const withdraw = await screen.findByRole('button', { name: 'Withdraw' });
     expect(offered()).toEqual(['Withdraw']);
     await user.click(withdraw);
@@ -150,7 +143,7 @@ describe('any other request waits until the company is out of the archive', () =
     await archive();
 
     const { unmount } = openAs(APPROVER, waiting.policy.approvalId);
-    expect(await within(await effect()).findByText('This company is archived: Approve cannot change anything in it.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'What happens if you approve' })).toHaveTextContent('This company is archived: Approve cannot change anything in it.'));
     expect(offered()).toEqual([]);
     unmount();
 
