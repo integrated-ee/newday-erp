@@ -3197,7 +3197,9 @@ the unfinished share (against the WIP invariant and MF90), and the month's P&L w
   the same month, with a second `CA` entry dated the same month end. This is by design and nets out (MF283).
 - **The host.** `ProductionCostingService` runs the pass at startup and then every
   **`ProductionCosting:PeriodEndPassInterval`** (a `TimeSpan`; default 15 minutes; zero: no pass at all, also not at startup), while it holds
-  its lease. It does this for every tenant it serves (as `CostingService`'s cycle pass, `TenancyGuard`) and every
+  its lease. The interval is zero or from 100 ms to one day, as those of the costing passes are (`costing.md`, #924). With any
+  other value the server does not start, and the failure names the setting (#951, MF373).
+  It runs the pass for every tenant it serves (as `CostingService`'s cycle pass, `TenancyGuard`) and every
   company with a `production-variance-pending` entry, read from the store so that a restart forgets none. A failed
   pass is logged, and the next tick tries again; the ids are derived. That covers an order whose costing failed after
   its month's fixed overhead was settled (#601, *The orders that were left*).
@@ -3231,6 +3233,7 @@ In `@1` every order closes on the working day after its output, before that day'
 | MF284 | G-V with **MS** (MF96); MO-10 released until step 17 | Run the pass on the first day of each month, after the steps dated before it (`2026-12-01`, `2027-01-01`, `2027-02-01`), and close each ended month after its pass | Each pass posts MF96's settlement for the month that ended, dated its last day: 30 Nov SN-1 −300.00; 31 Dec SN-1 +120.00, SN-2 −130.00; 31 Jan SN-1 +120.00, SN-2 +120.00, SN-3 −59.99, SN-4 +40.00. Each close then commits. After each settlement MO-10's WIP is the unfinished share (MF90). Step 17's close settles February at once, as before, and the end state equals MF96's |
 | MF285 | MF280; MO-1 closed on 2 Dec and the workers caught up (the close's settlement runs at once for every month it leaves unsettled) | `SettleEndedPeriodsAsync(2027-01-01)` | Sends nothing: every month is settled. The close path's December attempt has the id `VarianceCommandId(tenant, company, "MO-1", 2026-12-01, ProductionVariances.Fingerprint(MO-1's cost state, 2026-12-01))`, the id the pass would send for that month and fingerprint |
 | MF286 | PostgreSQL host; the company's time zone Europe/Tallinn (UTC+2 in winter); G-MO1 with MO-1 released and the workers caught up; the host's `TimeProvider` at 2026-11-30T21:30Z (23:30 on 30 Nov in Tallinn), then at 2026-11-30T22:30Z (00:30 on 1 Dec) | `ProductionCostingService` runs its pass at each time | At 21:30Z nothing is sent. At 22:30Z November is settled as MF87. With `ProductionCosting:PeriodEndPassInterval` = 0, nothing is sent at either time. After a restart of the host the pass still finds the company (it is read from `production-variance-pending`, not from memory) |
+| MF373 | `ProductionCosting:PeriodEndPassInterval` is 60 (60 days), one tick more than a day, one tick less than 100 ms, −15 minutes or no time at all; or it is 0, 100 ms, one day or not set | The host starts | With each of the first five it does not start, and the failure names the setting and the value. With each of the others it starts (#951) |
 | MF287 | Any standard history, with the pass run after each step for that step's day (a property) | The workers caught up, after each pass | No ended month of any order is unsettled; `period.close` of every ended open month reports no `production.variance-unsettled`; MF90 holds at every settled month end; and the sum of the variance entries equals what the close path alone would post |
 
 ### A2. The WIP row from the release (#596)

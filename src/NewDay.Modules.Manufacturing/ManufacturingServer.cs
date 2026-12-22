@@ -26,7 +26,7 @@ public static class ManufacturingServer
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/>; default
+    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/> from 100 ms to one day; default
     /// <see cref="DefaultPeriodEndPassInterval"/>; zero: no pass at all, also not at startup). docs/specs/manufacturing.md,
     /// "Amendment: month-end settlement and the WIP row", A1 (#597).
     /// </summary>
@@ -65,6 +65,9 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
     /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
+    /// <summary>The wait between period-end passes. It is read when the host makes this service, so a wrong one keeps the server from starting.</summary>
+    private readonly TimeSpan _periodEndPass = PassInterval.Of(services.GetService<IConfiguration>(), ManufacturingServer.PeriodEndPassIntervalKey, ManufacturingServer.DefaultPeriodEndPassInterval);
+
     private readonly ConcurrentDictionary<TenantId, ProductionCostingWorker> _workers = new();
 
     /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
@@ -83,11 +86,10 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PollIntervalKey) ?? ManufacturingServer.DefaultPollInterval;
-        var periodEndPass = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PeriodEndPassIntervalKey) ?? ManufacturingServer.DefaultPeriodEndPassInterval;
         try
         {
             await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var periodEnd = periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, periodEndPass, stoppingToken) : Task.CompletedTask;
+            var periodEnd = _periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, _periodEndPass, stoppingToken) : Task.CompletedTask;
             var failures = 0;
             while (!stoppingToken.IsCancellationRequested)
             {
