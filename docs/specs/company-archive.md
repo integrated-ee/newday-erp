@@ -284,6 +284,8 @@ Villem confirmed the spec as written on 10 Dec 2026, so each of these stands as 
 2. **Requests to send something outside that were committed just before the archive** (an e-mail, an e-invoice, a tax
    return): still sent (as written), or held back? Decided: still sent; in normal running the window is
    seconds, and holding them back would need each sending worker to record a refusal in the archived company.
+   *(22 Dec 2026, #84: for an e-invoice whose operator cannot be reached the window is a day or two, because the send
+   then waits and is tried again: up to 24 hours as a posting and, once it is requested, up to 24 hours again; `docs/specs/e-invoice-channel-seams.md`, decision 12.)*
 3. **Agents.** As written, an agent may archive a company (with a reason and the `setup.admin` scope; a tenant's
    policy can ask for approval) and only a person may unarchive one. The alternatives were: both for a person only (as
    feature switches are), or both open to agents. Decided: as written.

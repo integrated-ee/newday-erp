@@ -16,14 +16,14 @@ public static class CostPendingOpenSetKit
 {
     public static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>The <c>cost.pending</c> blocker of one item and location, word for word as the close gives it before #771.</summary>
+    /// <summary>The <c>cost.pending</c> blocker of one item and location, word for word as the close gives it (its suggestion as of #889).</summary>
     public static TypedError Pending(string item, string location, DateOnly date, long version) =>
         new(
             InventoryErrors.CostPending,
             $"Cost is pending for {item} at {location} from {Day(date)}.",
             "start",
             "cost-adjusted",
-            new SuggestedCommand("cost.adjust", $"Adjust the cost of {item} at {location} (itemNo {item}, locationCode {location})."),
+            new SuggestedCommand("cost.adjust", $"Send cost.adjust with only item {item} and location {location}, without versions or notices (itemNo {item}, locationCode {location})."),
             new SortedDictionary<string, string>(StringComparer.Ordinal)
             {
                 ["date"] = Day(date),
