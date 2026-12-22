@@ -280,10 +280,10 @@ closing event and the shared commit.
   as it stops a posting. On an opened draft the button is off while nothing has changed.
 - **After a save** the page is the draft's record with *Saved* / *Salvestatud*, and the leave question is not asked. A
   commit without events (the change made no difference to what is stored) lands on the draft the form was opened from.
-- **Palette.** *Save invoice draft* opens the generated form and makes a new draft. Known limit: *Discard invoice draft*
-  is listed too, but cannot be completed there, because drafts have no lookup to pick from and the form does not show the
-  version. Commands such as `bank-import.confirm` and `project-entry.reverse` have the same missing lookup today. A
-  person discards a draft on its record page.
+- **Palette.** *Save invoice draft* opens the generated form and makes a new draft. *Discard invoice draft* is not
+  offered there: drafts have no lookup to pick from, and the palette leaves out a command whose required reference names
+  an entity without one (#799), as it leaves out `bank-import.confirm` and `project-entry.reverse`. A person discards a
+  draft on its record page.
 - **List.** Grid `sales.invoice-draft-list`, title *Invoice drafts* / *Arvete mustandid*, section `sales`, `navOrder` 28
   (after shipments, before invoices), `create` → `sales.invoice`.
 - On the invoice form the draft id and version are hidden: never shown, sent with the payload as prefilled. An error on one of them
@@ -460,7 +460,7 @@ field type and a view member. Existing callers of `sales.post-invoice` need no c
   `sales.post-invoice`. Such a person can save through the generated form (Ctrl+K), but *Open in the invoice form* is not
   offered to them.
 - **Showing custom field values on record pages.** The draft's are there only to prefill the form.
-- **Hiding commands that need a record from the palette**, or a lookup of drafts (see *Web*, Palette).
+- **A lookup of drafts** (see *Web*, Palette).
 - Copying a discarded draft or a posted invoice into a new draft.
 
 ## Open questions (with the author's choice)

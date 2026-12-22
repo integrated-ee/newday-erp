@@ -9,7 +9,6 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { DateWidget, ErrorDisplay, Tag, WarningList } from '../widgets';
 import {
   formatQty,
-  newCommandId,
   operationRemainingHours,
   parseOrderDetail,
   parseOrderSummary,
@@ -20,10 +19,19 @@ import {
   type ProductionOrderSummary,
 } from './model';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { oneId, outcomeOf, useBoundIds } from '../views/commandIds';
 
 type CaptureTab = 'time' | 'consumption' | 'output';
 
 const QUICK_HOURS = [0.5, 1, 2] as const;
+
+const POST_TIME = 'production.post-time';
+const POST_CONSUMPTION = 'production.post-consumption';
+const POST_OUTPUT = 'production.post-output';
+/** The bookings the capture posts, one per tab. */
+const BOOKINGS = [POST_TIME, POST_CONSUMPTION, POST_OUTPUT] as const;
+type Booking = (typeof BOOKINGS)[number];
 
 /**
  * `/manufacturing/shop-floor`: Shop floor operator capture terminal (spec docs/specs/shop-floor-planning-board.md, #154).
@@ -59,7 +67,55 @@ export function ShopFloorPage(): React.JSX.Element {
   const [postingDate, setPostingDate] = useState(today);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
-  const [notice, setNotice] = useState<{ documentNo: string; warnings: readonly TypedError[] } | null>(null);
+  /** What the last booking's answer says; a hold answered after another order was picked names its order (`orderNo`). */
+  const [notice, setNotice] = useState<
+    { documentNo: string; warnings: readonly TypedError[]; duplicate: boolean } | { approvalId: string; orderNo?: string } | null
+  >(null);
+  /**
+   * A refusal of a booking, or no answer to it, that came after another order was picked (review 4 of #871): told all the
+   * same, on the order now shown and naming the order it was for, until another order is picked or a booking is sent.
+   */
+  const [elsewhere, setElsewhere] = useState<{ orderNo: string; errors: readonly TypedError[] } | null>(null);
+  const bookingIds = useBoundIds(oneId);
+  /**
+   * The bookings held for approval (command -> its key, commandIds.ts) whose button stays off, with a hint why, until an
+   * input of its tab is touched (reviews 2 and 3 of #871): pressing it again would only ask about the same approval, and
+   * work booked anew is a new booking, with a new id, also when it is the same as before.
+   */
+  const [held, setHeld] = useState<ReadonlyMap<Booking, string>>(() => new Map());
+  /**
+   * How often each booking's inputs were touched: a booking held for approval after its inputs were touched on its way is
+   * not held back, as what the screen shows is the next booking (review 3 of #871).
+   */
+  const touches = useRef(new Map<Booking, number>());
+  /**
+   * An input of a booking was touched (review 3 of #871): of `booking`'s tab, or one every booking shares (the posting
+   * date, the order) when none is named. Typing the same value again counts too (each form's `onInput`). What waits for
+   * approval stays waiting, and that booking's next one is a new one; the other tabs' holds stay.
+   */
+  const touch = (booking?: Booking) => {
+    const touched = booking ? [booking] : BOOKINGS;
+    for (const b of touched) touches.current.set(b, (touches.current.get(b) ?? 0) + 1);
+    const released = [...held].filter(([b]) => touched.includes(b));
+    if (released.length === 0) return;
+    for (const [, key] of released) bookingIds.release(key);
+    setHeld((before) => new Map([...before].filter(([b]) => !touched.includes(b))));
+  };
+  /** A capture input's setter that touches `booking`'s inputs (all, without one) first. */
+  const touching =
+    <A,>(set: (value: A) => void, booking?: Booking) =>
+    (value: A) => {
+      touch(booking);
+      set(value);
+    };
+  /** The hint by a booking's button that a hold keeps off, and the attributes that point the button at it. */
+  const heldHint = (booking: Booking) =>
+    held.has(booking) ? (
+      <p id={`${titleId}-held-${booking}`} className="muted shop-floor-held-hint">
+        {t('shopFloor.heldHint')}
+      </p>
+    ) : null;
+  const describedByHint = (booking: Booking) => (held.has(booking) ? { 'aria-describedby': `${titleId}-held-${booking}` } : {});
 
   // Time tab state
   const [operationNo, setOperationNo] = useState<string>('');
@@ -84,6 +140,7 @@ export function ShopFloorPage(): React.JSX.Element {
     setDetailFailed(false);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     detailSeq.current++;
   }, [company.id, company.timeZone]);
 
@@ -172,9 +229,11 @@ export function ShopFloorPage(): React.JSX.Element {
   }, [selectedNo, loadOrderDetail]);
 
   const selectOrder = (no: string) => {
+    touch();
     setSelectedNo(no);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     if (no) setSearchParams({ order: no }, { replace: true });
     else setSearchParams({}, { replace: true });
   };
@@ -201,24 +260,57 @@ export function ShopFloorPage(): React.JSX.Element {
     }
   };
 
-  const submitCommand = async (command: string, orderNo: string, payload: Record<string, unknown>) => {
+  /**
+   * Posts a booking (`body`: the payload without its id). The same booking sent again after no answer is the same command,
+   * so it gets the same id (#812, commandIds.ts), and the server answers it once: a duplicate says that nothing new was
+   * booked. After a commit, or after a hold once an input is touched, the next identical booking is a new one, with a
+   * new id (review 2 of #871). An answer that comes after another order of the company was picked is a hold, a refusal or
+   * no answer told on the order now shown, naming the order it was for (review 4 of #871); a commit is not told there.
+   */
+  const submitCommand = async (command: Booking, orderNo: string, body: Record<string, unknown>) => {
     const submittedCompanyId = company.id;
+    const key = JSON.stringify([submittedCompanyId, command, body]);
+    const payload = { commandId: bookingIds.send(key), ...body };
+    const touchedBefore = touches.current.get(command) ?? 0;
     setSubmitting(true);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     try {
       const result = await client.execute(command, payload, submittedCompanyId);
-      if (activeContextRef.current.companyId !== submittedCompanyId || activeContextRef.current.selectedNo !== orderNo) return;
+      bookingIds.settle(key, outcomeOf(result), result.approvalId);
+      if (activeContextRef.current.companyId !== submittedCompanyId) return;
+      if (activeContextRef.current.selectedNo !== orderNo) {
+        // The person went on to another order meanwhile (reviews 3 and 4 of #871): a hold or a refusal is told all the same,
+        // naming the order it was for. A held booking stays waiting, and that order's next booking is a new one.
+        if (result.status === 'pending-approval') {
+          bookingIds.release(key);
+          setNotice({ approvalId: result.approvalId ?? '', orderNo });
+        } else if (result.status === 'refused') setElsewhere({ orderNo, errors: result.errors });
+        return;
+      }
       if (result.status === 'refused') {
         setErrors(result.errors);
         return;
       }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): nothing is posted yet, so there is no document and nothing to reload. Its button stays
+        // off until an input of its tab is touched; touched on its way already, the screen shows the next booking.
+        setNotice({ approvalId: result.approvalId ?? '' });
+        if ((touches.current.get(command) ?? 0) !== touchedBefore) bookingIds.release(key);
+        else setHeld((before) => new Map(before).set(command, key));
+        return;
+      }
       const docNo = postedDocumentNo(result.numbers);
-      setNotice({ documentNo: docNo || commandLabel(command), warnings: result.warnings ?? [] });
+      setNotice({ documentNo: docNo || commandLabel(command), warnings: result.warnings ?? [], duplicate: result.duplicate === true });
       await Promise.all([loadOrders(), loadOrderDetail(orderNo)]);
     } catch {
       if (activeContextRef.current.companyId !== submittedCompanyId) return;
-      setErrors([{ code: 'client.request-failed', message: t('shopFloor.requestFailed') }]);
+      // No answer: what became of the booking is unknown. The same booking sent again is answered once (its id is the
+      // same); a changed one is another booking (review 3 of #871). Another order picked meanwhile, it names its order.
+      const unknown = [{ code: 'client.request-failed', message: t('shopFloor.noAnswer') }];
+      if (activeContextRef.current.selectedNo !== orderNo) setElsewhere({ orderNo, errors: unknown });
+      else setErrors(unknown);
     } finally {
       if (activeContextRef.current.companyId === submittedCompanyId) setSubmitting(false);
     }
@@ -238,8 +330,7 @@ export function ShopFloorPage(): React.JSX.Element {
     if (!detail || !operationNo) return;
     const parsedHours = parsePositiveDecimal(hours, 'hours');
     if (parsedHours === null) return;
-    await submitCommand('production.post-time', detail.no, {
-      commandId: newCommandId(),
+    await submitCommand(POST_TIME, detail.no, {
       orderNo: detail.no,
       postingDate,
       lines: [{ operationNo: Number(operationNo), hours: parsedHours }],
@@ -259,8 +350,7 @@ export function ShopFloorPage(): React.JSX.Element {
     if (lot) line.lot = lot;
     const serials = parseSerials(consumptionSerials);
     if (serials.length > 0) line.serials = serials;
-    await submitCommand('production.post-consumption', detail.no, {
-      commandId: newCommandId(),
+    await submitCommand(POST_CONSUMPTION, detail.no, {
       orderNo: detail.no,
       postingDate,
       lines: [line],
@@ -280,8 +370,7 @@ export function ShopFloorPage(): React.JSX.Element {
     if (lot) line.lot = lot;
     const serials = parseSerials(outputSerials);
     if (serials.length > 0) line.serials = serials;
-    await submitCommand('production.post-output', detail.no, {
-      commandId: newCommandId(),
+    await submitCommand(POST_OUTPUT, detail.no, {
       orderNo: detail.no,
       postingDate,
       lines: [line],
@@ -289,6 +378,7 @@ export function ShopFloorPage(): React.JSX.Element {
   };
 
   const onComponentChange = (nextLineNo: string) => {
+    touch(POST_CONSUMPTION);
     setComponentLineNo(nextLineNo);
     const comp = detail?.components.find((c) => String(c.lineNo) === nextLineNo);
     if (comp) {
@@ -297,6 +387,7 @@ export function ShopFloorPage(): React.JSX.Element {
   };
 
   const onOutputChange = (nextLineNo: string) => {
+    touch(POST_OUTPUT);
     setOutputLineNo(nextLineNo);
     const out = detail?.outputs.find((o) => String(o.lineNo) === nextLineNo);
     if (out) {
@@ -404,22 +495,31 @@ export function ShopFloorPage(): React.JSX.Element {
 
               {detail.warnings.length > 0 && <WarningList warnings={detail.warnings} commandLabel={commandLabel} />}
 
-              {notice && (
+              {notice && 'approvalId' in notice && (
+                <ApprovalNotice
+                  approvalId={notice.approvalId || undefined}
+                  {...(notice.orderNo ? { message: t('shopFloor.waitingFor', { orderNo: notice.orderNo }) } : {})}
+                />
+              )}
+              {notice && 'documentNo' in notice && (
                 <div className="notice notice-success" role="status">
-                  <p>{t('shopFloor.posted', { documentNo: notice.documentNo })}</p>
+                  <p>{t(notice.duplicate ? 'shopFloor.duplicate' : 'shopFloor.posted', { documentNo: notice.documentNo })}</p>
                   {notice.warnings.length > 0 && <WarningList warnings={notice.warnings} commandLabel={commandLabel} />}
                 </div>
               )}
 
+              {elsewhere && (
+                <ErrorDisplay errors={elsewhere.errors} commandLabel={commandLabel} title={t('shopFloor.answerFor', { orderNo: elsewhere.orderNo })} />
+              )}
               <ErrorDisplay errors={errors} commandLabel={commandLabel} />
 
-              <div className="shop-floor-date-row">
+              <div className="shop-floor-date-row" onInput={() => touch()}>
                 <DateWidget
                   id={`${titleId}-posting-date`}
                   label={t('shopFloor.postingDate')}
                   value={postingDate}
                   today={today}
-                  onChange={setPostingDate}
+                  onChange={touching(setPostingDate)}
                 />
               </div>
 
@@ -448,7 +548,7 @@ export function ShopFloorPage(): React.JSX.Element {
                   {internalOperations.length === 0 ? (
                     <p className="muted">{t('shopFloor.noOperations')}</p>
                   ) : (
-                    <form onSubmit={(e) => void submitTime(e)} className="shop-floor-form">
+                    <form onSubmit={(e) => void submitTime(e)} onInput={() => touch(POST_TIME)} className="shop-floor-form">
                       <div className="shop-floor-pick-grid">
                         {internalOperations.map((op) => {
                           const selected = String(op.operationNo) === operationNo;
@@ -458,7 +558,7 @@ export function ShopFloorPage(): React.JSX.Element {
                               type="button"
                               className={selected ? 'shop-floor-pick-card is-active' : 'shop-floor-pick-card'}
                               aria-pressed={selected}
-                              onClick={() => setOperationNo(String(op.operationNo))}
+                              onClick={() => touching(setOperationNo, POST_TIME)(String(op.operationNo))}
                             >
                               <strong>
                                 {op.operationNo} · {op.workCenterCode}
@@ -482,7 +582,7 @@ export function ShopFloorPage(): React.JSX.Element {
                             type="text"
                             inputMode="decimal"
                             value={hours}
-                            onChange={(e) => setHours(e.target.value)}
+                            onChange={(e) => touching(setHours, POST_TIME)(e.target.value)}
                           />
                         </div>
                         <div className="shop-floor-quick-buttons">
@@ -491,7 +591,7 @@ export function ShopFloorPage(): React.JSX.Element {
                               key={step}
                               type="button"
                               className="button shop-floor-quick-btn"
-                              onClick={() => setHours(String(step))}
+                              onClick={() => touching(setHours, POST_TIME)(String(step))}
                             >
                               +{step} h
                             </button>
@@ -501,9 +601,10 @@ export function ShopFloorPage(): React.JSX.Element {
 
                       {canPostTime && (
                         <div className="shop-floor-actions">
-                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !operationNo}>
+                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !operationNo || held.has(POST_TIME)} {...describedByHint(POST_TIME)}>
                             {submitting ? t('shopFloor.posting') : t('shopFloor.postTime')}
                           </button>
+                          {heldHint(POST_TIME)}
                         </div>
                       )}
                     </form>
@@ -516,7 +617,7 @@ export function ShopFloorPage(): React.JSX.Element {
                   {detail.components.length === 0 ? (
                     <p className="muted">{t('shopFloor.noComponents')}</p>
                   ) : (
-                    <form onSubmit={(e) => void submitConsumption(e)} className="shop-floor-form">
+                    <form onSubmit={(e) => void submitConsumption(e)} onInput={() => touch(POST_CONSUMPTION)} className="shop-floor-form">
                       <div className="shop-floor-pick-grid">
                         {detail.components.map((c) => {
                           const selected = String(c.lineNo) === componentLineNo;
@@ -551,7 +652,7 @@ export function ShopFloorPage(): React.JSX.Element {
                             type="text"
                             inputMode="decimal"
                             value={consumptionQty}
-                            onChange={(e) => setConsumptionQty(e.target.value)}
+                            onChange={(e) => touching(setConsumptionQty, POST_CONSUMPTION)(e.target.value)}
                           />
                         </div>
                         <div className="field">
@@ -563,7 +664,7 @@ export function ShopFloorPage(): React.JSX.Element {
                             className="input"
                             type="text"
                             value={consumptionLot}
-                            onChange={(e) => setConsumptionLot(e.target.value)}
+                            onChange={(e) => touching(setConsumptionLot, POST_CONSUMPTION)(e.target.value)}
                           />
                         </div>
                         <div className="field">
@@ -576,16 +677,17 @@ export function ShopFloorPage(): React.JSX.Element {
                             type="text"
                             placeholder={t('shopFloor.serialsHint')}
                             value={consumptionSerials}
-                            onChange={(e) => setConsumptionSerials(e.target.value)}
+                            onChange={(e) => touching(setConsumptionSerials, POST_CONSUMPTION)(e.target.value)}
                           />
                         </div>
                       </div>
 
                       {canPostConsumption && (
                         <div className="shop-floor-actions">
-                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !componentLineNo}>
+                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !componentLineNo || held.has(POST_CONSUMPTION)} {...describedByHint(POST_CONSUMPTION)}>
                             {submitting ? t('shopFloor.posting') : t('shopFloor.postConsumption')}
                           </button>
+                          {heldHint(POST_CONSUMPTION)}
                         </div>
                       )}
                     </form>
@@ -598,7 +700,7 @@ export function ShopFloorPage(): React.JSX.Element {
                   {detail.outputs.length === 0 ? (
                     <p className="muted">{t('shopFloor.noOutputs')}</p>
                   ) : (
-                    <form onSubmit={(e) => void submitOutput(e)} className="shop-floor-form">
+                    <form onSubmit={(e) => void submitOutput(e)} onInput={() => touch(POST_OUTPUT)} className="shop-floor-form">
                       <div className="shop-floor-pick-grid">
                         {detail.outputs.map((out) => {
                           const selected = String(out.lineNo) === outputLineNo;
@@ -632,7 +734,7 @@ export function ShopFloorPage(): React.JSX.Element {
                             type="text"
                             inputMode="decimal"
                             value={outputQty}
-                            onChange={(e) => setOutputQty(e.target.value)}
+                            onChange={(e) => touching(setOutputQty, POST_OUTPUT)(e.target.value)}
                           />
                         </div>
                         <div className="field">
@@ -644,7 +746,7 @@ export function ShopFloorPage(): React.JSX.Element {
                             className="input"
                             type="text"
                             value={outputLot}
-                            onChange={(e) => setOutputLot(e.target.value)}
+                            onChange={(e) => touching(setOutputLot, POST_OUTPUT)(e.target.value)}
                           />
                         </div>
                         <div className="field">
@@ -657,16 +759,17 @@ export function ShopFloorPage(): React.JSX.Element {
                             type="text"
                             placeholder={t('shopFloor.serialsHint')}
                             value={outputSerials}
-                            onChange={(e) => setOutputSerials(e.target.value)}
+                            onChange={(e) => touching(setOutputSerials, POST_OUTPUT)(e.target.value)}
                           />
                         </div>
                       </div>
 
                       {canPostOutput && (
                         <div className="shop-floor-actions">
-                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !outputLineNo}>
+                          <button type="submit" className="button button-primary shop-floor-submit" disabled={submitting || !outputLineNo || held.has(POST_OUTPUT)} {...describedByHint(POST_OUTPUT)}>
                             {submitting ? t('shopFloor.posting') : t('shopFloor.postOutput')}
                           </button>
+                          {heldHint(POST_OUTPUT)}
                         </div>
                       )}
                     </form>

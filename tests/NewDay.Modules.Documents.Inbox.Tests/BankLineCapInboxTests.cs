@@ -143,7 +143,7 @@ public sealed class BankLineCapInboxTests
         Assert.Equal(BankImportStatus.Pending, Proposal(rig.Kernel, item)!.Status);
         Assert.Empty(All<InboxHandOnRefused>(rig.Kernel));
 
-        var result = Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), item));
+        var result = Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item));
 
         Assert.DoesNotContain(result.Errors, e => e.Code == KernelErrorCodes.PlanTooLarge);
         Assert.Equal(["S-A", "S-B"], result.Events.Select(e => e.Event).OfType<BankStatementImported>().Select(s => s.StatementId));
@@ -200,7 +200,7 @@ public sealed class BankLineCapInboxTests
         Assert.Equal(BankImportStatus.Pending, Proposal(rig.Kernel, item)!.Status);
 
         // Refused checks that nothing was written.
-        var error = Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.StatementTooManyLines, "statements");
+        var error = Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.StatementTooManyLines, "statements");
 
         AssertCapRefusal(error, "bank-import.reject", ConfirmSuggestion);
         Assert.Equal(BankImportStatus.Pending, Proposal(rig.Kernel, item)!.Status);

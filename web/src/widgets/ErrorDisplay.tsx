@@ -6,7 +6,7 @@ import { CommandInfoContext } from './commandInfo';
 import type { ErrorDisplayProps } from './types';
 
 /** Typed errors with their code and suggested next step (U7). */
-export function ErrorDisplay({ errors, variant = 'summary', id, onSuggestion, commandLabel }: ErrorDisplayProps) {
+export function ErrorDisplay({ errors, variant = 'summary', id, title, onSuggestion, commandLabel }: ErrorDisplayProps) {
   const { t, locale } = useI18n();
   const info = useContext(CommandInfoContext);
   const catalog = useContext(ServerTextContext);
@@ -55,7 +55,7 @@ export function ErrorDisplay({ errors, variant = 'summary', id, onSuggestion, co
     <div id={id} role="alert" className="error-summary" tabIndex={-1}>
       <h2 className="error-summary-title">
         <IconAlertCircle size={16} stroke={1.75} aria-hidden="true" />
-        {t('error.summaryTitle')}
+        {title ?? t('error.summaryTitle')}
       </h2>
       <ul className="error-list">{items}</ul>
     </div>

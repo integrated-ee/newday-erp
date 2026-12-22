@@ -54,6 +54,13 @@ export function actionsFor(meta: RecordMeta, record: RecordData, permitted?: (co
  * gives the record's value of that field. A plain value given to a `reference` field of the command
  * becomes `{ id: value, label: value }`; a reference value (`{ id, label }`) is kept. Missing values are left out.
  */
+/** The fields a record action fills with the record's version (`$version`): what changes when the record does. */
+export function versionFieldsOf(action: RecordAction): string[] {
+  return Object.entries(action.prefill)
+    .filter(([, source]) => source === '$version')
+    .map(([name]) => name);
+}
+
 export function prefillFor(
   action: RecordAction,
   command: CommandMeta,

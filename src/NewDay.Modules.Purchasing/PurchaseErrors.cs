@@ -136,14 +136,22 @@ public static class PurchaseErrors
     [NextStep("et", "Taotle kõigepealt hankija pangakonto muudatust.")]
     public const string VendorNoPendingBankAccountChange = "vendor.no-pending-bank-account-change";
 
-    /// <summary>A bank account change was confirmed by an actor that is not a person (an agent, a plugin or the system).</summary>
-    [Text("en", "A person must confirm a bank account change.")]
-    [Text("et", "Pangakonto muudatuse peab kinnitama inimene.")]
+    /// <summary>
+    /// Someone other than a person signed in now confirms a bank account change (spec purchases P13): the kernel's refusal of
+    /// <c>vendor.confirm-bank-account-change</c> (<see cref="RequiresSignedInPersonAttribute"/>, #859). No field, rule
+    /// <c>confirm-by-person</c>, no args.
+    /// </summary>
+    [Text("en", "Only a person who is signed in can confirm a bank account change.")]
+    [Text("et", "Pangakonto muudatust saab kinnitada ainult sisse loginud inimene.")]
     public const string VendorBankAccountChangeNeedsPerson = "vendor.bank-account-change-needs-person";
 
-    /// <summary>A callback phone was set by an actor that is not a person (spec bank B80).</summary>
-    [Text("en", "Only a person can set the callback phone.")]
-    [Text("et", "Tagasihelistamise telefoni saab määrata ainult inimene.")]
+    /// <summary>
+    /// Someone other than a person signed in now sets a callback phone (spec bank B80): the kernel's refusal of
+    /// <c>vendor.set-callback-phone</c> (<see cref="RequiresSignedInPersonAttribute"/>, #859). Field <c>phone</c>, rule
+    /// <c>callback-phone-by-person</c>, no args.
+    /// </summary>
+    [Text("en", "Only a person who is signed in can set the callback phone.")]
+    [Text("et", "Tagasihelistamise telefoni saab määrata ainult sisse loginud inimene.")]
     public const string VendorCallbackPhoneNeedsPerson = "vendor.callback-phone-needs-person";
 
     /// <summary>The callback phone cannot change while a bank account change is pending (orchestrator decision on the #215 review).</summary>
@@ -158,9 +166,13 @@ public static class PurchaseErrors
     [Text("et", "Telefoninumber ei sobi.")]
     public const string VendorPhoneInvalid = "vendor.phone-invalid";
 
-    /// <summary>A callback was recorded by an actor that is not a person (spec bank B83).</summary>
-    [Text("en", "Only a person can record a callback.")]
-    [Text("et", "Tagasihelistamist saab registreerida ainult inimene.")]
+    /// <summary>
+    /// Someone other than a person signed in now records a callback (spec bank B83): the kernel's refusal of
+    /// <c>vendor.record-bank-account-callback</c> (<see cref="RequiresSignedInPersonAttribute"/>, #859). No field, rule
+    /// <c>callback-by-person</c>, no args.
+    /// </summary>
+    [Text("en", "Only a person who is signed in can record a callback.")]
+    [Text("et", "Tagasihelistamist saab registreerida ainult sisse loginud inimene.")]
     public const string VendorCallbackNeedsPerson = "vendor.callback-needs-person";
 
     /// <summary>The number called is not the vendor's callback phone on file, or the callback phone changed since the call (spec bank B82, B91).</summary>
