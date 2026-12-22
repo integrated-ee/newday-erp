@@ -362,7 +362,11 @@ public static class ScheduleErrorCodes
     [Text("et", "Samm viitab käsule, mida pole.")]
     public const string UnknownCommand = "schedule.unknown-command";
 
-    /// <summary>A step names a command that cannot be scheduled (a <c>schedule.*</c> command, a company-creating or kernel-internal command).</summary>
+    /// <summary>
+    /// A step names a command that cannot be scheduled: a <c>schedule.*</c> command, a company-creating or kernel-internal
+    /// command, or one only a person signed in now may run (<see cref="RequiresSignedInPersonAttribute"/>, rule
+    /// <c>signed-in-person</c>, #813), refused when the schedule is saved, updated, resumed or runs.
+    /// </summary>
     [Text("en", "A step names a command that cannot be scheduled.")]
     [Text("et", "Samm viitab käsule, mida ei saa ajastada.")]
     public const string CommandNotSchedulable = "schedule.command-not-schedulable";

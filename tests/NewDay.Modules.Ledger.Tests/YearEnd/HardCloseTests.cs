@@ -96,7 +96,8 @@ public sealed class HardCloseTests
     {
         var books = Closed();
 
-        var outcome = books.When(HardCloseYear());
+        // TestContexts.Default: the person without a sign-in time (the books' default person has one, #813).
+        var outcome = books.When(HardCloseYear(), TestContexts.Default);
 
         Assert.Contains(outcome.Errors, e => e.Code == KernelErrorCodes.RecentSignInRequired);
     }
@@ -109,7 +110,9 @@ public sealed class HardCloseTests
 
         var outcome = books.When(HardCloseYear(), TestContexts.AgentForUser);
 
-        AssertError(Assert.Single(outcome.Errors, e => e.Code == YearEndErrors.PersonOnly), YearEndErrors.PersonOnly, "start", "person-only", null, Year2026());
+        // The kernel's person-only refusal (#813) carries no args.
+        var error = Assert.Single(outcome.Errors, e => e.Code == YearEndErrors.PersonOnly);
+        AssertError(error, YearEndErrors.PersonOnly, "start", "person-only", null);
         Assert.Equal(YearEndStatus.Closed, books.Status(Y2026));
     }
 

@@ -566,8 +566,9 @@ internal static class PlanPolicy
         IReadOnlyList<PolicyFactsEntry> facts = [.. proposal.Lineage.Where(l => l.ApprovalId is null && l.Facts is not null).SelectMany(l => l.Facts!)];
 
         // The reason and labels may name a person: the request, its event and the approval's state seal them for the
-        // subjects the proposal names, with the key kind of the data it seals for them (review M2 of #368, PV93).
-        var stored = context.Provenance;
+        // subjects the proposal names, with the key kind of the data it seals for them (review M2 of #368, PV93). A text
+        // that already has a sealed form is stored as [erased] (spec provenance-shared-key decision 3).
+        var stored = context.Provenance is { } given ? ProvenanceSealing.WithoutSealedForms(given) : null;
         IReadOnlyList<ProvenanceSeal> sealedFor = stored is null ? [] : ProvenanceSealing.SealsOf(proposal.Steps);
         var request = new RequestApproval(
             Approvals.RequestId(context.Tenant, context.Company, plan.PlanId),
@@ -583,8 +584,10 @@ internal static class PlanPolicy
             sealedFor,
             followUps,
             facts);
+        // Whether a person signed in asked (#813): only then may approving it run a command only such a person may run.
         var requested = new ApprovalRequested(
-            request.ApprovalId, plan.PlanId, steps, context.Actor, context.OnBehalfOf, context.CorrelationId, stored, decision, scopes, sealedFor, followUps, facts);
+            request.ApprovalId, plan.PlanId, steps, context.Actor, context.OnBehalfOf, context.CorrelationId, stored, decision, scopes, sealedFor, followUps, facts,
+            RequiresSignedInPersonAttribute.IsSignedInPerson(context));
 
         // Through an overlay, so the queue and stored command rows the events change are locked and written with them. The
         // queue entry is the kernel's bookkeeping: committed, not shown as an event of the step.

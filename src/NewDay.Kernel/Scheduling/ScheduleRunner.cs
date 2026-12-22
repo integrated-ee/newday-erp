@@ -14,8 +14,12 @@ namespace NewDay.Kernel;
 /// commit time of the version that last enabled the schedule or changed its recurrence, up to now.</item>
 /// <item>Several due at once: the latest runs; the earlier ones are one <see cref="ScheduleRunOutcome.Missed"/> record
 /// (first, last and how many).</item>
-/// <item>Success: one plan, the steps followed by <see cref="RecordScheduleRun"/> (Succeeded), in the schedule principal's context,
-/// with provenance source <see cref="Schedules.SourceKind"/> <c>{code}@{occurrence key}</c> plus the inputs' sources.</item>
+/// <item>Success: one plan, the steps followed by <see cref="RecordScheduleRun"/> (Succeeded), in the schedule principal's context
+/// without a sign-in time (nobody is signed in when a schedule runs, #813), with provenance source
+/// <see cref="Schedules.SourceKind"/> <c>{code}@{occurrence key}</c> plus the inputs' sources.</item>
+/// <item>A step whose command is internal (spec IC27) or only a person signed in now may run
+/// (<see cref="RequiresSignedInPersonAttribute"/>, #813), as a schedule saved before the command was marked has: refused
+/// before the principal is authorised, so no approval is asked for it.</item>
 /// <item>Refusal (scope, authorization, input or a step's typed errors): only <see cref="RecordScheduleRun"/> (Refused,
 /// with the errors stored as codes, <see cref="ScheduleRunError.Of"/>) commits, as <see cref="SystemActor"/>.</item>
 /// <item>A schedule paused while its occurrence was prepared: nothing commits and nothing is recorded.</item>
@@ -334,6 +338,13 @@ public sealed class ScheduleRunner
                 return await RefusedAsync(ScheduleHandlers.InternalStep(step.Command, field)).ConfigureAwait(false);
             }
 
+            // Nor one saved before its command was declared for a person signed in now (#813), before the principal is
+            // authorised: nobody is signed in when a schedule runs, so no approval is asked for it either.
+            if (_catalog.PersonOnly(step.Command) is not null)
+            {
+                return await RefusedAsync(ScheduleHandlers.PersonOnlyStep(step.Command, field)).ConfigureAwait(false);
+            }
+
             if (ScopeRefusal(schedule, step.Command, field) is { } outOfScope)
             {
                 return await RefusedAsync(outOfScope).ConfigureAwait(false);
@@ -345,7 +356,10 @@ public sealed class ScheduleRunner
                 return await RefusedAsync(decision.Error ?? new TypedError(AccessErrorCodes.NotPermitted, $"The schedule's principal may not run '{step.Command}'.", field + ".command")).ConfigureAwait(false);
             }
 
-            context ??= decision.Context;
+            // Nobody is signed in when a schedule runs (#813): whatever the principal check returns, the run context (and an
+            // input's) has no sign-in time, so no step runs as a person signed in now.
+            var principal = decision.Context with { SignedInAt = null };
+            context ??= principal;
             var stepId = Schedules.StepId(tenant, company, schedule.Code, occurrence, i);
             var type = _catalog.CommandType(step.Command);
             if (type is null)
@@ -363,7 +377,7 @@ public sealed class ScheduleRunner
             if (_inputs.TryGetValue(step.Command, out var input))
             {
                 var prepared = await input.PrepareAsync(
-                    new ScheduledInputRequest(decision.Context, schedule.Code, i, occurrence, Recurrences.LocalDate(schedule.Recurrence, occurrence), command, _states),
+                    new ScheduledInputRequest(principal, schedule.Code, i, occurrence, Recurrences.LocalDate(schedule.Recurrence, occurrence), command, _states),
                     cancellationToken).ConfigureAwait(false);
                 if (prepared.Errors.Count == 0 && prepared.Command is null && prepared.Skip is { } skip)
                 {

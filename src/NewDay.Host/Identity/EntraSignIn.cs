@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
@@ -22,7 +23,14 @@ namespace NewDay.Host.Identity;
 /// <param name="AllowedTenants">The Entra directories whose users may sign in at all.</param>
 /// <param name="Fake">The local fake Entra ID when the token service signs in through it; otherwise null.</param>
 /// <param name="ClientCertificate">The client certificate for <c>private_key_jwt</c>; null when a client secret is used.</param>
-internal sealed record EntraRuntime(string ClientId, Uri Authority, IReadOnlySet<Guid> AllowedTenants, FakeEntraServer? Fake, X509Certificate2? ClientCertificate);
+internal sealed record EntraRuntime(string ClientId, Uri Authority, IReadOnlySet<Guid> AllowedTenants, FakeEntraServer? Fake, X509Certificate2? ClientCertificate)
+{
+    /// <summary>
+    /// The issuers (directories) whose ID token came without <c>auth_time</c>, each warned about once by this process
+    /// (#813): the app registration lacks the optional claim, so nobody who signs in through it has a sign-in time.
+    /// </summary>
+    public ConcurrentDictionary<string, byte> IssuersWithoutAuthTime { get; } = new(StringComparer.Ordinal);
+}
 
 /// <summary>
 /// Sign-in with Entra ID (#46, spec section 7): the ASP.NET Core OpenID Connect handler does the protocol (state and
@@ -359,6 +367,12 @@ internal static partial class EntraSignIn
         {
             session.AddClaim(new Claim(NewDayClaims.AuthenticationTime, authTime.ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
         }
+        else if (runtime.IssuersWithoutAuthTime.TryAdd(issuer, 0))
+        {
+            // Without auth_time the person has no sign-in time, so step-up and the commands only a person signed in may
+            // run are refused (#813). Told once per process and issuer, naming the directory only, never the person.
+            LogNoAuthTime(logger, issuer);
+        }
 
         await http.SignInAsync(NewDayIdentity.SignInScheme, new ClaimsPrincipal(session)).ConfigureAwait(false);
         if (link is not null)
@@ -430,6 +444,9 @@ internal static partial class EntraSignIn
 
     [LoggerMessage(EventId = 4621, Level = LogLevel.Warning, Message = "Entra sign-in failed")]
     private static partial void LogFailed(ILogger logger, Exception? exception);
+
+    [LoggerMessage(EventId = 4622, Level = LogLevel.Warning, Message = "Entra ID tokens from {Issuer} carry no auth_time, so people who sign in through it have no sign-in time: step-up and the commands only a person signed in may run (filing, year-end) are refused to them. Give the app registration the optional ID token claim auth_time (infra/live/entra.sh). Logged once per issuer.")]
+    private static partial void LogNoAuthTime(ILogger logger, string issuer);
 
     /// <summary>The Entra handler's events: the fake's browser address, client assertions, and our completion and refusals.</summary>
     internal sealed class EntraEvents(EntraRuntime runtime, ILogger<EntraEvents> logger) : OpenIdConnectEvents

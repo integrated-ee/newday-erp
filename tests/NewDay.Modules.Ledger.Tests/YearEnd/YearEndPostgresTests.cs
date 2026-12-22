@@ -86,7 +86,7 @@ public sealed class YearEndPostgresTests(LedgerPostgres postgres) : IClassFixtur
             await GivenAsync(kernel, [.. Givens(), CloseYear(), .. CloseMonths(11, 2027)]);
 
             var close = kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(CloseYear(Y2027)), Ct);
-            var reopen = kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(ReopenYear()), Ct);
+            var reopen = kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(ReopenYear()), Ct);
             var both = Task.WhenAll(close, reopen);
             Assert.True(await Task.WhenAny(both, Task.Delay(RoundTimeout, Ct)) == both, $"Round {round}: the plans did not finish (deadlock?).");
 
@@ -115,8 +115,9 @@ public sealed class YearEndPostgresTests(LedgerPostgres postgres) : IClassFixtur
         Command[] script = [.. Givens(), CloseYear(), ReopenYear(), CloseYear()];
         foreach (var command in script)
         {
-            var m = memory.Kernel.Execute(TestContexts.Default, CommandPlan.Of(command));
-            var p = await pg.ExecuteAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+            // A person signed in (#813), so the reopen runs on both kernels rather than being refused on both.
+            var m = memory.Kernel.Execute(DefaultContext, CommandPlan.Of(command));
+            var p = await pg.ExecuteAsync(DefaultContext, CommandPlan.Of(command), Ct);
             Assert.Equal(Describe(m), Describe(p));
         }
 
