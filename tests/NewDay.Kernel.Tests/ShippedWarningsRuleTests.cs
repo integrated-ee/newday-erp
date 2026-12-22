@@ -213,6 +213,7 @@ public sealed class ShippedWarningsRuleTests
                 "count.approver-is-counter(person:Principal)",
                 "customer.duplicate-registration-number(number:Number,customerId:Id)",
                 "customer.duplicate-vat-number(number:Number,customerId:Id)",
+                "e-invoice.buyer-country-missing()", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
                 "follow-up.muted-ignored(count:Amount)", // sales-assistant SA50 (#582): how many signals feedback muted
                 "payment.bank-rate-deviates(rate:Amount,tableRate:Amount)",
                 "planning.proposal-skipped(id:Code,reason:Enum[no-vendor|depends-on-skipped])", // planning P3, args id and reason
