@@ -7,6 +7,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Sales;
 using static NewDay.Host.Tests.Identity.ReadSurface;
 
 namespace NewDay.Host.Tests.Identity;
@@ -39,20 +40,23 @@ public sealed class NestedApprovalHostTests(Postgres postgres) : IClassFixture<P
     [Fact]
     public async Task PE92_the_approver_and_the_wrapper_need_the_role_for_the_command_in_the_inner_approval()
     {
-        // [SCENARIO] PE92: a new G/L account (setup.admin) waits; a plan that approves it and creates a customer (customer.write) waits too.
-        // The administrator made that plan. The accountant may create customers, not accounts.
+        // [SCENARIO] PE92: a new G/L account (setup.admin) waits; a plan that approves it and changes a customer (customer.write) waits too.
+        // The administrator made that plan. The accountant may change customers, not accounts.
+        // Not customer.create: ScopedTestModules has a type of its own with that name, and once that is loaded the kernel stores no such command.
         const string Scopes = "openid approval.decide customer.write";
         await using var host = await IdentityTestHost.StartOnDatabaseAsync(await postgres.CreateDatabaseAsync(), modules: [new PolicyModule(), .. SalesModules()]);
         var kernel = KernelOf(host);
         await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
+        var acme = Guid.NewGuid();
+        await GivenAsync(kernel, Demo, Customer(acme, "Acme OÜ", "10000001"));
         var policy = await kernel.ExecuteAsync(PersonOf("owner"), CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(),
         [
             new PolicyRule("accounts", ActorKind.Person, "account.create", AutonomyLevel.ApprovalRequired),
-            new PolicyRule("customers", ActorKind.Person, "customer.create", AutonomyLevel.ApprovalRequired),
+            new PolicyRule("customers", ActorKind.Person, "customer.update", AutonomyLevel.ApprovalRequired),
         ])), Ct);
         Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
         var account = new CreateAccount(Guid.NewGuid(), "9990", "Nested", AccountCategory.Expense);
-        var customer = Customer(Guid.NewGuid(), "Acme OÜ", "10000001");
+        var customer = new UpdateCustomer(Guid.NewGuid(), acme, Name: "Acme Grupp OÜ");
         var inner = await AskAsync(kernel, "asker", account);
         var outer = await AskAsync(kernel, DevTenant.AdminPersonId.ToString("D"), new ApproveApproval(Guid.NewGuid(), inner), customer);
 
