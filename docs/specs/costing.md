@@ -301,6 +301,8 @@ module registers an async reactor. So the worker follows `TaxFilingService` and 
 - `CostingService` reads the event log through an `EventSubscriber` named `inventory.costing`, which keeps its
   position.
 - One instance runs at a time, under a `SubscriberLease`. Delivery is at least once.
+  When the lease is lost: [every worker's lease](e-invoice-channel-seams.md#erratum-22-dec-2026-every-workers-lease-906)
+  (WL1 to WL16, #906).
 - It polls on a configurable interval (default 100 ms, as in the spike) and hands each event to `CostingWorker`.
   `CostingWorker` is a plain class that takes the event, committed reads and `IKernel`. Tests drive it directly
   against the in-memory kernel ("runs it to quiescence").
@@ -448,20 +450,21 @@ were not tried. Now:
    `dependants` give each its turn. What failed is thrown after the loop: one as its `CostingFailedException`, several as an
    `AggregateException` of these. The service logs each with its item, location and company. An attempt that is refused for
    another reason is logged as before (COST74), now with the company too.
-5. **Two things end a loop at once:** a database that cannot be reached, and a server that stops. A command or a lock that
-   timed out is that item's own failure, although the database's client calls it transient too: the worker then asks whether
-   the database answers, and goes on when it does (the rule of `manufacturing.md`, *One order does not hold the others*).
-   An item that fails as the server stops does not make the service skip its event: the others had no turn, so the event
-   counts as not delivered, and the next server gets it again.
+5. **Three things end a loop at once:** a database that cannot be reached, a server that stops, and a lease that is lost
+   (#906). A command or a lock that timed out is that item's own failure, although the database's client calls it transient
+   too: the worker then asks whether the database answers, and goes on when it does (the rule of `manufacturing.md`, *One
+   order does not hold the others*). An item that fails as the server stops, or as the lease is lost, does not make the
+   service skip its event: the others had no turn, so the event counts as not delivered, and the next server gets it again.
 6. **The retry rule is unchanged.** An event that failed is delivered again, at most 3 times, when any of its failures is
    transient; otherwise it is skipped at once. A failed pass is not repeated before the next.
 7. **Reads.** The list is one read for a company, also when it is empty. Each listed item costs one more, and one more after
    each batch that may have left something (erratum of #786).
 8. **Nothing is costed twice.** Only the server with the lease runs the pass, and another begins with a pass when it takes the
-   lease over. A server that stops gives the lease back when its last event and its last pass have ended.
-   A server that has lost its lease does not notice yet (#906), so for a time two may run it. Then the derived ids
-   and the version check hold, as for events (COST37): each movement is costed once. When #906 gives the worker a check of
-   the lease, the pass makes it before each item.
+   lease over. A server that stops gives the lease back when its last event and its last pass have ended. Before each
+   `cost.adjust` the pass asks whether its server still has the lease, and it ends when the lease is lost (#906,
+   [every worker's lease](e-invoice-channel-seams.md#erratum-22-dec-2026-every-workers-lease-906)). A batch that is under way
+   then can meet the same one of the next server. The derived ids and the version check hold, as for events (COST37): each
+   movement is costed once.
 9. **Amounts** do not depend on whether an event or a pass costed an item. The exceptions are those of the erratum of #889,
    point 6.
 

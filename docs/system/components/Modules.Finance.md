@@ -427,17 +427,19 @@ Pure helpers other modules call inside their handlers:
   is counted in memory per (tenant, company, pack, version) and recorded at the third. Never inside a person's command.
 - **The number series index (#549).** `FinanceServer` also registers `NumberSeriesIndexService` when the host has a
   database ([reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §3,
-  "Building it once"): at start-up (retrying while the database starts) it runs the kernel's internal
+  "Building it once"). One server at a time does the work, under the lease `number-series.index`. When it gets the lease, at
+  start-up or later (retrying while the database starts), it runs the kernel's internal
   `number-series.index-prefixes` for every company (`finance.company` states) of every tenant served whose
   `number-series.prefixes/{company}` record is absent or not indexed, passing the codes of the company's
-  `number-series.definition` streams; then, through the event subscriber `number-series.index` (one instance under the
-  lease of the same name, poll `NumberSeries:IndexPollInterval`, default 500 ms; built by `PostgresKernel.Subscriber`, so
+  `number-series.definition` streams; then, through the event subscriber of the same name
+  (poll `NumberSeries:IndexPollInterval`, default 500 ms; built by `PostgresKernel.Subscriber`, so
   with `Database:MigrateOnStartup` off it never creates the kernel's tables and polls again until the migration job has
   run, [migration off](../../specs/migration-off.md), #643), it does the same after each
   `company.created` and each `number-series.defined` of a company not indexed yet. It runs as the system actor
   `number-series.index`; the command id derives from tenant, company and the record's version, so a repeat is a
   duplicate. A conflict or database error is delivered again until it succeeds; any other failure is skipped after
-  three attempts (the next start indexes the company).
+  three attempts (the pass at the next start, or under the next lease, indexes the company). It asks before each command
+  whether the lease is still held and stops when it is not (#906).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
   contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
   `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of

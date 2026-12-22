@@ -63,7 +63,8 @@ public static class InventoryServer
 /// every company with cycle activity, <see cref="CostingWorker.SettleCyclesAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, CancellationToken)"/>
 /// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
 /// A third loop, at startup and every <see cref="InventoryServer.PendingPassIntervalKey"/>, tries what no event will come for
-/// (<see cref="PendingPassAsync"/>).
+/// (<see cref="PendingPassAsync"/>). When the lease is lost, all three stop before their next command and start again once it is
+/// held again (#906).
 /// </summary>
 internal sealed partial class CostingService(IServiceProvider services, ILogger<CostingService> logger) : BackgroundService
 {
@@ -83,6 +84,9 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
 
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (services.GetService<IKernel>() is not PostgresKernel kernel)
@@ -93,57 +97,43 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var cycles = PassLoopAsync(_cyclePass, (now, ct) => CyclePassAsync(kernel, now, ct), LogCyclePassFailed, stoppingToken);
-            var pending = PassLoopAsync(_pendingPass, (_, ct) => PendingPassAsync(kernel, ct), LogPendingPassFailed, stoppingToken);
-            var failures = 0;
-            try
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            async (lease, held) =>
             {
-                while (!stoppingToken.IsCancellationRequested)
-                {
-                    try
-                    {
-                        await subscriber.RunAsync(
-                            async (recorded, ct) =>
-                            {
-                                await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-                                failures = 0;
-                            },
-                            interval,
-                            stoppingToken).ConfigureAwait(false);
-                    }
-                    catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                    {
-                        // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                        failures++;
-                        LogFailed(logger, failures, e);
-                        await Task.Delay(Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                    }
-                }
-            }
-            finally
-            {
-                // However the loop ends, also by a stop in the middle of its pause: the lease goes after the last work under it.
-                await Task.WhenAll(cycles, pending).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                _lease = lease;
+
+                // All three have ended before the lease is given back or taken again.
+                await Task.WhenAll(
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held),
+                    PassLoopAsync(_cyclePass, (now, ct) => CyclePassAsync(kernel, now, ct), LogCyclePassFailed, held),
+                    PassLoopAsync(_pendingPass, (_, ct) => PendingPassAsync(kernel, ct), LogPendingPassFailed, held)).ConfigureAwait(false);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(logger, failures, e);
+            return Backoff(interval, failures);
         }
     }
 
+    /// <summary>Throws, and stops all three loops, when another instance may be costing by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The costing worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
+
     /// <summary>The one worker of a tenant: its events and both passes share it.</summary>
     private CostingWorker WorkerOf(PostgresKernel kernel, TenantId tenant) =>
-        _workers.GetOrAdd(tenant, t => new CostingWorker(kernel, kernel, t));
+        _workers.GetOrAdd(tenant, t => new CostingWorker(kernel, kernel, t) { BeforeStep = EnsureLeaseAsync });
 
     /// <summary>
-    /// A pass at once, then every <paramref name="every"/>, until stopping; none at all when that is zero. A failed pass is
-    /// logged and the next tick tries again.
+    /// A pass at once, then every <paramref name="every"/>, until the lease is lost or the server stops; none at all when that is
+    /// zero. A failed pass is logged and the next tick tries again.
     /// </summary>
-    private async Task PassLoopAsync(TimeSpan every, Func<DateTimeOffset, CancellationToken, Task> pass, Action<ILogger, Exception> logFailed, CancellationToken stoppingToken)
+    private async Task PassLoopAsync(TimeSpan every, Func<DateTimeOffset, CancellationToken, Task> pass, Action<ILogger, Exception> logFailed, CancellationToken held)
     {
         if (every == TimeSpan.Zero)
         {
@@ -159,19 +149,20 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             {
                 try
                 {
-                    await pass(time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
+                    await pass(time.GetUtcNow(), held).ConfigureAwait(false);
                 }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception e) when (!held.IsCancellationRequested)
                 {
                     // A background service that lets an exception out stops the host; the ids of what a pass sends are derived.
                     logFailed(logger, e);
                 }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+            while (await timer.WaitForNextTickAsync(held).ConfigureAwait(false));
         }
-        catch (Exception) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (held.IsCancellationRequested)
         {
-            // Stopping: whatever a pass fails with then is its end. What it left is found again at the next start.
+            // The lease is lost, or the server stops. The next pass finds again what this one left. Anything else that a pass
+            // fails with then is its end as well: RunWhileHeldAsync sees to that.
         }
     }
 
@@ -254,8 +245,8 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            // An item that failed just as the server stops ended the work at once, so others had no turn. The event is not
-            // skipped then: it counts as not delivered, and the next server gets it again.
+            // An item that failed just as the server stops or the lease is lost ended the work at once, so others had no turn.
+            // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
             cancellationToken.ThrowIfCancellationRequested();
 
             // A poison event must not hold the subscriber (every item and tenant behind it): a transient failure is

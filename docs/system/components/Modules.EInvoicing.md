@@ -207,7 +207,7 @@ Hosted by `EInvoicingServer` only with a PostgreSQL kernel.
 | Poll loop | `PeriodicTimer`, `EInvoicing:PollInterval` (default 10 min, at least 2 min, at most a day: with a longer one the server does not start, #951) over every tenant (from the host's `TenancyGuard`: none while the one-tenant-per-database check fails, #449) and every company with a setup that is not archived | First the receiver registers that are due (`EInvoiceRegisterSync`), then the inbound poll (`EInvoiceInboundWorker`, actor `e-invoicing.receive`) for setups with `receive` and the delivery-status refresh for all. A failure of one register or company stops neither the other step nor the others. |
 | Inbound poll | Lease kind `inbound`: one instance per company, at most once per 2 min, lease 5 min renewed before each message | Stores file and PDF first, parses (a format that throws makes it `unreadable`), matches a vendor by registration then VAT number (never by name, only when unique and not contradicted), runs `e-invoice.receive`; a refused duplicate number becomes `e-invoice.record-duplicate`. A message already recorded is skipped (the channel has no "mark as read"). |
 | Delivery-status refresh | Lease kind `delivery-status`, interval max(poll interval / 2, 2 min) | Asks only about sent attempts not final, or final within 30 days of their last status change; renews the lease before each question and after each answer, and drops an answer if the lease was lost. |
-| Inbox hand-on (`EInvoiceInboxWorker`, subscriber `e-invoicing.inbox`, actor `e-invoicing.inbox`) | Inbox items of kind `e-invoice` (when the Inbox module is installed) | Parses the item and runs `e-invoice.receive` on channel `inbox`. |
+| Inbox hand-on (`EInvoiceInboxWorker`, subscriber `e-invoicing.inbox`, actor `e-invoicing.inbox`) | Inbox items of kind `e-invoice` (when the Inbox module is installed); under a lease of its own | Parses the item and runs `e-invoice.receive` on channel `inbox`. Asks before the command, or the refusal of an item, whether this instance still has the lease (#906). |
 
 **Tables.** The module's tables are the host's (schema `e_invoicing`, no kernel migration, no business data).
 `EInvoicePollLeaseSchema.MigrateAsync` creates them at host start or in the deployment migration, on a new database and on
@@ -306,11 +306,12 @@ the others.
   that lies ahead counts from now.
 
 **One instance sends.** The lease is a lock of a database connection, so it is gone when that connection is cut, by a network
-fault or a failover, and another instance can take it. The worker asks over that connection before every call and every
-round. When the lease is gone it stops the loop and the rounds, logs a warning (4918), and goes on once it has the lease
-again. A call that was under way when the connection was cut ends and is recorded. Two instances can therefore have the same
-message in a call at one time, and the channel recognises the key. When a machine or the network fails without closing the
-connection, PostgreSQL ends its session after about a minute, and nobody sends until then.
+fault or a failover, and another instance can take it. The worker asks over that connection before every call and in every
+round of the loop and of the waiting sends, also when there is nothing to send (#906). When the lease is gone it stops both,
+logs a warning (4918), and goes on once it has the lease again. A call that was under way when the connection was cut ends and
+is recorded. Two instances can therefore have the same message in a call at one time, and the channel recognises the key.
+When a machine or the network fails without closing the connection, PostgreSQL ends its session after about a minute, and
+nobody sends until then.
 
 **When a request stays pending for good.** The log has passed the event of a waiting send, so its row is all that leads to it.
 When `e_invoicing.send_wait` is lost, the request stays `requested`, and `e-invoice.send` refuses to send the document again
@@ -441,7 +442,6 @@ or record nothing (delivery status), so they need no change.
   increment of #84). Asking for deliveries costs at most 3 minutes per company and cycle when the operator hangs, and a
   receiver list that does not come 10 minutes.
 - An e-invoice is sent without its PDF when the PDF could not be made (#907).
-- The other workers that take a subscriber lease do not ask whether they still have it (#906).
 - No XSD or Schematron validation against official artefacts at run time; the rules are the module's own check. The
   e-arve output is checked against the official XSD in tests only, when a local copy is given (Localization.EE, #840).
 - A received credit note cannot be converted; an e-invoice with document-level allowances cannot be linked.

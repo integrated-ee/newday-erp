@@ -102,6 +102,11 @@ tested without a database. Two wrappers count what reads take:
 - `CountingKernelHistory`: counts entries, audit records, events, record versions and balance rows a balance read
   takes, for the bounds of the balance projection spec.
 
+A third wrapper is for background workers. `WorkerSteps` (#906) writes down, in order, what a worker does: that it reads, each
+question whether it still has its lease, each command, and what a test notes for a call to somebody outside. It can lose the
+lease at a given question, and then its token is cancelled as a server's is. Used by the step tests of the workers
+(`CostingStepTests`, `ProductionCostingStepTests`, `RenderStepTests`, `EmailStepTests`, `HandOnStepTests`, `FilingStepTests`).
+
 ## Extension points
 
 None.

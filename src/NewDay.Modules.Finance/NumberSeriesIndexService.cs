@@ -19,6 +19,8 @@ namespace NewDay.Modules.Finance;
 /// codes of the company's definition streams. It follows <c>company.created</c> and <c>number-series.defined</c> through the
 /// event subscriber <c>number-series.index</c>, one instance at a time under the lease of the same name. The command is
 /// idempotent and its id derives from tenant, company and the record's version, so a repeat is a duplicate.
+/// When the lease is lost, it stops before the next command and starts again, with the pass over the companies, once the lease
+/// is held again (#906).
 /// </summary>
 internal sealed partial class NumberSeriesIndexService(IServiceProvider services, ILogger<NumberSeriesIndexService> logger) : BackgroundService
 {
@@ -31,10 +33,10 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
     /// <summary>The system actor that runs the index.</summary>
     public static Actor Actor { get; } = new("number-series.index", ActorKind.System);
 
-    /// <summary>Attempts per event before a failing one is skipped (the start-up pass of the next start tries again).</summary>
+    /// <summary>Attempts per event before a failing one is skipped (the pass of the next start, or under the next lease, tries again).</summary>
     private const int Attempts = 3;
 
-    /// <summary>Start-up attempts while the database may still be starting.</summary>
+    /// <summary>Attempts of the pass over the companies while the database may still be starting.</summary>
     private const int StartupAttempts = 5;
 
     private const int PageSize = 500;
@@ -42,6 +44,9 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
     private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), PollIntervalKey, TimeSpan.FromMilliseconds(500));
 
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
+
+    /// <summary>The lease this instance works under.</summary>
+    private volatile SubscriberLease? _lease;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -52,45 +57,39 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var interval = _poll;
-        try
-        {
-            await StartupPassAsync(kernel, stoppingToken).ConfigureAwait(false);
 
-            // The kernel's subscriber waits on the kernel's start check: with Database:MigrateOnStartup off it never creates
-            // the schema, and its polls fail (logged, backed off) until the migration job has run (#643).
-            var subscriber = kernel.Subscriber(SubscriberName);
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        // The kernel's subscriber waits on the kernel's start check: with Database:MigrateOnStartup off it never creates
+        // the schema, and its polls fail (logged, backed off) until the migration job has run (#643).
+        var subscriber = kernel.Subscriber(SubscriberName);
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            async (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(TimeSpan.FromTicks(Math.Min(interval.Ticks * Math.Clamp(failures, 1, 120), TimeSpan.FromMinutes(1).Ticks)), stoppingToken).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                _lease = lease;
+                await PassAsync(kernel, held).ConfigureAwait(false);
+                await lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held).ConfigureAwait(false);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(logger, failures, e);
+            return TimeSpan.FromTicks(Math.Min(interval.Ticks * Math.Clamp(failures, 1, 120), TimeSpan.FromMinutes(1).Ticks));
         }
     }
 
-    /// <summary>Every company of every tenant served, retrying while the database starts.</summary>
-    private async Task StartupPassAsync(PostgresKernel kernel, CancellationToken stoppingToken)
+    /// <summary>Throws when another instance may be indexing by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The number series index works only under its lease.")).EnsureHeldAsync(cancellationToken);
+
+    /// <summary>
+    /// Every company of every tenant served, each time the lease is taken: at start-up, retrying while the database starts, and
+    /// after a lease that was lost. A company that is indexed costs one read.
+    /// </summary>
+    private async Task PassAsync(PostgresKernel kernel, CancellationToken held)
     {
         if (services.GetService<TenancyGuard>() is not { } tenancy)
         {
@@ -101,23 +100,25 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
         {
             try
             {
+                await EnsureLeaseAsync(held).ConfigureAwait(false);
+
                 // None while the identity store holds more than one tenant outside Development and Testing (#449).
-                foreach (var tenant in await tenancy.TenantsToServeAsync("The number series index", stoppingToken).ConfigureAwait(false))
+                foreach (var tenant in await tenancy.TenantsToServeAsync("The number series index", held).ConfigureAwait(false))
                 {
-                    foreach (var company in await CompaniesAsync(kernel, new TenantId(tenant), stoppingToken).ConfigureAwait(false))
+                    foreach (var company in await CompaniesAsync(kernel, new TenantId(tenant), held).ConfigureAwait(false))
                     {
-                        await EnsureIndexedAsync(kernel, new TenantId(tenant), company, stoppingToken).ConfigureAwait(false);
+                        await EnsureIndexedAsync(kernel, new TenantId(tenant), company, held).ConfigureAwait(false);
                     }
                 }
 
                 return;
             }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested && attempt < StartupAttempts)
+            catch (Exception e) when (!held.IsCancellationRequested && attempt < StartupAttempts)
             {
                 LogRetry(logger, attempt, e);
-                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), stoppingToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), held).ConfigureAwait(false);
             }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception e) when (!held.IsCancellationRequested)
             {
                 // The subscriber still indexes a company when its next series is defined; the next start tries again.
                 LogStartupFailed(logger, e);
@@ -199,6 +200,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
             company.ToString(),
             row is null ? "absent" : row.Version.ToString(CultureInfo.InvariantCulture));
         var context = new CommandContext(tenant, company, Actor);
+        await EnsureLeaseAsync(cancellationToken).ConfigureAwait(false);
         var result = await kernel.ExecuteAsync(context, new IndexNumberSeriesPrefixes(id, codes), cancellationToken).ConfigureAwait(false);
         TransientResultException.ThrowIfTransient(result); // delivered again, as a conflict is (period-close decision 18)
         if (!result.Succeeded)
