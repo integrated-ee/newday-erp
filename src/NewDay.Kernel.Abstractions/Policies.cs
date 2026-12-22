@@ -378,6 +378,11 @@ public enum RejectionReason
 /// (spec policy-order-totals decision 8): approving refuses when they changed. Empty when none; null only on an approval
 /// stored before facts were recorded.
 /// </param>
+/// <param name="RequestedBySignedInPerson">
+/// True when a person signed in now asked for the approval (#813): only then may approving it run a command marked
+/// <see cref="RequiresSignedInPersonAttribute"/>. Null on an approval stored before the flag was recorded.
+/// </param>
+// RequestedBySignedInPerson: stub for tests (#813); the kernel does not set or check it yet.
 [ContractName("approval.requested")]
 [Label("en", "Approval requested")]
 [Label("et", "Kinnitust taotletud")]
@@ -393,7 +398,8 @@ public sealed record ApprovalRequested(
     IReadOnlyList<string>? Scopes = null,
     IReadOnlyList<ProvenanceSeal>? ProvenanceSealedFor = null,
     IReadOnlyList<ProposedStep>? FollowUps = null,
-    IReadOnlyList<PolicyFactsEntry>? Facts = null) : Event, IProvenanceCarrier;
+    IReadOnlyList<PolicyFactsEntry>? Facts = null,
+    bool? RequestedBySignedInPerson = null) : Event, IProvenanceCarrier;
 
 /// <summary>A person approved; the stored commands follow in the same plan.</summary>
 /// <param name="ApprovalId">The approval id.</param>
