@@ -291,8 +291,9 @@ the extraction (`ProjectsCompanyBaselineTests`).
   whatever their own commands commit, until a round commits nothing; the pass runs at 14:00 of the day (after setup,
   one minute after its last plan). Each round is one `ProductionCostingWorker.BeginPass()` scope, and whatever the
   production worker commits is given to the costing worker's `ForgetCaughtUp(result)`, which forgets the stock streams it
-  sent notices to, so the commands and their order are those of workers that read each time (#786). A refused worker command stops the run with
-  `demo.costing-refused`. On a resumed run
+  sent notices to, so the commands and their order are those of workers that read each time (#786). A worker command that
+  is refused, or an item that fails, stops the run with `demo.costing-refused`; of several items that fail on one event
+  the first is named (#927). On a resumed run
   the stage's results are duplicates: their movements are handed on again (already costed, so nothing commits), their
   period events are not, so a later day's movements are not costed early. Over `api` the generator runs no worker: it
   polls `cost.pending`, `production.wip` and a simulated `period.close` until the server's workers are quiescent, every
