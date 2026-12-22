@@ -63,11 +63,11 @@ describe('RN30 the G/L detail', () => {
     expect(total).toContain('800.00');
     expect(cellTexts(rowOf(bank, 'Closing balance'))).toContain('2,940.00');
 
-    const receivables = screen.getByRole('region', { name: '1200 Receivables' });
+    const receivables = await findAccount({ name: '1200 Receivables' });
     const invoice = cellTexts(rowOf(receivables, '2026-03-10'));
     expect([invoice[0], invoice[2], invoice[3], invoice[4]]).toEqual(['INV-1', '1,240.00', '', '1,240.00']);
     expect(within(rowOf(receivables, '2026-03-10')).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', '/records/customer/C');
-    expect(screen.getAllByRole('region').map((r) => within(r).getAllByRole('heading')[0]!.textContent)).toEqual(['1000 Bank', '1200 Receivables']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['1000 Bank', '1200 Receivables']);
   });
 
   it('in Estonian', async () => {
@@ -83,7 +83,7 @@ describe('RN30 the G/L detail', () => {
     expect(cellTexts(rowOf(bank, 'Algsaldo'))).toContain('2 500,00');
     expect(cellTexts(rowOf(bank, 'Lõppsaldo'))).toContain('2 940,00');
     expect(rowOf(bank, 'Kokku')).toBeTruthy();
-    expect(within(rowOf(screen.getByRole('region', { name: '1200 Receivables' }), '10.03.2026')).getByRole('link', { name: 'Klient' })).toBeInTheDocument();
+    expect(within(rowOf(await findAccount({ name: '1200 Receivables' }), '10.03.2026')).getByRole('link', { name: 'Klient' })).toBeInTheDocument();
   });
 });
 
