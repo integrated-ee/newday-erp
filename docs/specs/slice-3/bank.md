@@ -407,8 +407,8 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
         statuses and voiding in pages. That is too much machinery for a rare case (see the alternatives).
       - Here the only new contract is one error code, and the only new code is a pure helper, a loop in the upload and a
         tie-break in the statement balance read.
-    - **Why 500.** A plan of 500 lines whose lines read nothing for their proposals is 1,009 names: 500 entries, 500
-      reference rows and 9 fixed. A line that proposes an invoice by its structured reference costs about 4 names
+    - **Why 500.** A plan of 500 lines whose lines read nothing for their proposals is 1,010 names: 500 entries, 500
+      reference rows and 10 fixed (9 before #773 added the company's open-set row; measured again on 22 Dec 2026). A line that proposes an invoice by its structured reference costs about 4 names
       (entry, reference row, payment reference row, open item), so a plan of 500 such lines is about 2,010.
     - **Within decision 17's rule, for ordinary statements.** Statements like these stay at or under about 2,500 names, so
       the default limit of 5,000 stays at least twice the largest plan.
@@ -592,7 +592,7 @@ Statement **BIG** of LHV:
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| B110 | LHV; kernel `MaxPlanFootprint` 20 | P runs `bank-statement.import` with BIG; simulates it | Refused `bank-statement.too-many-lines` (`lines`, rule `document-max-lines`, args `max` 500, the suggestion of the rules), not `kernel.plan-too-large`; nothing written. The simulation gives the same. BIG with closing 1,250.01: only `bank-statement.unbalanced`. BIG with every line dated 1 Dec: only the 5,000 `line-outside-period` errors, no cap. With `MaxPlanFootprint` 1,020, a statement of 500 lines commits as B10 (measured target 1,009); one of 501 lines is refused |
+| B110 | LHV; kernel `MaxPlanFootprint` 20 | P runs `bank-statement.import` with BIG; simulates it | Refused `bank-statement.too-many-lines` (`lines`, rule `document-max-lines`, args `max` 500, the suggestion of the rules), not `kernel.plan-too-large`; nothing written. The simulation gives the same. BIG with closing 1,250.01: only `bank-statement.unbalanced`. BIG with every line dated 1 Dec: only the 5,000 `line-outside-period` errors, no cap. With `MaxPlanFootprint` 1,020, a statement of 500 lines commits as B10 (measured target 1,010); one of 501 lines is refused |
 | B111 | — | `BankStatementParts.Split` of BIG (decimals 2) | Ten parts, `LHV-BIG-1~1` … `LHV-BIG-1~10`, of 500 lines each: part j has lines 500(j − 1) + 1 to 500j, numbered 1–500. Each part has credits 250.00 and debits 125.00. Openings 0.00, 125.00, … 1,125.00; closings 125.00, 250.00, … 1,250.00. Every part covers 1–30 Nov (each part's lines include both 1 Nov and 30 Nov). Same IBAN and currency. Splitting again gives equal parts. A statement of 500 lines gives one part, equal to itself |
 | B112 | — | Split BIG with the closing balance 1,250.01; with line 4,500 booked 1 Dec; with line 3,000 of 0.001 | `bank-statement.unbalanced` (`closingBalance`, naming the computed 1,250.00); `bank-statement.line-outside-period` (`lines[4499].bookingDate`); `bank-statement.amount-invalid` (`lines[2999].amount`). No part. Through the upload, the statement's one result is under `LHV-BIG-1` with `commandId` null, `committed` false and the whole hash, and no plan runs for it |
 | B113 | PostgreSQL 17 of its own, default server settings; kernel `MaxPlanFootprint` 1,020 | Split BIG and import the ten parts one after another (`bank-statement.import` each, as `POST /bank/statements` does) | Ten commits (none refused `kernel.plan-too-large`), each `bank.statement-imported` for its part (`lineCount` 500, its balances and hash) and 500 `bank.entry-imported`. 5,000 entries; the last (`BankEntries.Id(…, "LHV-BIG-1~10", 500)`) is open. The same in memory. (The rewritten `BankLargeStatementTests`) |
@@ -748,6 +748,12 @@ Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN8
 - **Balance read limit.** The same-day tie-break sees the newest 20 statements. For a file of more than 20 parts ending
   the same day (more than 10,000 lines), the account's statement balance may come from a part below the highest.
 - **Inbox files over 500 lines** are uploaded by a person; the inbox does not import them.
-- **The period-close warning** (`BankCloseWarnings`, BW70) still reads every entry booked in the period. A month of more
-  than about 4,900 bank entries is refused at `period.close`. This is listed in #318's Known limits and is not changed
-  here.
+- **The period-close warning** (`BankCloseWarnings`, BW70) reads one row per company and no entry stream (#773): how many
+  entries each bank account has open on each booking date (`bank.open-entry-counts`, #867). Cleared entries cost the
+  close nothing (`BankCloseOpenSetPostgresTests` closes a month of 542 entries under a footprint limit of 150), and the
+  row grows with the booking dates that have open entries, not with the entries. Every command that opens or clears an
+  entry rewrites the row: at 20,000 and 50,000 open entries a single post took 8–15 ms with it and 7–12 ms without it
+  (measured 22 Dec 2026; `docs/system/components/Modules.Banking.md`, Known limits). An app server of the previous
+  release that still commits during a rolling deploy does not count the entries it imports and does not take off those
+  it clears. A count can then be too low, or gone with its warning, or too high, also after such an entry is cleared by
+  this release, until the projections are rebuilt (#826).

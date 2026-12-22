@@ -142,7 +142,7 @@ public sealed class BankLineCapTests
     [Fact]
     public void B110_with_a_footprint_limit_of_1020_a_statement_of_500_lines_commits_as_B10_and_one_of_501_lines_is_refused()
     {
-        // The measured target of a 500-line plan whose lines read nothing for their proposals is 1,009 names.
+        // The measured target of a 500-line plan whose lines read nothing for their proposals is 1,010 names.
         var kernel = WithLimit(1020);
 
         var refused = Refused(kernel, P, Import(Big("LHV-501", 501)), BankErrors.StatementTooManyLines, "lines");
