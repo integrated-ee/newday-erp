@@ -14,8 +14,8 @@ using static NewDay.Localization.EE.Tests.AnnualReports.EeAnnualReportKit;
 namespace NewDay.Localization.EE.Tests.AnnualReports;
 
 /// <summary>
-/// EE12's file route (docs/specs/annual-report.md section 6) on the real host (TestServer) with the in-memory kernel: the
-/// format as shipped refuses; with the test values the route answers the file of EE3. EE17: books in another currency.
+/// The file route (docs/specs/annual-report.md section 6) on the real host (TestServer) with the in-memory kernel: the file
+/// of the read with the test values (EE12) and as shipped (EE19); no file for books in another currency (EE17).
 /// </summary>
 public sealed class EeAnnualReportRouteTests
 {
@@ -35,20 +35,21 @@ public sealed class EeAnnualReportRouteTests
     }
 
     [Fact]
-    public async Task EE12_as_shipped_the_file_route_answers_400_with_the_unconfirmed_format()
+    public async Task EE19_as_shipped_the_file_route_answers_the_file_of_the_read()
     {
-        // [SCENARIO] EE12.
+        // [SCENARIO] EE19, the file route. Until E15 the shipped format refused here with 400 (EE12).
         await using var app = await StartAsync(asShipped: true);
         using var client = app.GetTestClient();
+        var expected = (await Report(Givens(asShipped: true))).File;
 
         using var response = await client.GetAsync(new Uri(FilePath, UriKind.Relative), Ct);
-        var body = await response.Content.ReadAsStringAsync(Ct);
+        var content = new UTF8Encoding(false).GetString(await response.Content.ReadAsByteArrayAsync(Ct));
 
-        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"Expected 400; got {(int)response.StatusCode}: {body}");
-        var error = Assert.Single(Assert.IsType<JsonArray>(JsonNode.Parse(body)?["errors"], exactMatch: false));
-        Assert.Equal(EeAnnualReportTests.FormatUnconfirmed, (string?)error?["code"]);
-        var missing = (string?)error?["args"]?["missing"];
-        Assert.All(["entity-scheme", "media-type", "extension"], value => Assert.Contains(value, missing, StringComparison.Ordinal));
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"Expected 200; got {(int)response.StatusCode}: {content}");
+        Assert.Equal(expected?.Content, content);
+        Assert.Contains(" scheme=\"http://xbrl.eesti.ee/estonian_commercial_register\">12345678<", content, StringComparison.Ordinal);
+        Assert.Equal("aastaaruanne-12345678-2026.xbrl", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

@@ -245,10 +245,10 @@ public sealed class EeAnnualReportTests
     }
 
     [Fact]
-    public async Task EE12_the_format_as_shipped_writes_no_file_and_says_what_is_missing()
+    public async Task EE12_the_format_without_the_portals_values_writes_no_file_and_says_what_is_missing()
     {
-        // [SCENARIO] EE12: the shipped module has no confirmed portal values (E6). The route is EeAnnualReportRouteTests.
-        var preview = await Report(Givens(asShipped: true));
+        // [SCENARIO] EE12: a format with none of the three values, as shipped until E15. The route is EeAnnualReportRouteTests.
+        var preview = await Report(Givens(portal: new EstonianAnnualReportPortalValues("", "", "")));
 
         AssertUnconfirmed(Assert.Single(preview.Errors));
         Assert.Null(preview.File);

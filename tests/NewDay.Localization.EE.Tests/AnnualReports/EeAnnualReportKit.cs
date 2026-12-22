@@ -17,8 +17,8 @@ using NewDay.Modules.Sales;
 namespace NewDay.Localization.EE.Tests.AnnualReports;
 
 /// <summary>
-/// Gives the shipped format the test values of the portal's file (docs/specs/annual-report.md section 6): the values the
-/// portal really expects are not known (E6), so the shipped module writes no file (EE12). These are test values only.
+/// Gives the format other values of the portal's file than the shipped module does (docs/specs/annual-report.md section 6):
+/// the test values, so that only EE19 and EE28 depend on the shipped ones (E15), or empty ones (EE12).
 /// </summary>
 public sealed class TestPortalValuesModule(EstonianAnnualReportPortalValues values) : IModule
 {
@@ -48,7 +48,7 @@ public static class EeAnnualReportKit
 
     public const string Namespace = "http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/";
 
-    /// <summary>TEST VALUES of the portal's file (spec section 6), not what the portal expects: that is unknown (E6).</summary>
+    /// <summary>TEST VALUES of the portal's file (spec section 6), not the shipped ones (E15).</summary>
     public static readonly EstonianAnnualReportPortalValues TestPortal = new("http://example.test/registry", "application/xml", "xbrl");
 
     public static readonly DateOnly V2026 = new(2026, 1, 1);
@@ -101,7 +101,7 @@ public static class EeAnnualReportKit
     // ---- The company ----------------------------------------------------------------------------------------------
 
     /// <summary>The shipped modules a report needs, the EE pack, and (unless <paramref name="portal"/> is null) the test values of the file.</summary>
-    /// <param name="portal">The portal's values the format gets; null for the format as shipped (EE12).</param>
+    /// <param name="portal">The portal's values the format gets; null for the format as shipped (EE19).</param>
     public static IModule[] ModulesWith(EstonianAnnualReportPortalValues? portal) =>
     [
         new FinanceModule(), new LedgerModule(), new PaymentsModule(), new PurchasePaymentsModule(), new PurchasingModule(), new SalesModule(),
@@ -110,16 +110,17 @@ public static class EeAnnualReportKit
         .. portal is null ? [] : new IModule[] { new TestPortalValuesModule(portal) },
     ];
 
-    /// <summary>A new Estonian company with the EE pack and nothing posted.</summary>
+    /// <summary>A new Estonian company with the EE pack and nothing posted; the test values of the file unless as shipped.</summary>
     public static InMemoryKernel NewCompany(
         string? registryCode = RegistryCode,
         DateOnly? firstFiscalYear = null,
         bool asShipped = false,
         CommandContext? context = null,
-        string baseCurrency = "EUR")
+        string baseCurrency = "EUR",
+        EstonianAnnualReportPortalValues? portal = null)
     {
         context ??= TestContexts.Default;
-        var kernel = new InMemoryKernel(ModulesWith(asShipped ? null : TestPortal));
+        var kernel = new InMemoryKernel(ModulesWith(asShipped ? null : portal ?? TestPortal));
         RunIn(
             kernel,
             context,
@@ -129,9 +130,13 @@ public static class EeAnnualReportKit
     }
 
     /// <summary>Givens EE of the spec: the new company with its entries of 2026.</summary>
-    public static InMemoryKernel Givens(string? registryCode = RegistryCode, bool asShipped = false, CommandContext? context = null)
+    public static InMemoryKernel Givens(
+        string? registryCode = RegistryCode,
+        bool asShipped = false,
+        CommandContext? context = null,
+        EstonianAnnualReportPortalValues? portal = null)
     {
-        var kernel = NewCompany(registryCode, asShipped: asShipped, context: context);
+        var kernel = NewCompany(registryCode, asShipped: asShipped, context: context, portal: portal);
         RunIn(kernel, context ?? TestContexts.Default, Entries());
         return kernel;
     }
