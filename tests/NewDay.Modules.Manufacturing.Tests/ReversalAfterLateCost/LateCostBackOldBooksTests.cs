@@ -96,9 +96,9 @@ public sealed class LateCostBackOldBooksTests(ManufacturingPostgres postgres) : 
         (await kernel.ReadJournalAsync(Ct)).SelectMany(e => e.Entry.Lines).Where(l => l.Ledger is null && l.Account == account && (stock is null || l.Stock == stock)).Sum(l => l.Amount.Amount);
 
     /// <summary>The fixture's database, loaded as COST91's (<see cref="LateCostBackPostgresTests"/>).</summary>
-    internal static async Task<string> LoadAsync(ManufacturingPostgres postgres)
+    internal static async Task<string> LoadAsync(ManufacturingPostgres postgres, string folder = "ReversalAfterLateCost", string fixture = Fixture)
     {
-        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ReversalAfterLateCost", "Fixtures", Fixture));
+        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, folder, "Fixtures", fixture));
         await using var gzip = new GZipStream(file, CompressionMode.Decompress);
         var dump = (await JsonSerializer.DeserializeAsync<Dictionary<string, string>>(gzip, cancellationToken: Ct))!;
         var database = await postgres.CreateDatabaseAsync();

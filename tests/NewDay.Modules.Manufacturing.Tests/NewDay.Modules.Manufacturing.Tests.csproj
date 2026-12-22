@@ -47,4 +47,9 @@
     <None Include="ItemNotice\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- #919: purchase returns costed before it (ReturnedShare/ReturnedShareOldBooksTests). -->
+  <ItemGroup>
+    <None Include="ReturnedShare\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

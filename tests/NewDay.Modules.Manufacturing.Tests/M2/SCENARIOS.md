@@ -16,7 +16,7 @@ already: the concurrent activation and receipt of a standard item is M1 behaviou
 3. The reason-required code is exactly `kernel.reason-required`; spec erratum E2.
 4. `production.cost-pending`'s date is the earlier of the first unprocessed movement and the inbox's `pendingMinDate`: accepted.
 5. MF110 is checked after the settlement: accepted (C14).
-6. MF112 needs a landed cost on a purchased layer (M3) and is not covered.
+6. MF112 needs a landed cost on a purchased layer (M3): it is in `ReturnedShare/ReturnedShareTests` (#919).
 
 C1–C26 are accepted.
 
@@ -83,7 +83,7 @@ C1–C26 are accepted.
 | MF91–MF96, MF177, MF179, MF185 | `VillemCaseTests` | C8, C20 |
 | MF97–MF106 | `ReversalCloseReopenTests` | C10, C11 |
 | MF107–MF110, MF115, MF116 | `PeriodCloseTests` | C14 |
-| MF112 | not covered | needs a landed cost (M3) |
+| MF112 | `ReturnedShare/ReturnedShareTests` | #919 |
 | MF114 | `M2PropertyTests.Property_the_values_do_not_depend_on_when_the_workers_run` | random stop/start points; batch limits are the worker's own |
 | MF160–MF164, MF166, MF167 | `ManufacturingM2PostgresTests` | PostgreSQL 17, own database per test |
 | MF165 | `ManufacturingHarness.CheckAudit` | every cost and posting command in the in-memory suites |
