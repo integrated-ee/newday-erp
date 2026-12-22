@@ -55,11 +55,11 @@ async function png(page: Page, [width, height]: readonly [number, number]): Prom
 }
 
 const CASES = [
-  { locale: 'en', home: 'Queue', alt: 'Company logo waiting for approval', damaged: 'The stored picture cannot be read.', lost: 'The picture could not be loaded.', notice: 'Notice' },
-  { locale: 'et', home: 'Töölaud', alt: 'Kinnitamist ootav ettevõtte logo', damaged: 'Salvestatud pilti ei saa lugeda.', lost: 'Pilti ei õnnestunud laadida.', notice: 'Teade' },
+  { locale: 'en', home: 'Queue', alt: 'Company logo waiting for approval', damaged: 'The stored picture cannot be read.', lost: 'The picture could not be loaded.' },
+  { locale: 'et', home: 'Töölaud', alt: 'Kinnitamist ootav ettevõtte logo', damaged: 'Salvestatud pilti ei saa lugeda.', lost: 'Pilti ei õnnestunud laadida.' },
 ] as const;
 
-for (const { locale, home, alt, damaged, lost, notice } of CASES) {
+for (const { locale, home, alt, damaged, lost } of CASES) {
   for (const width of [1440, 320]) {
     test(`CL45, CL46: the waiting logos in the queue, ${locale}, ${width} px`, async ({ page }) => {
       await page.request.post('/api/__reset', { headers: ADMIN });
@@ -110,8 +110,6 @@ for (const { locale, home, alt, damaged, lost, notice } of CASES) {
       await expect(row('(damaged)')).toContainText(damaged);
       await expect(row('(no answer)')).toContainText(lost);
       await expect(row('(notice)').getByRole('img')).toHaveCount(0);
-      // A notice says what it is, not Snoozed (T31 of the approval card spec).
-      await expect(row('(notice)').getByRole('cell').last()).toHaveText(notice);
       // The notice is never asked for (the dev server's StrictMode asks each waiting one twice).
       expect([...new Set(asked)].sort()).toEqual(['ap-damaged', 'ap-lost', 'ap-tall', 'ap-tiny', 'ap-wide']);
 

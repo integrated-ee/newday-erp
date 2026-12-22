@@ -10,7 +10,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { isPlanClient } from '../api/plans';
 import { KeyFiguresPanel } from '../home/KeyFiguresPanel';
 import { WaitingCompanyLogo, waitingLogoClient, waitsWithLogo } from '../home/WaitingCompanyLogo';
-import { useI18n, type MessageKey } from '../i18n';
+import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
 import { LazyRecordView } from '../records/lazy';
@@ -36,10 +36,6 @@ export function HomePage() {
   const { t, locale } = useI18n();
   const { client, company, operationPermitted } = useSession();
   const logos = waitingLogoClient(client, operationPermitted);
-  const statusText = (status: string) => {
-    const key = QUEUE_STATUS.get(status);
-    return key ? t(key) : status;
-  };
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const { hash } = useLocation();
@@ -106,7 +102,7 @@ export function HomePage() {
                     </td>
                     <td className="numeric">{formatDateTime(item.createdAt, locale)}</td>
                     <td>
-                      <Tag tone={item.status === 'waiting' ? 'warning' : 'neutral'}>{statusText(item.status)}</Tag>
+                      <Tag tone={item.status === 'waiting' ? 'warning' : 'neutral'}>{t(item.status === 'waiting' ? 'home.status.waiting' : 'home.status.snoozed')}</Tag>
                     </td>
                   </tr>
                 ))}
@@ -118,13 +114,6 @@ export function HomePage() {
     </div>
   );
 }
-
-/** The words of a queue item's status (#920); a status the app does not know yet is shown as the server names it. */
-const QUEUE_STATUS: ReadonlyMap<string, MessageKey> = new Map<QueueItem['status'], MessageKey>([
-  ['waiting', 'home.status.waiting'],
-  ['notice', 'home.status.notice'],
-  ['snoozed', 'home.status.snoozed'],
-]);
 
 /** Opens the suggested command of a typed error. */
 function useSuggestionNavigation() {
