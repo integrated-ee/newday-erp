@@ -35,11 +35,17 @@ public sealed partial class ApprovalTermTests
     [InlineData("Kiida taotlus heaks", true)]
     [InlineData("See toiming ootab juba kinnitust", true)]
     [InlineData("Oota kinnitust", true)]
+    [InlineData("heaks ei kiidetud", true)]
+    [InlineData("ootab veel inimese kinnitust", true)]
+    [InlineData("oodata kinnitust", true)]
+    [InlineData("võib kinnitust oodata", true)]
     [InlineData("Ootab kinnitamist", false)]
+    [InlineData("ootab veel inimese kinnitamist", false)]
+    [InlineData("Kinnitust taotletud", false)]
     [InlineData("See kinnitus ei oota enam", false)]
     [InlineData("Palu kinnitust teiselt inimeselt.", false)]
     public void The_rule_finds_the_other_words_only(string text, bool other) => Assert.Equal(other, OtherWord().IsMatch(text));
 
-    [GeneratedRegex(@"heaks\s*-?kii?[dt]|\bkii?[dt]\p{L}*\s+(\p{L}+\s+){0,3}heaks|oota\p{L}*\s+(\p{L}+\s+)?kinnitust", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"heaks(\s+\p{L}+){0,2}\s*-?kii?[dt]|\bkii?[dt]\p{L}*\s+(\p{L}+\s+){0,3}heaks|\boo[dt]a\p{L}*\s+(\p{L}+\s+){0,3}kinnitust|\bkinnitust\s+(\p{L}+\s+){0,3}oo[dt]a", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OtherWord();
 }

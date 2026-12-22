@@ -1066,7 +1066,7 @@ export const et: Messages = {
   'upload.alreadyListed': '{name} on juba loendis.',
   'upload.formBlocked': 'Eemalda või laadi uuesti failid, mida ei õnnestunud üles laadida.',
   'upload.openPosted': 'Ava {number}',
-  'upload.formAttachWaiting': '{number} on kinnitatud; faili {name} lisamine ootab kinnitamist.',
+  'upload.formAttachWaiting': 'Dokument {number} on kinnitatud, kuid faili {name} lisamine ootab veel inimese kinnitamist.',
   'upload.waiting': 'Faili {name} pole veel lisatud: lisamine ootab kinnitamist.',
 
   'history.caption': 'Muudatused',

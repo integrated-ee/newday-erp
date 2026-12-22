@@ -6,7 +6,12 @@ import { et } from './messages';
 // other word (heaks kiitma, heakskiit), and never the same thing as "ootab kinnitust". The C# sources have the same rule
 // in tests/NewDay.Architecture.Tests/ApprovalTermTests.cs.
 
-const OTHER_WORDS = [/heaks\s*-?kii?[dt]/i, /\bkii?[dt]\p{L}*\s+(\p{L}+\s+){0,3}heaks/iu, /oota\p{L}*\s+(\p{L}+\s+)?kinnitust/iu];
+const OTHER_WORDS = [
+  /heaks(\s+\p{L}+){0,2}\s*-?kii?[dt]/iu,
+  /\bkii?[dt]\p{L}*\s+(\p{L}+\s+){0,3}heaks/iu,
+  /\boo[dt]a\p{L}*\s+(\p{L}+\s+){0,3}kinnitust/iu,
+  /\bkinnitust\s+(\p{L}+\s+){0,3}oo[dt]a/iu,
+];
 
 /** Texts where the other word is right, such as a term of an authority: the text's key or path, and why. None so far. */
 const EXCEPTIONS: Readonly<Record<string, string>> = {};
@@ -31,10 +36,23 @@ function sources(folder: string): string[] {
 
 describe('#887 one Estonian term for an approval', () => {
   it('the rule finds the other words, and lets kinnitamine and kinnitus pass', () => {
-    for (const text of ['Ootab heakskiitu', 'kui inimene selle heaks kiidab', 'heaks kiitmata', 'Kiida taotlus heaks', 'Agent kiitis selle heaks', 'ootab juba kinnitust', 'Oota kinnitust']) {
+    const other = [
+      'Ootab heakskiitu',
+      'kui inimene selle heaks kiidab',
+      'heaks kiitmata',
+      'heaks ei kiidetud',
+      'Kiida taotlus heaks',
+      'Agent kiitis selle heaks',
+      'ootab juba kinnitust',
+      'ootab veel inimese kinnitust',
+      'Oota kinnitust',
+      'oodata kinnitust',
+      'võib kinnitust oodata',
+    ];
+    for (const text of other) {
       expect(OTHER_WORDS.some((w) => w.test(text)), text).toBe(true);
     }
-    for (const text of ['Ootab kinnitamist', 'See kinnitus ei oota enam', 'Palu kinnitust teiselt inimeselt.', 'Kinnitatud']) {
+    for (const text of ['Ootab kinnitamist', 'ootab veel inimese kinnitamist', 'See kinnitus ei oota enam', 'Kinnitust taotletud', 'Palu kinnitust teiselt inimeselt.', 'Kinnitatud']) {
       expect(OTHER_WORDS.some((w) => w.test(text)), text).toBe(false);
     }
   });
