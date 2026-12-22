@@ -35,7 +35,7 @@ public sealed class BankOpenSetEdgeTests
 
         Assert.Equal(BankEntryStatus.Duplicate, Entry(kernel, EntryId("DUP-B", 1)).Status);
         Assert.Equal(before, RowVersions(kernel.Streams()));
-        Assert.Equal([(EntryId("DUP-A", 1), Lhv, Nov10)], OpenSet(kernel.Streams()));
+        Assert.Equal([(Lhv, Nov10, 1)], OpenSet(kernel.Streams())); // DUP-A's; DUP-B's is booked on the same date and not counted
 
         Given(kernel, P, BankWebTestData.Post(EntryId("DUP-A", 1), BankWebTestData.To(BankWebTestData.FinancialIncome)));
 

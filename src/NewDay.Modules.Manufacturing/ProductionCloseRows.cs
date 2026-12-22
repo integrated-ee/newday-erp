@@ -79,12 +79,19 @@ public static class ProductionCloseRows
     /// <summary>The orders whose variances are pending, in ordinal order.</summary>
     /// <param name="company">The company.</param>
     /// <param name="reads">The read context.</param>
-    internal static IReadOnlyCollection<string> Unsettled(CompanyId company, IReadContext reads)
+    internal static IReadOnlyCollection<string> Unsettled(CompanyId company, IReadContext reads) => Listed(UnsettledCategory, company, reads);
+
+    /// <summary>The orders with an unapplied cost notice, in ordinal order.</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="reads">The read context.</param>
+    internal static IReadOnlyCollection<string> Notified(CompanyId company, IReadContext reads) => Listed(NotifiedCategory, company, reads);
+
+    private static SortedSet<string> Listed(string category, CompanyId company, IReadContext reads)
     {
         var orders = new SortedSet<string>(StringComparer.Ordinal);
         for (var bucket = 0; bucket < Buckets; bucket++)
         {
-            orders.UnionWith(reads.Get<ProductionOrdersRow>(Row(UnsettledCategory, company, bucket))?.Orders ?? []);
+            orders.UnionWith(reads.Get<ProductionOrdersRow>(Row(category, company, bucket))?.Orders ?? []);
         }
 
         return orders;

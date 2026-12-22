@@ -3,8 +3,8 @@
 # subscription (it creates role assignments). Live has no deploy workflow: a release is this script, or
 # build-images.sh followed by release.sh.
 #
-#   infra/live/deploy.sh                     keep the images that are running (build them on first deploy)
-#   SERVER_IMAGE=... WEB_IMAGE=... infra/live/deploy.sh
+#   bash infra/live/deploy.sh                keep the images that are running (build them on first deploy)
+#   SERVER_IMAGE=<server-image> WEB_IMAGE=<web-image> bash infra/live/deploy.sh      release a new version
 #
 # Lasting choices (region and resource group, private network, database size and name, always-on server,
 # IP allow-list) go in main.bicepparam, not on the command line: the next deploy would silently undo a
@@ -13,10 +13,11 @@
 # Steps: base resources (vault, registry, storage and its backup) -> secrets in Key Vault (generated once,
 # never printed) -> on the very first deployment the database and the jobs, and the migration -> everything
 # (PostgreSQL, apps, jobs, DNS, certificates) -> migrations and rollout (release.sh).
-# Needs az (signed in), bash, openssl; Docker only when no image is deployed yet, or when the registry
-# cannot fetch a third-party image itself.
+# Needs az (signed in), bash 4.4 or newer (macOS brings 3.2), openssl; Docker only when no image is deployed
+# yet, or when the registry cannot fetch a third-party image itself.
 set -euo pipefail
-shopt -s inherit_errexit   # a command that fails inside $(...) stops the script too
+# inherit_errexit: a command that fails inside $(...) stops the script too. The option came with bash 4.4.
+shopt -s inherit_errexit 2>/dev/null || { echo "deploy.sh needs bash 4.4 or newer; this is $BASH_VERSION. On a Mac: brew install bash." >&2; exit 1; }
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: keep /subscriptions/... scopes as they are
 
 . "$(dirname "$0")/../env.sh"  # the environment's identifiers: infra/.env or the environment (#654)
@@ -302,5 +303,10 @@ echo "== apps (running server $running_server, web $running_web; certificates ex
 deploy -p serverImage="$running_server" -p webImage="$running_web" -p certificatesExist="$certs_exist" "${images[@]}"
 
 # 6. Migrations, the key database's grants and rollout of the requested images.
-echo "== release (server $server_image, web $web_image)" >&2
+if ! $first_deployment && [ "$server_image $web_image" = "$running_server $running_web" ]; then
+  echo "== release (no new version: the images that the apps already have, server $server_image, web $web_image)" >&2
+  echo "   for a new one: SERVER_IMAGE=<server-image> WEB_IMAGE=<web-image> bash infra/live/deploy.sh" >&2
+else
+  echo "== release (server $server_image, web $web_image)" >&2
+fi
 "$here/release.sh" "$server_image" "$web_image"

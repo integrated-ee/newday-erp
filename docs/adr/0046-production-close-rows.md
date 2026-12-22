@@ -69,13 +69,14 @@ ever released or costed. The close read five names for each of them, and a compa
   until its next cost batch: the close then reads it needlessly but does not block on it. *Limit:* each such order costs
   the close about four names, so a database with about 1,200 of them would have its close refused again.
 - *Deploys.* As for every synchronous projection (ADR 0022, ADR 0023 item 7), old and new servers must not run side by
-  side: an old one commits without folding the new rows. Deploy without overlap, or run `RebuildProjectionsAsync` after the
-  last old server has stopped. **Today neither happens:** the live release starts the new server while the old one still
-  commits, and nothing calls `RebuildProjectionsAsync`. An order the old server releases, closes or costs in that time can be
-  missing from the rows, and a close would then not see it. So this version must not be released to an environment with
-  production orders until [#826](https://github.com/integrated-ee/newday-erp/issues/826) ("Release: an old server that still
-  commits leaves gaps in new projections") is solved. Going back to an earlier version works: it builds its directories again from
-  `production-pending` and `production-variance-pending` on first use.
+  side: an old one commits without folding the new rows. An order it releases, closes or costs in that time can be missing
+  from the rows, and a close would then not see it. Since [#826](https://github.com/integrated-ee/newday-erp/issues/826) the
+  live release stops the old server first: it asks this version what its first start would build and is told these three
+  categories ([infra/README.md](../../infra/README.md), live, "New projections": also what must be tried on Azure before
+  that). Where this version is started in another way, also by the dev release (#877), stop the old server first, or run
+  `NewDay.Server rebuild-projections` after the last old server has stopped. Going back to an earlier version works: it
+  builds its directories again from `production-pending` and `production-variance-pending` on first use; there too the newer
+  server stops first (`infra/live/release.sh --stop-old-server`).
 - The kernel folds an order's or a cost row's states while it checks a decision with one of the folded events
   (ADR 0045), and loads those events' projection rows one by one (#786). Postings are not among them; cost batches are.
 - The inventory blocker still reads three names per item and location ever stocked (#771).
