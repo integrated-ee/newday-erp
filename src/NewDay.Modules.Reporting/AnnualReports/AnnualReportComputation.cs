@@ -95,6 +95,9 @@ public sealed record AnnualReportLineView(
 {
     /// <summary>The line's dimension members (decision 4).</summary>
     public IReadOnlyList<XbrlMember> Members { get; init; } = [];
+
+    /// <summary>A total's formula as the definition writes it, so a client can compute the same total (AR64); null otherwise.</summary>
+    public string? Formula { get; init; }
 }
 
 /// <summary>A computed statement.</summary>
@@ -194,6 +197,7 @@ public static class AnnualReportComputation
                 current.Operands.GetValueOrDefault(line.Code) ?? [])
             {
                 Members = line.Members ?? [],
+                Formula = line.Kind == AnnualReportLineKind.Total ? line.Formula : null,
             })])).ToList();
         return new AnnualReportComputed(statements, errors);
     }

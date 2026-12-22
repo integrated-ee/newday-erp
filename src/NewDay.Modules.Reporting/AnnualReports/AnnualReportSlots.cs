@@ -148,7 +148,11 @@ public sealed record AnnualReportFormatInput(
 /// <param name="Content">The text content (UTF-8 when written to bytes, no BOM).</param>
 /// <param name="Sha256"><c>sha256:</c> and the lowercase hex SHA-256 of the UTF-8 bytes of <paramref name="Content"/>.</param>
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record AnnualReportFile(string FileName, string MediaType, string Content, string Sha256)
+public sealed record AnnualReportFile(
+    [Label("en", "File name"), Label("et", "Faili nimi")] string FileName,
+    [Label("en", "Media type"), Label("et", "Meediatüüp")] string MediaType,
+    [Label("en", "Content"), Label("et", "Sisu")] string Content,
+    [Label("en", "Hash"), Label("et", "Räsi")] string Sha256)
 {
     /// <summary>A file with its hash computed from <paramref name="content"/>.</summary>
     /// <param name="fileName">The file name.</param>

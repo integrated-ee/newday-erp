@@ -264,7 +264,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["entity", "id"], PropertyNames(record));
         Assert.Equal(["entity", "id"], Required(record));
         Assert.Equal(entities, Strings(Property(record, "entity")["enum"]));
-        Assert.Equal(64, entities.Length);
+        Assert.Equal(65, entities.Length); // annual report (#89, AR71): annual-report-year
     }
 
     [Theory]

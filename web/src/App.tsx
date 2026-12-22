@@ -23,6 +23,8 @@ const BankStatementUploadRoute = lazy(() => import('./bank/page').then((m) => ({
 const vatPage = (name: 'VatReturnsPage' | 'VatPeriodPage') => lazy(() => import('./vatReturns/pages').then((m) => ({ default: m[name] })));
 const VatReturnsPage = vatPage('VatReturnsPage');
 const VatPeriodPage = vatPage('VatPeriodPage');
+// The annual report page loads on first use too (spec annual-report section 7).
+const AnnualReportPage = lazy(() => import('./annualReport/pages').then((m) => ({ default: m.AnnualReportPage })));
 // Setup → System and modules loads on first use too (spec system-modules §5).
 const SystemModulesPage = lazy(() => import('./system/SystemModulesPage').then((m) => ({ default: m.SystemModulesPage })));
 // Manufacturing shop floor terminal and planning board (spec shop-floor-planning-board #154).
@@ -82,6 +84,7 @@ function routes(apiBaseUrl: string) {
         <Route path="reports/aged/:kind" element={<Loading><AgedReportPage /></Loading>} />
         <Route path="bank/statements/upload" element={<Loading><BankStatementUploadRoute /></Loading>} />
         {/* The VAT returns pages (spec vat-returns-web section 6). */}
+        <Route path="annual-report" element={<Loading><AnnualReportPage /></Loading>} />
         <Route path="vat-returns" element={<Loading><VatReturnsPage /></Loading>} />
         <Route path="vat-returns/:returnCode/:periodStart" element={<Loading><VatPeriodPage /></Loading>} />
         {/* Setup → System and modules (spec system-modules section 5). */}

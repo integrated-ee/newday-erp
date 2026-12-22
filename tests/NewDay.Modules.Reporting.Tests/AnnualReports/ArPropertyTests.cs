@@ -255,4 +255,63 @@ public sealed class ArPropertyTests
             Assert.Equal(moveBank ? Net(books, Bank) + Net(books, Receivables) : 0m, Current(after, "RECEIVABLES"));
         }, iter: 20);
     }
+
+    // ---- Increment C: the filing (decisions 8 and 17) ----------------------------------------------------------------
+
+    [Fact]
+    public void Decision8_the_handlers_file_is_the_previews_for_any_books_open_or_closed()
+    {
+        // [INVARIANT] AR65's "equal to the handler's": the preview's batch and the handler's LedgerBalances sum the same lines.
+        Gen.Select(BooksGen(2026, Chart), BooksGen(2025, Chart, max: 4), Gen.Bool, Gen.Bool).Sample((books, prior, with2025, close2026) =>
+        {
+            var kernel = Kernel(books, with2025 ? prior : null, close2025: with2025);
+            if (close2026)
+            {
+                Run(kernel, new CloseFiscalYear(Id(), Y2026));
+            }
+
+            var preview = Read(kernel);
+            Assert.True(preview.File is not null, "Every account is mapped, so there is a file; got " + Json(preview.Errors));
+
+            var filed = ArFilingData.Filed(ArFilingData.SimulateThenFile(kernel, ArFilingData.FilingOf(preview.File!.Sha256)));
+
+            Assert.Equal((preview.File.Content, preview.File.Sha256, preview.File.FileName), (filed.Content, filed.Sha256, filed.FileName));
+        }, iter: 25);
+    }
+
+    [Fact]
+    public void Decision17_filings_are_numbered_from_1_without_gaps_and_never_change_whatever_happens_between()
+    {
+        // [INVARIANT] Refused filings, retries and postings between filings neither use a number nor touch a filed file.
+        Gen.Int[0, 3].Array[1, 12].Sample(steps =>
+        {
+            var kernel = Givens();
+            var expected = new List<AnnualReportFile>();
+            RecordAnnualReportFiling? last = null;
+            foreach (var step in steps)
+            {
+                switch (step)
+                {
+                    case 0:
+                        Run(kernel, ArFilingData.LatePosting($"GJ-{Id():N}"));
+                        break;
+                    case 1:
+                        Assert.False(kernel.Execute(TestContexts.Default, CommandPlan.Of(ArFilingData.FilingOf(ArFilingData.OtherHash))).Committed);
+                        break;
+                    case 2 when last is not null:
+                        Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(last)).Duplicate);
+                        break;
+                    default:
+                        var file = Read(kernel).File!;
+                        last = ArFilingData.FilingOf(file.Sha256);
+                        expected.Add(file);
+                        Assert.Equal(expected.Count, ArFilingData.Filed(ArFilingData.SimulateThenFile(kernel, last)).FilingNo);
+                        break;
+                }
+            }
+
+            var filings = kernel.State<AnnualReportYearState>(ArFilingData.YearStream())?.Filings ?? [];
+            Assert.Equal(expected.Select((f, i) => (i + 1, f)), filings.Select(f => (f.FilingNo, f.File)));
+        }, iter: 25);
+    }
 }

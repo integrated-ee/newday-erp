@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, TypedError } from '../contracts/types';
+import type { ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, TypedError } from '../contracts/types';
 import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
 import { MESSAGES } from './messages';
@@ -66,9 +66,16 @@ const hasArg = (args: Record<string, string> | null | undefined, name: string) =
  * The template filled from `args`; null when it names an argument `args` lacks outside an optional part. An optional
  * part `[…]` is kept, without its brackets, when `args` has every argument it names, and left out otherwise. Square
  * brackets around text that names no argument are not an optional part (the generator refuses such a part) and are
- * shown as written.
+ * shown as written. An argument named without a kind is shown by its words in `words` when its value has any.
  */
-function fill(template: string, args: Record<string, string> | null | undefined, locale: Locale, catalog: MessageCatalog, names: ServerTextNames | undefined): string | null {
+function fill(
+  template: string,
+  args: Record<string, string> | null | undefined,
+  locale: Locale,
+  catalog: MessageCatalog,
+  names: ServerTextNames | undefined,
+  words?: ErrorTexts['args'],
+): string | null {
   const resolved = template.replace(OPTIONAL, (whole: string, part: string) => {
     const named = [...part.matchAll(PLACEHOLDER)];
     if (named.length === 0) return whole;
@@ -81,6 +88,7 @@ function fill(template: string, args: Record<string, string> | null | undefined,
       missing = true;
       return '';
     }
+    if (kind === undefined) return pick(words?.[name]?.[value], locale) ?? value;
     return formatArg(value, kind, locale, catalog, names);
   });
   return missing ? null : text;
@@ -101,17 +109,17 @@ function fill(template: string, args: Record<string, string> | null | undefined,
 export function localizeError(error: TypedError, catalog: MessageCatalog | null | undefined, locale: Locale, names?: ServerTextNames): LocalizedError {
   const entry = catalog?.errors?.[error.code];
   const template = pick(entry?.message, locale);
-  const message = (catalog && template !== undefined ? fill(template, error.args, locale, catalog, names) : null) ?? error.message;
+  const message = (catalog && template !== undefined ? fill(template, error.args, locale, catalog, names, entry?.args) : null) ?? error.message;
   if (!error.suggestion) return { message, nextStep: null };
 
   if (locale === 'en') {
     const nextTemplate = pick(entry?.nextStep, 'en');
-    const filled = catalog && nextTemplate !== undefined ? fill(nextTemplate, error.args, locale, catalog, names) : null;
+    const filled = catalog && nextTemplate !== undefined ? fill(nextTemplate, error.args, locale, catalog, names, entry?.args) : null;
     return { message, nextStep: filled ?? error.suggestion.reason };
   }
 
   const localTemplate = entry?.nextStep?.[locale];
-  const filled = catalog && localTemplate && localTemplate.trim() !== '' ? fill(localTemplate, error.args, locale, catalog, names) : null;
+  const filled = catalog && localTemplate && localTemplate.trim() !== '' ? fill(localTemplate, error.args, locale, catalog, names, entry?.args) : null;
   const command = names?.commandLabel?.(error.suggestion.command) ?? error.suggestion.command;
   return { message, nextStep: filled ?? MESSAGES[locale]['error.suggestedCommand'].replace('{command}', command) };
 }
@@ -124,8 +132,9 @@ export function localizeError(error: TypedError, catalog: MessageCatalog | null 
  */
 export function localizeWarning(warning: TypedError, catalog: MessageCatalog | null | undefined, locale: Locale, names?: ServerTextNames): LocalizedError {
   const { message } = localizeError({ ...warning, suggestion: null }, catalog, locale, names);
-  const template = catalog?.errors?.[warning.code]?.nextStep?.[locale];
-  const nextStep = catalog && template && template.trim() !== '' ? fill(template, warning.args, locale, catalog, names) : null;
+  const entry = catalog?.errors?.[warning.code];
+  const template = entry?.nextStep?.[locale];
+  const nextStep = catalog && template && template.trim() !== '' ? fill(template, warning.args, locale, catalog, names, entry?.args) : null;
   return { message, nextStep };
 }
 

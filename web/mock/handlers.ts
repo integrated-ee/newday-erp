@@ -36,6 +36,7 @@ import {
   type MockVendor,
 } from './data.ts';
 import { keyFiguresResponse } from './keyFigures.ts';
+import { AnnualReportMock } from './annualReports.ts';
 import { reportResponse } from './reports.ts';
 import { vatReturnsResponse } from './vatReturns.ts';
 import { ProductionMock } from './production.ts';
@@ -54,6 +55,9 @@ export interface MockRequest {
 export interface MockResponse {
   status: number;
   body: unknown;
+  /** A body that is not JSON (a downloaded file), sent as it is instead of `body`. */
+  text?: string;
+  headers?: Record<string, string>;
 }
 
 type Payload = Record<string, unknown>;
@@ -417,6 +421,7 @@ export class MockServer {
   private production = new ProductionMock();
   private planning = new PlanningMock(this.production);
   private salesOrders = new SalesOrdersMock();
+  private annualReport = new AnnualReportMock();
   /** The archived companies (spec company-archive): company.archive adds one, company.unarchive takes it out. */
   private archived = new Set<string>();
 
@@ -443,6 +448,7 @@ export class MockServer {
     this.production.reset();
     this.planning.reset();
     this.salesOrders.reset();
+    this.annualReport.reset();
     this.archived.clear();
   }
 
@@ -452,6 +458,11 @@ export class MockServer {
 
     if (request.method === 'POST' && path === '/__reset') {
       this.reset();
+      return { status: 204, body: null };
+    }
+    // A posting after the annual report was filed (spec annual-report AR72), for the e2e run.
+    if (request.method === 'POST' && path === '/__annual-report/late-posting') {
+      this.annualReport.latePosting();
       return { status: 204, body: null };
     }
 
@@ -532,6 +543,14 @@ export class MockServer {
         return { status: 403, body: { errors: [{ code: 'auth.missing-scope', message: 'Reading VAT returns needs the scope reporting.read.', field: null, rule: 'reporting.read' }] } };
       }
       return vatReturnsResponse(request.method, path);
+    }
+
+    // The annual report routes (spec annual-report section 7): the generic report T-AR; reading needs reporting.read.
+    if (request.method === 'GET' && (path === '/annual-reports' || path.startsWith('/annual-reports/'))) {
+      if (!user.scopes.includes('reporting.read')) {
+        return { status: 403, body: { errors: [{ code: 'auth.missing-scope', message: 'Reading annual reports needs the scope reporting.read.', field: null, rule: 'reporting.read' }] } };
+      }
+      return this.annualReport.response(path, params);
     }
 
     const match = /^\/commands\/([a-z0-9.-]+)(\/simulate)?$/.exec(path);
@@ -894,6 +913,10 @@ export class MockServer {
   private record(entity: string, id: string, companyId: string) {
     const wrap = (stream: string, values: Record<string, unknown>) => ({ id, entity, stream, version: this.version(stream), values });
     switch (entity) {
+      case 'annual-report-year': {
+        const values = this.annualReport.yearRecord(id);
+        return values && wrap(`annual-report.year/${companyId}:${id}`, values);
+      }
       case 'recurring-journal': {
         const t = this.templates.find((x) => x.code === id && x.companyId === companyId);
         if (!t) return null;
@@ -1214,6 +1237,11 @@ export class MockServer {
     if (planning) return planning;
     const sales = this.salesOrders.run(name, payload, companyId, simulate);
     if (sales) return sales;
+    const annual = this.annualReport.run(name, payload);
+    if (annual) {
+      if (annual.errors.length > 0) return refusedOutcome(commandId, annual.errors as TypedError[]);
+      return { result: result(simulate ? 'simulated' : 'committed', commandId, { events: annual.events }), apply: annual.apply };
+    }
     switch (name) {
       case 'account.create':
       case 'account.update':

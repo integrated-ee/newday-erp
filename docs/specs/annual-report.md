@@ -864,6 +864,26 @@ as EE21 says.
     is the same either way. The mapping holds for both columns, so if the net changes sign between the years one
     column is on the other line, as in E9.
 
+## Errata, 22 Dec 2026 (review of increment C)
+
+- **Reads.** A filing in `list_annual_reports` also has its `definition`; the latest filing of a definition is the one
+  with the highest number, whatever its date. The preview's `Total` lines have their `formula`, and the preview has the
+  version's `checks` (code, left, right), from which the browser computes AR64.
+- **`annual-report.format-invalid`** is also the answer when the format gives neither a file nor an error (`reason`).
+- **A definition whose totals cannot be computed gives no report** (decision 2), in the read, the file and the filing.
+  Field `statements[i].lines[j].formula`, args `definition`, `line`, `formula`, no suggestion:
+  `annual-report.formula-invalid` (rule `formula-valid`): division, a function other than `sum`, text that is no formula, or
+  a line the statement does not have; `annual-report.formula-circular` (rule `formula-acyclic`): a total that needs itself.
+  Every shipped definition passes.
+- **AR62.** The page hashes the bytes it downloads. When they are not the file of the report shown, it saves nothing,
+  says that the report has changed and reads it again.
+- **AR63.** The prior amounts are headed by the books' prior fiscal year; no such year, no prior column.
+- **AR65.** The dialog also names the fiscal year and the report form. The person must tick *I uploaded this file to the
+  registry's portal* (unticked each time the dialog opens) before *Record*. When no file with this hash was downloaded on
+  the page in this session, the dialog warns; it does not block.
+- **AR73.** Estonian messages have no English words: the column and the account's category are shown in words
+  (`[ArgText]`). A definition's check has no label, so the page names it by the two lines it compares.
+
 ## Errata to other specs
 
 - `docs/specs/slice-4/reporting.md` and `docs/system/components/Modules.Reporting.md`: Reporting gains the annual
