@@ -319,12 +319,12 @@ public static class EeAnnualReportKit
 
     /// <summary>
     /// The facts the file must hold, in its order (decision 15): statement and line order, current before prior, an
-    /// amount that is not zero or a required line. Written <c>element@context=amount</c>.
+    /// amount in whole euros (E17) that is not zero or a required line. Written <c>element@context=amount</c>.
     /// </summary>
     public static string[] ExpectedFacts(IReadOnlyDictionary<string, decimal> mapped, IReadOnlyDictionary<string, decimal>? priorMapped = null)
     {
-        var current = EeAnnualReportTable.Amounts(mapped);
-        var prior = priorMapped is null ? null : EeAnnualReportTable.Amounts(priorMapped);
+        var current = EeAnnualReportTable.WholeEuros(EeAnnualReportTable.Amounts(mapped));
+        var prior = priorMapped is null ? null : EeAnnualReportTable.WholeEuros(EeAnnualReportTable.Amounts(priorMapped));
         var facts = new List<string>();
         foreach (var row in EeAnnualReportTable.Rows)
         {
@@ -342,7 +342,7 @@ public static class EeAnnualReportKit
         {
             if (amount != 0 || row.Required)
             {
-                facts.Add($"et-gaap:{row.Element}@{context}={Text(amount)}");
+                facts.Add(string.Create(CultureInfo.InvariantCulture, $"et-gaap:{row.Element}@{context}={amount:0}"));
             }
         }
     }
@@ -363,19 +363,23 @@ public static class EeAnnualReportKit
 
     /// <summary>
     /// EE22's input: a non-zero amount on every line, in both columns, the totals by the definition's formulas. All amounts
-    /// differ, except that YEAR_RESULT = PROFIT and ASSETS = LIAB_EQUITY.
+    /// differ, in cents and in the file's whole euros, except that YEAR_RESULT = PROFIT and ASSETS = LIAB_EQUITY.
     /// </summary>
     public static async Task<(AnnualReportFormatInput Input, IReadOnlyDictionary<string, decimal> Current, IReadOnlyDictionary<string, decimal> Prior)> EveryLine()
     {
         var definition = await OfferedDefinition();
         var current = EveryLineMapped(1);
         var prior = EveryLineMapped(2);
-        var all = EeAnnualReportTable.Amounts(current).Where(a => a.Key is not ("YEAR_RESULT" or "LIAB_EQUITY"))
-            .Concat(EeAnnualReportTable.Amounts(prior).Where(a => a.Key is not ("YEAR_RESULT" or "LIAB_EQUITY")))
-            .Select(a => a.Value).ToArray();
-        Assert.Equal(116, all.Length);
-        Assert.Equal(all.Length, all.Distinct().Count());
-        Assert.DoesNotContain(0m, all);
+        foreach (var written in new Func<IReadOnlyDictionary<string, decimal>, IReadOnlyDictionary<string, decimal>>[] { exact => exact, EeAnnualReportTable.WholeEuros })
+        {
+            var all = new[] { current, prior }.SelectMany(column => written(EeAnnualReportTable.Amounts(column)))
+                .Where(a => a.Key is not ("YEAR_RESULT" or "LIAB_EQUITY"))
+                .Select(a => a.Value).ToArray();
+            Assert.Equal(116, all.Length);
+            Assert.Equal(all.Length, all.Distinct().Count());
+            Assert.DoesNotContain(0m, all);
+        }
+
         return (Input(definition, current, prior), current, prior);
     }
 

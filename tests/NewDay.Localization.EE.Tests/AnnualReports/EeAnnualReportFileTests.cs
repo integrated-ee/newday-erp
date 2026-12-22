@@ -133,11 +133,11 @@ public sealed class EeAnnualReportFileTests
         var counterLine = code == "CASH" ? "ISSUED_CAPITAL" : "CASH";
         mapped[counterLine] = code == "CASH" ? 10.00m : -amount;
         Assert.Equal(ExpectedFacts(mapped), Facts(preview.File!.Content));
-        // The spec's own words: the line's fact is 10.00 (or -10.00), and no other mapped line but the counter's has one.
+        // The spec's own words: the line's fact is 10 (or -10), and no other mapped line but the counter's has one.
         var mappedElements = EeAnnualReportTable.Mapped.ToDictionary(r => "et-gaap:" + r.Element, r => r.Code, StringComparer.Ordinal);
         var facts = Facts(preview.File.Content).Select(f => (Element: f.Split('@')[0], Value: f.Split('=')[1])).Where(f => mappedElements.ContainsKey(f.Element)).ToArray();
         Assert.Equal(new[] { code, counterLine }.Order(StringComparer.Ordinal), facts.Select(f => mappedElements[f.Element]).Order(StringComparer.Ordinal));
-        Assert.Equal(Negative.Contains(code) ? "-10.00" : "10.00", facts.Single(f => mappedElements[f.Element] == code).Value);
+        Assert.Equal(Negative.Contains(code) ? "-10" : "10", facts.Single(f => mappedElements[f.Element] == code).Value);
     }
 
     [Fact]
