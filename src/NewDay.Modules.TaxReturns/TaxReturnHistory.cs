@@ -67,25 +67,28 @@ public static class TaxReturnVersions
     internal static int Step(TaxReturnVersionSet set, DateOnly start) => Math.Max(1, At(set, start).PeriodMonths);
 
     /// <summary>
-    /// The periods of <paramref name="set"/> whose first day is in [<paramref name="from"/>, <paramref name="to"/>], none
-    /// before the return's first period, oldest first and at most <paramref name="most"/> of them. A period that ends on the
-    /// calendar's last day (31 December 9999) is left out: its end is counted back from a day that does not exist.
+    /// The periods of <paramref name="set"/> whose first day is in [<paramref name="from"/>, <paramref name="to"/>], oldest
+    /// first and at most <paramref name="most"/> of them. They are counted from the return's first period, so they do not
+    /// depend on the range: a period starts on the day after the one before it ends or, when the version in force then has
+    /// no period starting on it, on the next day on which the version in force has one (spec standard-reports SRE10). A
+    /// period that ends on the calendar's last day (31 December 9999) is left out: its end is counted back from a day that
+    /// does not exist.
     /// </summary>
     internal static IReadOnlyList<TaxPeriodDates> PeriodsBetween(TaxReturnVersionSet set, DateOnly from, DateOnly to, int most)
     {
         var periods = new List<TaxPeriodDates>();
-        var earliest = from > set.FirstPeriod ? from : set.FirstPeriod;
-        var start = PeriodStartOf(set, earliest);
+        var start = new DateOnly(set.FirstPeriod.Year, set.FirstPeriod.Month, 1);
         while (start <= to && periods.Count < most)
         {
             var version = At(set, start);
-            var step = Step(set, start);
+            var starts = start >= set.FirstPeriod && TaxReturnCalculator.IsPeriodStart(version, start);
+            var step = starts ? version.PeriodMonths : 1;
             if (start > DateOnly.MaxValue.AddMonths(-step))
             {
                 break;
             }
 
-            if (start >= earliest && TaxReturnCalculator.IsPeriodStart(version, start))
+            if (starts && start >= from)
             {
                 periods.Add(new TaxPeriodDates(start, TaxReturnCalculator.PeriodEnd(version, start)));
             }
