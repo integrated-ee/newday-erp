@@ -194,8 +194,8 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     - **The refusal** for what the approver lacks is the access policy's own error; for what someone who asked for a plan
       around it lacks, it is `approval.asker-not-permitted` (rule `asker-may-run-the-commands`, argument `command`): one code
       for a missing role, a missing scope and a person who has left (decided by the orchestrator, 22 Dec 2026). A person reads
-      that they can reject the approval and ask for a new one. One error per command, the approver's own first, in the order
-      the commands would run (403, before the kernel runs anything). It names the command and the right, and nothing of what
+      that they can reject the approval and ask for a new one. One error per command, in the order they would run; when both
+      lack the right to the same command, only the approver's own error is given (403, before the kernel runs anything). It names the command and the right, and nothing of what
       the command holds, who asked for it or which approval it is in. A plan stored without its asker's scopes counts as
       lacking them where scopes are checked, and an installation that cannot check the askers refuses a nested approval
       (`auth.askers-not-checkable`).
@@ -369,7 +369,7 @@ approval; the plan waits as approval B.
 | PE89 | the same | Ben without a known sign-in time wraps it; Ben signed in wraps it and Cy without one approves; Cy signed in approves | the command's own code twice; then it runs |
 | PE90 | on the kernel alone: a seeded cycle; a seeded missing A | Cy approves | `approval.not-pending`; `approval.not-found` |
 | PE91 | A holds a person-only command and was not asked for by a person signed in (flag false or null); a signed-in person's plan wraps it | Cy, signed in, approves | the command's own code; nothing runs |
-| PE92 | with real roles: `account.create` waits; the administrator's plan approves it and changes a customer | the accountant approves: without `setup.admin`; with it in the token but the role taken away; with both, but the administrator's role taken away; everyone with the role | 403 `auth.missing-scope` (rule `setup.admin`); 403 `auth.not-permitted`; 403 `auth.*`; both run |
+| PE92 | with real roles: `account.create` waits; the administrator's plan approves it and changes a customer | the accountant approves: without `setup.admin`; with it in the token but the role taken away; with both, but the administrator's role taken away; everyone with the role | 403 `auth.missing-scope` (rule `setup.admin`); 403 `auth.not-permitted`; 403 `approval.asker-not-permitted` (`account.create`); both run |
 | PE96 | A waits, wrapped (B); on PostgreSQL | at the same moment one person approves B and another approves or rejects A | one of them commits, the other is refused `approval.not-pending`; B's plan ran whole or not at all, and the payment once at most |
 | PE97 | X's plan around A was stored with scopes that lack A's, or without scopes | Y, with every right, approves it | 403 `approval.asker-not-permitted` (`command`); with the scope: runs. A approved on its own runs |
 | PE98 | X, whose plan approves A, has left, or has no role for it | Y approves it | the same error |
