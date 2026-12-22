@@ -100,9 +100,9 @@ internal sealed class DemoCostingPass
                 {
                     attempts = await _costing.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
                 }
-                catch (CostingFailedException e)
+                catch (Exception e) when (FailedItem(e) is { } failed)
                 {
-                    return Refused(CostingWorker.Actor.Id, $"{e.ItemNo} {e.LocationCode}", e.InnerException?.Message ?? e.Message);
+                    return Refused(CostingWorker.Actor.Id, $"{failed.ItemNo} {failed.LocationCode}", failed.InnerException?.Message ?? failed.Message);
                 }
 
                 if (attempts.FirstOrDefault(a => a.Outcome is CostBatchOutcome.Refused or CostBatchOutcome.PeriodNotOpen) is { } refused)
@@ -189,6 +189,10 @@ internal sealed class DemoCostingPass
         var seen = new HashSet<Guid>();
         return [.. commands.Where(seen.Add).SelectMany(c => byCommand.TryGetValue(c, out var events) ? events : [])];
     }
+
+    /// <summary>The item and location that failed; the first when several items of one event did, which the worker throws together (#927).</summary>
+    private static CostingFailedException? FailedItem(Exception thrown) =>
+        thrown as CostingFailedException ?? (thrown as AggregateException)?.InnerExceptions.OfType<CostingFailedException>().FirstOrDefault();
 
     private static string Describe(TypedError? error) => error is null ? "refused" : $"{error.Code} {error.Field} {error.Rule}: {error.Message}";
 

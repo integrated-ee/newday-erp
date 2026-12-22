@@ -576,9 +576,9 @@ public static class ApprovalErrorCodes
     /// step; argument <c>approvalId</c>, the approval that holds it.
     /// </summary>
     [Text("en", "This action already waits for approval ({approvalId}).")]
-    [Text("et", "See toiming ootab juba kinnitust ({approvalId}).")]
+    [Text("et", "See toiming ootab juba kinnitamist ({approvalId}).")]
     [NextStep("en", "Wait for the approval, or give the action a new id.")]
-    [NextStep("et", "Oota kinnitust või anna toimingule uus tunnus.")]
+    [NextStep("et", "Oota kinnitamist või anna toimingule uus tunnus.")]
     public const string CommandAlreadyPending = "approval.command-already-pending";
 
     /// <summary>

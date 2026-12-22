@@ -528,6 +528,12 @@ public sealed class BankInboxWorker
     /// <summary>The system actor the worker commits as.</summary>
     public static Actor Actor { get; } = new("bank.inbox", ActorKind.System);
 
+    /// <summary>
+    /// Asked before an item is proposed or its refusal recorded, once the item was read; what it throws ends the step as it is
+    /// (see <see cref="InboxHandOnRunner.HandleAsync"/>). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The id of an item's <c>bank-import.propose</c>, derived from the tenant, company and item.</summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="company">The company.</param>
@@ -539,7 +545,7 @@ public sealed class BankInboxWorker
     /// <param name="recorded">The event as committed.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     public Task<InboxHandOnOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default) =>
-        _runner.HandleAsync(recorded, (input, ct) => Task.FromResult(Build(input, ct)), cancellationToken);
+        _runner.HandleAsync(recorded, (input, ct) => Task.FromResult(Build(input, ct)), BeforeStep, cancellationToken);
 
     /// <summary>The proposal of one item: its bytes read by the format the classifier named (typed fields only).</summary>
     private InboxHandOnStep Build(InboxHandOnInput input, CancellationToken cancellationToken)

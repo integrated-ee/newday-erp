@@ -1,5 +1,5 @@
 {
-  "version": "sha256:13033302b88711bc",
+  "version": "sha256:0945536711894c8a",
   "languages": [
     "en",
     "de",
@@ -1083,11 +1083,11 @@
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
-          "et": "See toiming ootab juba kinnitust ({approvalId})."
+          "et": "See toiming ootab juba kinnitamist ({approvalId})."
         },
         "nextStep": {
           "en": "Wait for the approval, or give the action a new id.",
-          "et": "Oota kinnitust või anna toimingule uus tunnus."
+          "et": "Oota kinnitamist või anna toimingule uus tunnus."
         }
       },
       "approval.facts-changed": {
