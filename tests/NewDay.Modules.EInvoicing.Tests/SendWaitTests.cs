@@ -454,22 +454,22 @@ public sealed class SendWaitTests
     }
 
     [Fact]
-    public async Task ES29a_a_send_whose_pdf_never_comes_fails_after_thirty_deliveries_without_a_row()
+    public async Task ES29a_a_send_whose_pdf_does_not_come_gets_a_row_after_thirty_deliveries()
     {
-        // [SCENARIO] ES29a
+        // [SCENARIO] ES29a as changed by #907: how it goes on is ES29v9 and ES29v10 in PdfRequiredTests.
         var rig = Requested(1, new EInvoiceWorkerOptions(AttachPdf: true));
         var request = Request(rig.Kernel);
 
         for (var delivery = 1; delivery < 30; delivery++)
         {
-            await Assert.ThrowsAsync<EInvoicePdfNotReadyException>(() => rig.DeliverAsync(request));
+            await Assert.ThrowsAnyAsync<EInvoicePdfNotReadyException>(() => rig.DeliverAsync(request));
+            Assert.Empty(await rig.RowsAsync());
         }
 
-        Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
-        Assert.Equal(EInvoiceOutcomeKind.Failed, (await rig.DeliverAsync(request)).Kind);
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(request)).Kind);
 
-        Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel));
-        Assert.Empty(await rig.RowsAsync());
+        Assert.Single(await rig.RowsAsync());
+        Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
         Assert.Empty(rig.Channel.Calls);
     }
 

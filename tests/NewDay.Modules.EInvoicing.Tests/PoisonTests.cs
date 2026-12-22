@@ -184,26 +184,22 @@ public sealed class PoisonTests
     }
 
     [Fact]
-    public async Task A_request_waits_thirty_deliveries_for_its_pdf_then_is_recorded_failed()
+    public async Task A_request_whose_pdf_is_not_there_is_never_recorded_failed_by_its_tries()
     {
+        // Changed by #907 (e-invoice-channel-seams, decision 14a): after thirty tries the deliveries let it wait (ES29a).
         var clock = new TestClock(Start);
         var kernel = NewKernel(clock, SetUp(), Si1(), Send());
         var rig = new EInvoicingRig(kernel, clock);
         var retries = new EInvoiceRetries();
         var request = rig.Logged<EInvoiceSendRequested>();
 
-        for (var i = 1; i < retries.PdfAttempts; i++)
+        for (var i = 1; i <= retries.PdfAttempts + 5; i++)
         {
-            await Assert.ThrowsAsync<EInvoicePdfNotReadyException>(() => retries.HandleAsync(rig.Outbound, request, Ct));
+            await Assert.ThrowsAnyAsync<EInvoicePdfNotReadyException>(() => retries.HandleAsync(rig.Outbound, request, Ct));
         }
 
-        var outcome = await retries.HandleAsync(rig.Outbound, request, Ct);
-
         Assert.Equal((30, 5), (retries.PdfAttempts, retries.MaxAttempts));
-        Assert.Equal(EInvoiceOutcomeKind.Failed, outcome.Kind);
-        var failed = Assert.Single(Logged<EInvoiceSendFailed>(kernel));
-        Assert.Equal(EInvoiceErrors.ChannelRejected, failed.Code);
-        Assert.Contains("PDF", failed.Message, StringComparison.Ordinal);
+        Assert.Empty(Logged<EInvoiceSendFailed>(kernel));
         Assert.Empty(rig.Channel.Sends);
     }
 
