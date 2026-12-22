@@ -26,15 +26,17 @@ public sealed class NestedApprovalAskerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>What an asker lacks now, for every right or for <see cref="Right"/> only; null when they may run everything.</summary>
+    /// <summary>What an asker lacks now, for every right or for <see cref="Right"/> only, everyone or <see cref="Who"/> only; null when they may run everything.</summary>
     private sealed class Askers : ISchedulePrincipals
     {
         public TypedError? Lack { get; set; }
 
         public string? Right { get; init; }
 
+        public string? Who { get; init; }
+
         public Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Lack is null || (Right is not null && Right != contractName) ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf)) : AccessDecision.Deny(AccessDenial.Forbidden, Lack));
+            Task.FromResult(Lack is null || (Right is not null && Right != contractName) || (Who is not null && Who != runAs.Id) ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf)) : AccessDecision.Deny(AccessDenial.Forbidden, Lack));
     }
 
     /// <summary>Y may do everything here, Z may approve and open accounts but neither deposit nor upload a stamp.</summary>
@@ -334,6 +336,28 @@ public sealed class NestedApprovalAskerTests
 
         Assert.Equal((ApprovalStatus.Pending, ApprovalStatus.Pending), (host.Status(inner), host.Status(outer)));
         await host.ApprovedAsync("y", inner);
+    }
+
+    [Theory]
+    [InlineData("role")]
+    [InlineData("scope")]
+    public async Task PE103_the_outermost_of_two_askers_needs_the_approver_operation_too(string lacks)
+    {
+        // [SCENARIO] PE103: the asker next to the command has the operation, the one around them does not.
+        await using var host = await StartAsync(new Askers
+        {
+            Right = StampModule.Upload,
+            Who = "w",
+            Lack = lacks == "role" ? new TypedError(AccessErrorCodes.NotPermitted, "Not any more.") : null,
+        });
+        var (inner, outer) = WrappedStamp(host, "stamp.write");
+        var around = host.Ask(Person("w") with { Scopes = [lacks == "scope" ? "other" : "stamp.write"] }, new ApproveApproval(Guid.NewGuid(), outer), NewAccount());
+
+        IsAboutAnAsker(await host.RefusedAsync("y", around), "stamp.set");
+
+        Assert.Equal((ApprovalStatus.Pending, ApprovalStatus.Pending, ApprovalStatus.Pending), (host.Status(inner), host.Status(outer), host.Status(around)));
+        await host.ApprovedAsync("y", outer);
+        Assert.Single(host.Kernel.Log, e => e.Event is StampSet);
     }
 }
 

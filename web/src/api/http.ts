@@ -197,8 +197,9 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     if (result.errors.length > 0) {
       // The view this client holds is stale: someone switched the feature off (spec feature-flags FF43).
       if (result.errors.some((e) => e.code === FEATURE_NOT_ENABLED)) await this.refreshContracts();
-      // Only the kernel's refusals are 422 (CommandGateway): any other status refused the call before the kernel looked at
-      // the command id, so it says nothing of what is kept under it (review 3 of #871).
+      // A 422 is the kernel's refusal, or the gateway's `approval.not-found` (#921), which is as sure an answer: an approval
+      // never disappears, so nothing was committed under this id for one that does not exist. Any other status refused the
+      // call before the kernel looked at the command id, so it says nothing of what is kept under it (review 3 of #871).
       return { ...result, status: 'refused', ...(status !== 422 ? { gatewayStatus: status } : {}) };
     }
     throw new ApiError(`POST ${path} failed (${status}).`, status);
