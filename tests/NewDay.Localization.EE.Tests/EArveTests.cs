@@ -520,14 +520,16 @@ public sealed class EArveTests
     [Fact]
     public void N70_SI_1_and_SC_1_round_trip_except_what_e_arve_does_not_carry()
     {
-        // [SCENARIO] N70: electronic addresses are not in e-arve.
+        // [SCENARIO] N70: electronic addresses are not in e-arve. Nor is an address without a city (e-invoice-channel-seams
+        // decision 25, #339): SI-1's and SC-1's parties have one-line addresses until #503, so both come back as none.
         foreach (var model in new[] { Si1Model(), Sc1Model() })
         {
+            Assert.All(new[] { model.Seller.Address, model.Buyer.Address }, a => Assert.Null(a!.City));
             var parsed = Format.Parse(Format.Serialize(model, Context)).Invoice!;
             var expected = model with
             {
-                Seller = model.Seller with { ElectronicAddress = null },
-                Buyer = model.Buyer with { ElectronicAddress = null },
+                Seller = model.Seller with { ElectronicAddress = null, Address = null },
+                Buyer = model.Buyer with { ElectronicAddress = null, Address = null },
                 PrecedingInvoice = model.PrecedingInvoice is null ? null : model.PrecedingInvoice with { IssueDate = null },
             };
             Assert.Equal(Json(expected), Json(parsed));
