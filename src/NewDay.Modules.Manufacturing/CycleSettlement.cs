@@ -1038,9 +1038,17 @@ internal sealed class CountingReads(IReadContext inner) : IReadContext
         return inner.Use(stream, select);
     }
 
+    public bool Exists(StreamId stream)
+    {
+        _names.Add(stream);
+        return inner.Exists(stream);
+    }
+
     public TResult Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request) => inner.Provide(slot, request);
 
     public SlotDescription? DescribeSlot(string name) => inner.DescribeSlot(name);
+
+    public bool TakesAttachments(string category) => inner.TakesAttachments(category);
 
     public LedgerBalanceRows LedgerBalances(DateOnly from, DateOnly to, ClosingEntries closingEntries)
     {

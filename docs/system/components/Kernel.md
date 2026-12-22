@@ -73,7 +73,14 @@ what lives where.
   in the same batch as the read set. Neither records a read: the read set, the plan footprint and every outcome are
   the same as without them.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
-  `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
+  `VersionRead` like `Get` and also returns the stream version the read saw (overlay included). `Exists` (#407) loads
+  the stream without a state type and records `ValueRead(stream, exists, state is not null)`, or the committed
+  `VersionRead` when an earlier step of the plan changed the stream (as `Use`); for a category with no registered state
+  type it answers false and records nothing (the footprint counts nothing either). Phase 2 flags the read only when the
+  answer changes: a "does not exist" read once the stream appears, never for a new event in an existing stream
+  (`ExistsReadTests`; on PostgreSQL `AttachmentRecordBetweenPhasesTests`, no rerun). `TakesAttachments` answers
+  `ModuleCatalog.TakesAttachments`: the categories of the record reads marked `Attachments`, a frozen set built once
+  from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
