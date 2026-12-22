@@ -370,8 +370,9 @@ Notes per list:
     difference*). While the order is open it is part of `wip`; once the order is closed and that is costed, it is booked,
     so it is in `attributed` instead. 0.00 on a standard order and on an order closed with no good output (all of it is
     abnormal loss, E1). An order last costed before #910 shows 0.00 until its next batch.
-  - The list shows *Booked when the order is closed* under a difference other than 0.00 while the order is not closed; so
-    do the order record's header and its *Unit costs*.
+  - The list shows *Booked when the order is closed* under a difference other than 0.00 while the order is not closed, and
+    *Not booked yet* on a closed order until its close is costed (`costPending`, and the amount still in `wip`); so do the
+    order record's header and its *Unit costs*.
   - An order whose cost stream does not exist yet (released, the worker not yet run) is not listed; its record shows
     *Cost pending* Yes. *Amended by #596* (`manufacturing.md`, *Amendment: month-end settlement and the WIP row*, A2):
     an order is listed from its release on, with charged, attributed and WIP 0.00 and `costPending` until the worker
@@ -449,7 +450,7 @@ components' stock streams (as shipped).
 | `costVersion`, `standardCost` | text?, decimal(6)? | The cost sheet's version and per-unit total; null for an actual-cost output |
 | `charged`, `attributed`, `wip` | money | As `production.wip`. `attributed` is labelled *Cleared from WIP* / *Lõpetamata toodangust maha kantud*: it holds output, settled variances, abnormal loss and the booked reversal difference, not only what the outputs carry |
 | `abnormalLoss`, `unsettledVariance` | money, money? | Abnormal loss posted from WIP; standard orders: Σ `variances.unsettled` (null otherwise) |
-| `reversalDifference` | money | As `production.wip`; after `abnormalLoss`. While the order is not closed and the amount is not 0.00, *Booked when the order is closed* stands under it. *(#910, decided by the decision lead, 22 Dec 2026)* |
+| `reversalDifference` | money | As `production.wip`; after `abnormalLoss`. The text under it is `production.wip`'s. *(#910, decided by the decision lead, 22 Dec 2026)* |
 | `costPending` | bool | As `production.wip` (true also while the cost stream does not exist and a movement row does) |
 | `variancesUnsettledFrom` | date? | Standard orders: the first day of the earliest period for which the order is unsettled, by the close blocker's rule (`production.variance-unsettled`): among periods that ended before today, and the close date's period of a closed order; *amended by #598 (`manufacturing.md` decision 93):* for a closed order, any period. Null when there is none |
 | `dimensions` | list | The order's dimensions |
@@ -787,12 +788,12 @@ consumption and output (G-MO1, G-K); close MO-5 with reason "stop"; cancel MO-6 
 | PW57 | 10,000 orders, 9,990 closed | `production.wip` page of 100; `?closed=true` first and last page; `production.wip-reconciliation` page of 100 | WIP and the closed pages read O(page). The reconciliation's cost streams are O(page), plus its one ledger read (decision 6) |
 
 **Reversal difference** *(#910, decided by the decision lead, 22 Dec 2026; the costing scenarios are `manufacturing.md`
-MF351–MF372)*
+MF351–MF372 and MF374)*
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | PW137 | MF356's order: 10 kits for 10.00; 4 posted at 4.00 and reversed on 6 Nov, which took kits that cost 8.00. MF359's standard order | The order record, `production.wip` and `production.unit-costs` after the reversal, after 10 out, after the close; and closed with no good output | Charged 14.00 throughout, in the header and by element. After the reversal WIP 14.00, *Reversal difference* 4.00. 10 out: cleared 10.00, WIP 4.00, remaining 4.00. Closed: cleared 14.00, WIP 0.00, remaining 4.00, *Reversal difference* 4.00. Closed with no good output: *Abnormal loss* 14.00, *Reversal difference* 0.00. The reversed output's row: quantity 4, costs 0.00, *Reversed on* 6 Nov, not on hand, the order's difference; the other rows have neither member. The standard order: no difference, no row for its reversed output, and its elements add up to 761.33. After any history of MF364, closed and reopened, the WIP identity holds and the rows add up to the order (a property) |
-| PW138 | The real contracts; an order with a difference of 4.00, −4.00 and 0.00, open and closed | Render the record, its *Unit costs* and *Work in progress*, in English and Estonian | *Reversal difference* / *Tühistamise kuluvahe* stands after *Abnormal loss*. *Booked when the order is closed* / *Konteeritakse tellimuse sulgemisel* stands under it in all three places while the order is open and the amount is not 0.00; never on a closed order. In the list a click on the amount still opens the order |
+| PW138 | The real contracts; an order with a difference of 4.00, −4.00 and 0.00, open, closed and still to be costed, closed and booked, and closed and booked with a later cost pending | Render the record, its *Unit costs* and *Work in progress*, in English and Estonian | *Reversal difference* / *Tühistamise kuluvahe* stands after *Abnormal loss*. *Booked when the order is closed* / *Konteeritakse tellimuse sulgemisel* stands under it in all three places while the order is open and the amount is not 0.00; *Not booked yet* / *Veel konteerimata* while the closed order is still to be costed; nothing once the amount is booked, whatever comes later. In the list a click on the amount still opens the order |
 | PW139 | The real host with both hosted cost workers; a person posts PW137's history over REST up to the first output, an agent reverses it, puts out 10 and closes the order over MCP | The three reads and `explain` of 4059, over REST and MCP, with the order open and closed | The same answers on both: *Reversal difference* 4.00, WIP 4.00, then 0.00. Explain names the reversed posting, its posted 4.00 and the units' 8.00 |
 
 ## 6. Absorption and fixed overhead
@@ -989,7 +990,7 @@ message labels:
 | `costByElement.attributed` | Attributed to output | Toodangule jaotatud |
 | `abnormalLoss` / `unsettledVariance` / `variancesUnsettledFrom` | Abnormal loss / Unsettled variance / Variances to settle from | Ebatavalised tootmiskaod / Arveldamata hälve / Hälbed arveldamata alates |
 | `reversalDifference` *(#910)* | Reversal difference | Tühistamise kuluvahe |
-| Under a reversal difference that is not booked yet *(#910)* | Booked when the order is closed | Konteeritakse tellimuse sulgemisel |
+| Under a reversal difference that is not booked yet *(#910)*: order open / closed | Booked when the order is closed / Not booked yet | Konteeritakse tellimuse sulgemisel / Veel konteerimata |
 | `costPending` | Cost pending | Kulu ootel |
 | `expectedQuantity` / `consumedQuantity` / `openQuantity` / `reserved` / `shortage` / `value` / `unplanned` | Expected / Consumed / Open / Reserved / Shortage / Value / Unplanned | Oodatav / Kulutatud / Kulutamata / Reserveeritud / Puudujääk / Väärtus / Plaaniväline |
 | `operationNo` / `workCenterCode` / `expectedHours` / `actualHours` / `crewSize` / `subcontractPrice` | Operation / Work center / Expected hours / Actual hours / Crew size / Subcontract price | Operatsioon / Töökeskus / Oodatavad tunnid / Tegelikud tunnid / Meeskonna suurus / Allhanke hind |
