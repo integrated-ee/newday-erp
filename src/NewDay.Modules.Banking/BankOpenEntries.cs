@@ -1,27 +1,146 @@
+using NewDay.Kernel;
+
 namespace NewDay.Modules.Banking;
 
-// stub for tests (#773): the public surface the tests of #773 read. The implementation registers the category as a
-// state-aware synchronous projection (ADR 0045, IModuleBuilder.SyncProjectionByKeys) and has the period-close warning
-// (BW70-BW73) read it instead of every entry booked in the period. The row key is free; the tests find the rows by
-// category.
-
 /// <summary>
-/// The open set the period-close warning <c>bank-entry.not-cleared</c> reads (#773): the company's bank entries that are
-/// open now (neither matched, posted, duplicate nor void), and only those. A state-aware synchronous projection
-/// (ADR 0045): an entry enters its row when it is imported open, unmatched or its posting reversed, and leaves it when it
-/// is matched, posted or voided; an event that changes neither writes no row.
+/// The open set the period-close warning <c>bank-entry.not-cleared</c> reads (#773, spec bank-web BW70–BW73): the
+/// company's bank entries that are open now (neither matched, posted, duplicate nor void), and only those, with what the
+/// warning needs of each (bank account, booking date). A synchronous projection, one row per company,
+/// <c>bank.open-entries/{company}</c>, holding the entries in ordinal order of the id's "D" text.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Pure folds, no reads and no clock. The fold sees the entry stream's state before and after the event (ADR 0017) and
+/// moves the entry in or out of the row. An event that cannot move an entry gives no key, so it writes no row and takes
+/// no lock on one (ADR 0045, no key without a change): a proposal saved or rejected (not registered), and a duplicate
+/// imported (an import lands only on a new entry or on one its statement's void made void, so a duplicate was never
+/// open and is not open after). Of the registered events, only the void of a duplicate entry keys the row and leaves it
+/// as it was (its version moves).
+/// </para>
+/// <para>
+/// One row, not buckets (period-close decision 19 buckets a row only where one company row would be a hot spot):
+/// every bank-entry command already writes the company's one <see cref="BankAccountFigures.UnclearedCategory"/> row,
+/// so this row adds no lock a bank-entry command does not already take. Buckets would add up to 16 names to every plan
+/// of many entries, and the line cap of docs/specs/slice-3/bank.md (decision 28) is measured against those plans: a
+/// 500-line import was 1,009 names against B110's limit of 1,020, and the inbox's 500-line confirmation is held to 1,030
+/// (B124). One row adds one name (1,010). The cost is the row's size: every command that moves an entry rewrites the
+/// company's open entries (about 100 bytes each in JSON).
+/// </para>
+/// <para>
+/// The key is not state-aware (the <see cref="SyncFoldInput"/> keys of <c>IModuleBuilder.SyncProjectionByKeys</c>,
+/// ADR 0045): a bank-entry event is also routed by its stream and the event alone
+/// (<c>ModuleCatalog.SyncProjectionRowsOf(stream, event)</c>, as the home key figures' guard test routes it to
+/// <c>bank.account-uncleared</c>), and that routing refuses a state-aware registration.
+/// </para>
+/// </remarks>
 public static class BankOpenEntries
 {
     /// <summary>The category of the open-set rows.</summary>
     public const string Category = "bank.open-entries";
+
+    /// <summary>The events that can move an entry into or out of the open set: those that set its status or import it again.</summary>
+    internal static IReadOnlyCollection<Type> Events { get; } =
+    [
+        typeof(BankEntryImported), typeof(BankEntryMatched), typeof(BankEntryUnmatched), typeof(BankEntryVoided),
+        typeof(BankEntryPostedToAccount), typeof(BankEntryPostingReversed),
+    ];
+
+    /// <summary>The row of a company.</summary>
+    /// <param name="company">The company.</param>
+    public static StreamId Row(CompanyId company) => StreamId.For(Category, company.Value.ToString("D"));
+
+    /// <summary>The row key, the company of the entry the event is appended to; null when the event cannot move the entry in or out of the open set.</summary>
+    internal static string? Key(StreamId stream, Event @event)
+    {
+        if (stream.Category != BankStreams.EntryCategory)
+        {
+            return null;
+        }
+
+        var moves = @event switch
+        {
+            // A duplicate is not open, and the entry it lands on was new or void: nothing moves.
+            BankEntryImported imported => imported.DuplicateOf is null,
+            BankEntryMatched or BankEntryUnmatched or BankEntryVoided or BankEntryPostedToAccount or BankEntryPostingReversed => true,
+            _ => false,
+        };
+        return moves ? BankStreams.CompanyOf(stream) : null;
+    }
+
+    /// <summary>The fold of a row: the entry taken out as it was before the event and put in as it is after, when open.</summary>
+    internal static BankOpenEntriesRow? Fold(BankOpenEntriesRow? row, SyncFoldInput input)
+    {
+        var after = Open(input.After);
+        if (Open(input.Before) == after || (input.After ?? input.Before) is not BankEntryState entry)
+        {
+            return row;
+        }
+
+        return new BankOpenEntriesRow(Put(row?.Entries ?? [], entry.Entry.EntryId.ToString("D"), after));
+    }
+
+    /// <summary>The entry as the open set holds it; null when it is not open.</summary>
+    private static BankOpenEntry? Open(object? state) =>
+        state is BankEntryState { Status: BankEntryStatus.Open } open
+            ? new BankOpenEntry(open.Entry.EntryId, open.Entry.BankAccount, open.Entry.BookingDate)
+            : null;
+
+    /// <summary>
+    /// The entries with the one of id <paramref name="id"/> taken out and <paramref name="entry"/> put in its place in the
+    /// order (when not null). The entries are in ordinal order of the id's "D" text, so the place is found by halving and
+    /// a fold costs one copy of the row, not a sort.
+    /// </summary>
+    private static BankOpenEntry[] Put(IReadOnlyList<BankOpenEntry> entries, string id, BankOpenEntry? entry)
+    {
+        var low = 0;
+        var high = entries.Count - 1;
+        var found = false;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) / 2);
+            var compared = string.CompareOrdinal(entries[middle].EntryId.ToString("D"), id);
+            if (compared == 0)
+            {
+                low = middle;
+                found = true;
+                break;
+            }
+
+            if (compared < 0)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        var put = new List<BankOpenEntry>(entries.Count + 1);
+        for (var i = 0; i < low; i++)
+        {
+            put.Add(entries[i]);
+        }
+
+        if (entry is not null)
+        {
+            put.Add(entry);
+        }
+
+        for (var i = found ? low + 1 : low; i < entries.Count; i++)
+        {
+            put.Add(entries[i]);
+        }
+
+        return [.. put];
+    }
 }
 
-/// <summary>A row of <see cref="BankOpenEntries.Category"/> (stub for tests, #773).</summary>
-/// <param name="Entries">The open entries the row holds; an entry is in exactly one row.</param>
+/// <summary>A row of <see cref="BankOpenEntries.Category"/>: the company's open entries.</summary>
+/// <param name="Entries">The open entries, in ordinal order of the id's "D" text; an entry is listed once.</param>
 public sealed record BankOpenEntriesRow(IReadOnlyList<BankOpenEntry> Entries);
 
-/// <summary>An open bank entry in the open set (stub for tests, #773).</summary>
+/// <summary>An open bank entry in the open set.</summary>
 /// <param name="EntryId">The entry.</param>
 /// <param name="BankAccount">Its bank account's code.</param>
 /// <param name="BookingDate">Its booking date (the date the warning's period and first date go by).</param>
