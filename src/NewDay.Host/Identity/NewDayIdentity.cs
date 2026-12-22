@@ -324,6 +324,7 @@ public static class NewDayIdentity
         builder.Services.AddSingleton<ISchedulePrincipals, IdentitySchedulePrincipals>();
 
         // Identity records are the source of truth (#196); the kernel projects them into these tables as it commits.
+        // Every kernel on this database needs the sink: ProjectionModes, which has no host, passes it itself.
         builder.Services.AddSingleton<NewDay.Kernel.Postgres.IRecordCommitSink, IdentityRecordProjection>();
 
         // Replace the contract surfaces' development stand-ins (registered with TryAdd before this).

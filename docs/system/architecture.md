@@ -410,8 +410,10 @@ sign-in is meant only for inviting the first person, but until it is switched of
 administrator who signs in with a password alone. `live` adds what the server needs beyond the database: the key database
 (`<db>_keys`, with the app role's rights given by a second job), Gotenberg, and file shares for the blob root and the
 erasure log, backed up daily. Its first deployment migrates the database before the server is created: the
-server does not start while its database role is missing, and the migration creates the role. Neither is the production
-environment of the design doc, which is not built yet.
+server does not start while its database role is missing, and the migration creates the role. A release of `live` lets the
+old server answer until the new one is ready, unless the new version would build a projection or a list index at its
+first start: then the old server stops first, because what it commits after that build would be missing from it (#826,
+[Server](components/Server.md)). Neither is the production environment of the design doc, which is not built yet.
 
 The templates and scripts of both hold no identifier of a real environment (#654): the subscription id, the alert
 address, the deploying service principal's id and the ids of live's Entra app registration and directory come from

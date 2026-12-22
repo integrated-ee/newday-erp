@@ -1,7 +1,8 @@
 // Key Vault Secrets User on single secrets, never on the whole vault: the server reads its own secrets
 // (app role password, token certificates, the admin's sign-in password and, with Entra sign-in, the app
-// registration's certificate), the migration job the two database passwords, and the dbinit job the
-// owner password. The secrets must exist (deploy.sh; entra.sh for the registration's certificate).
+// registration's certificate), the migration job the two database passwords (the two projection jobs run
+// with its identity and are given only the app role's), and the dbinit job the owner password. The secrets
+// must exist (deploy.sh; entra.sh for the registration's certificate).
 param vaultName string
 param serverPrincipalId string
 param migratePrincipalId string

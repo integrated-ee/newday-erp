@@ -73,6 +73,7 @@ public sealed class KernelTenantReadAuditTests
         // Take no tenant at all: replay, rebuilds, maintenance and whole-database reads.
         ["LastSequenceAsync(CompanyId, String, CancellationToken)"] = WholeDatabase,
         ["LoadAsync(StreamId, CancellationToken)"] = WholeDatabase,
+        ["PendingProjectionBuildsAsync(CancellationToken)"] = WholeDatabase,
         ["ReadJournalAsync(CancellationToken)"] = WholeDatabase,
         ["ReadLogAsync(CancellationToken)"] = WholeDatabase,
         ["RebuildAccountBalancesAsync(CancellationToken)"] = WholeDatabase,
