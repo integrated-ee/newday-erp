@@ -781,7 +781,7 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
 | SR67 | VAT-data | `get_gl_detail` 1 Nov – 31 Dec 2026 for 2410, 2411 and for 1310 | Their opening and closing balances, summed per check and times its sign, are SR60's opening and closing. The page's drill-down from a check's accounts goes there |
 | SR68 | VAT-data; company Näidis Kaks OÜ in the same tenant with the same chart, return `KMD` from November 2026, and its own sales invoice SI-11 of 10 Nov 2026 to Acme OÜ (the same customer id): 5000.00 + VAT 1200.00 | SR60 in Näidis OÜ; the same read in Näidis Kaks OÜ, in memory and on PostgreSQL | Näidis OÜ's result is SR60's, as without the other company. Näidis Kaks OÜ's November `output-vat`: declared and booked 1200.00, ledger 1200.00; its accounts hold only its own lines |
 
-**Page** (increment G).
+**Page** (increment G; see also *Errata to increment G*).
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -1131,6 +1131,79 @@ texts of SRE9 are the test author's choice.
 | SRE11g | One place. One reconciliation is being read, and others wait | The clients of those that wait go away, and then the first one's client | The next one is read at once |
 | SRE11h | One place. One reconciliation has read the journal and is reading its documents, and another waits | — | The other is read only when the first has ended |
 | SRE11i | One place, no wait. One reconciliation is being read | The period page, the period list and the home page | 200, each as without the limit |
+
+## Errata to increment G (decided by the orchestrator, 22 Dec 2026)
+
+From the test author's questions on the page of section 5 (#95). Each point follows the report pages' conventions
+(reports-and-navigation-ui) unless it says why not.
+
+- **SRG1 (place in the catalogue).** The entry is kind `vat-reconciliation`, without a code, right after *Aged payables*
+  and before the saved definitions. *Balance confirmation* (J2) will stand between them. `ReportService` is given the
+  installed modules (`ModuleCatalog`); without them there is no entry. It has no scope of its own: `GET /reports` needs
+  `reporting.read`, like the page's own read. The sidebar and the palette do not change: the page belongs to *Reports*.
+- **SRG2 (which return).** *Return* / *Deklaratsioon* offers the returns of `GET /vat/periods`, each once, in that list's
+  order, by their names. The address's return is chosen, else the first one. That list does not say which returns have
+  checks, so one without checks is offered too, and its answer says so (SRE9). With `returnCode`, `from` and `to` in the
+  address the report does not wait for the list, and is shown also when the list cannot be read. A company without tax
+  periods, and an address without a return: *No tax periods to file.* / *Esitamiseks pole maksuperioode.*, and nothing is
+  asked.
+- **SRG3 (opening the page).** As RN16 and RN17: the page runs when it opens, for the current month when the address names
+  no dates, and writes `returnCode`, `from` and `to` to the address, in that order. `knownAt` and `dimension` are not sent
+  (decisions 12 and 13).
+- **SRG4 (the verdict)** stands above the table in a `role="status"` region, and is the server's `reconciles`:
+  - true: *The return reconciles with the books.* / *Deklaratsioon klapib raamatupidamisega.*;
+  - false: *It is not confirmed that the return reconciles with the books.* / *Pole kinnitatud, et deklaratsioon klapib
+    raamatupidamisega.* It is true for a difference, and also when something was not compared.
+  - When rows do not reconcile, their number follows: *Checks that do not reconcile: {count}.* / *Kontrolle, mis ei klapi:
+    {count}.*
+  - Then each warning once, in the server's order, in the UI language.
+  - A body without `reconciles` is refused, never shown as either.
+- **SRG5 (rows).** The columns are SR71's captions in their order, *Period* to *Reconciles*. Every row states its period,
+  so a row can be read alone. A period without checks has one row, with its period and status.
+  - The mark is a word, never colour alone: *Yes* / *Jah*, *No* / *Ei*. A check that reconciles while its ledger is unknown
+    was compared in part, so it says *Yes, without the ledger* / *Jah, pearaamatuta*.
+  - *Status* is the period page's (*Open*, *Filed*, *Amended*), with *Amendment due* / *Vajab parandamist* for a period
+    that a warning names (`periods[i]`).
+  - The totals rows are labelled *Total* / *Kokku* and the check. They have no differences, allowance or mark: the server
+    sends none, and the page computes no amount.
+  - The accounts section is a table *Movement on the tax accounts* / *Liikumine maksukontodel*: *Check*, *Accounts*,
+    *Opening balance*, *Movement*, *Settlements*, *Closing balance*, *Ledger*, *Tax date difference*. It is left out
+    without accounts, and the first table without periods.
+- **SRG6 (links).**
+  - A warning that names a period links to that period.
+  - A check's accounts link to the G/L detail from the first period's start to the last period's end, not over the
+    request's dates: the opening and closing balances are those of the periods (SR63, SR67).
+  - A ledger difference that is not zero links to the G/L detail of the check's accounts over its own period. A box
+    difference that is not zero links to its period, whose page explains the boxes. A link's accessible name holds the
+    amount shown. A zero is no link.
+  - The G/L detail is by posting date and the ledger side by tax date, so an entry can be outside the linked range; the
+    tax date difference tells how much.
+- **SRG7 (a busy server, SRE11).** The page shows the refusal's text and *Try again in {seconds} seconds.* / *Proovi uuesti
+  {seconds} sekundi pärast.*, from `Retry-After`; without that header, the text's own next step. It does not ask again by
+  itself: *Run* does, with the same parameters. `ReportRequestError` carries the seconds, and the host's CORS policy
+  exposes `Retry-After`, since a browser hides it from the web app otherwise.
+- **SRG8 (a long read).** While it waits the page shows *Loading…* / *Laadimine…* in a `role="status"` region, and no
+  earlier figures, verdict, *Print* or *Download CSV*. Leaving the page or a new *Run* cancels the request, and a late
+  answer is not shown. The focus stays where it was: on *Run*, or in the field where Enter was pressed.
+- **SRG9 (not available, SR73).** A 404 without `vat.return-unknown` or `company.not-found` means the server has no such
+  read: the page says so as for an unknown report. `vat.return-unknown` is a refusal and shows its text; the person can
+  choose another return.
+- **SRG10 (print and CSV, SR117).**
+  - The page states the return's name and the range outside the form, since the printout leaves the form out. The verdict
+    and the warnings are printed.
+  - The file's fields are the shown ones. Its period is one field, `2026-11-01 – 2026-11-30`, in both languages; an
+    amendment due follows the status in brackets, *Filed (Amendment due)*.
+  - The accounts lines come after a header line of their own captions. Every line has as many fields as the first header;
+    the missing ones are empty.
+- **SRG11 (a narrow window).** At 320 px the tables scroll in their own boxes, and the page does not scroll sideways.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| SRG4a | SR60; SR64; SRE9a; SRE9e; SRE9f; a range without a period | The page, in en and in et | The verdict is the false one, never the true one. The reasons: one check; `vat.reconciliation-unavailable`; `vat.amendment-pending`; `vat.reconciliation-filed-differs`; `vat.reconciliation-no-checks`; `vat.reconciliation-no-period` |
+| SRG4b | Every check reconciles, `reconciles` is false and there is no warning | The page | The false verdict |
+| SRG6a | SR60 | November `output-vat`'s ledger difference 10.00; the accounts 2410, 2411 | `/reports/gl-detail?from=2026-11-01&to=2026-11-30&accounts=2410,2411`; the same over 1 Nov – 31 Dec |
+| SRG6b | SR63 (from 15 Nov) | The accounts 2410, 2411 | The G/L detail from 1 Dec to 31 Dec |
+| SRG7a | Both places taken, `Retry-After: 10` | The page; then *Run* | The refusal with *Try again in 10 seconds.*, no figures, one request; then a second request, and its answer |
 
 ## Errata to other specs and to code
 

@@ -150,8 +150,8 @@ public static class EInvoicingServer
         // E-invoices that come to the inbox (mail, upload) are handed on to e-invoice.receive (spec inbox-hand-on §1).
         if (modules.Any(m => m.Name == InboxModule.ModuleName))
         {
-            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.EInvoice, EInvoiceInboxWorker.Actor, EInvoiceInboxWorker.ReceiveCommand, (sp, kernel, tenant) =>
-                new EInvoiceInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledEInvoiceProviders>().Providers, tenant).HandleAsync);
+            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.EInvoice, EInvoiceInboxWorker.Actor, EInvoiceInboxWorker.ReceiveCommand, (sp, kernel, tenant, beforeStep) =>
+                new EInvoiceInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledEInvoiceProviders>().Providers, tenant) { BeforeStep = beforeStep }.HandleAsync);
         }
     }
 
@@ -175,8 +175,8 @@ public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, b
 /// <summary>
 /// The hosted e-invoicing worker. Before anything starts it checks the channels and the settings. One instance sends at a
 /// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
-/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and every round whether it still
-/// has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
+/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and in every round, also when
+/// there is nothing to send, whether it still has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
 /// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30
 /// while the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
 /// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
@@ -261,6 +261,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     {
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
+        var subscriber = kernel.Subscriber(SubscriberName);
         var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
         return SubscriberLease.RunWhileHeldAsync(
             dataSource,
@@ -274,7 +275,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 // without a row one whose row was lost, not one the log has yet to come to (decision 11a).
                 var caughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await Task.WhenAll(
-                    SubscribeAsync(kernel, interval, caughtUp, held),
+                    FollowAsync(kernel, subscriber, interval, caughtUp, held),
                     GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, caughtUp.Task, held)).ConfigureAwait(false);
             },
             failure => LogLeaseMissing(logger, failure is null ? "the connection that held it was cut" : EInvoiceCause.ForLog(failure)),
@@ -286,39 +287,65 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         (_lease ?? throw new InvalidOperationException("The e-invoicing worker sends only under its lease.")).EnsureHeldAsync(cancellationToken);
 
     /// <summary>
-    /// Follows the event log. First it delivers what the log had when it started and sets <paramref name="caughtUp"/>, then it
-    /// polls on. Delivering is the same either way.
+    /// The same between two sends. Asked while the other loop calls the channel, a lost lease would cancel that call, and its
+    /// answer would not be recorded.
     /// </summary>
-    private async Task SubscribeAsync(PostgresKernel kernel, TimeSpan interval, TaskCompletionSource caughtUp, CancellationToken stoppingToken)
+    private async Task EnsureLeaseInTurnAsync(CancellationToken cancellationToken)
     {
-        var subscriber = kernel.Subscriber(SubscriberName);
+        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureLeaseAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Delivers the events of the log until the lease is lost or the server stops. It asks for the lease in every round, also
+    /// when there is nothing to send, but between two sends: hence not <see cref="SubscriberLease.FollowAsync"/>.
+    /// <para>
+    /// It sets <paramref name="caughtUp"/> once it has delivered what the log had when this instance got the lease. The first
+    /// time a poll finds nothing, it waits until every event the log has by then can be delivered
+    /// (<see cref="EventSubscriber.WaitUntilDeliverableAsync"/>); the next poll that finds nothing has delivered all of them.
+    /// While one event cannot be delivered, that never happens (decision 11a).
+    /// </para>
+    /// </summary>
+    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, TaskCompletionSource caughtUp, CancellationToken held)
+    {
         var failures = 0;
         var handling = false;
-        async Task DeliverAsync(RecordedEvent recorded, CancellationToken ct)
-        {
-            handling = true;
-            await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-            handling = false;
-            failures = 0;
-        }
-
-        while (!stoppingToken.IsCancellationRequested)
+        var deliverable = false;
+        while (!held.IsCancellationRequested)
         {
             try
             {
-                if (!caughtUp.Task.IsCompleted)
+                await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
+                var delivered = await subscriber.PollAsync(
+                    async (recorded, ct) =>
+                    {
+                        handling = true;
+                        await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
+                        handling = false;
+                        failures = 0;
+                    },
+                    cancellationToken: held).ConfigureAwait(false);
+                if (delivered == 0)
                 {
-                    await subscriber.CatchUpAsync(DeliverAsync, interval, stoppingToken).ConfigureAwait(false);
-                    caughtUp.TrySetResult();
-                }
+                    if (!deliverable)
+                    {
+                        await subscriber.WaitUntilDeliverableAsync(interval, held).ConfigureAwait(false);
+                        deliverable = true;
+                        continue;
+                    }
 
-                await subscriber.RunAsync(DeliverAsync, interval, stoppingToken).ConfigureAwait(false);
+                    caughtUp.TrySetResult();
+                    await Task.Delay(interval, held).ConfigureAwait(false);
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return; // the lease is gone or the server stops
-            }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception e) when (!held.IsCancellationRequested)
             {
                 // A background service that lets an exception out stops the host: log, back off, deliver the event again. What
                 // the kernel itself says when the log cannot be read ("run the migration first") is ours and is logged in full;
@@ -326,7 +353,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 failures++;
                 LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
                 handling = false;
-                await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
+                await Task.Delay(RenderRetries.Backoff(interval, failures), held).ConfigureAwait(false);
             }
         }
     }
@@ -383,40 +410,30 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// instance gets the lease. When the requests cannot be listed, they are looked for again a minute later.
     /// </para>
     /// </summary>
-    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, Task caughtUp, CancellationToken stoppingToken)
+    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, Task caughtUp, CancellationToken held)
     {
         var clock = ClockOf(services);
         var look = interval < TimeSpan.FromSeconds(1) ? interval : TimeSpan.FromSeconds(1);
         DateTimeOffset? last = null;
         var recovered = false;
         DateTimeOffset? notListed = null;
-        while (!stoppingToken.IsCancellationRequested)
+        while (!held.IsCancellationRequested)
         {
             var recover = !recovered && caughtUp.IsCompleted && (notListed is not { } failed || (clock.GetUtcNow() - failed).Duration() >= RoundInterval);
             if (recover || last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
             {
-                // Between two events of the log, so that a call under way ends and its answer is recorded before the loops stop.
-                await _turn.WaitAsync(stoppingToken).ConfigureAwait(false);
-                try
-                {
-                    await EnsureLeaseAsync(stoppingToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    _turn.Release();
-                }
-
+                await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
                 if (recover)
                 {
-                    recovered = await RecoverAsync(kernel, waiting, stoppingToken).ConfigureAwait(false);
+                    recovered = await RecoverAsync(kernel, waiting, held).ConfigureAwait(false);
                     notListed = recovered ? null : clock.GetUtcNow();
                 }
 
-                await RoundAsync(kernel, waiting, stoppingToken).ConfigureAwait(false);
+                await RoundAsync(kernel, waiting, held).ConfigureAwait(false);
                 last = clock.GetUtcNow();
             }
 
-            await Task.Delay(look, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(look, held).ConfigureAwait(false);
         }
     }
 

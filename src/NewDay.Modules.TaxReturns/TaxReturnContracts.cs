@@ -351,7 +351,7 @@ public static partial class TaxReturnErrors
     [Text("en", "The ledger was not compared with the return: the tax accounts have too many journal lines to read here.")]
     [Text("et", "Pearaamatut deklaratsiooniga ei võrreldud: maksukontodel on siin lugemiseks liiga palju kanderidu.")]
     [NextStep("en", "Compare the tax accounts with the return in the G/L detail report.")]
-    [NextStep("et", "Võrdle maksukontosid deklaratsiooniga pearaamatu detailaruandes.")]
+    [NextStep("et", "Võrdle maksukontosid deklaratsiooniga aruandes „Pearaamatu kanded“.")]
     public const string ReconciliationUnavailable = "vat.reconciliation-unavailable";
 
     /// <summary>

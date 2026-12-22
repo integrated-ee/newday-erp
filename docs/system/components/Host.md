@@ -45,7 +45,7 @@
   #632), so the accountant and the dev MCP agent preview documents.
 - **Grant ceiling**: a principal may only give, remove or revoke what its own active roles cover, for at least the same
   companies; an agent is bounded by its owner. The system actor has no ceiling.
-- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`). The host CORS policy exposes `WWW-Authenticate`, `Location`, `X-Next-After` and `X-Query-Summary` (#538).
+- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`). The host CORS policy exposes `WWW-Authenticate`, `Location`, `Retry-After` (a busy server's seconds, #95), `X-Next-After` and `X-Query-Summary` (#538).
 - **Subscriber lease**: a PostgreSQL session advisory lock that makes a background subscriber run on one instance.
 
 ## Streams and state
@@ -209,7 +209,9 @@ the catalog's declared endpoints and reports `Undeclared`, `Unmapped`, `Mismatch
 operation but not mapped with `MapContract`). Contract generation fails on any problem.
 
 **Seams the host fills for the kernel and the contracts surface** (registered by `AddNewDayIdentity` when a database is
-configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`), `ICallerContext`
+configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`; its
+`RefusalOfAsync` answers for whoever asked for a plan that approves another approval, with their role now; unlike a schedule
+they may run a tenant-level command, #921), `ICallerContext`
 (`IdentityCallerContext`), `ICommandAccessPolicy`, `IReadAccessPolicy`, `ICompanyAccess`, `IPrincipalDirectory`; the
 platform services `IBlobStore` (`LocalFolderBlobStore`; `Storage:Provider` other than `Local` stops start-up) and
 `ISecretStore` (`ConfigurationSecretStore`: secret `x` is configuration `Secrets:x`).
@@ -277,6 +279,10 @@ Manufacturing M3b (#522): `cost.adjust` also covers `cost.settle-cycle`.
 The hosted `CostingService` also runs the period-end cycle settlement pass (`Costing:CyclePassInterval`, default
 15 minutes, zero turns it off) for the tenants the `TenancyGuard` serves, with today in each company's time zone from the
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
+The same service tries the items and locations whose costs are pending, at the start and then every
+`Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
+two intervals is zero or from 100 ms to one day; any other value stops start-up.
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
@@ -360,8 +366,9 @@ pure rule: otherwise it returns `tenant.one-per-database` (field `tenant`, rule 
   several tenants;
 - by readiness: the `one-tenant-per-database` health check makes `/health` unhealthy while the check refuses or the
   store cannot be read; `/alive` stays up;
-- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll and the inbox poll take their tenants from
-  `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632) while the check fails.
+- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll, the inbox poll and the costing service's pass over
+  pending items take their tenants from `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632)
+  while the check fails.
   Event subscribers (documents, email, tax filing, inbox hand-on) deliver only what already committed and are not
   gated.
 
@@ -397,27 +404,51 @@ its owner can hold.
 | `DatabaseStartCheck` | starting phase (`IHostedLifecycleService.StartingAsync`), only with a database and `Database:MigrateOnStartup` off | `NewDayDatabase.EnsureMigratedAsync`: outside Development and Testing a missing piece fails the start (below); in Development and Testing it logs one Warning and the host starts. Creates nothing. |
 | `IdentityStartup` | at start | Creates the `identity` schema when missing (`Database:MigrateOnStartup`), seeds the dev tenant, then applies the one-tenant-per-database check (refuses to start, or warns in Development and Testing). |
 
-**Subscriber leases** (`SubscriberLease.AcquireAsync`): `pg_try_advisory_lock` keyed by the first 8 bytes of
+**Subscriber leases** (`SubscriberLease`): `pg_try_advisory_lock` keyed by the first 8 bytes of
 SHA-256(`newday.subscriber:{name}`) on a dedicated connection, polled until free; disposing (or losing the connection)
-releases it. Used by modules' workers: inventory and production costing, the number-series index, documents rendering, email,
-inbox hand-on, e-invoicing, tax filing.
+releases it. Nine workers of the modules run under one, each on one server at a time: inventory and production costing, the
+number-series index, documents rendering, email, the bank and e-invoice inboxes, e-invoice sending and tax filing.
 `SubscriberLease.TryAcquireAsync` (#84) takes the same kind of lock without waiting, or answers null while another instance
 holds it; the e-invoicing module's register sync uses it.
 
 A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
 means that the lease is still held; no answer counts as lost, throws `OperationCanceledException` and cancels `Lost`. The
 database has 5 seconds, but then the driver tries to cancel the question and waits for that too: with a frozen database it
-took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer.
+took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer. A database
+that is only slow, and answers later than that, counts as gone too: the worker stops and starts again under its next lease.
+That costs time and does nothing twice.
 `RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
 lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
-again, at least once a minute. A failure of the work itself is thrown on. The e-invoicing send worker uses both; the other
-workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the
-connection pool: the pool is cleared.
+again, at least once a minute. A failure of the work itself is thrown on. A lease whose lock cannot be given back is not left
+in the connection pool: the pool is cleared.
+
+Every worker with a lease works this way (#906, spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), *every
+worker's lease*, WL1 to WL16):
+- It runs in `RunWhileHeldAsync`. When its lease is gone it stops, takes the lease again by itself, also when there is no
+  work, and goes on from its stored position. `LogInterrupted` logs that as warning 4640 with the worker's name
+  (`e-invoicing.send` has its own, 4918).
+- It asks in every round, also in one without events. `FollowAsync` is the loop that does it: it asks, polls the subscriber,
+  and after a failure tells the worker, waits and delivers the event again. The email and e-invoice sending workers also have
+  work that waits for its time, so they have a loop of their own with the same question.
+- It asks again before every step, a call to somebody outside or a command, once what the step needs was read. The worker
+  classes know no lease: they have a `BeforeStep`, which the hosted service sets. An architecture test finds one that does not.
+- It never asks between a call and the record of its answer. If the lease is lost during a call, the answer is recorded all
+  the same, and nothing more is done.
+- What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
+  to whoever has the lease then.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
-`tcp_user_timeout`, set for that session only). The other leases keep the operating system's times, on Linux more than two
-hours, because a holder that never asks would go on beside the next one.
+`tcp_user_timeout`, set for that session only). A lease of `TryAcquireAsync` or `AcquireAsync` keeps the operating system's
+times, on Linux more than two hours, because a holder that never asks would go on beside the next one. No worker uses
+`AcquireAsync`; an architecture test checks that.
+
+The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the same step:
+- a machine stands still between the answer and the step for longer than that minute, for example because it is suspended;
+- after a failover the former primary still answers its servers, while the new one has given the lease to another.
+
+A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
+side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
@@ -535,7 +566,9 @@ from ServiceDefaults.
 - The app role owns nothing and can only read and write rows: `DatabaseRolesTests`.
 - Scheduled inputs are wired: `ScheduleWorkerInputTests`; poll leases: `EInvoicePollLeaseTests`,
   `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
-  `EInvoiceTablesMigrationTests`; subscriber leases: `SubscriberLeaseTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `EInvoiceTablesMigrationTests`; subscriber leases:
+  `SubscriberLeaseTests`, `SubscriberLeaseFollowTests`, `WorkerLeaseLossTests` (every worker, with one and two servers) and
+  `WorkerLeaseArchitectureTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 

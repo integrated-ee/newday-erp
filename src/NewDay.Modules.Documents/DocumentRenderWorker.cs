@@ -55,6 +55,13 @@ public sealed class DocumentRenderWorker
     /// <summary>The system actor the worker's commands run as: id <c>documents.render</c>.</summary>
     public static Actor Actor { get; } = new("documents.render", ActorKind.System);
 
+    /// <summary>
+    /// Asked before a PDF is made and before a failure is recorded for which none was asked, once what the step needs was
+    /// read; what it throws ends the work as it is. Never asked between a PDF, or the renderer's refusal, and its record. A
+    /// host that runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The id of the <see cref="RecordDocumentRendering"/> for a triggering event: a name-based GUID of its stream and version.</summary>
     /// <param name="trigger">The triggering event.</param>
     public static Guid RenderingCommandId(RecordedEvent trigger) => Derive(trigger, "rendering");
@@ -91,6 +98,8 @@ public sealed class DocumentRenderWorker
             return new RenderOutcome(RenderOutcomeKind.Ignored, documentType, documentNo);
         }
 
+        // Everything is read. What follows is one PDF and its record, or one failure recorded without a PDF.
+        await AskAsync(cancellationToken).ConfigureAwait(false);
         var context = Context(company, recorded);
         if (prepared.Template is null || prepared.Errors.Count > 0)
         {
@@ -248,8 +257,15 @@ public sealed class DocumentRenderWorker
         var error = reason is PdfRendererUnavailableException
             ? new TypedError(DocumentErrors.RendererRejected, "The PDF renderer did not make the PDF: " + reason.Message, null, "renderer-accepts")
             : new TypedError(DocumentErrors.RenderError, "The document could not be rendered: " + reason.Message, null, "render-completes");
+        if (reason is not PdfRendererUnavailableException)
+        {
+            await AskAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return await RecordFailureAsync(Context(company, recorded), recorded, documentType, documentNo, null, error, !isRequest, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task AskAsync(CancellationToken cancellationToken) => BeforeStep?.Invoke(cancellationToken) ?? Task.CompletedTask;
 
     private async Task<RenderOutcome> RecordFailureAsync(
         CommandContext context, RecordedEvent recorded, string documentType, string documentNo, TemplateRef? template, TypedError error, bool fromPosting, CancellationToken cancellationToken)

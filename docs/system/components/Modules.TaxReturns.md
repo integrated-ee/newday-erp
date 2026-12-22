@@ -238,6 +238,9 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
     `EndpointContract` with query `VatReconciliationQuery`, route operation `reporting.read`, an MCP read tool): the
     same checks over a range of periods, as `VatReconciliationReport`
     ([standard-reports](../../specs/standard-reports.md) section 5, decision 9 and *Errata to increment F*).
+    The report catalogue lists it while this module is installed ([Modules.Reporting](Modules.Reporting.md)), and the web
+    shows it on the [VAT reconciliation page](Web.md#vat-reconciliation-page-95), with the texts and next steps of
+    `TaxReturnErrors` for its warnings and refusals.
     - **Periods.** Those of the return whose first day is in [`from`, `to`], none before the definition's first
       period. The company's effective first period does not cut the range: earlier unfiled periods show as open, as
       `get_tax_period` shows them. They are counted from the definition's first period, so they do not depend on `from`,
@@ -342,6 +345,11 @@ record and runs `TaxFilingWorker.HandleAsync`:
    delivery `NotReceived` → `Failed`, problem `channel-error`; otherwise defer.
 5. Record with `vat.record-filing-result` as actor `tax-returns.filing` (system) and a command id derived from the
    event's stream and version, so a retried record is a duplicate.
+
+It asks through `TaxFilingWorker.BeforeStep` whether its server still has the lease: before step 2, and again before the
+submission in step 4, because the authority can take its time with step 3. Not after that: what the authority answered, also
+to the second `FindAsync` of step 4, is recorded, although the lease was lost meanwhile. Without the lease nothing is
+submitted and the filing stays `Pending` for whoever has the lease next (#906, [Host](Host.md), *Subscriber leases*).
 
 Deferring throws `TaxFilingDeferredException` (reason `QueryFailed`, `InProgress`, `UnknownDelivery`): nothing is
 submitted or recorded, the filing stays pending, the event is delivered again. The worker keeps nothing in memory
