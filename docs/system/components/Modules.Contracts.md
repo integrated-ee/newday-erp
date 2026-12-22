@@ -173,8 +173,12 @@ billing ledger. The credited period is then billed again only with `contract.bil
   timing in kebab case, lines, indexations and the billing ledger (`Periods`, linking invoice and credit memo). History
   on. `BillingProblem` (`ContractBillingProblemView`, "Billing problem"): the open refusal's period, first and latest
   billing date and errors (code, field, rule, args, suggested command), null without one. The record returns the
-  refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). Record actions: `contract.update` (pre-filled code, description,
-  expected version), `contract.index-prices`, `contract.bill-period` (billing date = today).
+  refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). A line
+  (`ContractLineView`) carries every member `contract.update`'s line takes, its dimensions too (hidden on the record).
+  Record actions: `contract.update` (*Change*, #358: pre-filled code, description, the lines with their dimensions, end
+  date, reference and expected version, so saving it unchanged saves nothing; bill-from is not pre-filled, because a
+  bill-from that is sent is checked again (open question 15) and a first period closed since would refuse an Edit that
+  never touched it, CE5), `contract.index-prices`, `contract.bill-period` (billing date = today).
 - **Home queue** (`GET /queue`, MCP `get_queue`): `ContractBillingQueueSource`, an `IQueueSource` registered by the
   module's `IHostedModule.AddServices`, gives one item per contract with an open refusal from the read model
   `contract.billing-refusals` (so it shows a refusal once the projector has run): id `contract-billing:{code}`, title
@@ -185,7 +189,11 @@ billing ledger. The credited period is then billed again only with `contract.bil
   `customerId`, `interval`, `startDate` range; search code, description, customer name; default order code (ordinal).
   Customer names read from the sales customer records.
 - **Lookup `contract`**: code + description, ordered by code.
-- **Views:** grid `contract.list` (section "Projects and services", nav order 40) and form `contract.create`.
+- **Views:** grid `contract.list` (section "Projects and services", nav order 40), form `contract.create` ("New
+  contract": code, customer, description, start date, interval, timing, end date, currency, reference, bill-from, then
+  the lines under "Lines") and form `contract.update` ("Change contract", #358: code, description, end date, reference
+  and bill-from, which the form sends only when typed, then the lines under the create form's "Lines" heading; no
+  expected version, the Edit action fills it in).
 
 ## Extension points
 
@@ -226,6 +234,7 @@ each occurrence as the schedule's principal (spec C28–C33); the occurrence's p
 | With the same list the billed contracts come out as if the listed ones were not due | `RefusalPropertyTests.With_the_same_list…` |
 | One queue item per contract while it has an open refusal | `ContractBillingRefusalHostTests.A_contract_has_exactly_one_queue_item…` |
 | Two workers on one occurrence commit one plan and one refusal | `RefusedContractPostgresTests.C65_*` |
+| Edit (the record's `contract.update` prefill) saved unchanged saves nothing and keeps every line's dimensions; an untouched bill-from does not refuse it | `ContractEditTests` (CE1–CE5), `ContractEditContractTests`, web `contractEdit.test.tsx` (CE-W1–CE-W6, #358) |
 
 ## Person texts (#508)
 
@@ -242,4 +251,6 @@ tests, IL19e).
 - A refused occurrence gets no queue item of its own (#740); `schedule.run-recorded` still stores full error messages
   (#741). The directory is a write hot spot and a run reads every contract (#742).
 - A credited period is never re-billed by a run, only by a person with `contract.bill-period` (open question 9).
-- The `contract.create` form view does not show `billFrom`; it is settable through the command (MCP/REST).
+- `contract.update` checks every line it is given against today's master data (product group, tax category,
+  dimension values), also lines sent back as stored; projects check only changed lines since #360. No command erases
+  those today, so an unchanged Edit is not refused for them yet.

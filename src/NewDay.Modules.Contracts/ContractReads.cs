@@ -11,6 +11,8 @@ namespace NewDay.Modules.Contracts;
 /// <param name="UnitPrice">The base unit price, before indexation.</param>
 /// <param name="ProductGroup">The product posting group.</param>
 /// <param name="TaxCategory">The tax category, or null for the sales default.</param>
+/// <param name="Dimensions">The line's dimension values, or null. Not shown on the record; carried so that the Edit action
+/// prefills every member of <c>contract.update</c>'s line and an unchanged Edit keeps them (#358).</param>
 [Label("en", "Contract line")]
 [Label("et", "Lepingu rida")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -19,7 +21,8 @@ public sealed record ContractLineView(
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal Quantity,
     [Label("en", "Unit price"), Label("et", "Ühikuhind"), Scale(6)] decimal UnitPrice,
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
-    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string? TaxCategory);
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string? TaxCategory,
+    [Hidden, Label("en", "Dimensions"), Label("et", "Dimensioonid")] IReadOnlyList<DimensionValueRef>? Dimensions = null);
 
 /// <summary>A price indexation as the contract record shows it.</summary>
 /// <param name="EffectiveFrom">The first period start it applies to.</param>
@@ -127,9 +130,21 @@ internal static class ContractReads
                 History = true,
                 Actions =
                 [
+                    // Edit opens "Change contract" with what it changes (#358): the lines, end date and reference as stored, so
+                    // saving it unchanged saves nothing. Bill from is not prefilled: a bill-from that is sent is checked again
+                    // (open question 15), so a first period closed since would refuse an Edit that never touched it (CE5).
+                    // The form sends it only when the person types one.
                     new RecordAction(
                         "contract.update",
-                        new Dictionary<string, string> { ["code"] = "$self", ["description"] = "description", ["expectedVersion"] = "$version" },
+                        new Dictionary<string, string>
+                        {
+                            ["code"] = "$self",
+                            ["description"] = "description",
+                            ["lines"] = "lines",
+                            ["endDate"] = "endDate",
+                            ["reference"] = "reference",
+                            ["expectedVersion"] = "$version",
+                        },
                         Labels("Change", "Muuda")),
                     new RecordAction("contract.index-prices", new Dictionary<string, string> { ["code"] = "$self" }, Labels("Index prices", "Indekseeri hinnad")),
                     new RecordAction("contract.bill-period", new Dictionary<string, string> { ["code"] = "$self", ["billingDate"] = "$today" }, Labels("Bill period", "Arvelda periood")),
@@ -175,7 +190,7 @@ internal static class ContractReads
             Kebab(contract.Timing),
             contract.Currency,
             contract.Reference,
-            [.. contract.Lines.Select(l => new ContractLineView(l.Description, l.Quantity, l.UnitPrice, l.ProductGroup, l.TaxCategory))],
+            [.. contract.Lines.Select(l => new ContractLineView(l.Description, l.Quantity, l.UnitPrice, l.ProductGroup, l.TaxCategory, l.Dimensions))],
             [.. contract.Indexations.Select(i => new ContractIndexationView(i.EffectiveFrom, i.Percent))],
             [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))],
             billing?.Refusal is { } open
@@ -271,7 +286,37 @@ internal static class ContractViews
                 { "field": "timing" },
                 { "field": "endDate" },
                 { "field": "currency" },
-                { "field": "reference" }
+                { "field": "reference" },
+                { "field": "billFrom" }
+              ]
+            },
+            { "id": "lines", "title": { "et": "Read", "en": "Lines" }, "columns": 1, "fields": [{ "field": "lines" }] }
+          ]
+        }
+        """;
+
+    /// <summary>
+    /// The contract change form ("Change contract", #358): the create form's sections and titles, with the fields
+    /// <c>contract.update</c> takes. Expected version is not shown; the record's Edit action fills it in. Bill from is shown
+    /// empty and sent only when typed (the Edit action does not prefill it).
+    /// </summary>
+    internal const string UpdateContract = """
+        {
+          "id": "contract.update",
+          "version": 1,
+          "kind": "form",
+          "title": { "et": "Muuda lepingut", "en": "Change contract" },
+          "command": "contract.update",
+          "sections": [
+            {
+              "id": "contract",
+              "columns": 2,
+              "fields": [
+                { "field": "code" },
+                { "field": "description" },
+                { "field": "endDate" },
+                { "field": "reference" },
+                { "field": "billFrom" }
               ]
             },
             { "id": "lines", "title": { "et": "Read", "en": "Lines" }, "columns": 1, "fields": [{ "field": "lines" }] }
@@ -280,5 +325,5 @@ internal static class ContractViews
         """;
 
     /// <summary>Every view, in navigation order.</summary>
-    internal static IReadOnlyList<string> All { get; } = [ContractList, CreateContract];
+    internal static IReadOnlyList<string> All { get; } = [ContractList, CreateContract, UpdateContract];
 }
