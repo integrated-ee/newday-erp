@@ -519,7 +519,9 @@ the database's default collation (a language order, e.g. `en_US.utf8`), while `L
 (category, key) for neither, so a page of a category sorted the whole table (a sequential scan and a top-N sort) and a
 list index page hashed every `stream` row. Now a page is an index range scan of `stream_pkey` that reads about one page
 of entries (a key prefix bounds the range too, which `starts_with` can do only in "C"), and a list index page is a
-nested loop of primary-key probes.
+nested loop of primary-key probes. Since #122 `ListIndexStatement` cuts the page before it joins `stream` and bounds a key
+prefix by a range only: PostgreSQL underestimated how many entries share a prefix and then read and sorted all of them for
+every page (`ListIndexPagePlanTests`).
 
 - **Order.** Nothing a reader sees changes order: the paged scan was already "C", keyset cursors stay valid, and
   equality is byte equality in both collations (a stream's point read and `PgStateView`'s batch read are as before). The
@@ -936,7 +938,9 @@ how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
 - **Existing databases.** There is no schema migration. At the first start with a new or changed source
   `BuildOnFirstUseAsync` finds `search.{entity}` missing from `list_index` (or at another version) and builds it from the
   stored states before the first command or read is served. It runs in one transaction that locks `stream` in SHARE mode:
-  reads by another kernel go on, commits wait. Old and new servers must not run side by side (ADR 0015 item 4).
+  reads by another kernel go on, commits wait (one that waits over its 30 s command timeout fails and must be sent again).
+  The states are read and their entries written 1,000 at a time, and the personal-data keys of a page are fetched in one
+  round trip, so the build's memory does not grow with the category and the lock is short. Old and new servers must not run side by side (ADR 0015 item 4).
 - **Personal data.** `CheckListIndexEntries` skips the entries that a term declared not personal gives; those texts are
   plaintext in the stored state anyway. The others go through `PersonalDataRules.CheckSearchIndex`: no four runes of a
   sealed text, folded, may appear in a key or a partition (a text without a letter counts whole); GUIDs and the labels
