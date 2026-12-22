@@ -1990,8 +1990,9 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             return true;
         }
 
+        // Without a posting there is nothing to check, so the calendar is not loaded (one round trip, #786).
         var calendar = Periods.Calendar(context.Company);
-        if (decided.Events.Any(e => e.Stream == calendar))
+        if (decided.Steps.All(s => s.JournalEntries.Count == 0) || decided.Events.Any(e => e.Stream == calendar))
         {
             return false;
         }

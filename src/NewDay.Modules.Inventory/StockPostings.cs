@@ -285,6 +285,33 @@ public sealed class StockPostingPlan
 public static class StockPostings
 {
     /// <summary>
+    /// Names, ahead of reading them (docs/adr/0047-prefetch-hint.md), what a posting of these lines reads whatever it
+    /// decides: each item, location and stock stream, and the period calendar. For a module that reads some of them itself
+    /// before it calls the posting API; the API's own plans call it too, and what is read already costs nothing. A line that
+    /// is no valid item and location code is left out: the posting refuses it.
+    /// </summary>
+    /// <param name="lines">The items and locations, repeats allowed.</param>
+    /// <param name="reads">The read context.</param>
+    public static void Prefetch(IEnumerable<StockRef> lines, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(reads);
+        var company = reads.Context.Company;
+        var soon = new List<StreamId> { Periods.Calendar(company) };
+        foreach (var line in lines.Distinct().Where(l => InventoryRules.IsCode(l.Item) && InventoryRules.IsCode(l.Location)))
+        {
+            soon.Add(InventoryStreams.Item(company, line.Item));
+            soon.Add(InventoryStreams.Location(company, line.Location));
+            soon.Add(InventoryStreams.Stock(company, line.Item, line.Location));
+        }
+
+        foreach (var page in soon.Distinct().Chunk(IReadContext.MaxPrefetch))
+        {
+            reads.Prefetch(page);
+        }
+    }
+
+    /// <summary>
     /// Checks inbound lines and returns the plan, or null with the errors added to
     /// <paramref name="errors"/> (inventory's codes, on each line's fields).
     /// </summary>
@@ -432,6 +459,7 @@ internal static partial class StockPosting
         var serialsSeen = new HashSet<(string Item, string Serial)>();
         var lotExpiries = new Dictionary<(string Item, string Lot), DateOnly?>();
         var lotAttributes = new Dictionary<(string Item, string Lot), LotAttributes?>();
+        StockPostings.Prefetch(lines.Select(l => new StockRef(l.ItemNo, l.LocationCode)), reads);
         foreach (var line in lines)
         {
             var at = line.Path;
@@ -611,6 +639,7 @@ internal static partial class StockPosting
         var before = errors.Count;
         var resolved = new List<(OutboundStockLine Line, ItemState Item, InventoryPostingSetupState Setup, decimal? Fixed, StockLineRef? Paired)>();
         var serialsSeen = new HashSet<(string Item, string Serial)>();
+        StockPostings.Prefetch(lines.Select(l => new StockRef(l.Line.ItemNo, l.Line.LocationCode)), reads);
         foreach (var (line, fixedValue, paired) in lines)
         {
             var at = line.Path;
@@ -821,6 +850,14 @@ internal static partial class StockPosting
         var shares = new List<(RevalueRequest Request, PostedStockLine? Line, int? Rule)>();
         var items = new Dictionary<string, (ItemState Item, InventoryPostingSetupState Setup)>(StringComparer.Ordinal);
         var available = new Dictionary<(string Item, string Location, bool Landed), decimal>();
+        var coded = requests.Where(r => InventoryRules.IsCode(r.ItemNo) && InventoryRules.IsCode(r.LocationCode)).ToArray();
+        foreach (var page in coded.Select(r => InventoryStreams.Stock(company, r.ItemNo, r.LocationCode))
+            .Concat(coded.Select(r => InventoryStreams.Item(company, r.ItemNo)))
+            .Append(InventoryM3Streams.LateCostRule(company)).Distinct().Chunk(IReadContext.MaxPrefetch))
+        {
+            reads.Prefetch(page);
+        }
+
         // The late-cost rule (decision 64, I-M5): rule 2 always writes the row, so the cost worker forwards D to the takes.
         var rules = reads.Get<LateCostRuleState>(InventoryM3Streams.LateCostRule(company));
         foreach (var request in requests.Where(r => !r.LandedCost).Concat(requests.Where(r => r.LandedCost)))

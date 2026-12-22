@@ -122,7 +122,9 @@ the plan small (#787). Writes `bank.statement-imported` (with credit/debit total
 correct (`BankRules.CreateAccountReason`), else it says "the statement's IBAN": the suggestion is agent-visible (#740
 review). A line whose bank reference matches a live (open, matched or posted) entry of the
 account, or an earlier line of the same file, gets `DuplicateOf` and no proposal. Posts nothing; importing into a
-closed period is allowed (B19).
+closed period is allowed (B19). Before the lines are read, `BankProposalFacts.Prefetch` names the rows their text leads to
+(bank reference, structured reference, payment, counterparty IBAN), and a vendor's open items are named before they are
+read, so they are loaded together (#786, [ADR 0047](../../adr/0047-prefetch-hint.md)); the reads recorded are the same.
 
 **Statements in parts (#787, bank.md decision 28).** `BankStatementParts.Split(statement, decimals)` is pure. It first
 runs the import's checks of the statement's own content (`BankStatementHandlers.CheckContent`: `id-required`,

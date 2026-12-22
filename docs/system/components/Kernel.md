@@ -71,6 +71,12 @@ what lives where.
   state, a directory row only when the record is new). Phase 2 reads every row the decided plan folds, those included,
   in the same batch as the read set. Neither records a read: the read set, the plan footprint and every outcome are
   the same as without them.
+- **Prefetch hint** (`IReadContext.Prefetch`, #786, [ADR 0047](../../adr/0047-prefetch-hint.md)):
+  `RecordingReadContext.Prefetch` passes the first 1000 distinct streams on to the view when it is an
+  `IPrefetchingView`, and does nothing else (the in-memory kernel's view is none). `OverlayStateView` leaves out the
+  streams the plan has changed; `PgStateView.Prefetch` leaves out what it holds and loads the rest in one statement when
+  they are two or more. The rows wait as stored JSON and are deserialized by the `Load` that needs them, so a stream named
+  in vain neither fails nor asks the keyring for a personal data key.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
   `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
