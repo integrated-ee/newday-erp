@@ -56,7 +56,7 @@ public static class BankStreams
     /// <summary>Synchronous projection of the tax category codes a company created (<see cref="BankSetupCodes"/>).</summary>
     public const string TaxCategoryCodesCategory = "bank.tax-category-codes";
 
-    /// <summary>Synchronous projection of a company's entries by booking month (<see cref="BankEntryMonthIndex"/>), for the period-close warning.</summary>
+    /// <summary>Synchronous projection of a company's entries by booking month (<see cref="BankEntryMonthIndex"/>); no longer read since #773 (the close reads <see cref="BankOpenEntries"/>).</summary>
     public const string EntryMonthCategory = "bank.entry-month";
 
     /// <summary>Synchronous projection of the statements of a bank account in import order (<see cref="BankAccountStatementsIndex"/>).</summary>
