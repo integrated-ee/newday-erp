@@ -204,7 +204,7 @@ public sealed record CostCycleRow(
 /// <summary>
 /// A row of <c>cost.cycle-changed-members</c> (#983): a member of a production cycle that is FIFO, at one location. An earlier version let the
 /// costing method of a member be changed. A cycle settled after such a change writes to an average pool the item no longer has, so the
-/// value of its layers can differ from its inventory account.
+/// value of its layers can differ from its inventory account. The row does not tell whether a period was settled after the change.
 /// </summary>
 [Label("en", "Cycle members with a changed costing method")]
 [Label("et", "Muudetud kulumeetodiga tsükliliikmed")]

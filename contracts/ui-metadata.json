@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3555fcce6eee5807",
+  "version": "sha256:47d4b3bf84c4b845",
   "languages": [
     "en",
     "et"
@@ -113220,6 +113220,101 @@
         "key",
         "period"
       ],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
+    },
+    {
+      "name": "cost.cycle-changed-members",
+      "label": {
+        "en": "Cycle members with a changed costing method",
+        "et": "Muudetud kulumeetodiga tsükliliikmed"
+      },
+      "entity": "item",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "itemNo",
+          "type": "reference",
+          "required": true,
+          "label": {
+            "en": "Item",
+            "et": "Kaup"
+          },
+          "reference": {
+            "entity": "item"
+          }
+        },
+        {
+          "name": "locationCode",
+          "type": "reference",
+          "required": true,
+          "label": {
+            "en": "Location",
+            "et": "Asukoht"
+          },
+          "reference": {
+            "entity": "location"
+          }
+        },
+        {
+          "name": "cycleKey",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Cycle",
+            "et": "Tsükkel"
+          }
+        },
+        {
+          "name": "changedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Changed on",
+            "et": "Muudetud"
+          }
+        },
+        {
+          "name": "accountValue",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Value on account",
+            "et": "Väärtus kontol"
+          }
+        },
+        {
+          "name": "layerValue",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Value of layers",
+            "et": "Kihtide väärtus"
+          }
+        },
+        {
+          "name": "difference",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Difference",
+            "et": "Vahe"
+          }
+        }
+      ],
+      "filters": [],
       "search": [],
       "sortable": [],
       "ranges": [],

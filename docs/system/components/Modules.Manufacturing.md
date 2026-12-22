@@ -614,7 +614,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
 - **Changed members** (`cost.cycle-changed-members`, #983): the members that an earlier version let become FIFO, by location, with the
   value on the account (`StockState.Value` + `CostState.AdjustmentTotal`) and that of the layers. A cycle settled after the change writes
   to a pool the item no longer has, so the two can differ. An item is listed also when they agree: goods issued since
-  can have been charged too much. Nothing corrects it yet.
+  can have been charged too much. The read does not tell whether a period was settled after the change. Nothing corrects it yet.
 - **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
   settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
   start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a
