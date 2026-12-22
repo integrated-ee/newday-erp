@@ -310,8 +310,8 @@ public sealed class EInvoiceOutboundWorker
         ArgumentNullException.ThrowIfNull(reason);
 
         // An unreachable channel is channel-unavailable, and an answer that never came does not say whether the e-invoice
-        // did. Anything else that kept failing (the PDF never came, the file could not be made) is channel-rejected, so a
-        // person sees it and can send again.
+        // did. Anything else that kept failing (the file could not be made) is channel-rejected, so a person sees it and can
+        // send again. The subscriber never gives up here on a PDF: that waits (decision 14a).
         var unreachable = reason is EInvoiceChannelUnavailableException;
         var code = unreachable ? EInvoiceErrors.ChannelUnavailable : EInvoiceErrors.ChannelRejected;
         var what = unreachable ? "The channel could not be reached"
@@ -443,6 +443,13 @@ public sealed class EInvoiceOutboundWorker
         RequestOf(recorded) is { } request ? (request.DocumentType, request.DocumentNo)
         : PostingOf(recorded) is { } posting ? (posting.DocumentType, posting.DocumentNo)
         : default;
+
+    /// <summary>
+    /// Why a send waits, or was not sent, when its PDF never came and nothing says why: only that it was not made (spec
+    /// e-invoice-channel-seams, decision 14a, ES29v9 and ES29v10).
+    /// </summary>
+    /// <param name="recorded">The event.</param>
+    internal static string PdfNotMade(RecordedEvent recorded) => $"The PDF of {DocumentOf(recorded).No ?? "the document"} was not made.";
 
     /// <summary>Logs a try of a waiting event that failed for another reason than an unreachable channel; its row keeps only the cause.</summary>
     /// <param name="stream">The event's stream.</param>
@@ -1596,16 +1603,18 @@ public sealed class EInvoiceInboundWorker
 
 /// <summary>
 /// How the outbound subscriber treats failures, so one bad event never blocks sending (a poison event): every failure
-/// of an event is counted, and after <see cref="MaxAttempts"/> tries (<see cref="PdfAttempts"/> while the PDF is
-/// still being rendered) the worker gives up on it (<see cref="EInvoiceOutboundWorker.GiveUpAsync(RecordedEvent, Exception, CancellationToken)"/>):
-/// a send request is recorded as failed, a marked posting as a refused automatic send. The two kinds of failure are counted
-/// apart, so a send that waited long for its PDF is not given up at the first other error. A failure that says "not now" (an
-/// unreachable or paused channel, a receiver list that was never read, an answer that could not be recorded) is thrown on
-/// without counting: <see cref="EInvoiceDeliveries"/> lets the event wait. Counts are kept per event in memory, by its stream
-/// and version, so every tenant has its own.
+/// of an event is counted, and after <see cref="MaxAttempts"/> tries the worker gives up on it
+/// (<see cref="EInvoiceOutboundWorker.GiveUpAsync(RecordedEvent, Exception, CancellationToken)"/>): a send request is recorded
+/// as failed, a marked posting as a refused automatic send. A PDF that is not there is never a failure to send (spec
+/// e-invoice-channel-seams, decisions 13 and 14a, #907): it is thrown on for <see cref="PdfAttempts"/> tries, and from then on
+/// as <see cref="EInvoicePdfMissingException"/>, so the event waits like one whose PDF could not be made. The two kinds of failure
+/// are counted apart, so a send that waited long for its PDF is not given up at the first other error. A failure that says "not
+/// now" (an unreachable or paused channel, a receiver list that was never read, an answer that could not be recorded, a PDF
+/// that could not be made) is thrown on without counting: <see cref="EInvoiceDeliveries"/> lets the event wait. Counts are kept
+/// per event in memory, by its stream and version, so every tenant has its own.
 /// </summary>
 /// <param name="maxAttempts">Tries of an event before giving up; at least 1.</param>
-/// <param name="pdfAttempts">Tries of an event whose document's PDF is not there before giving up; at least 1.</param>
+/// <param name="pdfAttempts">Tries of an event whose document's PDF is not there before it waits for it; at least 1.</param>
 public sealed class EInvoiceRetries(int maxAttempts = 5, int pdfAttempts = 30)
 {
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), (int Other, int Pdf)> _failures = new();
@@ -1613,10 +1622,13 @@ public sealed class EInvoiceRetries(int maxAttempts = 5, int pdfAttempts = 30)
     /// <summary>Tries of an event before giving up.</summary>
     public int MaxAttempts { get; } = maxAttempts >= 1 ? maxAttempts : throw new ArgumentOutOfRangeException(nameof(maxAttempts));
 
-    /// <summary>Tries of an event that waits for its PDF before giving up.</summary>
+    /// <summary>Tries of an event whose PDF is not there before it waits for it.</summary>
     public int PdfAttempts { get; } = pdfAttempts >= 1 ? pdfAttempts : throw new ArgumentOutOfRangeException(nameof(pdfAttempts));
 
-    /// <summary>Handles one event; rethrows a failure that is to be tried again, and gives up after the last attempt.</summary>
+    /// <summary>
+    /// Handles one event; rethrows a failure that is to be tried again, and gives up after the last attempt. A PDF that is still
+    /// not there after <see cref="PdfAttempts"/> tries is thrown on as <see cref="EInvoicePdfMissingException"/>, at every try.
+    /// </summary>
     /// <param name="worker">The worker of the event's tenant.</param>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -1644,6 +1656,13 @@ public sealed class EInvoiceRetries(int maxAttempts = 5, int pdfAttempts = 30)
             if (pdf ? failures.Pdf < PdfAttempts : failures.Other < MaxAttempts)
             {
                 throw;
+            }
+
+            if (pdf)
+            {
+                // Waited for long enough by delivery: from now on it waits in a row, and its 24 hours start (decision 13). No PDF
+                // is asked for, for the documents module is still trying, and a second request would make a second version.
+                throw new EInvoicePdfMissingException(EInvoiceOutboundWorker.PdfNotMade(recorded), e);
             }
 
             outcome = await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);

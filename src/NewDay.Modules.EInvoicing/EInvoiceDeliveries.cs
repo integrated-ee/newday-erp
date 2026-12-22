@@ -374,11 +374,17 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             // The try that gives up asks for no PDF (decision 14a): one made after it would be on a document that says not sent.
             outcome = await worker.HandleAsync(recorded, mayCall: !isOver, row.Environment, mayAskForPdf: false, cancellationToken).ConfigureAwait(false);
         }
-        catch (EInvoicePdfMissingException e)
+        catch (EInvoicePdfNotReadyException e)
         {
             // Nothing was called: the e-invoice was not sent, because of its PDF (decision 14a). A PDF that was asked for and is
-            // not made yet still fails for the reason the row kept.
-            outcome = await worker.GiveUpWithoutPdfAsync(recorded, e.Asked ? row.LastError : EInvoiceCause.Of(e), cancellationToken).ConfigureAwait(false);
+            // not made yet still fails for the reason the row kept; one that never came, with only that it was not made (ES29v10).
+            var cause = e switch
+            {
+                EInvoicePdfMissingException { Asked: true } => row.LastError,
+                EInvoicePdfMissingException => EInvoiceCause.Of(e),
+                _ => EInvoiceOutboundWorker.PdfNotMade(recorded),
+            };
+            outcome = await worker.GiveUpWithoutPdfAsync(recorded, cause, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {

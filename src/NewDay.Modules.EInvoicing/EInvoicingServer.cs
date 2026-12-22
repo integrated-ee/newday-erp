@@ -177,9 +177,10 @@ public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, b
 /// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
 /// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and in every round, also when
 /// there is nothing to send, whether it still has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
-/// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30
-/// while the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
-/// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
+/// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries a
+/// send request is recorded as failed and an automatic send as refused, so one poison event never blocks the event log; a PDF
+/// that is not there after 30 deliveries waits like one that could not be made. Every instance polls; leases and locks in the
+/// database keep two from doing the same.
 /// Nothing here gives a logger an exception that may come from a channel: it gets <see cref="EInvoiceCause.ForLog"/>.
 /// </summary>
 internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogger<EInvoicingWorker> logger) : BackgroundService, IHostedLifecycleService
@@ -188,8 +189,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     public const string SubscriberName = "e-invoicing.send";
 
     /// <summary>
-    /// How many deliveries a send request waits for its document's PDF; then the attempt is recorded as failed with
-    /// <c>e-invoice.channel-rejected</c> ("the PDF was not rendered in time") and a person can send again.
+    /// How many deliveries a send request waits for its document's PDF; then it waits in a row for up to 24 hours, like one
+    /// whose PDF could not be made, and ends as not sent with <c>e-invoice.pdf-required</c> if the PDF never comes (spec
+    /// e-invoice-channel-seams, decisions 13 and 14a, #907).
     /// </summary>
     private const int PdfAttempts = 30;
 
@@ -310,7 +312,8 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// It sets <paramref name="caughtUp"/> once it has delivered what the log had when this instance got the lease. The first
     /// time a poll finds nothing, it waits until every event the log has by then can be delivered
     /// (<see cref="EventSubscriber.WaitUntilDeliverableAsync"/>); the next poll that finds nothing has delivered all of them.
-    /// While one event cannot be delivered, that never happens (decision 11a).
+    /// While one event cannot be delivered, that never happens (decision 11a), as nothing later is sent either; the first
+    /// failure before it says so in the log, once.
     /// </para>
     /// </summary>
     private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, TaskCompletionSource caughtUp, CancellationToken held)
@@ -318,6 +321,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         var failures = 0;
         var handling = false;
         var deliverable = false;
+        var toldHeldUp = false;
         while (!held.IsCancellationRequested)
         {
             try
@@ -352,6 +356,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 // as a copy, because a logger writes the exceptions inside one too. No channel was asked for anything then.
                 failures++;
                 LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
+                if (!toldHeldUp && !caughtUp.Task.IsCompleted)
+                {
+                    toldHeldUp = true;
+                    LogRecoveryHeldUp(logger);
+                }
+
                 handling = false;
                 await Task.Delay(RenderRetries.Backoff(interval, failures), held).ConfigureAwait(false);
             }
@@ -704,4 +714,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     // 4920 and 4921 are EInvoiceWorkerLog's.
     [LoggerMessage(EventId = 4922, Level = LogLevel.Error, Message = "E-invoicing: the send requests without a waiting row could not be looked for; they are looked for again in a minute: {Cause}")]
     private static partial void LogRecoveryFailed(ILogger logger, string cause);
+
+    [LoggerMessage(EventId = 4923, Level = LogLevel.Warning, Message = "E-invoicing: the event log is held up at a point it cannot get past. Until it gets past it, nothing later in the log is sent, and the send requests without a waiting row are not looked for")]
+    private static partial void LogRecoveryHeldUp(ILogger logger);
 }

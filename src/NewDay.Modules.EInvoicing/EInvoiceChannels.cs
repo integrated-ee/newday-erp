@@ -159,8 +159,9 @@ public sealed class EInvoiceChannelUnavailableException : Exception
 }
 
 /// <summary>
-/// The document's PDF is still being rendered; the send is tried again on the next delivery (spec N28). Its subclass
-/// <see cref="EInvoicePdfMissingException"/> says that the PDF could not be made.
+/// The document's PDF is still being rendered; the send is tried again on the next delivery (spec N28), up to
+/// <see cref="EInvoiceRetries.PdfAttempts"/> times. Its subclass <see cref="EInvoicePdfMissingException"/> says that the PDF
+/// could not be made, or did not come within those tries.
 /// </summary>
 public class EInvoicePdfNotReadyException : Exception
 {
@@ -186,9 +187,10 @@ public class EInvoicePdfNotReadyException : Exception
 }
 
 /// <summary>
-/// The document's PDF could not be made, or it was asked for again after that and is not made yet (spec
-/// e-invoice-channel-seams, decision 14a, #907). Nothing was sent and the channel was not called. The send waits as for a
-/// channel that cannot be reached: a row with the same pauses, without using up the tries of a PDF that is still being
+/// The document's PDF could not be made, or it was asked for again after that and is not made yet, or it did not come within
+/// <see cref="EInvoiceRetries.PdfAttempts"/> deliveries, for example because the renderer cannot be reached (spec
+/// e-invoice-channel-seams, decisions 13 and 14a, #907). Nothing was sent and the channel was not called. The send waits as
+/// for a channel that cannot be reached: a row with the same pauses, without using up the tries of a PDF that is still being
 /// rendered. After <see cref="EInvoiceDeliveries.GiveUpAfter"/> it fails with <see cref="EInvoiceErrors.PdfRequired"/>.
 /// </summary>
 public sealed class EInvoicePdfMissingException : EInvoicePdfNotReadyException

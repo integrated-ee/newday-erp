@@ -124,7 +124,8 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | It waited, and the channel has another environment now (`test` became `live`, for example) | the attempt fails without a call, `e-invoice.channel-unavailable` | refusal `e-invoice.channel-unavailable`, without a call |
 | The channel answered, and that could not be recorded | tried again under the same key until it is recorded; never given up | (an automatic send is a request by then) |
 | The document's PDF could not be made (#907) | the request waits and the PDF is asked for again; after 24 hours the attempt fails, `e-invoice.pdf-required`, "not sent" | (an automatic send is a request by then) |
-| It keeps failing for another reason (5 tries, 30 for a PDF that is not rendered yet) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
+| The document's PDF is not there after 30 deliveries, for example because the renderer cannot be reached (#907) | the request waits, and nothing is asked for; after 24 hours the attempt fails, `e-invoice.pdf-required`, "not sent" | (an automatic send is a request by then) |
+| It keeps failing for another reason (5 tries) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
 | Model breaks an EN 16931 or format rule, or the format is no longer installed | refused `e-invoice.business-rule`, `e-invoice.format-unknown` | refusal recorded, status `refused` |
 | An attempt is pending | refused `e-invoice.send-pending` | ignored (an outbound state exists) |
 | Sent before | needs a reason | ignored |
@@ -210,7 +211,7 @@ Hosted by `EInvoicingServer` only with a PostgreSQL kernel.
 
 | Worker | Trigger and schedule | Notes |
 |---|---|---|
-| Outbound send loop (`EInvoicingWorker`, subscriber `e-invoicing.send`, actor `e-invoicing.send`) | Event subscriber under a subscriber lease (`SubscriberLease.RunWhileHeldAsync`); interval `EInvoicing:SubscriberInterval` (default 2 s) | Asks before every call whether this instance still has the lease; when it does not, the loop and the rounds stop until it has it again (below). Handles `e-invoice.send-requested` and marked sales postings. Command ids and the channel's message key are derived from the triggering event, so a redelivery is a retry; the same request serializes to the same bytes (file date = request commit instant in the recorded time zone). What cannot be sent now waits in a table and the log goes on (below). Any other failure is redelivered with backoff; after `EInvoicing:MaxAttempts` (default 5; 30 while the PDF is not rendered yet, counted apart) a request is recorded failed and a marked posting refused. Each time it gets the lease it first delivers what the log has, then gives a pending request without a row one again (#925, below). |
+| Outbound send loop (`EInvoicingWorker`, subscriber `e-invoicing.send`, actor `e-invoicing.send`) | Event subscriber under a subscriber lease (`SubscriberLease.RunWhileHeldAsync`); interval `EInvoicing:SubscriberInterval` (default 2 s) | Asks before every call whether this instance still has the lease; when it does not, the loop and the rounds stop until it has it again (below). Handles `e-invoice.send-requested` and marked sales postings. Command ids and the channel's message key are derived from the triggering event, so a redelivery is a retry; the same request serializes to the same bytes (file date = request commit instant in the recorded time zone). What cannot be sent now waits in a table and the log goes on (below). Any other failure is redelivered with backoff; after `EInvoicing:MaxAttempts` (default 5) a request is recorded failed and a marked posting refused. A PDF that is not rendered yet is waited for 30 deliveries, counted apart, and then in a row (below). Each time it gets the lease it first delivers what the log has, then gives a pending request without a row one again (#925, below). |
 | Rounds through the waiting sends (the same worker, under the same lease) | At the start, then a minute after the last round ended, by the server's clock (`TimeProvider`) | `EInvoiceDeliveries.RetryDueAsync` for every tenant with a waiting send, the one due longest first. Follows events, so like the send loop it is not held back by `TenancyGuard` and goes on for an archived company. |
 | Poll loop | `PeriodicTimer`, `EInvoicing:PollInterval` (default 10 min, at least 2 min) over every tenant (from the host's `TenancyGuard`: none while the one-tenant-per-database check fails, #449) and every company with a setup that is not archived | First the receiver registers that are due (`EInvoiceRegisterSync`), then the inbound poll (`EInvoiceInboundWorker`, actor `e-invoicing.receive`) for setups with `receive` and the delivery-status refresh for all. A failure of one register or company stops neither the other step nor the others. |
 | Inbound poll | Lease kind `inbound`: one instance per company, at most once per 2 min, lease 5 min renewed before each message | Stores file and PDF first, parses (a format that throws makes it `unreadable`), matches a vendor by registration then VAT number (never by name, only when unique and not contradicted), runs `e-invoice.receive`; a refused duplicate number becomes `e-invoice.record-duplicate`. A message already recorded is skipped (the channel has no "mark as read"). |
@@ -331,7 +332,7 @@ country, or the company's own when it is unknown.
 - A clock that was set back holds nothing up: a next try more than 30 minutes ahead is due, and a pause or a first failure
   that lies ahead counts from now.
 
-**No e-invoice without its PDF** (spec e-invoice-channel-seams decision 14a, ES29v–ES29v8, #907; N28 changed with it). When
+**No e-invoice without its PDF** (spec e-invoice-channel-seams decisions 13 and 14a, ES29v–ES29v10, #907; N28 and ES29a changed with it). When
 the worker attaches PDFs (`EInvoiceWorkerOptions.AttachPdf`), a request is sent only with the PDF of the document's latest
 rendered version. That holds also when making a newer version failed. When there is no rendered version, the worker reads
 the document's render state:
@@ -344,15 +345,20 @@ the document's render state:
   - Nothing is called and no pause starts. The round goes on with the other rows.
 - **It was asked for and nothing is made yet.** The same exception with `Asked`. The row waits on and keeps the reason the
   PDF failed with.
-- **It was never rendered nor asked for.** The PDF is not there yet (`EInvoicePdfNotReadyException`), as before: up to 30
-  tries.
+- **It was never rendered nor asked for.** The PDF is not there yet (`EInvoicePdfNotReadyException`), and the log delivers
+  the request again, as before. After 30 deliveries, about a minute, `EInvoiceRetries` throws `EInvoicePdfMissingException`
+  instead, at every further try, and the request waits in a row; its 24 hours count from there (ES29a, ES29v9). The row's
+  reason only says that the PDF was not made, for nothing recorded why: a renderer that cannot be reached, for example. The
+  worker asks for nothing then. The documents module is still trying, and a second request would make a second version.
 
-These waits do not use up the 30 tries. Each try that finds the failure asks again, so the documents module, which gives a
-rendering only a few tries, tries again at every pause.
+These waits do not use up the 30 tries, and a PDF that is not there never makes a request fail before its 24 hours. Each try
+that finds a failed rendering asks again, so the documents module, which gives a rendering only a few tries, tries again at
+every pause.
 
 The try that gives up (24 hours) asks for nothing. A PDF made after it would sit on a document that says not sent. It
 records `e-invoice.send-failed` with `e-invoice.pdf-required`. The text says the e-invoice was not sent, with the last
-reason. The channel was never called, so this is known, unlike after decision 12's failures. A row that got its PDF and
+reason, or that the PDF was not made when nothing said why (ES29v10). The channel was never called, so this is known, unlike
+after decision 12's failures. A row that got its PDF and
 then finds the channel unreachable ends as decision 12 says. A person can send again with a reason.
 
 **One instance sends.** The lease is a lock of a database connection, so it is gone when that connection is cut, by a network
@@ -383,10 +389,11 @@ loop knows this when a poll finds nothing after every event the log had could be
   others get theirs (ES29w8).
 - When the requests of a tenant cannot be listed, the server logs it (4922) and looks again a minute later, until it has.
 - The recovery waits for the log. While one event cannot be delivered, the log goes no further and the recovery does not
-  run; the rounds go on, and each failed delivery is logged (4902). An e-invoicing event is given up once its tries are used
-  up (`EInvoiceRetries`, ES29a), and the log goes on then. So this lasts only while an event cannot be delivered at all: the
-  log cannot be read (its schema is not current), the database cannot be reached, or the give-up cannot be recorded. No
-  later request is sent then either. If that event never goes through, the recovery never runs.
+  run; the rounds go on, and each failed delivery is logged (4902). The first failure before the recovery also says this
+  once, in plain words (4923). An e-invoicing event is given up once its tries are used up, or waits in a row
+  (`EInvoiceRetries`, ES29a), and the log goes on then. So this lasts only while an event cannot be delivered at all: the log
+  cannot be read (its schema is not current), the database cannot be reached, or the give-up or the row cannot be recorded.
+  No later request is sent then either. If that event never goes through, the recovery never runs.
 
 The server does this for the tenants it serves (`TenancyGuard`, none while a production-like database holds more than one,
 #449), those it has worked for and those with waiting sends. An automatic send that waited as a posting and lost its row is not
