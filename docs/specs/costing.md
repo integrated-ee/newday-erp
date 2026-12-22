@@ -292,8 +292,12 @@ method.** All of it stayed on the price-difference account, although the goods w
 6. **The change reversed.** A late cost booked before the change or after its reversal is an average item's, as if nothing had changed.
    With one booked in between the reversal is refused, `item.moved-since-method-change`, as after any other booking; also when it was
    credited. No other pair of methods has earlier goods: the method then changes only while the item has never moved.
-7. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
-8. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
+7. **A customer's return from before the change, reversed after it** (found in the review of #923, decided by the orchestrator): the
+   returned goods' share, which the average rules noted on the return, moves from the item's adjustment account to the shipment's
+   account, at most what the posting of the reversal put on the adjustment account. So #929's rule (#923, point 3) also holds across the
+   change, wherever the late cost is booked.
+8. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
+9. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
    booked after the fix is shared by the new rule, although its late cost never reached the stock: the stock is then too low by the
    credit. A person issues the units and receives them back at what they should cost, both against that account. The release note says so.
 
@@ -325,6 +329,7 @@ on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO 
 | COST131 | C | 1 issued at SHOP on 28 Nov, 1 on 10 Dec, freight dated 5 Dec; case 2 | The shares' dates; the `CA` line explained | 5 Dec and 10 Dec; it names the freight invoice, the transfer and the issue |
 | COST132 | C | 1,200 WIDGET at PLANT, or moved to SHOP; 1,100 issued on lines of 1 before the change; freight 12.00; the worker stopped | `cost.adjust` until nothing is pending, simulated and executed | At most 500 shares a batch, 1,100 in all, the location pending between them. 4000 +11.00; 100 pieces and 801.00 stay |
 | COST133 | C | **Property.** Random histories with other goods, transfers, takings, goods brought back, freight and credits before and after the change, both opening values, costing stopping at random | — | Every balance is that of a worker that kept up; quantity 0 has value 0; a replay rebuilds the state and every event again changes nothing. A freight after the change adds to each balance what the rule says, calculated apart from the code. Just before or just after a `carrying` change it gives the same, apart from some cents |
+| COST134 | C | 10 WIDGET at PLANT at 8.00; 4 shipped, 6 or 3 issued, C1 returns 1; FIFO; the return reversed | Freight 10.00 before the return, after it, after the change, or after the reversal; costing keeping up, and behind | COGS has the shipment's 4.00; 4000 has the issue only, 54.00 or 27.00; 0.00 or 3 pieces and 27.00 stay |
 
 COST124, COST125 and COST133 also hold on PostgreSQL, case 2 with two workers at once.
 
