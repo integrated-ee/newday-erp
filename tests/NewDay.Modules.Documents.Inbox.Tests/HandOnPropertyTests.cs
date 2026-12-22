@@ -1,7 +1,6 @@
 using CsCheck;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
-using NewDay.Kernel.Tests.PersonOnly;
 using NewDay.Localization.EU;
 using NewDay.Modules.Banking;
 using NewDay.Modules.EInvoicing;
@@ -239,14 +238,22 @@ public sealed class HandOnPropertyTests
             _ => new CompleteInboxItem(Guid.NewGuid(), ItemAt(file)),
         });
 
+    /// <summary>Who runs the commands: a person signed in, or no import could ever be confirmed (#859).</summary>
+    private static CommandContext SignedInNow(InMemoryKernel kernel) => TestContexts.SignedIn(kernel.UtcNow);
+
     [Fact]
     public void The_hand_on_commands_simulate_as_they_commit_refuse_without_writing_and_replay()
     {
         // [INVARIANT] Simulate equals commit; a refusal changes nothing; replay; one audit record per committed step;
-        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it. As a
-        // person signed in, or no import could ever be confirmed (#859).
-        SignedInProperties.AssertCanCommit(KernelWithItems, ProposeCommand(3, Guid.NewGuid()), new ConfirmBankImport(Guid.NewGuid(), ItemAt(3)));
-        SignedInProperties.Check(
+        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it. Random
+        // runs confirm an import only now and then, so the shortest way to one runs first, with the same checks.
+        KernelProperties.CheckSequences(
+            KernelWithItems,
+            Gen.Const(new Command[][] { [ProposeCommand(3, Guid.NewGuid())], [new ConfirmBankImport(Guid.NewGuid(), ItemAt(3))] }),
+            kernel => Assert.Single(kernel.Log, e => e.Event is BankStatementImported),
+            iterations: 1,
+            context: SignedInNow);
+        KernelProperties.Check(
             KernelWithItems,
             Commands(),
             kernel =>
@@ -267,7 +274,8 @@ public sealed class HandOnPropertyTests
                 }
             },
             iterations: 60,
-            maxLength: 20);
+            maxLength: 20,
+            context: SignedInNow);
     }
 
     /// <summary>

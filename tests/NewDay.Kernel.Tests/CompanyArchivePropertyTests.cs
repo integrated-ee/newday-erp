@@ -1,6 +1,5 @@
 using CsCheck;
 using NewDay.Kernel.Testing;
-using NewDay.Kernel.Tests.PersonOnly;
 using NewDay.Kernel.Tests.Scheduling;
 using NewDay.Kernel.Tests.Toy;
 using static NewDay.Kernel.Tests.Toy.ArchiveToys;
@@ -42,12 +41,15 @@ public sealed class CompanyArchivePropertyTests
         // The standard properties as a person in A: simulate equals execute, a refused plan changes nothing, one audit
         // record per committed step, replay rebuilds identical state. The person is signed in, or no unarchive could ever
         // commit (#859).
-        SignedInProperties.AssertCanCommit(NewKernel, new ArchiveCompany(Guid.NewGuid()), new UnarchiveCompany(Guid.NewGuid()));
-        SignedInProperties.Check(NewKernel, Steps, invariant: kernel =>
+        var unarchived = 0;
+        KernelProperties.Check(NewKernel, Steps, context: kernel => TestContexts.SignedIn(kernel.UtcNow), invariant: kernel =>
         {
             var last = kernel.Audit.Where(a => a.CommandName is "company.archive" or "company.unarchive").LastOrDefault();
             Assert.Equal(last?.CommandName == "company.archive", IsArchived(kernel, A));
+            unarchived += kernel.RecordVersions.Count(v => v.State is CompanyArchiveState { Archived: false });
         });
+
+        Assert.True(unarchived > 0, "An archived company must be unarchived in some runs, or the property says nothing about it.");
     }
 
     [Fact]
