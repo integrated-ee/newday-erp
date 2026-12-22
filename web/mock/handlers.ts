@@ -1250,6 +1250,9 @@ export class MockServer {
           .map((c) => ({ id: c.code, label: c.code, detail: c.name }))
           .filter(offered)
           .sort(byLabel);
+      case 'country':
+        // Some of the codes the server's lookup gives, without names, as it does (#1014).
+        return ['DE', 'EE', 'FI', 'GB', 'LV', 'US'].map((code) => ({ id: code, label: code, detail: null })).filter(offered);
       case 'customer-posting-group':
         return codes(POSTING_GROUPS);
       case 'product-posting-group':

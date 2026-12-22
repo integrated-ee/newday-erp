@@ -18,7 +18,8 @@ internal static class FinanceReads
             .Lookup(new LookupDefinition(FinanceReadNames.CustomerPostingGroup, PostingGroupsAsync))
             .Lookup(new LookupDefinition(FinanceReadNames.TaxCategory, TaxCategoriesAsync))
             .Lookup(new LookupDefinition(FinanceReadNames.ProductGroup, ProductGroupsAsync))
-            .Lookup(new LookupDefinition(FinanceReadNames.Currency, CurrencyReads.LookupAsync));
+            .Lookup(new LookupDefinition(FinanceReadNames.Currency, CurrencyReads.LookupAsync))
+            .Lookup(new LookupDefinition(FinanceReadNames.Country, CountryCodes.LookupAsync) { CodesOf = "region" });
 
     private static async Task<QueryPage> CompaniesAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
     {

@@ -286,6 +286,18 @@ gives it again is accepted. A restore runs no check (decision 7). The rows of `c
 | P64 | — | P59–P63 for vendors | The same with `vendor.*` |
 | P65 | — | `company.create` with country `UK` / `ee` / `XX`; `XX` with a module that adds it | `company.country-invalid` (`country`) with `instead` `GB` / `EE` / without it; created |
 
+**The country field (#1014).** The forms offer the countries by name. The codes come from the lookup `country`: the same
+list the check uses, with what modules add. The lookup has codes only and says so in the metadata (`codesOf: "region"`); the
+web app names them with the browser's `Intl.DisplayNames` in the UI language. It holds no company's data, so a member who
+names no company reads it too (the form for the first company), and without a limit it is answered whole.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| P66 | A module that adds `XX` | `GET /lookup/country` and the MCP tool `lookup`; with `q=x`; by a member without a company | Every code once with `XX`, in order; `XK`, `XX`; the same list, while other lookups still need a company |
+| P67 | — | The UI metadata | The country of `company.create`, `customer.*` and `vendor.*` (create, update) is a reference to `country`; only that lookup has `codesOf` |
+| P68 | The app in English / Estonian | The country field: opened; `king`; `Niger`; `ee`; `saks` in Estonian | The names in order with the code beside; United Kingdom; Niger, not Nigeria; Estonia (EE); Saksamaa (DE). The code is stored |
+| P69 | A party with `UK`; one with `GB`; the list cannot be read | The form opens | `UK` with a note that it is not on the list, kept until another is picked; United Kingdom (GB); the code alone without a note |
+
 ## Not in this change
 
 - Giving parties stored before this change a number (open question 1).

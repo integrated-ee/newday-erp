@@ -209,7 +209,7 @@ public sealed record RecordReadInput(
 public sealed record LookupReadInput(
     [Hint("en", "The referenced entity, e.g. customer-posting-group.")] string Entity,
     [Hint("en", "Search text.")] string? Q,
-    [property: Range(1, LookupDefinition.MaxLimit)] [Hint("en", "Options, 1 to 100 (default 20).")] int? Limit,
+    [property: Range(1, LookupDefinition.MaxLimit)] [Hint("en", "Options, 1 to 100 (default 20; a lookup with codesOf gives all).")] int? Limit,
     [Hint("en", "The lookup's filters by name, each once, e.g. {\"partyId\": [\"…\"]} on open-item; describe_read names them.")] IReadOnlyDictionary<string, IReadOnlyList<string>>? Params);
 
 /// <summary>The input of <c>get_principal</c> (<c>GET /principals/{id}</c>).</summary>

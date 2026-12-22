@@ -1031,6 +1031,14 @@ public sealed record LookupDefinition(string Entity, Func<ReadScope, string, int
     public const int MaxLimit = 100;
 
     /// <summary>
+    /// Set when the options are codes of a short, closed standard list (docs/specs/slice-4/parties.md section 8, #1014): what
+    /// they are codes of, a type of the browser's <c>Intl.DisplayNames</c>, e.g. <c>region</c>. The options carry no names; a
+    /// client names the codes in its own language. Such a list holds no company's data, so it is also served to a member who
+    /// names no company, and it is answered whole when no limit is given. Null for every other lookup.
+    /// </summary>
+    public string? CodesOf { get; init; }
+
+    /// <summary>
     /// The equality filters the lookup takes besides the text (<c>GET /lookup/{entity}?q=&amp;{filter}={value}</c>), e.g.
     /// <c>partyId</c> on the open items: a picker narrowed to what the form already says (docs/specs/ui-polish.md U30-U35).
     /// Empty for a lookup without filters; the read surface refuses any other parameter with <c>query.unknown-filter</c>.

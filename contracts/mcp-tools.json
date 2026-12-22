@@ -53189,6 +53189,7 @@
               "tax-category",
               "product-posting-group",
               "currency",
+              "country",
               "customer",
               "sales-invoice",
               "sales-credit-memo",
@@ -53253,7 +53254,7 @@
           },
           "limit": {
             "title": "Limit",
-            "description": "Options, 1 to 100 (default 20).",
+            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
             "type": [
               "integer",
               "null"

@@ -146,7 +146,11 @@ export interface FieldMeta {
   /** For `money`: the name of the field that holds the currency code, looked up on the same record then on the command. */
   currencyField?: string;
   /** For `reference`: the entity the lookup searches, e.g. `customer`. */
-  reference?: { entity: string };
+  reference?: {
+    entity: string;
+    /** What the lookup's options are codes of (`LookupMeta.codesOf`): the picker names them (`CodeLookup`). */
+    codesOf?: string;
+  };
   /**
    * For `reference`: the field holds several picked records (an array of ids in the contract, e.g. a count's
    * `countedBy`). The form shows a multi-picker and the serializer sends an array of ids. Absent for a single reference.
@@ -307,6 +311,11 @@ export interface RuleProviderMeta {
 export interface LookupMeta {
   entity: string;
   filters: string[];
+  /**
+   * The options are codes of a standard list, without names (e.g. the countries, #1014): the `Intl.DisplayNames` type that
+   * names them, e.g. `region`. The lookup answers every option at once when no limit is given.
+   */
+  codesOf?: string;
 }
 
 /** An event contract as the UI shows it: its name and label. */

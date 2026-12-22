@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b6716ee6397713fd",
+  "version": "sha256:3196b1ba2518e8ec",
   "languages": [
     "en",
     "et"
@@ -5216,6 +5216,7 @@
           "country": {
             "title": "Country",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -5344,7 +5345,8 @@
           },
           "hints": {},
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "fiscalYearStart",
@@ -11026,6 +11028,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -11333,7 +11336,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -11985,6 +11989,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -12336,6 +12341,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -57123,6 +57129,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -57445,7 +57452,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -58641,6 +58649,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -58963,6 +58972,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -139088,6 +139098,11 @@
     {
       "entity": "currency",
       "filters": []
+    },
+    {
+      "entity": "country",
+      "filters": [],
+      "codesOf": "region"
     },
     {
       "entity": "customer",

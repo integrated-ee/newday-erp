@@ -216,6 +216,9 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
    category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
    moves on, so the first optional cell is always reached.
+   **Standard codes (#1014).** A reference to a lookup whose metadata says `codesOf` (today `country`, `region`) is shown by
+   `CodeLookup`: the server's codes, read once per form, named by the browser's `Intl.DisplayNames` in the UI language and
+   searched here by name and code. A code without a name shows alone; a stored code that is not on the list stays, with a note.
    **Tertiary line cells (#478).** A line field the contract marks tertiary (`x-ui.importance: "tertiary"` on the item
    schema, from `[Importance(FieldImportance.Tertiary)]` on the C# line record; today a `SalesLine`'s `shipmentNo`,
    `shipmentLineNo` and `supplyDate`, so the sales invoice, the credit memo with lines and the quote forms alike) is

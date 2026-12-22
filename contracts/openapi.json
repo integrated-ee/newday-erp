@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:b6716ee6397713fd",
+    "version": "sha256:3196b1ba2518e8ec",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -56866,7 +56866,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Options, 1 to 100 (default 20).",
+            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
             "schema": {
               "type": "integer"
             }
@@ -66609,6 +66609,7 @@
           "country": {
             "title": "Country",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -69653,6 +69654,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -70166,6 +70168,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -93184,6 +93187,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -93976,6 +93980,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
