@@ -161,7 +161,7 @@ public `GET /openapi/v1.json`:
 | `POST /plans`, `POST /simulate` | execute or simulate a `PlanRequest` (`planId`, `steps[{command, input}]`) |
 | `GET /contracts` | the caller's UI metadata (tenant features, company custom fields, scopes applied); `limits.planMaxSteps` is the running kernel's plan limit (`IPlanLimits`; the generated metadata carries the default) |
 | `GET /contracts/openapi.json` | the caller's company's OpenAPI (with custom fields) |
-| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
+| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`), each with its `kind` ([below](#one-request-and-what-the-queue-says-of-its-items-116)); designed views |
 | `GET /approvals/{approvalId}` | one request that waits, or waited, for a person, also a `ReadRoute` ([below](#one-request-and-what-the-queue-says-of-its-items-116)) |
 | `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
@@ -262,12 +262,19 @@ Testing):
 |---|---|---|
 | `ICallerContext` | `DevelopmentCallerContext` (REST: person `dev-user`, signed in at the request time since #813; MCP: agent `dev-agent` for `dev-user`, no sign-in time) | token-based caller |
 | `ICommandAccessPolicy` | `AllowAllCommandAccess` | identity's command access |
-| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access |
+| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access ([Host](Host.md#records-about-access-and-personal-data)) |
 | `ICompanyAccess` | `AllCompaniesInDevelopment` | memberships |
 | `IPrincipalDirectory` | `DevelopmentPrincipalDirectory` | identity directory |
 | `ITenantContractOverlay` | `CustomFieldContractOverlay` (the default; LRU cache keyed by field set versions) | same |
 | `IQueueSource` | none | modules' queue sources |
 | `ISearchTypeAccess` | `AllSearchTypesReadable` (the shipped default in every environment) | same, until reads get a gate per record type |
+
+`IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
+`CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
+one record: every state of a history, the view of `GET /records/...`, or a state a command saved (spec
+[identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two exactly as a record that does
+not exist. A command's answer names the saved record with its version, and every member of its `data` is null and listed in
+`redacted`. The last two let everything through unless a policy says otherwise.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
