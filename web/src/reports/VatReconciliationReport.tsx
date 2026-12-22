@@ -312,7 +312,9 @@ function Periods({ report, titleId }: { report: VatReconciliationData; titleId: 
         {amendmentDue(report, period) && (
           <>
             {' '}
-            <Tag tone="warning">{t('vat.status.amendmentDue')}</Tag>
+            <div>
+              <Tag tone="warning">{t('vat.status.amendmentDue')}</Tag>
+            </div>
           </>
         )}
       </td>

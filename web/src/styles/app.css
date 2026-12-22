@@ -2158,6 +2158,15 @@ tr[data-actor-kind='agent'] > td {
   white-space: normal;
 }
 
+/* The amounts take no more room than they need, so a check's name is the last to wrap, and then into two lines. */
+.vat-reconciliation-table thead th[data-align='right'] {
+  width: 1px;
+}
+
+.vat-reconciliation-table tbody th.vat-reconciliation-text {
+  min-width: 7rem;
+}
+
 .vat-reconciliation-table th[scope='row'] {
   font-weight: var(--font-weight-normal);
 }
