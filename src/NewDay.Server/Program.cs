@@ -38,24 +38,19 @@ if (args is ["migrate", ..])
     var maxTransactionCatchUp = NewDayHost.MaxTransactionCatchUp(configuration);
     await using var owner = NpgsqlDataSource.Create(connectionString);
 
-    // The database may have just been started (office-hours schedule): wait up to about three minutes for it.
-    for (var attempt = 1; ; attempt++)
-    {
-        try
-        {
-            await using var probe = await owner.OpenConnectionAsync().ConfigureAwait(false);
-            break;
-        }
-        // Unreachable, or reachable but still starting up or recovering (57P03).
-        catch (NpgsqlException e) when (attempt < 36 && e is not PostgresException { SqlState: not PostgresErrorCodes.CannotConnectNow })
-        {
-            Console.WriteLine($"Database not reachable yet ({e.Message}); retrying.");
-            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-        }
-    }
-
+    await NewDayDatabase.WaitUntilReachableAsync(owner, Console.Out).ConfigureAwait(false);
     await NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString, maxTransactionCatchUp).ConfigureAwait(false);
     Console.WriteLine(appRole is null ? "Migrated." : $"Migrated; role {appRole.Name} is up to date.");
+    return;
+}
+
+// `NewDay.Server check-new-projections` and `NewDay.Server rebuild-projections` (#826, see ProjectionModes): whether
+// starting this version would build a projection the old server does not keep, which a release asks before it lets the two
+// run side by side, and the rebuild an operator runs by hand. Both sign in as the server's role (ConnectionStrings:newday).
+if (args is [ProjectionModes.Check or ProjectionModes.Rebuild, ..])
+{
+    var configuration = new ConfigurationBuilder().AddEnvironmentVariables().AddCommandLine(args[1..]).Build();
+    Environment.ExitCode = await ProjectionModes.RunAsync(args[0], configuration, Distribution.Modules(), Console.Out, Console.Error).ConfigureAwait(false);
     return;
 }
 

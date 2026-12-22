@@ -103,6 +103,9 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           env: env
           volumeMounts: volumeMounts
           probes: [
+            // 120 seconds to answer. The first start of a server that adds a projection or a list index builds it
+            // before it answers (#826), so that counts too. When it needs longer: infra/README.md, live, "New
+            // projections", "When the first build takes longer than two minutes".
             { type: 'Startup', httpGet: { path: probePath, port: targetPort }, periodSeconds: 3, failureThreshold: 40 }
             { type: 'Liveness', httpGet: { path: probePath, port: targetPort }, periodSeconds: 30 }
           ]
