@@ -4,7 +4,7 @@
 # Vault and only its public half is given to the registration, so no secret passes through this computer.
 # Run after the first deploy.sh has made the vault, by a person who may register applications in the
 # Entra directory and has Key Vault Certificates Officer on the live vault (deploy.sh gives that to
-# whoever deploys).
+# whoever deploys). Needs bash 4.4 or newer; macOS brings 3.2.
 #
 #   infra/live/entra.sh            make whatever is missing: the registration, its ID token claims, the
 #                                  certificate, their link
@@ -15,7 +15,8 @@
 # remove the old certificate from the registration and check at once that signing in still works
 # (infra/README.md, "Signing in").
 set -euo pipefail
-shopt -s inherit_errexit   # a command that fails inside $(...) stops the script too
+# inherit_errexit: a command that fails inside $(...) stops the script too. The option came with bash 4.4.
+shopt -s inherit_errexit 2>/dev/null || { echo "entra.sh needs bash 4.4 or newer; this is $BASH_VERSION. On a Mac: brew install bash." >&2; exit 1; }
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: keep /subscriptions/... scopes as they are
 
 rotate=false
