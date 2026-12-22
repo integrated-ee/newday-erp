@@ -192,7 +192,7 @@ public sealed class ApprovalReadTests
         Assert.False(Bool(body["own"]));
 
         var step = Obj(Assert.Single(Arr(body["steps"])));
-        Assert.Equal(["command", "commandId", "input", "labels", "redacted", "withheld"], Keys(step));
+        Assert.Equal(["command", "commandId", "input", "labels", "partnerModule", "redacted", "withheld", "withheldReason"], Keys(step));
         Assert.Equal(("letters.record", letter.CommandId.ToString("D")), (Str(step["command"]), Str(step["commandId"])));
         AssertLabels("Record letter", "Salvesta kiri", step["labels"]);
         Assert.False(Bool(step["withheld"]));
@@ -421,7 +421,7 @@ public sealed class ApprovalReadTests
             }
         }
 
-        Assert.Equal(["command", "input", "labels", "redacted", "withheld"], Keys(Arr(body["followUps"])[0]));
+        Assert.Equal(["command", "input", "labels", "partnerModule", "redacted", "withheld", "withheldReason"], Keys(Arr(body["followUps"])[0]));
         Assert.Equal(admin, body.ToJsonString().Contains("kati@", StringComparison.Ordinal));
         Assert.Equal(admin, body.ToJsonString().Contains("subject-12", StringComparison.Ordinal));
         Assert.DoesNotContain("SECRET-SCOPE", body.ToJsonString(), StringComparison.Ordinal);
