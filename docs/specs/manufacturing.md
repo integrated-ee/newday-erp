@@ -2714,10 +2714,9 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
     every batch the page offers, unless no period takes it.
   - The worker ends its notice run before a notice that waits; by hand such a run is refused
     `production.posting-not-costed`.
-  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind,
-    except for one older fault (#911, open). When an order takes what another order made and that consumption is
-    reversed, a late cost that reached it before the reversal stays on the order; one that comes after it does not. A
-    worker that was behind can bring such a cost after the reversal where one that was not brings it before.
+  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind.
+    One older fault broke this and has been fixed since (#911): when an order had taken what another order made and that
+    consumption was reversed, a late cost that had reached it before the reversal stayed on the order.
   - When the postings that waited go first, the amounts per month are the same too, but for rounding (#894, open): when
     an actual-cost output was reversed, the change of its cost comes back to the order as a notice, and a worker that
     was behind receives it later than one that was not. Each such notice can move a cent to another month.
