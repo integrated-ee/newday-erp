@@ -206,7 +206,8 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    `buildPayload` / `serializeCommand` send an array of the picked ids (one pick is still an array). Every change runs simulate after 150 ms (aborting the previous call); the preview shows the server's
    journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`). In a lines grid
    (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
-   removes the line. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
+   removes the line. The cursor moves in the commit that draws the new line (a layout effect, #901), so a render that was
+   already under way cannot take the request. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
    optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
    category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
    moves on, so the first optional cell is always reached.
@@ -382,6 +383,8 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 
 Report, bank, VAT, annual report and system pages load lazily, so the first load stays small. The app frame has the top bar (company
 switch, palette, language, user), the grouped sidebar and the page.
+On a phone (below 768 px) the sidebar is behind a Menu button and the bar shows its menus as icons; below 360 px the Menu
+button is an icon too, with its text kept as its accessible name, so the bar fits a 320 px screen in a wide font (#931).
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
@@ -480,7 +483,7 @@ catalogue, whose entry exists only with the tax returns module. It shows what
 - **Print and CSV.** The return and the range stand outside the form, which is not printed; the columns close up so that
   all eleven fit an A4 page. The file (`vatReconciliationCsv`) has the shown fields: the wording that both use is in
   `src/reports/vatReconciliationText.ts`.
-- **Narrow windows.** The tables scroll in their own boxes. Below 360 px the top bar closes up, on every page.
+- **Narrow windows.** The tables scroll in their own boxes.
 
 Tests: `VatReconciliationReportPage.test.tsx`, `vatReconciliationCsv.test.ts`, `api/vatReconciliation.test.ts` and
 `e2e/vat-reconciliation.spec.ts`.

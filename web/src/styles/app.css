@@ -1621,6 +1621,7 @@ kbd {
     display: none;
   }
   .palette-trigger {
+    flex: none;
     min-width: 0;
     padding: 0 var(--space-2);
   }
@@ -1636,11 +1637,15 @@ kbd {
   }
 }
 
-/* The narrowest phones: the top bar closes up rather than making the page scroll sideways (spec standard-reports SRG11). */
+/* The narrowest phones (#931): the Menu button shows only its icon. Its text stays its name for a screen reader. */
 @media (max-width: 359px) {
-  .topbar {
-    gap: var(--space-1);
-    padding: 0 var(--space-1);
+  .menu-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
