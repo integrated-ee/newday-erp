@@ -1,0 +1,1367 @@
+# Report export and scheduled delivery: Excel, CSV and Parquet files of any report or list, and report packs e-mailed on a schedule
+
+**Goal.** An accountant downloads any report or list as a real Excel workbook, as RFC 4180 CSV, or as Parquet for BI
+tools. In the workbook, numbers are numbers, the header is frozen and every number links to its explanation in New Day.
+She also has reports made and e-mailed on a schedule, for example the aged receivables every Monday at 08:00, to the
+people in the company who may read them. The files of every e-mailed pack are kept by hash, so the numbers stay
+explainable after later corrections. Everything a person does here, an agent can do over REST and MCP in the same way.
+
+**Status.** Draft for approval, 22 Dec 2026, written by the orchestrator's spec agent. The decisions below are the
+orchestrator's, under Villem's delegation (5 Nov), and are logged on #194 with this spec's PR. Two questions for Villem
+are at the end, each with a recommendation; the spec is written to the recommendations.
+
+**Issues.** #96. Builds on #88 (reporting framework) and #38 (scheduler). Mail goes out through the SMTP sending of #345
+(Mailpit locally); #93 (the production mail service) is not needed. The reads #95 adds (journal listing, VAT
+reconciliation, project profitability, balance confirmation) export and go into packs through the adapters of section 2,
+in increment E9; this spec does not specify those reports. #95's cash flow statement is a statement definition and
+exports like any statement.
+
+**Design doc.** `docs/design/documents-reporting-migration.md`, sections *Excel export*, *CSV and Parquet for BI* and
+*Scheduling and distribution*, and the content store's "report snapshots". This spec builds:
+
+- Excel and CSV exports of every report and list, and Parquet as a download format;
+- scheduled delivery by e-mail to company members, run with the saver's permissions;
+- a snapshot by hash of every delivered file, with its journal position.
+
+It leaves out the Parquet feed to customer-owned storage, the inbox and blob-drop channels, external recipients and the
+month-end pack on soft close (see *Not in this change*). No decision of the design doc changes.
+
+Notation as in `docs/specs/slice-1.md`: **Given** state or events · **When** command, read or action · **Then** values,
+files, events or a typed error (`code`, field, rule). Ids **EX** (export) and **RS** (report sending). Labels are given
+en / et; every new label exists in both. Amounts in EUR, debit positive. All test data is fictitious (`.test`
+addresses).
+
+## What exists today
+
+- **Reports.** `ReportService` (`src/NewDay.Modules.Reporting/ReportService.cs`) runs a statement to a `ReportResult`
+  (`ReportResults.cs`):
+  - rows (`ReportResultRow`: code, label, type, account, parent; an expanded account row's code is `{row}:{account}`);
+  - columns, and one `ReportCell` per column with its `CellQuery` (a null amount where a formula divides by zero);
+  - `KnownAt`, `JournalPosition` and `DefinitionVersion` (0 for TB, BS, IS and previews).
+
+  The G/L detail (`GlDetail.cs`) reads pages of 1–5000 lines. Its cursor carries the first page's read instant, but
+  `GlDetailPage` does not state that instant. Aged reports (`Aged.cs`) read open items as they are now, with no
+  known-at axis. A `knownAt` less than 5 seconds old is refused (`report.known-at-too-recent`, R48).
+- **Report catalogue and routes.** The catalogue `GET /reports` (`ReportCatalog.cs`) has kinds `statement`,
+  `gl-detail`, `aged-receivables` and `aged-payables`, with `period` or `as-of` parameters. The routes
+  (`ReportingEndpoints.cs`, `ReportingServer.cs`) run under the operation `reporting.read`, with MCP tools such as
+  `run_report`, `get_gl_detail`, `get_aged_report` and `explain_report_cell`. The only file answer is the annual report
+  download. MCP answers a file as an embedded resource with structured content `{fileName, mediaType, length, sha256}`
+  (`src/NewDay.Contracts/Surface/RouteToolCalls.cs`).
+- **Lists.** `GET /queries/{name}` (`src/NewDay.Contracts/Surface/ReadEndpoints.cs`) reads pages of at most 500 rows
+  (`QueryDefinition.MaxLimit`). It takes equality filters, `q`, `sort` and `{field}From` / `{field}To` ranges, and a
+  filter can be required (LV80). Grid views (`"kind": "grid"`, `web/src/views/viewDefinition.ts`) name their query and
+  columns. The contract catalogue's `queries[]` gives each column's type, scale, currency field, options and labels,
+  and the record a row opens (`entity`, `OpenField`). Members may read lists. Readers who do not see untrusted text
+  (agents, MCP) get `[UntrustedText]` members nulled, with their paths in `X-Redacted-Fields`. Lists have no export.
+- **CSV today** is built in the browser by `web/src/reports/csv.ts` (RN51): UTF-8 with a byte order mark, CRLF, en `,`
+  and `.`, et `;` and `,`, and formula neutralisation of text. The report pages (`web/src/reports/StatementReport.tsx`,
+  `GlDetailReport.tsx`, `AgedReport.tsx`) pass `knownAt` and `dimension` through from the address (RN19). Record files
+  download through `DownloadClient` (`web/src/api/downloads.ts`).
+- **Explain.** `POST /reports/explain` explains a report cell's query. The kernel explains a balance, an entry
+  (sequence), a line (sequence and index) or a document. The web's explain panel opens these inside pages, but no web
+  address opens an explanation. No address names a company: the company is session state, sent as `X-Company-Id`.
+- **Schedules.** The kernel scheduler (`src/NewDay.Kernel.Abstractions/Schedules.cs`, `src/NewDay.Kernel/Scheduling/`)
+  keeps the record `schedule/{company}:{code}`: steps (command and JSON arguments) and a cron in an IANA zone. Each
+  `schedule.create`, `update`, `pause` and `resume` (scope `setup.admin`) saves a new version.
+  - An occurrence runs as the principal who saved last, within the scopes that principal's token had
+    (`ScheduleState.Scopes`).
+  - Before a step, the runner authorises the principal again (`ISchedulePrincipals`, implemented by the host's
+    `IdentitySchedulePrincipals.cs`).
+  - It then calls the command's `IScheduledInput`, which may do I/O. Today there are two, `ExchangeRateImportInput`
+    and `RecurringJournalInput`, registered in `src/NewDay.Server/ServerApp.cs`.
+  - A refused occurrence is stored as codes and shown as a queue item (currencies §8). A transient refusal runs again
+    at the next tick, under the same plan id.
+- **Files.** `ContentStore` (`src/NewDay.Modules.Documents/ContentStore.cs`) stores a company's bytes once by SHA-256;
+  `PinAsync` names content write-once, so a retry repeats exactly what an earlier try made.
+- **E-mail.** The documents module (`src/NewDay.Modules.Documents/Email/`) sends one posted document's PDF to one address
+  per message (`email.send`, scope `email.send`). A message lives on `email.message/{company}:{messageId}`.
+  `DocumentEmailWorker` sends it through `IEmailTransport` from `Email:From`, named after the company; `OutgoingEmail`
+  already takes several attachments. The email spec's daily limit, held messages, bounce flags, statuses and queue items
+  apply. `email.list` lists the messages by document type and number.
+- **Identity.** Scopes are in `src/NewDay.Host/Identity/ScopeCatalog.cs`: `reporting.read` (given to the seeded
+  Bookkeeping set, R86), `reporting.admin`, `email.send`, `setup.admin`. Scopes list exact command names, not
+  `reporting.*`, so they never overlap. The person picker `GET /lookup/person` lists the company's active members (id =
+  the person's actor id, detail = e-mail), and `KernelSlots.CompanyMember` tells a handler whether a person is an active
+  member.
+- **Web origin.** The host knows the web app's address only from `Identity:WebRedirectUris`; infra sets
+  `${webOrigin}/signin-callback` (`infra/dev/apps.bicep`, `infra/live/apps.bicep`).
+- **Dependencies.** No spreadsheet or Parquet library yet. `Directory.Packages.props` pins transitive versions centrally
+  (`CentralPackageTransitivePinningEnabled`). `python3 tools/third-party-notices.py generate` writes
+  `THIRD-PARTY-NOTICES.md` and `src/NewDay.Server/THIRD-PARTY-LICENSES.txt`; its `check` fails on a licence that is not
+  allowed.
+
+## Decisions (the orchestrator's, logged on #194)
+
+1. **Exports are made on the server.** One implementation serves the web, REST and MCP. The browser builds no file, and
+   `web/src/reports/csv.ts` goes.
+2. **One table, three writers.** A report or list becomes an `ExportTable` (title, typed columns, rows, links). It is
+   written as `xlsx` (ClosedXML), `csv` or `parquet` (Parquet.Net), and every format holds the same rows.
+3. **CSV is RFC 4180 with `,` and `.` in every language**, as the design doc says: UTF-8 with a byte order mark (as
+   today), CRLF and ISO dates. The language changes captions only.
+   - This drops RN51's et variant (`;` and a decimal comma, RN open question 7), a test author's choice that differed
+     from the design doc.
+   - People who want Estonian number formats open the `.xlsx`, whose numbers Excel shows in their own locale.
+4. **Excel layout.** Rows 1–3 are a title block (name, company, basis), row 4 the header, and data starts in row 5.
+   Rows 1–4 and column A are frozen. Cells hold values, never formulas.
+   - The design doc's "euro formats" are number formats at the currency's precision, with thousands grouping.
+   - The currency is named once in the title block, and in a currency column where rows differ in currency. Sums and
+     pivots then work, and the core stays currency-neutral.
+5. **Caps.**
+   - An `xlsx` holds at most 100,000 data rows; a `csv` or `parquet` file at most 1,000,000.
+   - Increment E2 measures the xlsx writer at 100,000 rows × 10 columns. If its peak memory is over 512 MB, E2 lowers
+     `XlsxMaxRows` and says so in its PR.
+   - An e-mail carries at most 10 MiB of files, and a pack has at most 10 reports and 20 recipients.
+6. **Explain links.** Links are absolute, under the web app's origin (a new setting, `Web:Origin`), and name the
+   company.
+   - A statement cell links to its report page, rerun as known at the export's instant, with the cell's explanation
+     open.
+   - G/L detail and aged cells link to journal lines, documents, parties and the trial balance.
+   - A list row links to its record.
+7. **Delivery runs on the kernel scheduler.** A report schedule is a kernel schedule whose one step is
+   `reporting.send-report-pack`.
+   - The step's `IScheduledInput` checks permissions, runs the reports, writes the files and stores them by hash, all
+     before the plan runs. A refused report therefore refuses the occurrence like any step.
+   - An `IScheduledInput` still writes no kernel state. It may store content by hash, as an upload does; the
+     interface's doc comment is amended to say so.
+8. **E-mail goes through the documents module.** A new internal command, `email.send-files`, sends stored files to one
+   address. Reporting's sync reactor issues one per recipient, so the delivery and its messages commit in one plan.
+9. **Recipients are company members who may read reports when it runs.** Every occurrence checks the saver and every
+   recipient. If any check fails, nothing is sent.
+10. **Lists export, but are not scheduled.** A list's rows can depend on who reads it (the follow-up list shows each
+    reader their own), so a pack could show recipients rows they may not see.
+11. **`reporting.schedule-report`**, the design doc's command, saves a report schedule under a new scope,
+    `reporting.send`, without `setup.admin`. It saves the kernel schedule through follow-ups (question 1).
+12. **Relative periods are a decision rule** (`reporting.report-period`, #549) with a calendar built-in.
+13. **Scheduled statements and G/L details read as known at the occurrence instant**, so a late tick or a retry gives
+    the same numbers. Aged reports have no known-at axis: they read open items when the occurrence runs, and the file
+    says when.
+
+## How it fits together
+
+```
+report page, list or agent ─GET …/export?format=xlsx|csv|parquet─▶ report adapter or list export ─▶ ExportTable ─▶ ExportWriter ─▶ file
+                                                                    (links under Web:Origin)
+schedule tick ─▶ ReportPackScheduledInput ─┐
+POST /reports/send (now) ──────────────────┴▶ ReportPackPreparer: check sender and recipients → periods (rule slot)
+                                               → run reports → ExportWriter → ContentStore put and pin → command with Prepared
+one plan: reporting.send-report-pack ─▶ reporting.report-pack-made ─sync reactor─▶ email.send-files, one per recipient
+                                                                                    ─▶ email.files-requested ─▶ DocumentEmailWorker ─▶ IEmailTransport
+reporting.schedule-report ─▶ reporting.report-schedule-saved ─sync reactor─▶ schedule.create / update / pause / resume
+```
+
+## Model (public surface)
+
+### 1. Export tables and writers (`src/NewDay.Contracts/Export/`)
+
+```csharp
+namespace NewDay.Contracts.Export;
+
+public enum ExportFormat { Xlsx, Csv, Parquet }                     // wire: xlsx, csv, parquet
+public enum ExportValueType { Text, Integer, Decimal, Date, Timestamp, Boolean }
+public enum ExportRowStyle { Normal, Bold, Heading }
+
+/// <param name="Key">The machine name: the Parquet field's name.</param>
+/// <param name="Caption">The header in the export language.</param>
+/// <param name="Scale">The decimals of a Decimal column.</param>
+/// <param name="Visible">False: in Parquet only (ids, codes, row types), never in xlsx or CSV.</param>
+public sealed record ExportColumn(string Key, string Caption, ExportValueType Type, int Scale = 0, bool Visible = true);
+
+public sealed record ExportLink(string Address, string Tip);
+
+/// <param name="Value">string, int, long, decimal, DateOnly, DateTimeOffset (UTC), bool or null; anything else throws ArgumentException.</param>
+/// <param name="Scale">This cell's decimals where they differ from the column's (an amount in another currency).</param>
+public sealed record ExportCell(object? Value, ExportLink? Link = null, int? Scale = null);
+
+/// <param name="Level">1: a detail row grouped under the nearest Level 0 row above it (Excel outline, summary above).</param>
+public sealed record ExportRow(IReadOnlyList<ExportCell> Cells, ExportRowStyle Style = ExportRowStyle.Normal, int Level = 0);
+
+/// <param name="Name">A1: the report's or list's name.</param>
+/// <param name="Company">A2: the company's name.</param>
+/// <param name="Basis">A3: period, instant, currency and filters, joined by " · ".</param>
+/// <param name="Link">A link on A3 (a list's address in New Day), or null.</param>
+public sealed record ExportTitle(string Name, string Company, string Basis, ExportLink? Link = null);
+
+/// <param name="FileStem">The file name without its extension, e.g. TB-2026-03-01-2026-03-31.</param>
+/// <param name="ReadAt">
+/// The instant the numbers are as at: a statement's or G/L detail's knownAt, an aged report's or a list's read instant.
+/// The workbook's created time and Parquet's newday.read-at.
+/// </param>
+/// <param name="Metadata">More Parquet key-value metadata, e.g. newday.journal-position.</param>
+public sealed record ExportTable(
+    string FileStem,
+    ExportTitle Title,
+    IReadOnlyList<ExportColumn> Columns,
+    IReadOnlyList<ExportRow> Rows,
+    DateTimeOffset ReadAt,
+    bool AutoFilter = false,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+public sealed record ExportFile(string FileName, string MediaType, byte[] Content);
+
+public static class ExportWriter
+{
+    public const int XlsxMaxRows = 100_000;
+    public const int MaxRows = 1_000_000;
+    public const int XlsxMaxLinksPerSheet = 65_530;        // Excel's limit
+    public const int MaxLinkLength = 2_000;                // longer addresses are left out
+    public static string Extension(ExportFormat format);   // xlsx, csv, parquet
+    public static string MediaType(ExportFormat format);
+    /// <summary>Writes the table. Pure: no I/O, no clock. Throws ExportRefusedException (export.too-many-rows) past the caps.</summary>
+    /// <param name="language">The UI language (en or et) of the writer's own words: the link note in A3.</param>
+    public static ExportFile Write(ExportTable table, ExportFormat format, string language);
+}
+
+public sealed class ExportRefusedException(TypedError error) : Exception(error.Message)
+{
+    public TypedError Error { get; } = error;
+}
+
+public static class ExportErrorCodes
+{
+    public const string FormatInvalid = "export.format-invalid";
+    public const string LanguageInvalid = "export.language-invalid";
+    public const string TooManyRows = "export.too-many-rows";
+    public const string ViewNotFound = "export.view-not-found";
+    public const string ViewNotAList = "export.view-not-a-list";
+    public const string FilterRequired = "export.filter-required";
+}
+```
+
+The media types are `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `text/csv` (an HTTP answer
+says `text/csv; charset=utf-8`) and `application/vnd.apache.parquet`. The file name is `{FileStem}.{extension}`.
+
+**xlsx.** One worksheet:
+
+- **Sheet.** Its name is the file stem's first 31 characters, with `[ ] : * ? / \` replaced by `-`.
+- **Title block and header.** A1 is the name (bold, 14 pt), A2 the company, A3 the basis (with its link). Row 4 holds
+  the visible columns' captions (bold, thin bottom border). Data starts in row 5. Panes are frozen below row 4 and right
+  of column A.
+- **Cells by type.**
+  - *Text:* a text cell holding exactly the text, never a formula and never prefixed. Text longer than Excel's 32,767
+    characters is cut to 32,766 characters plus `…`.
+  - *Integer:* a number with format `0`.
+  - *Decimal* of scale s: a number with format `#,##0` (s = 0) or `#,##0.` followed by s zeros (`#,##0.00`). A value
+    with more than 15 significant digits, which Excel cannot hold, becomes a right-aligned text cell with its exact
+    digits.
+  - *Date:* a date with format `yyyy-mm-dd`.
+  - *Timestamp:* a UTC date-time with format `yyyy-mm-dd hh:mm:ss`, and the column's caption gains ` (UTC)`.
+  - *Boolean:* a boolean cell. *Null:* a blank cell.
+- **Rows.** Bold and heading rows are bold, and a heading row has no values. A level 1 row has outline level 1 and
+  indent 1 in column A; its summary row is above it.
+- **Links.** A linked cell is a hyperlink, with the link's tip as its screen tip, in the row's own font (not blue, not
+  underlined). Counting row by row from A3, links past 65,530 on a sheet are left out. A3 then ends with
+  ` · Explain links stop at row {r}` / ` · Selgituse lingid lõpevad real {r}`, where r is the last linked row.
+- **Lists** get an AutoFilter over the header and data.
+- **Column widths** come from character counts, never from measuring fonts (`AdjustToContents` is not used), so the
+  server needs no fonts. Text columns fit their longest value up to 60 characters, number columns are 16 wide and date
+  columns 12.
+- **Print.** Row 4 repeats on every page. A sheet with more than six visible columns is landscape, and all columns fit
+  one page wide.
+- **Properties.** Title = the name, creator `New Day`, created = `ReadAt`.
+
+**CSV (RFC 4180).** The file starts with the UTF-8 byte order mark (EF BB BF), then the header (the visible columns'
+captions), then one line per row. Hidden columns are left out, and there is no title block.
+
+- Fields are separated by `,`, and every line ends with CRLF, the last one too.
+- A field holding `,`, `"`, CR or LF is quoted, with its quotes doubled.
+- A text field that begins with `=`, `+`, `-`, `@`, TAB or CR gets a leading `'`, before any quoting (spreadsheet
+  formula injection). Numbers, dates and booleans never do.
+- **Values.**
+  - *Decimal:* invariant digits, `-` for a negative and no thousands separators. It is padded with zeros to the cell's
+    scale and never rounded: a value with more decimals keeps them all.
+  - *Integer:* invariant digits. *Date:* `yyyy-MM-dd`.
+  - *Timestamp:* `yyyy-MM-ddTHH:mm:ss`, then the fraction of seconds when there is one (trailing zeros dropped), then
+    `Z`.
+  - *Boolean:* `true` or `false`. *Null:* an empty field.
+
+**Parquet.** One optional (nullable) field per column, visible or not, named by `Key`. Row groups hold at most 100,000
+rows; compression is Snappy.
+
+- **Types.**
+  - *Text:* a UTF8 string. *Integer:* INT64. *Boolean:* BOOLEAN. *Date:* DATE.
+  - *Decimal:* DECIMAL(28, s), where s is the larger of the column's scale and its cells' scales.
+  - *Timestamp:* TIMESTAMP(MICROS, adjusted to UTC); ticks below a microsecond are dropped.
+- **Metadata** (key-value): `newday.title`, `newday.company`, `newday.basis`, `newday.read-at` (ISO 8601 UTC), and the
+  table's `Metadata`.
+
+### 2. Report exports (`NewDay.Modules.Reporting`)
+
+| Operation id | Method and path | Query | Operation | MCP tool |
+| --- | --- | --- | --- | --- |
+| `ExportReport` | `GET /reports/run/{code}/export` | `format`, `from?`, `to`, `knownAt?`, `dimension*`, `language?` | `reporting.read` | `export_report` |
+| `ExportGlDetail` | `GET /reports/gl-detail/export` | `format`, `from`, `to`, `accounts?`, `knownAt?`, `dimension*`, `language?` | `reporting.read` | `export_gl_detail` |
+| `ExportAgedReport` | `GET /reports/aged/{kind}/export` | `format`, `asOf`, `buckets?`, `language?` | `reporting.read` | `export_aged_report` |
+
+- **Parameters.** They mean what they mean on `GET /reports/run/{code}`, `/reports/gl-detail` and
+  `/reports/aged/{kind}`, with the same errors (R28, R82, R84). `format` is required: `xlsx`, `csv` or `parquet`.
+  `language` is a UI language: `en` (the default) or `et`.
+- **Contract.** Each route is an `EndpointContract` with a binary answer of the three media types. Its MCP tool
+  therefore answers an embedded resource with `{fileName, mediaType, length, sha256}`, as the annual report download
+  does.
+- **Headers.** A file answer carries:
+  - `Content-Disposition` as `DocumentsHosting.AttachmentDisposition` makes it for the file name;
+  - `X-Content-Type-Options: nosniff`;
+  - `Content-Security-Policy: sandbox; default-src 'none'` (as the payment file download);
+  - `Cache-Control: no-store`.
+
+```csharp
+public sealed record ExportContext(CompanyId Company, string CompanyName, string Language, string? WebOrigin);
+
+/// The resolved parameters of one report: Code for statements, Accounts for the G/L detail, Buckets for aged reports.
+/// To is the aged reports' asOf.
+public sealed record ReportExportRequest(ReportCatalogKind Kind, string? Code, DateOnly? From, DateOnly To,
+    DateTimeOffset? KnownAt, IReadOnlyList<DimensionFilter> Dimensions, string? Accounts, IReadOnlyList<int>? Buckets);
+
+/// One adapter per catalogue kind. The export routes and the packs of section 5 both use them.
+public interface IReportExportAdapter
+{
+    ReportCatalogKind Kind { get; }
+    Task<ExportTable> ExportAsync(ReportExportRequest request, ExportContext context, CancellationToken cancellationToken = default);
+}
+
+public static class ReportExports
+{
+    /// The catalogue kinds without an adapter yet: #95's kinds until increment E9, then none.
+    public static IReadOnlySet<ReportCatalogKind> Pending { get; }
+}
+```
+
+`GlDetailPage` gains `KnownAt` (`DateTimeOffset`): the instant its pages read at, which is the request's or else the
+first page's read instant. The G/L detail export reads every page (5000 lines each) at that one instant. A statement
+export runs the definition's current version. Aged reports read as now, and say so in the basis.
+
+**Statements** (`statement`). File stem `{code}-{from}-{to}`, or `{code}-{to}` for an as-of statement (the catalogue's
+`as-of` parameters).
+
+- **Columns.** Visible: *Description* / *Nimetus*, then one Decimal column per result column (its caption in the
+  language, the currency's decimals). Hidden: `row` (the row code), `account`, `parent` and `type` (`heading`,
+  `accounts`, `total`, `formula`).
+- **Rows** follow the result's order. An account row's description is `{account} {name}`, never translated; any other
+  row's is its label in the language. A null amount is a blank cell.
+- **Bold**, as the page shows it (RN13): heading rows (which have no values), `total` and `formula` rows, and any row
+  that other rows name as their parent. Account rows are normal.
+
+The basis (A3) is made of these parts, joined by ` · `:
+
+| Part | en | et |
+| --- | --- | --- |
+| Period statement | `Period {from} – {to}` | `Periood {from} – {to}` |
+| As-of statement | `At {to}` | `Seisuga {to}` |
+| Instant | `As known at {yyyy-MM-dd HH:mm:ss} UTC` | `Teadaolev seis {yyyy-MM-dd HH:mm:ss} UTC` |
+| Journal position | `Up to entry {n}` | `Kuni kandeni nr {n}` |
+| Currency | `Amounts in {currency}` | `Summad valuutas {currency}` |
+| Dimensions, when given | `Filter: {DIM} = {VALUE}, …` | `Filter: {DIM} = {VALUE}, …` |
+| A saved definition (version > 0) | `Definition version {v}` | `Definitsiooni versioon {v}` |
+
+Parquet metadata: `newday.report` (the code), `newday.known-at`, `newday.journal-position`, `newday.definition-version`
+and `newday.currency`.
+
+**G/L detail** (`gl-detail`). File stem `gl-detail-{from}-{to}`.
+
+- **Columns.** Visible: *Account* / *Konto*, *Date* / *Kuupäev*, *Document* / *Dokument*, *Description* / *Selgitus*,
+  *Debit* / *Deebet*, *Credit* / *Kreedit*, *Balance* / *Saldo*. Hidden: `rowType` (`opening`, `line`, `closing`),
+  `sequence`, `line`, `partyKind`, `partyId`, `closingEntry`.
+- **Rows**, per account, as RN51's CSV has them today:
+  - an opening row: bold, description *Opening balance* / *Algsaldo*, the balance only;
+  - its lines: a debit amount under *Debit*, a credit as a positive number under *Credit*, and the running balance;
+  - a closing row: bold, description *Closing balance* / *Lõppsaldo*, the period's debit and credit totals and the
+    closing balance.
+- **Basis:** period, instant, journal position and currency, then `Accounts {selector}` / `Kontod {selector}`, and the
+  dimensions when given.
+
+**Aged reports** (`aged-receivables`, `aged-payables`). File stem `aged-receivables-{asOf}` or `aged-payables-{asOf}`.
+
+- **Visible columns:**
+  - *Customer* / *Klient* (payables: *Vendor* / *Hankija*);
+  - *Document* / *Dokument*, *Due date* / *Maksetähtaeg*, *Days overdue* / *Päevi üle tähtaja* (Integer);
+  - one Decimal column per bucket, captioned as on the page (RN40: *Not due* / *Tähtaeg saabumata*, `1–30`, ...,
+    *Over 90* / *Üle 90*);
+  - *Total* / *Kokku*, *Currency* / *Valuuta*, *In currency* / *Valuutas*.
+- **Hidden columns:** `rowType` (`party`, `item`, `total`), `partyKind`, `partyId`, `itemKind`, `account`,
+  `postingDate`.
+- **Rows.**
+  - Each party has a bold party row: its name, its bucket amounts and its total.
+  - Its items follow at level 1. An item row repeats the party's name, then its document, due date and days overdue.
+    Its base amount is in its bucket's column and in *Total*. Then its currency, and what is open of it in that
+    currency, at the currency's decimals.
+  - A bold *Total* row ends the table.
+- **Basis:** `As of {asOf}` / `Seisuga {asOf}`, `Read at {instant} UTC` / `Loetud {instant} UTC` and the currency. Then
+  one part per control account: `Control {account}: ledger {l}, aged {a}, difference {d}` / `Kontroll {account}:
+  pearaamat {l}, vanuseline {a}, vahe {d}`, with invariant numbers.
+
+### 3. List exports (contracts surface, `src/NewDay.Contracts/Surface/`)
+
+`GET /views/{id}/export?format=…&language=…&{the list's own parameters}` exports the grid view `{id}`. The list's own
+parameters are its filters, `q`, `sort`, and `{field}From` / `{field}To`. Its MCP tool is `export_list`, with `view`,
+`format`, `language`, and `filters` (an object of the same parameters).
+
+- **The same read.** An export is the list's read in another format:
+  - it makes the same read check as `GET /queries/{name}`, validates the parameters the same way and gives the same
+    errors;
+  - it returns the same rows in the same order, read in pages of 500 one after another until the last;
+  - past the caps it stops reading and refuses `export.too-many-rows`.
+- **The same redaction.** A reader who does not see untrusted text gets those cells empty (null in Parquet). The answer
+  carries `X-Redacted-Fields` (MCP: `redacted`) with the same paths as the JSON read.
+- **Columns.**
+  - The visible columns are the view's columns, captioned by their labels and typed by the contract catalogue's
+    metadata, partner columns included.
+  - An enum value is written as its option's label in the language; Parquet gets the code.
+  - A money column's cells take the decimals of the row's currency (2 when the currency is unknown).
+  - A list value is written as its items joined by `, `.
+  - Parquet holds every member of the row type, hidden ones too, by JSON name.
+- **Title.**
+  - File stem: `{view id, with . replaced by -}-{the read date in the company's time zone}`.
+  - A1 is the view's title. A2 is the company (empty for a tenant-wide list).
+  - A3 starts `Read at {instant} UTC · {n} rows` / `Loetud {instant} UTC · {n} rida`.
+  - It continues with the filters as `Filter: {caption} = {value}, …`, where a value is an enum's option label or a
+    lookup's option label. A range is `{caption} {from} – {to}`, `{caption} from {from}` / `alates`, or
+    `{caption} to {to}` / `kuni`.
+  - Then `Search: {q}` / `Otsing: {q}`.
+  - A3 links to the same list in New Day. The AutoFilter is on.
+- **Refusals.**
+  - `404 export.view-not-found` (`id`) when no installed view has the id.
+  - `400 export.view-not-a-list` (`id`) for a form or page view.
+  - `400 export.filter-required` (field: the filter) when a required filter (LV80) is not given: such a list reads
+    nothing without it, and an empty file would mislead.
+
+### 4. Explain links
+
+- **The origin.** The setting `Web:Origin` is the web app's origin: an absolute `http` or `https` URI with no path,
+  query or fragment.
+  - When it is absent, the origin of `Identity:WebRedirectUris:0` is used; with neither there are no links, and the
+    files are otherwise the same.
+  - A malformed `Web:Origin` stops the host at start.
+  - The AppHost sets it to the web app's address. `infra/dev/apps.bicep` and `infra/live/apps.bicep` set `Web__Origin`
+    to their `webOrigin`.
+- **Addresses.** Every address starts with the origin, and its first parameter is `company={companyId}`.
+  - Parameters are encoded with `Uri.EscapeDataString`, so `:` becomes `%3A`.
+  - An instant is written in UTC as `yyyy-MM-ddTHH:mm:ss`, then the fraction of seconds with trailing zeros dropped,
+    then `Z`.
+- **Tips.** *Open the explanation in New Day* / *Ava selgitus New Day's*; on record links *Open in New Day* / *Ava New
+  Day's*.
+
+| Export | Cell | Address |
+| --- | --- | --- |
+| Statement | every amount cell | `/reports/run/{code}?company=…&from=…&to=…&knownAt={the result's knownAt}&dimension=…&version={definitionVersion}&explainRow={row}&explainColumn={column}` (no `from` for an as-of statement; one `dimension` per filter, in the result's order) |
+| G/L detail | a line's *Debit* or *Credit* | `/explain?company=…&entry={sequence}&line={index}` |
+| G/L detail | a line's *Document* | `/explain?company=…&document={documentNo}` |
+| G/L detail | the opening *Balance*; the closing *Debit*, *Credit* and *Balance* | the statement address of `TB` for the same period, instant and dimensions, with `explainRow=ACCOUNTS:{account}` and `explainColumn` `OPENING`, `DEBIT`, `CREDIT` or `CLOSING` (these are equal by R94) |
+| Aged | a party row's name and amounts | `/records/{customer\|vendor}/{party id}?company=…` |
+| Aged | an item row's document and amounts | `/explain?company=…&document={documentNo}` |
+| List | the first visible column | the record the row opens, as the grid opens it: `/records/{entity}/{id}?company=…` (the query's entity and the row's id, or its `OpenField` and link) |
+| List | A3 | `/views/{id}?company=…&{the export's list parameters}` |
+
+No other cell has a link: not the header or title cells (except a list's A3), not descriptions, not a line's running
+balance (the lines above it explain it), not the aged *Total* row. The web app opens these addresses (section 9).
+
+### 5. Report packs (`NewDay.Modules.Reporting`)
+
+```csharp
+/// Wire: today, yesterday, last-week, last-month, month-to-date, last-quarter, year-to-date, last-closed-period.
+public enum RelativePeriod { Today, Yesterday, LastWeek, LastMonth, MonthToDate, LastQuarter, YearToDate, LastClosedPeriod }
+
+/// One report of a pack: a catalogue kind (and a code, for a statement), a relative period or dates, its parameters, a format.
+public sealed record ReportPackItem(
+    ReportCatalogKind Report,
+    string? Code = null,
+    RelativePeriod? Period = null,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    DateTimeOffset? KnownAt = null,                        // only with dates (sent now from a page that had one)
+    IReadOnlyList<DimensionFilter>? Dimensions = null,     // statements and the G/L detail
+    string? Accounts = null,                               // the G/L detail's account selector
+    IReadOnlyList<int>? Buckets = null,                    // aged reports' bucket bounds
+    ExportFormat Format = ExportFormat.Xlsx);
+
+/// Makes a pack's files and e-mails them, one message per recipient. The server prepares it: on a schedule its
+/// IScheduledInput, now POST /reports/send. Submitted any other way, it is refused report-pack.not-prepared.
+[ContractName("reporting.send-report-pack")]
+[Label("en", "Send reports")]
+[Label("et", "Saada aruanded")]
+public sealed record SendReportPack(
+    Guid CommandId,                                                          // = the delivery id
+    [AgentVisible(TrustReasons.CompanyText)] [MaxTextLength(100)] string Name,
+    IReadOnlyList<ReportPackItem> Items,                                     // 1 to 10
+    [Reference(KernelSlots.PersonLookup)] IReadOnlyList<string> Recipients,  // 1 to 20 person ids, distinct
+    string Language = "en",                                                  // a UI language: captions and the e-mail's text
+    [AgentVisible(TrustReasons.CompanyText)] [MaxTextLength(1000)]
+    [UnattributedPersonalData("free text of whoever sends or schedules the reports")] string? Note = null,
+    [ServerFilled] PreparedReportPack? Prepared = null) : Command(CommandId);
+
+/// <param name="Date">The occurrence's date in the schedule's zone; sent now, today in the company's zone.</param>
+/// <param name="ReadAt">The instant the numbers are as at: the occurrence instant; sent now, when the preparation began.</param>
+public sealed record PreparedReportPack(
+    DateOnly Date,
+    DateTimeOffset ReadAt,
+    string? Schedule,                                      // null when sent now
+    DateTimeOffset? Occurrence,                            // null when sent now
+    string CompanyName,
+    string? WebOrigin,
+    IReadOnlyList<PreparedReportFile> Files,               // one per item, in item order
+    IReadOnlyList<PreparedRecipient> Recipients,           // in the order of Recipients
+    PreparedSender SentBy);
+
+/// <param name="ReadAt">The instant this file's numbers are as at (its KnownAt, or an aged report's read instant).</param>
+public sealed record PreparedReportFile(int Item, string FileName, string MediaType, string Sha256, long Length,
+    DateOnly? From, DateOnly To, DateTimeOffset? KnownAt, DateTimeOffset ReadAt, long? JournalPosition, long? DefinitionVersion);
+
+public sealed record PreparedRecipient(
+    string Person,
+    [AgentVisible(TrustReasons.CompanyText)]
+    [UnattributedPersonalData("a member's display name, copied for the messages of one delivery (workforce data)")] string Name,
+    [UnattributedPersonalData("a member's sign-in address, copied for the messages of one delivery (workforce data)")] string Email);
+
+/// The principal that sent the pack (or saved the schedule) and the person it acted for; replies go to that person.
+public sealed record PreparedSender(
+    Actor Actor,
+    [UnattributedPersonalData("the sender's display name (workforce data)")] string ActorName,
+    Actor? OnBehalfOf,
+    [UnattributedPersonalData("the display name of the person an agent acted for (workforce data)")] string? OnBehalfOfName,
+    [UnattributedPersonalData("the reply-to address of a delivery: the sending person's sign-in address (workforce data)")] string? ReplyTo);
+
+/// A pack's files were made and stored, and one e-mail per recipient was requested in the same plan.
+[ContractName("reporting.report-pack-made")]
+[Label("en", "Reports sent")]
+[Label("et", "Aruanded saadetud")]
+public sealed record ReportPackMade(Guid DeliveryId, string Name, IReadOnlyList<ReportPackItem> Items,
+    IReadOnlyList<string> Recipients, string Language, string? Note, PreparedReportPack Prepared) : Event;
+```
+
+**Stream** `reporting.delivery/{company}:{deliveryId}` (record entity `report-delivery`); its state is the event.
+
+**Handler** (pure). It refuses with every error it finds:
+
+1. It checks the request (RS4).
+2. `Prepared` must be there (`report-pack.not-prepared`, rule `prepared-by-server`, suggestion `POST /reports/send` in
+   its text) and must match the request (rule `prepared-matches-request`): one file per item, with the item's index, and
+   one prepared recipient per recipient, in order.
+3. A statement's `Code` must be `TB`, `BS`, `IS` or one of the company's saved definitions (`report.not-found`,
+   `items[i].code`).
+4. Through `KernelSlots.CompanyMember`, every recipient must still be an active member
+   (`report-pack.recipient-not-permitted`). It is a version read, so a revocation racing the send reruns the plan.
+5. Then it emits `ReportPackMade`.
+
+**Sync reactor** on `reporting.report-pack-made`. For recipient j it issues `email.send-files` with id
+`ReportDeliveries.MessageId(deliveryId, j)` (a UUID version 8, derived as the scheduler's ids are; clients cannot send
+such ids, X28). The message:
+
+- goes to the recipient's address, with reply-to = the sender's `ReplyTo`;
+- comes from the company's name, in the pack's language;
+- has the subject and body of the templates below, the prepared files, and source `report-delivery` / the delivery id.
+
+**Preparation** (`ReportPackPreparer`, server side, I/O allowed). The scheduled input and the send route both use it, in
+this order. A field is named relative to the command (`recipients[1]`); on a schedule the input puts
+`steps[{i}].arguments.` before it (the scheduler's convention, X75).
+
+1. **The sender may read reports.** The sender is the schedule's principal, or the caller.
+   - On a schedule, `ISchedulePrincipals.AuthorizeAsync` authorises it for `reporting.read`, with the membership, role
+     and on-behalf-of rules a step command gets. A refusal keeps its error: `auth.not-permitted` (rule `role`) or
+     `auth.no-membership`.
+   - The schedule's stored scopes must hold `reporting.read`. Otherwise it is refused `schedule.scope-not-granted`
+     (field `steps[{i}].command`, rule `reporting.read`, suggestion `reporting.schedule-report`), as the kernel does
+     for a step's own scope. Null scopes are an in-process save with no ceiling.
+   - Sent now, the route's own checks apply: the token's scopes and the role (403).
+2. **Every recipient may read them now.** Each recipient (field `recipients[j]`) must be:
+   - a person: `report-pack.recipient-not-a-person`;
+   - an active member of the company who is allowed `reporting.read` in it now: `report-pack.recipient-not-permitted`,
+     args `person`;
+   - a member with an e-mail address: `report-pack.recipient-without-email`, args `person`.
+3. **Periods.** `Date` is the occurrence's date, or today in the company's time zone when sent now.
+   - Each relative period is resolved through the rule slot (*Replaceable rules*), on a read of committed state.
+   - `last-closed-period` with no soft-closed or closed period ending on or before `Date` is refused
+     `report-pack.no-closed-period` (`items[i].period`).
+4. **Reports.** Every item runs as the sender, through its kind's adapter (section 2).
+   - On a schedule, statements and the G/L detail read as known at the occurrence instant. When that is less than 5
+     seconds ago, the preparation first waits until it is not (at most 5 seconds, R48).
+   - Sent now, they read as known at the item's `knownAt`, or else at their own read instant.
+   - Aged reports read as now.
+   - A report's refusal keeps its code and rule, and its field becomes `items[i].{field}`. A `from` or `to` that came
+     from a relative period becomes `items[i].period`; for example `report.no-fiscal-year` (field `to`) becomes
+     `items[0].period`.
+   - A cap is refused `export.too-many-rows` on `items[i].format`.
+5. **Size.** The files together must be at most 10 MiB (10,485,760 bytes): `report-pack.too-large` (`items`, args
+   `bytes`).
+6. **Store.** Only after every item has run is each file stored (`ContentStore.PutAsync`) and pinned (`PinAsync`)
+   under `report-delivery-{deliveryId:N}-{request}-{item}`.
+   - `{request}` is the first 16 hex digits of the SHA-256 of the items' and the language's contract JSON.
+   - On a retry of the same delivery and request, an item whose pin exists is not run again: the pinned file is used.
+     A retried occurrence therefore sends exactly what its first try made.
+   - A simulation stores and pins nothing.
+   - Duplicate file names within a pack get `-2`, `-3`, ... before the extension, in item order.
+
+**The scheduled input.** `ReportPackScheduledInput : IScheduledInput` (`Command` = `reporting.send-report-pack`)
+prepares the occurrence's command, replacing any `prepared` that the step's arguments gave. It returns the prepared
+command, or the errors. The module declares `ScheduledInput<SendReportPack>(nameof(SendReportPack.Prepared))`, and the
+server registers the input in `ServerApp` beside `ExchangeRateImportInput`.
+
+**Send now.** `POST /reports/send` takes the command's members except `prepared`. It prepares the pack as the caller,
+then submits the command, which is authorised like any submission (scope `reporting.send`).
+- It answers the command's result, or the preparation's errors (400) or the access errors (401, 403).
+- `POST /reports/send/simulate` does the same but stores nothing, and simulates.
+- MCP: `send_report_pack` and `simulate_report_pack`.
+
+**Policy.** A company policy may require approval for `reporting.send-report-pack` like any command. The approval then
+runs the prepared command, whose files are already stored.
+
+**The e-mail.** Plain text; lines are joined by LF and paragraphs by a blank line. The subject is
+`{name}: {company}, {date}` in both languages. The en body:
+
+```
+{name} for {company}, {date}.
+
+Files:
+- {file name}
+
+The numbers are as at {readAt} UTC. In an Excel file every number links to its explanation in New Day.
+See it in New Day: {origin}/records/report-delivery/{deliveryId}?company={companyId}
+
+{note}
+
+Scheduled by {sender}. To stop these e-mails, ask them or an administrator.
+```
+
+The et body:
+
+```
+{name} – {company}, {date}.
+
+Failid:
+- {file name}
+
+Numbrid seisuga {readAt} UTC. Exceli failis viib iga number selle selgituseni New Day's.
+Vaata New Day's: {origin}/records/report-delivery/{deliveryId}?company={companyId}
+
+{note}
+
+Ajakava koostaja: {sender}. Kirjade lõpetamiseks pöördu tema või administraatori poole.
+```
+
+- `{readAt}` is written `yyyy-MM-dd HH:mm:ss`. There is one `- {file name}` line per file.
+- The *Excel* sentence appears only when an `xlsx` file has links. The *See it* line appears only with a web origin,
+  and the note paragraph only with a note.
+- Sent now, the last paragraph is `Sent by {sender}.` / `Saatja: {sender}.`.
+- `{sender}` is the person's name. For an agent it is `{agent} for {person}` / `{agent} ({person} nimel)`, or just
+  `{agent}` when it acts for no person.
+
+### 6. Report schedules (`NewDay.Modules.Reporting`)
+
+```csharp
+/// Creates or changes a report schedule: a kernel schedule whose one step is reporting.send-report-pack. It runs as
+/// whoever saved it last. Enabled false pauses it; true resumes it.
+[ContractName("reporting.schedule-report")]
+[Label("en", "Schedule reports")]
+[Label("et", "Ajasta aruanded")]
+public sealed record ScheduleReport(
+    Guid CommandId,
+    string Code,                                                             // the kernel schedule's code rules
+    [AgentVisible(TrustReasons.CompanyText)] [MaxTextLength(100)] string Name,
+    IReadOnlyList<ReportPackItem> Items,
+    [Reference(KernelSlots.PersonLookup)] IReadOnlyList<string> Recipients,
+    Recurrence Recurrence,
+    string Language = "en",
+    [AgentVisible(TrustReasons.CompanyText)] [MaxTextLength(1000)]
+    [UnattributedPersonalData("free text of whoever schedules the reports")] string? Note = null,
+    bool Enabled = true) : Command(CommandId);
+
+[ContractName("reporting.report-schedule-saved")]
+[Label("en", "Report schedule saved")]
+[Label("et", "Aruannete ajakava salvestatud")]
+public sealed record ReportScheduleSaved(string Code, string Name, IReadOnlyList<ReportPackItem> Items,
+    IReadOnlyList<string> Recipients, Recurrence Recurrence, string Language, string? Note, bool Enabled, bool Created) : Event;
+```
+
+- **Stream** `reporting.report-schedule/{company}:{code}`: the history of what reporting saved. The kernel schedule is
+  what runs.
+- **Handler** (pure).
+  - It checks the pack as RS4 does.
+  - When the context's scopes are known and lack `reporting.read`, it refuses `report-pack.reader-not-permitted`
+    (`items`).
+  - It reads the kernel record `schedule/{company}:{code}`. When that exists and its steps are not exactly one
+    `reporting.send-report-pack`, it refuses `report-schedule.not-a-report-schedule` (`code`).
+  - Otherwise it emits `ReportScheduleSaved`, with `Created` when there was no kernel schedule.
+- **Sync reactor** on `reporting.report-schedule-saved`, with ids derived from the event.
+  - Created: it issues `schedule.create` with the same code and name, one step `reporting.send-report-pack` (arguments
+    `name`, `items`, `recipients`, `language`, `note`), the recurrence, and `enabled`.
+  - Changed: it issues `schedule.update` with the same name, step and recurrence. Then `schedule.pause` when `enabled`
+    is false and the schedule runs, or `schedule.resume` when it is true and the schedule is paused.
+  - The kernel decides these as for any caller: the run-as principal becomes the issuer, and the stored scopes become
+    the issuer's token's. Its errors (`schedule.code-invalid`, `schedule.invalid-recurrence`,
+    `schedule.invalid-time-zone`, ...) refuse the plan.
+- **Record** `report-schedule` (id = code): the reporting stream's last save, with the kernel schedule's run-as, last
+  run and outcome. It has an action *Change* / *Muuda*: the form of `reporting.schedule-report`, prefilled from the
+  record (`code`, `name`, `items`, `recipients`, `recurrence`, `language`, `note`, `enabled`).
+- **List** `report-schedule.list`. Its rows are the codes saved through `reporting.schedule-report`. Each row's values
+  are read from the kernel record and its run state: `code`, `name`, `cron`, `timeZone`, `reports` (the items' report
+  names joined by `, `), `recipients` (a count), `enabled`, `runAs` (a name), `lastRunAt` and `lastOutcome`. A code
+  whose kernel schedule no longer has exactly one `reporting.send-report-pack` step is left out.
+  - View `report-schedule.list`: *Report schedules* / *Aruannete ajakavad*, section Finance, `navOrder` 43, scope
+    `reporting.send`.
+  - A row opens the record.
+- **Administrators** can still make the same kernel schedule with `schedule.create`. It runs the same way, but is listed
+  only in `schedule.list` until someone saves it through `reporting.schedule-report`.
+
+### 7. E-mail with files (`NewDay.Modules.Documents`)
+
+```csharp
+public sealed record EmailFile(string Sha256, long Length, string FileName, string MediaType);
+public sealed record EmailSource(string Kind, string Id);            // e.g. report-delivery / {delivery id}
+
+/// Sends stored files to one address. Only other modules' reactors issue it.
+[InternalCommand]
+[ContractName("email.send-files")]
+public sealed record SendFilesEmail(
+    Guid CommandId,                                                  // = the message id
+    [UnattributedPersonalData("as on email.requested")] string To,
+    [UnattributedPersonalData("as on email.requested")] string? ReplyTo,
+    string FromName, string Language, string Subject, string Body,
+    IReadOnlyList<EmailFile> Files, EmailSource Source) : Command(CommandId);
+
+[ContractName("email.files-requested")]
+public sealed record FilesEmailRequested(Guid MessageId, string To, string? ReplyTo, string FromName, string Language,
+    string Subject, string Body, IReadOnlyList<EmailFile> Files, EmailSource Source) : Event;
+```
+
+- **The message** lives on `email.message/{company}:{messageId}`, as document mail does. Its state gains the files
+  request; the document request stays as it is. Address rules (trimmed, lower-case ASCII) are those of `email.send`.
+- **Sending.** `DocumentEmailWorker` sends it like a document message: the same sender, Message-ID, statuses, daily
+  limit, held messages, bounce flags and queue items. It reads each file from the content store by hash, checks its
+  length and SHA-256, and attaches it with its name and media type.
+- **A missing file.** A file that is not in the store fails the message with `email.file-missing` (rule `file-stored`,
+  args `sha256`), shown like other failures.
+- **List.** In `email.list`, such a message's `documentType` is the source's kind and its `documentNo` the source's id.
+
+### 8. Scope, routes and MCP tools
+
+The new scope `reporting.send`:
+- description *Send reports by e-mail and schedule them*, label *Send reports* / *Aruannete saatmine*;
+- the exact patterns `reporting.send-report-pack` and `reporting.schedule-report`.
+
+The seeded Bookkeeping set gains it, and the dev seed adds it to existing databases (as R86 did for `reporting.read`).
+Sending also needs `reporting.read` (preparation step 1). Report mail goes only to members who may read the reports, so
+it does not need `email.send`.
+
+| What | REST | MCP | Needs |
+| --- | --- | --- | --- |
+| Export a statement, G/L detail or aged report | `GET /reports/run/{code}/export`, `/reports/gl-detail/export`, `/reports/aged/{kind}/export` | `export_report`, `export_gl_detail`, `export_aged_report` | `reporting.read` |
+| Export a list | `GET /views/{id}/export` | `export_list` | the list's read check |
+| Send reports now, or simulate it | `POST /reports/send`, `POST /reports/send/simulate` | `send_report_pack`, `simulate_report_pack` | `reporting.send` and `reporting.read` |
+| Schedule, change, pause or resume | `POST /commands/reporting.schedule-report` (and `/simulate`) | the generated command tool, `simulate` | `reporting.send`, with `reporting.read` in the same token (RS44) |
+| Report schedules | `GET /queries/report-schedule.list`, `GET /records/report-schedule/{code}` | the query and record tools | membership |
+| Deliveries | `GET /queries/report-delivery.list`, `GET /records/report-delivery/{id}` | the query and record tools | membership |
+| A delivery's files | `GET /reports/deliveries/{id}/files` (ZIP) | `download_report_delivery` | `reporting.read` |
+| What a link opens | `GET /reports/run/{code}`, `POST /reports/explain`, the kernel's explain | `run_report`, `explain_report_cell`, the explain tool | as today |
+
+`email.send-files` is internal: no route, no tool. `reporting.send-report-pack` has the generated command route and
+tool, like every command. They refuse it unprepared (RS5), and it can be a schedule step.
+
+**Deliveries.** The list `report-delivery.list` has one row per `reporting.delivery` record.
+
+- **Columns:** `date` (the prepared date), `name`, `schedule`, `reports` (names joined by `, `), `files` (a count),
+  `recipients` (names joined by `, `) and `sentBy`. Newest first, then by id. Filters: `schedule`, and a `date` range.
+- **View:** *Report deliveries* / *Aruannete saatmised*, section Finance, `navOrder` 42, scope `reporting.read`.
+- **Record** `report-delivery`: the name, date, read-at, schedule, occurrence, sender and note; the items (report,
+  period, format, file name, length, SHA-256); and the recipients.
+- **Download.** The record's one download, *Files (.zip)* / *Failid (.zip)*, is `GET /reports/deliveries/{id}/files`:
+  `application/zip`, named `{schedule code, or else the first report's file stem}-{date}.zip`. It holds each file under
+  its name, with its stored bytes, and every entry is dated `ReadAt`.
+
+### 9. Web
+
+- **Download menu.** On the statement, G/L detail and aged pages, the *Download CSV* button (RN51) becomes a menu
+  button, *Download* / *Laadi alla*, with *Excel (.xlsx)*, *CSV (.csv)* and *Parquet (.parquet)*.
+  - An item fetches the export route with the page's parameters (`from`, `to`, `asOf`, `accounts`, `buckets`, plus
+    `knownAt` and `dimension` when the address has them), and `format` and `language` (the UI language).
+  - It fetches through `DownloadClient` and saves under the `Content-Disposition` name. The button is busy meanwhile.
+  - A refusal shows the typed error's message in the page's error area.
+- **Lists.** Grid views (`GridViewRenderer.tsx`) get the same menu in the list toolbar; it exports all rows with the
+  address's filters, search, sort and ranges. `web/src/reports/csv.ts` and its tests go.
+- **Company in links.** On any address with `company={id}`:
+  - when the person may open that company (`GET /companies`), it becomes the current company, and `company` leaves the
+    address (replace, not push);
+  - otherwise the page shows *This link is for a company you cannot open.* / *See link on ettevõtte kohta, mida sa
+    avada ei saa.* and runs nothing.
+- **A report page from a link.** `/reports/run/{code}` with `explainRow` and `explainColumn` runs as usual, then opens
+  the explain dialog of that cell. Its query carries the link's `knownAt`, so it equals the file's number.
+  - A `version` that differs from the result's `definitionVersion` shows *The report's definition has changed since
+    the file was made (version {then}, now {now}); the numbers can differ.* / *Aruande definitsioon on pärast faili
+    koostamist muutunud (versioon {then}, nüüd {now}); numbrid võivad erineda.*
+  - A cell that is not in the result shows *This cell is not in the report any more.* / *Seda lahtrit aruandes enam ei
+    ole.*
+- **`/explain`.** A new page, *Explanation* / *Selgitus*, showing the explain panel full page. `entry` (with `line`)
+  opens a journal entry or line, and `document` a document.
+- **Send by e-mail** (*Send by email* / *Saada e-postiga*). On a report page, when `/me/commands` permits
+  `reporting.send-report-pack`, a dialog *Send report* / *Saada aruanne* asks for:
+  - recipients: a person picker over `GET /lookup/person`, at most 20;
+  - the format (Excel by default) and the language (the UI language by default);
+  - a note.
+
+  *Send* / *Saada* posts `POST /reports/send` with the page's report as one item with explicit dates. Success shows
+  *Sent to {n} people* / *Saadetud {n} inimesele* (*Sent to 1 person* / *Saadetud 1 inimesele*); errors show on their
+  fields.
+- **Schedule…** (*Schedule…* / *Ajasta…*). On a report page, when `reporting.schedule-report` is permitted, a dialog
+  asks for:
+  - a name, and a code filled from the name (lower-case; õ→o ä→a ö→o ü→u š→s ž→z; other characters `-`; at most 50;
+    editable);
+  - the repeat: *Daily* / *Iga päev*, *Weekly on {weekday}* / *Igal nädalal: {weekday}*, or *Monthly on day {n}* /
+    *Igal kuul kuupäeval {n}* (1–28);
+  - a time (08:00 by default) in the company's time zone;
+  - the period, with the choices of the report's parameter kind (labels below);
+  - the format, recipients, language, note, and *Enabled* / *Lubatud*.
+
+  The repeat becomes the cron: weekly on Monday at 08:00 is `0 8 * * 1`, daily at 07:30 `30 7 * * *`, monthly on day 1
+  at 07:00 `0 7 1 * *`. *Save* / *Salvesta* first simulates a send (`POST /reports/send/simulate`), so recipients who
+  may not read reports show on their chips. It then submits `reporting.schedule-report`. When the code already exists,
+  the dialog says *This changes the schedule {name}.* / *See muudab ajakava {name}.*
+- **Menu.** Finance gains *Report deliveries* (42, `reporting.read`) and *Report schedules* (43, `reporting.send`). The
+  delivery record shows its files, recipients and *Files (.zip)*; the schedule record its *Change* action.
+- **Mock server** (`web/mock`). The export routes answer small fixture files, `POST /reports/send` answers a command
+  result, and the two lists answer rows.
+
+## Scenarios
+
+### A. Writers (`tests/NewDay.Contracts.Tests`; statement tables from `tests/NewDay.Modules.Reporting.Tests`)
+
+The test data is the **framework chart** of `docs/specs/slice-4/reporting.md`: company Demo, EUR, and entries E1–E5,
+committed on 1 May 2026 at 09:01–09:05 UTC as the journal's first entries (E5's sequence is 5). *TB March* is `TB` for
+1–31 Mar 2026, known at 2026-05-01T10:00:00Z (R40, R20's values).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX1 | TB March; no web origin | `Write(table, Xlsx, "en")` | One sheet, `TB-2026-03-01-2026-03-31`. A1 `Trial balance` (bold, 14 pt); A2 `Demo`; A3 `Period 2026-03-01 – 2026-03-31 · As known at 2026-05-01 10:00:00 UTC · Up to entry 5 · Amounts in EUR`. Row 4 (bold, bottom border): `Description`, `Opening balance`, `Debit`, `Credit`, `Net change`, `Closing balance`. Rows 5–11, in the normal font: `1000 Bank` 2500, 0, 0, 0, 2500; `1200 Receivables` 0, 1240, 0, 1240, 1240; `2100 Payables` 0, 0, 300, −300, −300; `2410 VAT payable` 0, 0, 240, −240, −240; `2900 Share capital` −2500, 0, 0, 0, −2500; `3000 Revenue` 0, 0, 1000, −1000, −1000; `4000 Purchases` 0, 300, 0, 300, 300. Row 12, bold: `Total` 0, 1540, 1540, 0, 0. Every amount is a number cell with format `#,##0.00`, and no cell holds a formula. Panes frozen at B5; no AutoFilter; no hyperlinks; portrait; row 4 repeats when printed. Properties: title `Trial balance`, creator `New Day`, created 2026-05-01T10:00:00Z |
+| EX2 | The same | Language `et` | A1 `Proovibilanss`; A3 `Periood 2026-03-01 – 2026-03-31 · Teadaolev seis 2026-05-01 10:00:00 UTC · Kuni kandeni nr 5 · Summad valuutas EUR`; row 4 `Nimetus`, `Algsaldo`, `Deebet`, `Kreedit`, `Muutus`, `Lõppsaldo`; the account rows as in EX1 (account names are not translated); row 12 `Kokku`. Every number cell and format equals EX1's |
+| EX3 | The same | `Write(table, Csv, "en")` | Exactly block A below |
+| EX4 | The same | `Write(table, Csv, "et")` | Block A with the header `Nimetus,Algsaldo,Deebet,Kreedit,Muutus,Lõppsaldo` and the last line `Kokku,0.00,1540.00,1540.00,0.00,0.00`; separators and numbers unchanged |
+| EX5 | A table with the texts `Acme, "Best" OÜ`, `=SUM(A1)`, `-5% off`, `@x` and `a` LF `b`; the decimals −300 (scale 2), 1.5 and 1.23456789 (scale 6); the integer 11; the date 2026-03-10; the timestamps 2026-05-01T10:00:00Z and 2026-05-01T10:00:00.1234567Z; `true`; null; and a hidden column | `Write(…, Csv)` | The fields `"Acme, ""Best"" OÜ"`, `'=SUM(A1)`, `'-5% off`, `'@x`, `"a` LF `b"`, `-300.00`, `1.500000`, `1.23456789`, `11`, `2026-03-10`, `2026-05-01T10:00:00Z`, `2026-05-01T10:00:00.1234567Z`, `true` and an empty field. The hidden column is in neither the header nor the lines |
+| EX6 | EX5's table | `Write(…, Xlsx)` | The texts are text cells exactly as given: `=SUM(A1)` is text, with no formula and no apostrophe. −300 is a number with `#,##0.00`, 1.5 a number with `#,##0.000000`, 11 a number with `0`, the date a date with `yyyy-mm-dd`. The timestamps are date-times with `yyyy-mm-dd hh:mm:ss`, under the caption `{caption} (UTC)`. `true` is a boolean cell and null a blank cell |
+| EX7 | The decimals 1234567890123.45 (15 significant digits) and 12345678901234.56 (16); a text of 40,000 characters | `Write(…, Xlsx)` | The first is a number cell; the second a right-aligned text cell `12345678901234.56`; the text is cut to its first 32,766 characters plus `…`. CSV and Parquet keep all three whole |
+| EX8 | A Decimal column of scale 2, with one cell of scale 0 (a JPY amount, 1240) | `Xlsx`; `Csv` | That cell has format `#,##0` and the CSV field `1240`; the others `#,##0.00` and `1240.00` |
+| EX9 | Rows of styles Bold and Heading; a Level 1 row under a Level 0 row | `Xlsx` | Bold rows are bold. The heading row is bold, with blank value cells. The level 1 row has outline level 1 and indent 1 in column A, and its summary row is above it |
+| EX10 | A cell linked to `http://localhost:5173/x?company=c` with the tip `Open the explanation in New Day`; a title link; a link of 2,001 characters | `Xlsx` | The cell is a hyperlink to that address with that screen tip, in the row's font (not blue, not underlined). A3 links to the title link. The long link is left out: its cell has its value and no link |
+| EX11 | 65,531 linked cells on one sheet, the title link included | `Xlsx` | Counting row by row from A3, the first 65,530 are links and the last is not; A3 ends with ` · Explain links stop at row {r}` (et ` · Selgituse lingid lõpevad real {r}`) |
+| EX12 | Tables of 100,000, 100,001 and 1,000,001 data rows | `Xlsx`; `Csv`; `Parquet` | 100,000 rows are written as xlsx. 100,001 are refused for xlsx: `export.too-many-rows` (rule `xlsx-at-most-100000-rows`, args `limit` 100000), and no file is made; CSV and Parquet write 100,001. 1,000,001 are refused in every format (rule `at-most-1000000-rows`, args `limit` 1000000) |
+| EX13 | The stems `gl-detail-2026-03-01-2026-04-30` (31 characters), one of 40 characters, and `a:b/c` | `Xlsx` | Sheet names `gl-detail-2026-03-01-2026-04-30`, the first 31 characters, and `a-b-c`; file names `{stem}.xlsx`; the media types of section 1 |
+| EX14 | Any table | Written twice | Identical CSV bytes and identical Parquet bytes. The two xlsx have identical cells, formats, styles, links, panes, print setup and properties |
+| EX15 | A table with no rows | Each format | xlsx: the title block and the header only, A3 as given; CSV: the byte order mark and the header line; Parquet: the schema and no rows |
+
+Block A (each line ends with CRLF; `<BOM>` is EF BB BF):
+
+```
+<BOM>Description,Opening balance,Debit,Credit,Net change,Closing balance
+1000 Bank,2500.00,0.00,0.00,0.00,2500.00
+1200 Receivables,0.00,1240.00,0.00,1240.00,1240.00
+2100 Payables,0.00,0.00,300.00,-300.00,-300.00
+2410 VAT payable,0.00,0.00,240.00,-240.00,-240.00
+2900 Share capital,-2500.00,0.00,0.00,0.00,-2500.00
+3000 Revenue,0.00,0.00,1000.00,-1000.00,-1000.00
+4000 Purchases,0.00,300.00,0.00,300.00,300.00
+Total,0.00,1540.00,1540.00,0.00,0.00
+```
+
+### B. Report exports (`tests/NewDay.Modules.Reporting.Tests`, `tests/NewDay.Host.Tests`)
+
+The aged data is the reporting spec's section 6 (test data only): customers C *Acme OÜ* and D *Beta AS*, and vendor V
+*Tarnija AS*. SI-1 (C, 434.00, due 19 Nov 2026) has PR-1 (200.00) applied. SI-2 (D, 124.00) is due 15 Sep, SI-3 (C,
+124.00) is due 9 Dec, and PI-1 (V, 1000.00, due 19 Nov) has PM-1 (400.00) applied. The accountant's token grants
+`reporting.read`.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX20 | E1–E5; no web origin | `GET /reports/run/TB/export?format=xlsx&from=2026-03-01&to=2026-03-31&knownAt=2026-05-01T10:00:00Z` | 200, `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition` as `DocumentsHosting.AttachmentDisposition("TB-2026-03-01-2026-03-31.xlsx")`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `Cache-Control: no-store`. The body is EX1's workbook |
+| EX21 | E1–E5 | The same without `knownAt` | A3 states the run's read instant to the second; the Parquet metadata `newday.known-at` and the links (section D) carry it exactly |
+| EX22 | E1–E5 | `format=csv`; then `format=csv&language=et` | `text/csv; charset=utf-8`, `TB-2026-03-01-2026-03-31.csv`, block A; then EX4's bytes |
+| EX23 | E1–E5 | `GET /reports/run/BS/export?format=xlsx&to=2026-04-30&knownAt=2026-05-01T10:00:00Z` | `BS-2026-04-30.xlsx`. A3 `At 2026-04-30 · As known at 2026-05-01 10:00:00 UTC · Up to entry 5 · Amounts in EUR`. Header `Description`, `Balance`, `Prior year`. Rows (R22, prior year all 0): `1000 Bank` 2940; `Assets` 2940 (bold); `2100 Payables` 300; `2410 VAT payable` 240; `Liabilities` 540 (bold); `2900 Share capital` 2500; `Equity` 2500 (bold); `Result` −100 (normal: an account row with no rows under it); `Liabilities and equity` 2940 (bold) |
+| EX24 | E1–E5 | TB March with `dimension=DEPT:ADMIN` | A3 ends ` · Filter: DEPT = ADMIN`; rows `4000 Purchases` 0, 300, 0, 300, 300 and `Total` 0, 300, 0, 300, 300 (R26) |
+| EX25 | R25's definition `OPT`, saved (version 1); R24's `CMP` | Export `OPT` for March; export `CMP` for 1–30 Jun 2026 | `OPT`: A3 ends ` · Definition version 1`; rows `H1` (bold, no values), `SAL` 1000, `EXP` 300, `NET` 700, `ABSNET` 700, `SUMALL` 1300, `HALF` 350, `RND` 8.33 in the result's order; no `OTH` row; `H1` and the formula rows bold, `SAL` and `EXP` normal. `CMP`: the `RAW` cell of `INC:3000` (null) is blank in xlsx, an empty field in CSV and null in Parquet |
+| EX26 | E1–E5 | `GET /reports/gl-detail/export?format=xlsx&from=2026-03-01&to=2026-04-30&accounts=1000..1999&knownAt=2026-05-01T10:00:00Z` | `gl-detail-2026-03-01-2026-04-30.xlsx`. A1 `G/L detail`; A3 `Period 2026-03-01 – 2026-04-30 · As known at 2026-05-01 10:00:00 UTC · Up to entry 5 · Amounts in EUR · Accounts 1000..1999`. Rows: `1000 Bank` opening (balance 2500, bold); `1000 Bank` 2026-04-02 `PAY-1` debit 1240, balance 3740; `1000 Bank` 2026-04-15 `SAL-1` credit 800, balance 2940; `1000 Bank` closing (debit 1240, credit 800, balance 2940, bold); `1200 Receivables` opening 0; 2026-03-10 `INV-1` debit 1240, balance 1240; 2026-04-02 `PAY-1` credit 1240, balance 0; closing (1240, 1240, 0) (R60). Dates are date cells; descriptions are the lines' own |
+| EX27 | E1–E5 | The same with `format=csv` | The lines of RN51's G/L detail CSV with `,` and `.`: `1000 Bank,,,Opening balance,,,2500.00`, then `1000 Bank,2026-04-02,PAY-1,{description},1240.00,,3740.00`, ..., `1000 Bank,,,Closing balance,1240.00,800.00,2940.00`, ... |
+| EX28 | 12,000 lines on 1000 in March; while the export reads, a posting dated 15 Mar commits | Export March as xlsx | Every line is in the file, read in pages of 5000 at the first page's instant. The late posting is not in it, and the closing equals TB's closing known at that instant (R94) |
+| EX29 | The aged data | `GET /reports/aged/receivables/export?format=xlsx&asOf=2026-11-30` | `aged-receivables-2026-11-30.xlsx`. A1 `Aged receivables`; A3 `As of 2026-11-30 · Read at {instant} UTC · Amounts in EUR · Control 1200: ledger 482.00, aged 482.00, difference 0.00`. Header `Customer`, `Document`, `Due date`, `Days overdue`, `Not due`, `1–30`, `31–60`, `61–90`, `Over 90`, `Total`, `Currency`, `In currency`. Rows: `Acme OÜ` (bold) 124, 234, 0, 0, 0, total 358; `Acme OÜ` `SI-1` 2026-11-19, 11 days, 234 under `1–30`, total 234, `EUR`, 234 (level 1); `Acme OÜ` `SI-3` 2026-12-09, 0 days, 124 under `Not due`, total 124, `EUR`, 124 (level 1); `Beta AS` (bold) 0, 0, 0, 124, 0, total 124; `Beta AS` `SI-2` 2026-09-15, 76 days, 124 under `61–90`, total 124, `EUR`, 124 (level 1); `Total` (bold) 124, 234, 0, 124, 0, 482 (R70) |
+| EX30 | The aged data | The same with `format=csv` | Exactly block B |
+| EX31 | R75 (SI-4, D, 124.00 USD, 62.00 open, 57.04 in EUR) | Aged receivables as of 30 Nov, xlsx | SI-4's row: currency `USD`, *In currency* 62 with format `#,##0.00`, and 57.04 in its bucket's column and in *Total* |
+| EX32 | The aged data | `GET /reports/aged/payables/export?format=xlsx&asOf=2026-11-30` | `aged-payables-2026-11-30.xlsx`. The header starts `Vendor`; `Tarnija AS` has 600 under `1–30`, and its item `PI-1` is due 2026-11-19, 11 days overdue; A3's control part is `Control 2100: ledger 600.00, aged 600.00, difference 0.00` (R74) |
+| EX33 | R77 (a test posting of 50.00 on 1200 without an open item) | Aged receivables as of 30 Nov | A3 ends `Control 1200: ledger 532.00, aged 482.00, difference 50.00` |
+| EX34 | — | `format=pdf`; `format` left out; `language=fr`; TB with `from` after `to`; code `NOPE`; no token; a token without `reporting.read` | 400 `export.format-invalid` (`format`, rule `format-known`), twice; 400 `export.language-invalid` (`language`, rule `language-supported`); 400 `report.period-invalid` (`from`); 404 `report.not-found` (`code`); 401; 403 `auth.missing-scope` naming `reporting.read` |
+| EX35 | R87's companies A and B | TB March of B, as CSV | Only B's rows, with its total row at 12.00 in debit and credit; no row of A |
+| EX36 | E1–E5 | MCP `export_report` (`code` TB, `format` xlsx, EX20's parameters) | An embedded resource whose bytes equal EX20's body, and the structured content `{fileName: "TB-2026-03-01-2026-03-31.xlsx", mediaType, length, sha256}`. `export_gl_detail` and `export_aged_report` likewise |
+| EX37 | #95's kinds installed before E9 | `ReportExports.Pending`; an export or pack item of such a kind | `Pending` holds exactly the kinds without an adapter. Their exports and pack items are refused `report-pack.report-invalid` (rule `report-exportable`) |
+| EX38 | The installed catalogue | Every `ReportCatalogKind` | It has exactly one adapter, or it is in `Pending` (an architecture test) |
+| EX39 | An agent token with `reporting.read` | Any report export | The same file as a person's, and no `X-Redacted-Fields`: reports hold no untrusted text |
+
+Block B (each line ends with CRLF):
+
+```
+<BOM>Customer,Document,Due date,Days overdue,Not due,1–30,31–60,61–90,Over 90,Total,Currency,In currency
+Acme OÜ,,,,124.00,234.00,0.00,0.00,0.00,358.00,,
+Acme OÜ,SI-1,2026-11-19,11,,234.00,,,,234.00,EUR,234.00
+Acme OÜ,SI-3,2026-12-09,0,124.00,,,,,124.00,EUR,124.00
+Beta AS,,,,0.00,0.00,0.00,124.00,0.00,124.00,,
+Beta AS,SI-2,2026-09-15,76,,,,124.00,,124.00,EUR,124.00
+Total,,,,124.00,234.00,0.00,124.00,0.00,482.00,,
+```
+
+### C. List exports (`tests/NewDay.Host.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX40 | The aged data; now 2026-11-30T12:00:00Z (company zone Europe/Tallinn) | `GET /views/open-item.list/export?format=xlsx&partyKind=customer&status=open&sort=dueDate` | `open-item-list-2026-11-30.xlsx`. A1 `Open items`; A2 `Demo`; A3 `Read at 2026-11-30 12:00:00 UTC · 3 rows · Filter: Receivables / payables = Receivables, Status = Open`. Header `Number`, `Kind`, `Party`, `Posting date`, `Due date`, `Currency`, `Amount`, `Open`, `Payment reference`, `Status`. Rows: `SI-2`, `Sales invoice`, `Beta AS`, 2026-09-01, 2026-09-15, `EUR`, 124, 124, {its reference}, `Open`; `SI-1`, …, `Acme OÜ`, 2026-11-05, 2026-11-19, `EUR`, 434, 234, …, `Open`; `SI-3`, …, `Acme OÜ`, 2026-11-25, 2026-12-09, `EUR`, 124, 124, …, `Open`. Amounts with `#,##0.00`; dates are dates; AutoFilter A4:J7; panes frozen at B5; landscape |
+| EX41 | The same | `format=csv`; then `format=csv&language=et` | Block C; in et the header is `Number,Liik,Osapool,Kande kuupäev,Maksetähtaeg,Valuuta,Summa,Avatud,Viitenumber,Olek`, with the values `Müügiarve` and `Avatud` |
+| EX42 | 1,234 open items | An export with `q=Acme`, the range `dueDateFrom=2026-01-01&dueDateTo=2026-12-31` and `sort=-dueDate` | Exactly the rows of reading `GET /queries/open-item.list` with the same parameters page by page, in that order. A3 lists `Due date 2026-01-01 – 2026-12-31` and `Search: Acme` |
+| EX43 | A bank entry on 2026-11-12, 100.00 EUR, counterparty `@Acme OÜ`, remittance text `=HYPERLINK("http://x.test/","Pay")`; a person reads | `bank-entry.list` exported as xlsx, and as csv | xlsx: text cells holding exactly those texts, with no formula. CSV: the fields `'@Acme OÜ` and `"'=HYPERLINK(""http://x.test/"",""Pay"")"` |
+| EX44 | The same; an agent, or a person over MCP, reads | The same exports | The counterparty and remittance cells are empty (null in Parquet). `X-Redacted-Fields` holds the same paths as `GET /queries/bank-entry.list` gives that reader; MCP `export_list` answers them in `redacted` |
+| EX45 | — | The views `nope.list` and a form view; the filter `nope=1`; `sort=nope`; a list with a required filter (LV80), without it; a caller who is not a member | 404 `export.view-not-found` (`id`, rule `view-exists`); 400 `export.view-not-a-list` (`id`, rule `view-is-grid`); `query.unknown-filter`; `query.invalid-sort`; 400 `export.filter-required` (the filter, rule `required-filter-given`); the list read's own refusal |
+| EX46 | 100,001 rows | `format=xlsx`; `format=csv` | 400 `export.too-many-rows` (rule `xlsx-at-most-100000-rows`) and no partial file; the CSV has every row |
+| EX47 | Follow-ups of Mari and of Olev (the follow-up list shows each reader their own) | Mari exports `follow-up.list` | Exactly the rows her JSON read of the list returns, never Olev's |
+| EX48 | As in EX40 | MCP `export_list` (`view` `open-item.list`, `format` xlsx, `filters` `{partyKind: customer, status: open, sort: dueDate}`) | The same workbook as EX40 (apart from the instant); `McpParity.Check` counts the route as covered |
+| EX49 | An open item in JPY (precision 0), 1240 | The open items exported | Its *Amount* cell has format `#,##0`; in CSV it is `1240` |
+
+Block C (each line ends with CRLF; `{ref}` is each item's payment reference as the list shows it):
+
+```
+<BOM>Number,Kind,Party,Posting date,Due date,Currency,Amount,Open,Payment reference,Status
+SI-2,Sales invoice,Beta AS,2026-09-01,2026-09-15,EUR,124.00,124.00,{ref},Open
+SI-1,Sales invoice,Acme OÜ,2026-11-05,2026-11-19,EUR,434.00,234.00,{ref},Open
+SI-3,Sales invoice,Acme OÜ,2026-11-25,2026-12-09,EUR,124.00,124.00,{ref},Open
+```
+
+### D. Explain links (`tests/NewDay.Modules.Reporting.Tests`, `tests/NewDay.Host.Tests`)
+
+`Web:Origin` is `http://localhost:5173`; `{companyId}` is Demo's id in "D" format.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX50 | E1–E5 | EX20's export | B5 links to `http://localhost:5173/reports/run/TB?company={companyId}&from=2026-03-01&to=2026-03-31&knownAt=2026-05-01T10%3A00%3A00Z&version=0&explainRow=ACCOUNTS%3A1000&explainColumn=OPENING`, tip `Open the explanation in New Day` (et `Ava selgitus New Day's`). F12 links to the same address ending `explainRow=ACCOUNTS&explainColumn=CLOSING`. All 40 amount cells have links; A1–A3, row 4 and column A have none |
+| EX51 | E1–E5 | EX24's export | The links hold `…&knownAt=2026-05-01T10%3A00%3A00Z&dimension=DEPT%3AADMIN&version=0&explainRow=…` |
+| EX52 | E1–E5 | An export without `knownAt` | Each link's `knownAt` is the result's `knownAt` with all its digits, e.g. `2026-12-22T09%3A15%3A02.4831207Z` |
+| EX53 | E1–E5 | EX26's export | `PAY-1`'s debit cell (sequence 4, line 0) links to `http://localhost:5173/explain?company={companyId}&entry=4&line=0`, and its document cell to `…/explain?company={companyId}&document=PAY-1`. 1000's opening balance cell links to `…/reports/run/TB?company={companyId}&from=2026-03-01&to=2026-04-30&knownAt=2026-05-01T10%3A00%3A00Z&version=0&explainRow=ACCOUNTS%3A1000&explainColumn=OPENING`, and its closing row's debit, credit and balance to the same with `DEBIT`, `CREDIT` and `CLOSING`. Running balance cells have no link |
+| EX54 | The aged data | EX29's export | `Acme OÜ`'s party row (name and amounts) links to `…/records/customer/{C's id}?company={companyId}`, tip `Open in New Day`; `SI-1`'s row to `…/explain?company={companyId}&document=SI-1`. The `Total` row has no link |
+| EX55 | The same | EX40's export | Each *Number* cell links to the record the row opens, `…/records/open-item/{id}?company={companyId}`; A3 to `…/views/open-item.list?company={companyId}&partyKind=customer&status=open&sort=dueDate` |
+| EX56 | `Web:Origin` absent and `Identity:WebRedirectUris:0` = `https://app.example.test/signin-callback`; then neither; then `Web:Origin` = `ftp://x.test` or `https://x.test/app` | Exports; host start | Links under `https://app.example.test`; then no links and otherwise the same files; then the host does not start: `Web:Origin must be an http or https origin without a path.` |
+| EX57 | E1–E5; the saved definition `PL` changed to version 2 after an export of version 1 | Open the version 1 file's link (EX86) | The link carries `version=1`, and the page shows the version notice |
+
+### E. Parquet (`tests/NewDay.Contracts.Tests`, `tests/NewDay.Modules.Reporting.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX60 | TB March | `format=parquet` | `TB-2026-03-01-2026-03-31.parquet`, `application/vnd.apache.parquet`. Fields: `row`, `account`, `parent`, `type`, `description` (strings); `OPENING`, `DEBIT`, `CREDIT`, `NET`, `CLOSING` (DECIMAL(28,2)). 8 rows in the result's order: (`ACCOUNTS:1000`, `1000`, `ACCOUNTS`, `accounts`, `1000 Bank`, 2500.00, 0.00, 0.00, 0.00, 2500.00), ..., (`ACCOUNTS`, null, null, `accounts`, `Total`, 0.00, 1540.00, 1540.00, 0.00, 0.00). Metadata: `newday.report` = `TB`, `newday.known-at` = `2026-05-01T10:00:00Z`, `newday.journal-position` = `5`, `newday.definition-version` = `0`, `newday.currency` = `EUR`, and the title fields |
+| EX61 | E1–E5 | EX26 as Parquet | Fields `account`, `accountName`, `rowType`, `sequence` (INT64), `line` (INT64), `postingDate` (DATE), `documentNo`, `description`, `debit`, `credit`, `balance` (DECIMAL(28,2)), `partyKind`, `partyId`, `closingEntry` (BOOLEAN); EX26's rows, with `rowType` `opening`, `line` or `closing` |
+| EX62 | The aged data | EX29 as Parquet | Fields `partyKind`, `partyId`, `partyName`, `rowType`, `documentNo`, `itemKind`, `account`, `postingDate`, `dueDate`, `daysOverdue`, one DECIMAL per bucket named by its code (`not-due`, `1-30`, `31-60`, `61-90`, `over-90`), `total`, `currency`, `inCurrency`; EX29's rows |
+| EX63 | The aged data | EX40 as Parquet | Every member of `OpenItemListRow` by JSON name, the hidden ones too (`id`, `partyKind`, `partyId`). `kind` = `sales-invoice` and `status` = `open` (codes); dates as DATE; `amount` and `remaining` as DECIMAL(28,2) |
+| EX64 | Any of EX60–EX63 | Read back with Parquet.Net | Every value equals its source (timestamps to the microsecond) |
+
+### F. Packs: periods and checks (`tests/NewDay.Modules.Reporting.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS1 | No rule binding; fiscal year 2026 from 1 Jan; Jan–Oct 2026 soft-closed or closed, Nov open | The built-in `reporting.report-period` for D = Mon 2026-11-30, period kind | `today` 2026-11-30 – 2026-11-30; `yesterday` 11-29 – 11-29; `last-week` 11-23 – 11-29; `last-month` 10-01 – 10-31; `month-to-date` 11-01 – 11-30; `last-quarter` 07-01 – 09-30; `year-to-date` 2026-01-01 – 11-30; `last-closed-period` 10-01 – 10-31 |
+| RS2 | The same | D = Sun 2026-03-01; D = Fri 2027-01-01 (no fiscal year 2027) | For 2026-03-01, `last-week` is 2026-02-16 – 02-22: D's ISO week is Mon 02-23 – Sun 03-01. For 2027-01-01: `last-week` 2026-12-21 – 12-27; `last-month` 2026-12-01 – 12-31; `last-quarter` 2026-10-01 – 12-31; `year-to-date` from null (no fiscal year) to 2027-01-01 |
+| RS3 | The same | The as-of kind (aged, BS) for D = 2026-11-30 | `today`, `month-to-date` and `year-to-date` give 11-30; `yesterday` 11-29; `last-week` 11-29; `last-month` 10-31; `last-quarter` 09-30; `last-closed-period` 10-31. `from` is always null |
+| RS4 | — | A prepared `reporting.send-report-pack` with every fault at once: a blank name; 11 items; item 0 a statement without a code; item 1 a G/L detail with code `TB`; item 2 code `NOPE`; item 3 a period and a `to`; item 4 neither; item 5 `from` after `to`; item 6 an aged report with a `from`; item 7 a `knownAt` with a period; item 8 `accounts` on a statement; item 9 `buckets` on a G/L detail; item 10 `dimensions` on an aged report; a repeated recipient; language `fr` | One refusal with all of these: `report-pack.name-required` (`name`, rule `name-required`); `report-pack.too-many-items` (`items`, `at-most-10-items`); `report-pack.report-invalid` (`items[0].code`, `statement-has-code`) and (`items[1].code`, `code-only-for-statements`); `report.not-found` (`items[2].code`); `report-pack.period-invalid` (`items[3].period`, `period-or-dates`), (`items[4].period`, `period-or-dates`), (`items[5].from`, `from-not-after-to`), (`items[6].from`, `as-of-takes-one-date`) and (`items[7].knownAt`, `known-at-with-dates`); `report-pack.item-invalid` (`items[8].accounts`, `accounts-only-for-gl-detail`), (`items[9].buckets`, `buckets-only-for-aged`) and (`items[10].dimensions`, `dimensions-not-for-aged`); `report-pack.recipient-repeated` (`recipients[1]`, `recipients-distinct`); `export.language-invalid` (`language`, `language-supported`). No items: `report-pack.no-items` (`items`, `at-least-one-item`). No recipients: `report-pack.no-recipients` (`recipients`, `at-least-one-recipient`). 21 recipients: `report-pack.too-many-recipients` (`recipients`, `at-most-20-recipients`) |
+| RS5 | — | `POST /commands/reporting.send-report-pack` with a valid body; then with a body naming `prepared` | Refused `report-pack.not-prepared` (no field, rule `prepared-by-server`; its text points to `POST /reports/send`); then refused `contract.invalid-payload` (`prepared`, rule `server-filled`) |
+| RS6 | Demo. A prepared command (id P): name `Weekly receivables`, the item aged receivables `today` xlsx, recipients Mari and Olev, language en, note `Please check the overdue ones.`, prepared as in RS30 | Execute; simulate | `reporting.report-pack-made` on `reporting.delivery/{company}:P` with the command's members and `Prepared`. Two `email.files-requested`, on `email.message/{company}:{MessageId(P, 0)}` and `{MessageId(P, 1)}`: to `mari@demo.test` and `olev@demo.test`, reply-to `mari@demo.test`, from name `Demo`, language `en`, subject `Weekly receivables: Demo, 2026-11-30`, block D's body, the xlsx as the files, source `report-delivery` / P. Simulating gives the same events and writes nothing |
+| RS7 | RS6 committed | The same command again | The original result; still one delivery and two messages |
+| RS8 | — | Prepared with one file for two items; with the recipients in another order | `report-pack.not-prepared` (rule `prepared-matches-request`) |
+| RS9 | A bound test provider for `reporting.report-period` whose weeks start on Sunday; one that answers a `from` after the `to` | `last-week` for D = 2026-11-30 | 2026-11-22 – 11-28; the second is refused `kernel.rule-result-invalid`. Unbound, the built-in answers |
+| RS10 | RS6's command prepared; Olev's membership revoked before it commits | Execute | Refused `report-pack.recipient-not-permitted` (`recipients[1]`, rule `recipient-reads-reports`) by the handler's member check; nothing commits |
+
+### G. Sending now (`tests/NewDay.Host.Tests`)
+
+The people are fictitious, and all are active members of Demo (zone Europe/Tallinn):
+
+- *Olev Omanik* (`olev@demo.test`), the owner, with every scope.
+- *Mari Maasikas* (`mari@demo.test`), the bookkeeper: the Bookkeeping set, with tokens carrying `reporting.read` and
+  `reporting.send`.
+- *Siim Sepp* (`siim@demo.test`), in sales, without `reporting.read`.
+
+`Email:From` is `invoices@newday.test`, and the transport is the email spec's fake (E12). `Web:Origin` is
+`http://localhost:5173`, and today is 2026-12-22.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS20 | E1–E5 | Mari: `POST /reports/send` {commandId S, name `Trial balance March`, items [{report `statement`, code `TB`, from 2026-03-01, to 2026-03-31, format `xlsx`}], recipients [Olev], language `en`, note `For the board meeting.`} | 200 with the command's result. `reporting.report-pack-made`: date 2026-12-22, `readAt` when the preparation began, schedule null, files [`TB-2026-03-01-2026-03-31.xlsx`, the xlsx media type, its SHA-256 and length, from 03-01, to 03-31, `knownAt` the run's read instant, journal position 5, definition version 0], recipients [Olev, `olev@demo.test`], sent by Mari. One `email.files-requested`: to `olev@demo.test`, reply-to `mari@demo.test`, subject `Trial balance March: Demo, 2026-12-22`, last paragraph `Sent by Mari Maasikas.`. The content store holds the file under that hash, pinned as `report-delivery-{S:N}-{request}-0`. The worker sends it from `invoices@newday.test`, named `Demo`, with exactly those bytes; then `email.sent` |
+| RS21 | E1–E5 | Mari: `POST /reports/send/simulate` with RS20's body | 200 with the same events (the same ids) and the files' names, media types, lengths and hashes. No content stored, no pin, no delivery, no message, nothing sent |
+| RS22 | E1–E5 | RS20 with the item's `knownAt` 2026-05-01T10:00:00Z | The file is EX20's workbook, with links; the prepared file's `knownAt` is that instant |
+| RS23 | E1–E5 | RS20 to [Olev, Siim] | 400 `report-pack.recipient-not-permitted` (`recipients[1]`, rule `recipient-reads-reports`, args `person` = Siim's id). Nothing stored, nothing sent |
+| RS24 | E1–E5 | Mari with a token of `reporting.send` only; then of `reporting.read` only | 403 `auth.missing-scope` naming `reporting.read`; then 403 `auth.missing-scope` naming `reporting.send` |
+| RS25 | 40,000 lines in 2026 | RS20 with two items: the G/L detail for 2026 as xlsx, and as csv | When the two files exceed 10,485,760 bytes: 400 `report-pack.too-large` (`items`, rule `attachments-at-most-10-mib`, args `bytes`); nothing stored |
+| RS26 | E1–E5; agent A acting for Mari, ceiling [`reporting.read`, `reporting.send`] | MCP `send_report_pack` with RS20's arguments | The same events as RS20, sent by `A for Mari Maasikas`, reply-to `mari@demo.test`. `simulate_report_pack` answers as RS21 |
+| RS27 | E1–E5 | RS20 to Olev and an agent principal; to a member without an e-mail address | 400 `report-pack.recipient-not-a-person` (`recipients[1]`, rule `recipient-is-person`); 400 `report-pack.recipient-without-email` (`recipients[j]`, rule `recipient-has-email`, args `person`) |
+| RS28 | E1–E5 | RS20 with two items: TB March as xlsx, and TB March with `DEPT:ADMIN` as xlsx | The files `TB-2026-03-01-2026-03-31.xlsx` and `TB-2026-03-01-2026-03-31-2.xlsx` |
+
+### H. Scheduled delivery (`tests/NewDay.Host.Tests`; #96's *Done when*)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS30 | The aged data and the people of G. Mari saved, through `reporting.schedule-report`: code `weekly-receivables`, name `Weekly receivables`, recurrence `0 8 * * 1` `Europe/Tallinn`, items [{report `aged-receivables`, period `today`, format `xlsx`}], recipients [Mari, Olev], language `en`, note `Please check the overdue ones.` | The scheduler ticks at 2026-11-30T06:00:30Z (Monday 08:00:30 in Tallinn) | One plan commits. `reporting.report-pack-made` on `reporting.delivery/{company}:{step id}` (`Schedules.StepId(tenant, company, "weekly-receivables", 2026-11-30T06:00:00Z, 0)`), prepared with: date 2026-11-30; `readAt` 2026-11-30T06:00:00Z; schedule `weekly-receivables`; occurrence 06:00:00Z; files [`aged-receivables-2026-11-30.xlsx`, to 2026-11-30, no `knownAt`, no journal position, `readAt` the read instant]; recipients [Mari `mari@demo.test`, Olev `olev@demo.test`]; sent by Mari. Two `email.files-requested`, to Mari and to Olev: reply-to `mari@demo.test`, subject `Weekly receivables: Demo, 2026-11-30`, block D's body. `schedule.run-recorded` Succeeded. The file is EX29's workbook with EX54's links. The worker sends both messages from `invoices@newday.test`, named `Demo`, each with the xlsx's exact bytes |
+| RS31 | RS30 | The tick at 2026-12-07T06:00:30Z | A second delivery, as of 2026-12-07; the first delivery and its file are unchanged |
+| RS32 | RS30 | The body of each message | Exactly block D |
+| RS33 | Mari's schedule `monthly-tb`, `0 7 1 * *` `Europe/Tallinn`, items TB `last-month` as xlsx and as csv, recipients [Olev]; a posting dated 15 Nov committed at 2026-12-01T05:00:02Z | The tick at 2026-12-01T05:00:01Z, one second after the occurrence | The preparation waits until 05:00:05Z, then runs TB for 2026-11-01 – 11-30 known at 2026-12-01T05:00:00Z, so the 05:00:02 posting is not in the files. The files are `TB-2026-11-01-2026-11-30.xlsx` and `TB-2026-11-01-2026-11-30.csv`, each with the prepared `knownAt` = the occurrence instant |
+| RS34 | Fiscal year 2026 only. Mari's schedule `ytd-income`, named `Income this year`: `0 7 1 * *` `Europe/Tallinn`, item `IS` `year-to-date` xlsx, recipients [Olev] | The tick for 2027-01-01T05:00:00Z | The occurrence is refused: `schedule.run-recorded` Refused with the errors [{`report.no-fiscal-year`, `steps[0].arguments.items[0].period`, rule `fiscal-year-exists`, args `date` 2027-01-01}]. Nothing else commits, nothing is stored or pinned for it, and no message goes. The queue shows *Schedule Income this year did not run: No fiscal year contains 2027-01-01.* (currencies §8). After fiscal year 2027 is created, the 1 Feb occurrence succeeds and the queue item closes; the January occurrence is not run again |
+| RS35 | RS30's schedule. The 30 Nov occurrence's first try stored and pinned its file, then its plan failed transiently (`kernel.locks-exhausted`); meanwhile SI-3 was paid | The next tick | The occurrence runs again under the same plan id. The preparation finds the pin and sends the first try's file (the same SHA-256, with SI-3 still open in it). There is one delivery |
+| RS36 | RS30's schedule, paused by Mari (`reporting.schedule-report` with `enabled` false), then resumed by Olev | Ticks over two Mondays | While it is paused nothing runs (the kernel's X16). After the resume it runs as Olev: `sentBy` Olev, reply-to `olev@demo.test` |
+| RS37 | Demo has sent 199 messages on the worker's UTC day | RS30's occurrence | The delivery commits. One message is sent; the other is held (E47): it stays `requested`, is a queue item while held, and is sent from the next UTC day on |
+| RS38 | `olev@demo.test` flagged by a hard bounce | RS31's occurrence | The delivery commits. Olev's message is not sent and shows *Not sent (address blocked)* (`suppressed`), as document mail to a flagged address does; Mari's is sent |
+
+Block D (RS30's en body; each line ends with LF):
+
+```
+Weekly receivables for Demo, 2026-11-30.
+
+Files:
+- aged-receivables-2026-11-30.xlsx
+
+The numbers are as at 2026-11-30 06:00:00 UTC. In an Excel file every number links to its explanation in New Day.
+See it in New Day: http://localhost:5173/records/report-delivery/{delivery id}?company={companyId}
+
+Please check the overdue ones.
+
+Scheduled by Mari Maasikas. To stop these e-mails, ask them or an administrator.
+```
+
+### I. Permissions: the saver's rights, never wider (`tests/NewDay.Host.Tests`)
+
+Reports have no row-level security today: every holder of `reporting.read` in a company sees the same numbers. Checking
+the saver and every recipient at each run is therefore the whole of "runs use the owner's permissions". A later
+row-level security must run each item as the saver and refuse recipients who would see less.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS40 | RS30's schedule; before 30 Nov the Bookkeeping set loses `reporting.read` | The tick | Refused [{`auth.not-permitted`, rule `role`}], from authorising Mari for `reporting.read`; nothing is sent. Had it lost `reporting.send` instead, the scheduler would refuse the step itself (X15) |
+| RS41 | RS30's schedule; Mari adds Siim as a third recipient | The tick | Refused [{`report-pack.recipient-not-permitted`, `steps[0].arguments.recipients[2]`, args `person` = Siim's id}]. Nobody gets mail, Mari and Olev included: all or nothing |
+| RS42 | RS30's schedule; Olev's membership revoked | The tick | Refused [{`report-pack.recipient-not-permitted`, `steps[0].arguments.recipients[1]`}]: he is not an active member |
+| RS43 | RS30's schedule; Mari's membership revoked | The tick | The scheduler refuses the step `auth.no-membership` (X15); the input never runs |
+| RS44 | Agent A acting for Mari, ceiling [`reporting.send`] | A: `reporting.schedule-report` as in RS30 | Refused `report-pack.reader-not-permitted` (`items`, rule `saver-reads-reports`); nothing saved |
+| RS45 | Agent A acting for Mari, ceiling [`reporting.send`, `reporting.read`], saved RS30's schedule; later Mari loses `reporting.read` | Ticks before and after the loss | Before: it runs, sent by `A for Mari Maasikas`. After: refused `auth.not-permitted`, because an agent's rights are its ceiling within its person's |
+| RS46 | A schedule with the step `reporting.send-report-pack`, saved with the stored scopes [`reporting.send`] | The tick | Refused [{`schedule.scope-not-granted`, `steps[0].command`, rule `reporting.read`, suggestion `reporting.schedule-report`}] |
+| RS47 | Olev changes Mari's `weekly-receivables` through `reporting.schedule-report`, making himself the only recipient | The next tick | It runs as Olev, the kernel's "whoever saved it last"; `report-schedule.list` shows run as *Olev Omanik* |
+| RS48 | — | `reporting.schedule-report` with an item whose `report` is a list's id (`open-item.list`) | Refused `contract.invalid-payload` (`items[0].report`). Only catalogue reports can be items (decision 10) |
+
+### J. Report schedules (`tests/NewDay.Modules.Reporting.Tests`, `tests/NewDay.Host.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS50 | Demo; no schedule `weekly-receivables` | Mari: RS30's `reporting.schedule-report`, simulated first | Simulated: `reporting.report-schedule-saved` (`created` true) and the follow-up `schedule.create` decided; nothing is written. Executed: the event on `reporting.report-schedule/{company}:weekly-receivables`, and version 1 of the kernel record `schedule/{company}:weekly-receivables`: name `Weekly receivables`, one step `reporting.send-report-pack` with the arguments `{name, items, recipients, language, note}`, recurrence `0 8 * * 1` `Europe/Tallinn`, enabled, run as Mari, scopes = her token's |
+| RS51 | RS50 | Mari: the same with the recurrence `0 7 * * 1` | Kernel record version 2, through `schedule.update`; the reporting stream has two events |
+| RS52 | RS50 | `enabled` false; then `enabled` true | A `schedule.pause` follow-up after the update, so the kernel schedule is paused; then `schedule.resume`, after which it runs as the issuer. Saving `enabled` false on a paused schedule issues `schedule.update` only |
+| RS53 | The administrator's `ecb-rates` schedule (step `currency.import-rates`) | Mari: `reporting.schedule-report` with code `ecb-rates` | Refused `report-schedule.not-a-report-schedule` (`code`, rule `schedule-sends-reports`, args `code`); nothing saved |
+| RS54 | — | Code `Bad Code`; recurrence `* * *`; zone `Mars/Base` | The kernel's errors in the follow-up refuse the plan: `schedule.code-invalid`, `schedule.invalid-recurrence`, `schedule.invalid-time-zone` (with the kernel's fields) |
+| RS55 | RS50, run as in RS30; the administrator's `ecb-rates` | `GET /queries/report-schedule.list` | One row: `weekly-receivables`, `Weekly receivables`, `0 8 * * 1`, `Europe/Tallinn`, reports `Aged receivables`, recipients 2, enabled, run as `Mari Maasikas`, last run 2026-11-30T06:00:00Z, outcome Succeeded. `ecb-rates` is not listed |
+| RS56 | Olev (`setup.admin`, a token with `reporting.send`) | `schedule.create` of `board-pack` with the step `reporting.send-report-pack`, directly | It runs as RS30 does. `schedule.list` lists it; `report-schedule.list` does not, until it is saved through `reporting.schedule-report` |
+| RS57 | Mari without `reporting.send` | `reporting.schedule-report` | 403 `auth.missing-scope` naming `reporting.send` |
+| RS58 | RS50 | `GET /records/report-schedule/weekly-receivables` | The record's fields as section 6 lists them, and the action *Change* / *Muuda*: `reporting.schedule-report` prefilled from the record |
+
+### K. E-mail with files (`tests/NewDay.Modules.Documents.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS60 | Content X (an xlsx; SHA-256 h, length n) stored for Demo | A reactor's `email.send-files` (id M) to `" Olev@Demo.test "` with the files [h] | `email.files-requested` on `email.message/{company}:M`, to `olev@demo.test`; state `requested`. Posted over REST it is refused 403 `auth.internal-command`; there is no MCP tool |
+| RS61 | RS60 | The worker handles it | The transport got Message-ID `{M in "D" format}@newday.test`, from `invoices@newday.test` named as the request's from name, the reply-to, to [`olev@demo.test`], the subject and body, and one attachment with X's name, media type and exact bytes. Then `email.sent`, state `sent`, actor `documents.email` |
+| RS62 | A message whose file is not in the store, or fails its hash | The worker | `email.failed` with `email.file-missing` (rule `file-stored`, args `sha256`); its queue item as for other failures; nothing sent |
+| RS63 | RS60, with source `report-delivery` / D | `GET /queries/email.list?documentType=report-delivery` | The message's row: `documentType` `report-delivery`, `documentNo` D, the status as the state |
+| RS64 | — | Every command of RS60–RS62 | Simulate equals commit; replaying the message stream rebuilds the same state |
+
+### L. Deliveries (`tests/NewDay.Host.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RS70 | RS30, RS31 and RS20 committed | `GET /queries/report-delivery.list` | Three rows, newest first: 2026-12-22 `Trial balance March` (no schedule; `Trial balance`; 1 file; `Olev Omanik`; sent by `Mari Maasikas`); then 2026-12-07 and 2026-11-30 `Weekly receivables` (`weekly-receivables`; `Aged receivables`; 1 file; `Mari Maasikas, Olev Omanik`). The filter `schedule=weekly-receivables` keeps two |
+| RS71 | RS30 | `GET /records/report-delivery/{id}`; *Files (.zip)*: `GET /reports/deliveries/{id}/files` | The record's fields as section 8 lists them. An `application/zip` named `weekly-receivables-2026-11-30.zip`, holding `aged-receivables-2026-11-30.xlsx` whose SHA-256 equals the event's |
+| RS72 | RS30 | The ZIP without `reporting.read`; then from company B | 403 `auth.missing-scope` naming `reporting.read`; then 404, as another company's delivery is not found |
+| RS73 | RS30 | MCP `download_report_delivery` | The same ZIP bytes, as an embedded resource |
+| RS74 | RS33 committed; then a posting backdated to 10 Nov | Download the delivery, and open a cell's link in its xlsx | The file is unchanged: it is the snapshot. Its links rerun TB known at 2026-12-01T05:00:00Z and explain the delivered numbers, without the backdated posting |
+
+### M. Web (`web/src`: vitest, and Playwright on the mock)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX80 | TB March shown (en), the address with `knownAt` | *Download* → *Excel (.xlsx)* | `GET /reports/run/TB/export?format=xlsx&from=2026-03-01&to=2026-03-31&knownAt=…&language=en` with the company header; saved as `TB-2026-03-01-2026-03-31.xlsx` (the `Content-Disposition` name); the button is busy meanwhile. In the et UI: `language=et`, and the menu reads *Laadi alla* |
+| EX81 | The G/L detail and aged pages | *Download* → each item | Their export routes, with `from`, `to`, `accounts` and `dimension`, or `asOf` and `buckets`, and `format` `xlsx`, `csv` or `parquet` |
+| EX82 | `/views/open-item.list?partyKind=customer&status=open&sort=dueDate&q=Acme` | The toolbar's *Download* → *CSV (.csv)* | `GET /views/open-item.list/export?format=csv&language=en&partyKind=customer&status=open&sort=dueDate&q=Acme`. A form view has no *Download* |
+| EX83 | — | Build the web app; refuse an export | `web/src/reports/csv.ts` is gone, and no file is built in the browser. A refused export (`export.too-many-rows`) shows its message in the page's error area |
+| EX84 | The menu | Keyboard | The button has `aria-haspopup="menu"` and the items `role="menuitem"`. Arrows move, Enter picks, and Escape closes the menu and returns focus to the button |
+| EX85 | Mari in company Demo; a company Other without her | Open `/reports/run/TB?company={Demo's id}&…`; then `?company={Other's id}` | Demo is current, and `company` leaves the address (replace). Then the notice *This link is for a company you cannot open.*, and nothing runs |
+| EX86 | E1–E5 | Open EX50's B5 link | TB runs known at 2026-05-01T10:00:00Z, and the explain dialog of (`ACCOUNTS:1000`, `OPENING`) opens with 2500.00 and E1's line. With `version=1` on a version 2 definition the version notice shows; with `explainRow=NOPE` the missing-cell notice |
+| EX87 | E1–E5 | Open `/explain?entry=4&line=0`; then `/explain?document=PAY-1` | The explain panel, full page, for the journal line; then for the document. An unknown entry shows the explain read's error message |
+| RS80 | Mari on TB March (`reporting.send-report-pack` permitted) | *Send by email*: pick Olev, Excel, a note → *Send* | `POST /reports/send` with one item {`statement`, `TB`, from, to, `xlsx`}, and the page's `knownAt` when the address has one. *Sent to 1 person*; in et *Saadetud 1 inimesele* |
+| RS81 | The same | Pick Siim and Olev → *Send* | The 400's `recipients[0]` error shows on Siim's chip: *This person may not read reports in this company.* |
+| RS82 | Siim | The TB page | No *Send by email* and no *Schedule…* |
+| RS83 | Mari on aged receivables | *Schedule…*: name `Nõuded iganädalaselt`, weekly on Monday at 08:00, period *Today*, Excel, Olev and Mari → *Save* | The code becomes `nouded-iganadalaselt`. First `POST /reports/send/simulate`, then `reporting.schedule-report` with the recurrence `0 8 * * 1` in the company's zone and the item {`aged-receivables`, `today`, `xlsx`} |
+| RS84 | The period choices | Open *Schedule…* on a period report; on an as-of report | Period kind: *Today*, *Yesterday*, *Last week*, *Last month*, *This month so far*, *Last quarter*, *This year so far*, *Last closed period*. As-of kind: *Today*, *Yesterday*, *End of last week*, *End of last month*, *End of last quarter*, *End of the last closed period*. In et as the labels table says |
+| RS85 | RS50 | *Report schedules* → `weekly-receivables` → *Change* | The form of `reporting.schedule-report`, filled from the record. Unticking *Enabled* and saving pauses the schedule |
+| RS86 | Mari (`reporting.read`, `reporting.send`); Siim | The Finance menu | Mari sees *Report deliveries* and *Report schedules*; Siim sees neither |
+| RS87 | RS30 | Open the delivery | Its files and recipients, and the *Files (.zip)* button |
+
+### N. Contracts (`tests/NewDay.Contracts.Tests`, `tests/NewDay.Architecture.Tests`)
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| EX90 | The shipped distribution | Generate the contracts | `reporting.send-report-pack`, `reporting.schedule-report`, their events, `email.files-requested`, the two list rows and the slot's request and result are in `contracts/` and in `docs/system/reference/` (generated). `prepared` is in no input schema. `email.send-files` has no route and no tool |
+| EX91 | The same | `McpParity.Check` | Every new route has its tool, with no new allow-list entry |
+| EX92 | The same | The architecture tests | The new code names no country code, authority or format; `ExportWriter` and the reporting handlers and reactors do no I/O |
+
+## Invariants (property tests)
+
+| # | Property |
+| --- | --- |
+| EX-I1 | **Export values equal the report's, to the cent.** Over random balanced journals, definitions, dimension filters and open items (EUR and USD), in every format: the file's data rows, read back, equal the result's rows in order and count. Labels are equal; every amount equals its decimal (xlsx number cells read as decimals of 15 significant digits, numbers written as text parse exactly); every date is equal |
+| EX-I2 | CSV round trip: parsing any file the writer made as RFC 4180 gives back the visible cells. A text cell has the leading `'` exactly when it starts with `=`, `+`, `-`, `@`, TAB or CR |
+| EX-I3 | Parquet round trip: every field's values equal the cells, hidden columns included (timestamps to the microsecond) |
+| EX-I4 | Links reproduce cells: for every statement amount cell, running the report with its link's parameters and taking (`explainRow`, `explainColumn`) gives the cell's amount while the definition's version is the link's, and its explanation's lines total it (R93) |
+| EX-I5 | A G/L detail file's opening, debit, credit and closing per account equal TB's at the same instant (R94), and each account's last running balance equals its closing |
+| RS-I1 | Relative periods: for every date D from 2000 to 2100 and every period, `from ≤ to ≤ D`. `last-week` is the 7 days, Monday to Sunday, before D's ISO week, so the `last-week` periods of consecutive weekly occurrences tile the calendar with no gap or overlap. `last-month` and `last-quarter` are whole calendar months and quarters; `month-to-date` starts on the 1st |
+| RS-I2 | **Never wider.** Over random roles, stored scopes, memberships and recipients, an occurrence commits a delivery only when the saver may read reports (now, and within the stored scopes) and every recipient is an active member person with `reporting.read` and an address. Otherwise it is refused, and no delivery, message or pinned content of that occurrence exists |
+| RS-I3 | One message per recipient per delivery, with derived ids. A repeated command or occurrence adds nothing, and replay rebuilds identical delivery and message states |
+| RS-I4 | Simulate equals commit for `reporting.send-report-pack`, `reporting.schedule-report` (with its follow-ups) and `email.send-files` |
+| RS-I5 | A delivery's CSV and Parquet files equal the export routes' bytes for the same resolved item at the prepared `knownAt` (statements and the G/L detail) |
+
+## Simulate
+
+- Exports are reads, and write nothing.
+- `reporting.send-report-pack`, `reporting.schedule-report` (with its kernel follow-ups) and `email.send-files` simulate
+  like any command, through the same handlers: the same events and follow-ups, nothing written. The worker sees only
+  committed events, so nothing is sent.
+- `POST /reports/send/simulate` (MCP `simulate_report_pack`) runs the whole preparation but stores and pins nothing, then
+  simulates. It answers the events and the files' names, media types, lengths and hashes. The *Schedule…* dialog uses it
+  to check a pack before saving.
+- An occurrence is not simulated; the kernel's `schedule.record-run` simulates as before.
+
+## Replaceable rules (#549, ADR 0041)
+
+| Slot | Request → result | Built-in | Check |
+| --- | --- | --- | --- |
+| `reporting.report-period` (a decision rule) | `ReportPeriodRequest(CompanyId Company, RelativePeriod Period, ReportParameterKind Parameters, DateOnly Date, DateOnly? FiscalYearStart, DateOnly? LastClosedPeriodStart, DateOnly? LastClosedPeriodEnd)` → `ReportPeriod(DateOnly? From, DateOnly To)` | The calendar of RS1–RS3: ISO weeks from Monday; calendar months and quarters; `year-to-date` from the fiscal year's start; `last-closed-period` from the request's facts; for `as-of`, the period's last day and no `from`. Pure, no reads | `from ≤ to`, and no `from` for `as-of`; otherwise `kernel.rule-result-invalid` |
+
+- **How the preparation asks.** It gathers the facts: the fiscal year containing D, and the latest soft-closed or
+  closed period ending on or before D. It then asks through a read-side rule session (`ReadScope.Rules`, as
+  `AnnualReportReads` asks `annual-report.line`), on a read of committed state.
+- **Bindings.** A company can bind another provider, for example weeks from Sunday or a 4-4-5 calendar.
+- **Not decision rules**, so not replaceable: who may send or receive (security semantics); formats, captions, layouts
+  and e-mail text (presentation); the caps (operating limits).
+
+## API and MCP parity
+
+Every action in the web app has its REST route and MCP tool (the table in section 8):
+
+- the downloads are `export_*` tools, which answer files as embedded resources;
+- *Send by email* is `send_report_pack`, and its check is `simulate_report_pack`;
+- *Save* in the schedule dialog, and *Change* on the record, are the generated `reporting.schedule-report` tool;
+  pausing is the same tool with `enabled` false;
+- the lists and records are the generic query and record tools, and a delivery's files are `download_report_delivery`;
+- a link's target is `run_report`, `explain_report_cell` or the kernel's explain tool.
+
+An agent gets the same files as a person, except that untrusted list text is redacted (EX44). `McpParity.Check` passes
+with no new allow-list entry (EX91).
+
+## Personal data
+
+- **Copied names and addresses.** The delivery event copies the recipients' names and sign-in addresses, and the
+  sender's names and reply-to address; the messages copy the address. These are marked `[UnattributedPersonalData]`
+  as workforce data (personal-data increment 3), like the addresses of document mail, and are listed in the inventory.
+- **Notes.** A note is the sender's free text, marked as a schedule's reason is.
+- **Error args.** Stored error args never hold a name (currencies §8.1, decision 1), so recipient errors carry only the
+  person's id.
+- **Delivered files** may hold party names (customers who are persons) and line descriptions, as the report on screen
+  does. They are renders of the books, stored by hash like document PDFs. Deleting renders at an erasure is the
+  personal-data spec's increment 2 (*Stored files*), and it covers these files too.
+- **Exports on demand** are not stored.
+
+## Errors
+
+| Code | Field | Rule | Args |
+| --- | --- | --- | --- |
+| `export.format-invalid` | `format` | `format-known` | — |
+| `export.language-invalid` | `language` | `language-supported` | — |
+| `export.too-many-rows` | `format` (in a pack, `items[i].format`) | `xlsx-at-most-100000-rows`, `at-most-1000000-rows` | `limit` |
+| `export.view-not-found` | `id` | `view-exists` | — |
+| `export.view-not-a-list` | `id` | `view-is-grid` | — |
+| `export.filter-required` | the filter | `required-filter-given` | — |
+| `report-pack.name-required` | `name` | `name-required` | — |
+| `report-pack.no-items` / `too-many-items` | `items` | `at-least-one-item` / `at-most-10-items` | — |
+| `report-pack.report-invalid` | `items[i].code`, `items[i].report` | `statement-has-code`, `code-only-for-statements`, `report-exportable` | — |
+| `report-pack.period-invalid` | `items[i].period`, `.from`, `.knownAt` | `period-or-dates`, `from-not-after-to`, `as-of-takes-one-date`, `known-at-with-dates` | — |
+| `report-pack.item-invalid` | `items[i].accounts`, `.buckets`, `.dimensions` | `accounts-only-for-gl-detail`, `buckets-only-for-aged`, `dimensions-not-for-aged` | — |
+| `report-pack.no-recipients` / `too-many-recipients` | `recipients` | `at-least-one-recipient` / `at-most-20-recipients` | — |
+| `report-pack.recipient-repeated` | `recipients[j]` | `recipients-distinct` | — |
+| `report-pack.recipient-not-permitted` | `recipients[j]` | `recipient-reads-reports` | `person`; on a schedule the suggestion `reporting.schedule-report` |
+| `report-pack.recipient-not-a-person` | `recipients[j]` | `recipient-is-person` | — |
+| `report-pack.recipient-without-email` | `recipients[j]` | `recipient-has-email` | `person` |
+| `report-pack.reader-not-permitted` | `items` | `saver-reads-reports` | — |
+| `report-pack.no-closed-period` | `items[i].period` | `closed-period-exists` | — |
+| `report-pack.too-large` | `items` | `attachments-at-most-10-mib` | `bytes` |
+| `report-pack.not-prepared` | — | `prepared-by-server`, `prepared-matches-request` | — |
+| `report-schedule.not-a-report-schedule` | `code` | `schedule-sends-reports` | `code` |
+| `email.file-missing` | — | `file-stored` | `sha256` |
+
+Reused codes: `report.*` (field mapped into the item), `auth.not-permitted`, `auth.no-membership`, `auth.missing-scope`,
+`schedule.scope-not-granted`, `query.*`, `contract.invalid-payload`, `kernel.rule-result-invalid`.
+
+| Code | Text (en) | Text (et) | Next step (en / et) |
+| --- | --- | --- | --- |
+| `export.format-invalid` | Choose Excel (xlsx), CSV or Parquet. | Vali Excel (xlsx), CSV või Parquet. | — |
+| `export.language-invalid` | Choose English or Estonian. | Vali inglise või eesti keel. | — |
+| `export.too-many-rows` | The file would have more than {limit} rows. | Failis oleks üle {limit} rea. | Narrow the period or the filters; CSV and Parquet take up to 1,000,000 rows. / Kitsenda perioodi või filtreid; CSV ja Parquet mahutavad kuni 1 000 000 rida. |
+| `export.view-not-found` | There is no such list. | Sellist loetelu ei ole. | — |
+| `export.view-not-a-list` | This view is not a list. | See vaade ei ole loetelu. | — |
+| `export.filter-required` | This list needs this filter. | See loetelu vajab seda filtrit. | Give the filter a value. / Anna filtrile väärtus. |
+| `report-pack.name-required` | Name the reports you send. | Anna saadetavatele aruannetele nimi. | — |
+| `report-pack.no-items` | Choose at least one report. | Vali vähemalt üks aruanne. | — |
+| `report-pack.too-many-items` | Send at most 10 reports at a time. | Korraga saab saata kuni 10 aruannet. | — |
+| `report-pack.report-invalid` | Choose a report from the list of reports. | Vali aruanne aruannete loetelust. | — |
+| `report-pack.period-invalid` | Give either a period (such as last month) or dates. | Anna kas periood (näiteks eelmine kuu) või kuupäevad. | — |
+| `report-pack.item-invalid` | This report does not take this setting. | Sellel aruandel seda valikut ei ole. | — |
+| `report-pack.no-recipients` | Choose at least one recipient. | Vali vähemalt üks saaja. | — |
+| `report-pack.too-many-recipients` | Send to at most 20 people at a time. | Korraga saab saata kuni 20 inimesele. | — |
+| `report-pack.recipient-repeated` | This person is already a recipient. | See inimene on juba saajate seas. | — |
+| `report-pack.recipient-not-permitted` | This person may not read reports in this company. | See inimene ei tohi selle ettevõtte aruandeid vaadata. | Remove the recipient, or give them the right to read reports. / Eemalda saaja või anna talle aruannete vaatamise õigus. |
+| `report-pack.recipient-not-a-person` | Reports can only be sent to people. | Aruandeid saab saata ainult inimestele. | — |
+| `report-pack.recipient-without-email` | This person has no e-mail address. | Sellel inimesel pole e-posti aadressi. | — |
+| `report-pack.reader-not-permitted` | You may not read reports, so you cannot send them. | Sa ei tohi aruandeid vaadata, seega ei saa sa neid ka saata. | — |
+| `report-pack.no-closed-period` | No period is closed yet. | Ühtegi perioodi pole veel suletud. | Choose another period, or close one. / Vali muu periood või sulge periood. |
+| `report-pack.too-large` | The files are larger than 10 MB together. | Failid on kokku suuremad kui 10 MB. | Send CSV, or fewer or smaller reports. / Saada CSV või vähem või väiksemaid aruandeid. |
+| `report-pack.not-prepared` | Reports are sent with POST /reports/send or on a schedule. | Aruanded saadetakse päringuga POST /reports/send või ajakavaga. | — |
+| `report-schedule.not-a-report-schedule` | Schedule {code} does other work than sending reports. | Ajakava {code} teeb muud tööd kui aruannete saatmine. | Choose another code. / Vali teine kood. |
+| `email.file-missing` | A file of this message is missing from the store. | Selle kirja fail on hoidlast puudu. | — |
+
+## Web labels (en / et)
+
+| Key | en | et |
+| --- | --- | --- |
+| Download menu | Download | Laadi alla |
+| Its items | Excel (.xlsx) · CSV (.csv) · Parquet (.parquet) | Excel (.xlsx) · CSV (.csv) · Parquet (.parquet) |
+| Send button / dialog | Send by email / Send report | Saada e-postiga / Saada aruanne |
+| Fields | Recipients · Format · Language · Note | Saajad · Vorming · Keel · Märkus |
+| Buttons | Send · Save · Cancel | Saada · Salvesta · Loobu |
+| Sent | Sent to 1 person / Sent to {n} people | Saadetud 1 inimesele / Saadetud {n} inimesele |
+| Schedule button | Schedule… | Ajasta… |
+| Schedule fields | Name · Code · Repeat · Time · Period · Enabled | Nimi · Kood · Kordus · Kellaaeg · Periood · Lubatud |
+| Repeat | Daily · Weekly on {weekday} · Monthly on day {n} | Iga päev · Igal nädalal: {weekday} · Igal kuul kuupäeval {n} |
+| Periods (period kind) | Today · Yesterday · Last week · Last month · This month so far · Last quarter · This year so far · Last closed period | Täna · Eile · Eelmine nädal · Eelmine kuu · Selle kuu algusest · Eelmine kvartal · Aasta algusest · Viimane suletud periood |
+| Periods (as-of kind) | Today · Yesterday · End of last week · End of last month · End of last quarter · End of the last closed period | Täna · Eile · Eelmise nädala lõpp · Eelmise kuu lõpp · Eelmise kvartali lõpp · Viimase suletud perioodi lõpp |
+| Code exists | This changes the schedule {name}. | See muudab ajakava {name}. |
+| Lists | Report deliveries · Report schedules | Aruannete saatmised · Aruannete ajakavad |
+| Record action | Change | Muuda |
+| Delivery download | Files (.zip) | Failid (.zip) |
+| Link tips | Open the explanation in New Day · Open in New Day | Ava selgitus New Day's · Ava New Day's |
+| Explain page | Explanation | Selgitus |
+| Notices | as in section 9 | as in section 9 |
+| New column captions | Days overdue · In currency | Päevi üle tähtaja · Valuutas |
+
+## Dependencies
+
+| Package | Licence | Why | Notes |
+| --- | --- | --- | --- |
+| ClosedXML 0.105.x | MIT | Excel files (the design doc names it) | Brings ClosedXML.Parser (MIT), DocumentFormat.OpenXml 3.x and DocumentFormat.OpenXml.Framework (MIT), ExcelNumberFormat (MIT), RBush.Signed (MIT) and SixLabors.Fonts (`>= 1.0.0 < 3.0.0`) |
+| SixLabors.Fonts **1.0.0**, pinned | Apache-2.0 | ClosedXML's dependency | Versions 2.x and later are under the *Six Labors Split License*, which is not on the allowed list. `Directory.Packages.props` pins 1.0.0 (central transitive pinning), and the notices check fails if anything lifts it. The writer measures no fonts, so the old version costs nothing |
+| Parquet.Net 6.x | MIT | Parquet files (the design doc names it) | Brings CommunityToolkit.HighPerformance (MIT), K4os.Compression.LZ4 (MIT), Microsoft.IO.RecyclableMemoryStream (MIT), Snappier (BSD-3-Clause) and ZstdSharp.Port (MIT) |
+
+- ZIP files use `System.IO.Compression`, which is part of .NET.
+- Increments E2 and E8 regenerate `THIRD-PARTY-NOTICES.md` and `src/NewDay.Server/THIRD-PARTY-LICENSES.txt`.
+- Each PR lists its new packages with their licences and reasons, and adds them to the licence comment in
+  `Directory.Packages.props`.
+
+## Changes to other specs and documents
+
+- **`reports-and-navigation-ui.md`.**
+  - RN51: *Download CSV* becomes the *Download* menu (EX80), and the server makes the file.
+  - The et CSV uses `,` and `.` like en (decision 3; open question 7 is reversed).
+  - The aged CSV gains item rows and the *Document*, *Due date*, *Days overdue*, *Currency* and *In currency* columns
+    (block B).
+  - The file names stay.
+  - Its *Not in this change* loses "scheduling and e-mailing reports" and "Excel files".
+- **`slice-4/reporting.md`.**
+  - *Not in this slice*: the Excel, CSV and Parquet exports, scheduling and distribution (`reporting.schedule-report`)
+    and report snapshots are done here; XBRL is the annual report's.
+  - `GlDetailPage` gains `KnownAt`.
+- **`slice-4/email.md`.** *Not in this slice*: "scheduled report mail" is done here, through `email.send-files`. One
+  recipient per message and plain-text bodies stay.
+- **`slice-2/currencies.md` §1 and `Schedules.cs`.** An `IScheduledInput` writes no kernel state, but may store and pin
+  content by hash (decision 7).
+- **`docs/system/`.** Each increment updates the pages it changes:
+  - `components/Contracts.md`: the export writers and the list export route;
+  - `Modules.Reporting.md`: the export routes, packs, schedules, deliveries, the slot and the scope;
+  - `Modules.Documents.md`: `email.send-files`;
+  - `Host.md`: `Web:Origin` and `reporting.send`;
+  - `Kernel.md`: the input note;
+  - `Web.md`.
+
+  `reference/` is regenerated.
+
+## Increments
+
+Each increment is one PR with its scenarios, its `docs/system` pages, fast CI green, and the code reviewer's findings
+resolved.
+
+| # | Increment | Scenarios | Size | After |
+| --- | --- | --- | --- | --- |
+| E1 | The export table model and the CSV writer (`src/NewDay.Contracts/Export/`) | EX3–EX5, EX8, EX12, EX14, EX15 (CSV), EX-I2 | 1–2 h | — |
+| E2 | The Excel writer: ClosedXML, the SixLabors.Fonts 1.0.0 pin, notices, the memory check of decision 5 | EX1, EX2, EX6–EX15 (xlsx) | 2–3 h | E1 |
+| E3 | Report exports: adapters for statements, the G/L detail (`GlDetailPage.KnownAt`, every page) and aged reports; routes and MCP tools; `Pending` and the coverage test | EX20–EX39, EX-I1, EX-I5 | 2–3 h | E2 |
+| E4 | List exports: `GET /views/{id}/export`, `export_list`, redaction, the filter text | EX40–EX49 | 2–3 h | E2 |
+| E5 | Explain links on the server: `Web:Origin`, the link builders, the link limits | EX50–EX57, EX-I4 | 2 h | E3, E4 |
+| E6 | Web downloads: the *Download* menus on report pages and lists; `csv.ts` removed; mock routes | EX80–EX84 | 1–2 h | E3, E4 |
+| E7 | Web link landing: `?company=`, `/explain`, and `explainRow` / `explainColumn` / `version` on the report page | EX85–EX87 | 2 h | E5 |
+| E8 | The Parquet writer and `format=parquet` everywhere; notices | EX60–EX64, EX-I3 | 1–2 h | E3, E4 |
+| S1 | E-mail with files (documents): `email.send-files`, `email.files-requested`, the worker, list rows | RS60–RS64 | 2–3 h | — |
+| S2 | Packs: the model, the `reporting.report-period` slot, the `reporting.send-report-pack` handler, the delivery record, the e-mail reactor and texts | RS1–RS10, RS-I1, RS-I3, RS-I4 | 2–3 h | E1, S1 |
+| S3 | The preparation and the scheduled input; the `reporting.send` scope and seed; scheduled delivery end to end (#96's *Done when*) | RS30–RS38, RS40–RS48, RS-I2, RS-I5 | 2–3 h | E3, S2 |
+| S4 | Send now: `POST /reports/send` and `/simulate`, and their MCP tools | RS20–RS28 | 1–2 h | S3 |
+| S5 | Deliveries: the list, the record, the ZIP download, MCP | RS70–RS74 | 2 h | S3 |
+| S6 | `reporting.schedule-report`, its reactor, the `report-schedule` record and `report-schedule.list` (question 1) | RS50–RS58 | 2–3 h | S3 |
+| S7 | Web: the *Send by email* dialog | RS80–RS82 | 1–2 h | S4, E6 |
+| S8 | Web: the *Schedule…* dialog, the two lists in the menu, and the delivery and schedule record pages | RS83–RS87 | 2–3 h | S5, S6, S7 |
+| E9 | Export adapters and pack parameters for #95's reads; `Pending` emptied | EX37, EX38 with #95's kinds | 1–2 h | E3, #95 |
+
+## Tests
+
+| Project | Scenarios |
+| --- | --- |
+| `tests/NewDay.Contracts.Tests` | EX1–EX15 on tables (the statement tables come from the reporting adapters once E3 lands), EX60–EX64, EX90, EX91, EX-I2, EX-I3 |
+| `tests/NewDay.Modules.Reporting.Tests` | Adapters and tables: EX1–EX4, EX23–EX33, EX37, EX38, EX50–EX54, EX57, EX60–EX62, EX-I1, EX-I4, EX-I5. Packs and schedules: RS1–RS10, RS50–RS55, RS-I1, RS-I3, RS-I4 |
+| `tests/NewDay.Modules.Documents.Tests` | RS60–RS64 |
+| `tests/NewDay.Host.Tests` | EX20–EX22, EX34–EX36, EX39–EX49, EX55, EX56; RS20–RS28, RS30–RS48, RS56–RS58, RS70–RS74, RS-I2, RS-I5 (identity, scheduler, content store and the fake transport; PostgreSQL through Testcontainers where a scenario says so) |
+| `tests/NewDay.Architecture.Tests` | EX38, EX92 |
+| `web/src` (vitest), and Playwright on the mock | EX80–EX87, RS80–RS87 |
+
+The test author writes these from this spec and the public signatures above. Fixture files (the expected CSV bytes and
+the expected cell lists) are part of the tests. An xlsx is compared by its cells, formats, styles, links and settings,
+never by its bytes.
+
+## Not in this change
+
+- **Scheduled lists.** Lists export on demand, but are not pack items (decision 10).
+- **The Parquet feed** of the journal, dimension sets, accounts, parties and projects to storage the customer owns (the
+  design doc). It needs storage credentials per company, a security choice for a later issue. Parquet downloads over
+  REST and MCP serve BI tools now.
+- **Channels other than e-mail:** the New Day inbox (the queue) and blob drop.
+- **Recipients outside the company** (question 2).
+- **The month-end pack on the period soft-close event** (the design doc). Schedules run on time only; event triggers are
+  a kernel change for a later issue.
+- **Aged reports as known at an instant.** They have no known-at axis, so a late occurrence reads open items as they
+  are when it runs, and the file says when. Pinning makes a retry repeat its first try.
+- **Streaming xlsx** (the Open XML SDK) for G/L details over 100,000 lines; CSV and Parquet take them, as the design doc
+  allows ("or CSV").
+- PDF and XBRL exports (printing to PDF exists; XBRL is the annual report's).
+- Formulas, charts and pivot tables in workbooks.
+- List summaries (`X-Query-Summary`) as a total row.
+- HTML e-mail, several recipients per message, a language per recipient.
+- Sending a past delivery again (send it now instead).
+- Deleting schedules (pause them; there is no `schedule.delete`).
+- Per-person saved report parameters.
+- A consistent snapshot across a list's pages: the export pages as a person does.
+- Exports of #95's reads, until E9.
+
+## Questions for Villem
+
+1. **Who may schedule and send report e-mail?** Today every schedule needs `setup.admin`, because a schedule runs
+   commands as the person who saved it.
+   - *Recommendation:* a new scope, `reporting.send`, given to the Bookkeeping set. With it, a person schedules report
+     packs through `reporting.schedule-report` (the design doc's command) without administrator rights. Mail can go
+     only to members who may read the reports, checked at every run, and such a schedule can only run
+     `reporting.send-report-pack`.
+   - *Alternative:* administrators only, through `schedule.create`. S6 is then dropped, and the *Schedule…* dialog is
+     shown to administrators only; *Send by email* stays under `reporting.send`.
+2. **Recipients outside the company**, such as an external accountant, a bank or a board member without access. Mail
+   to them leaves the company's access control, and the design doc asks for a policy approval.
+   - *Recommendation:* not in release 1: members only. An external accountant is invited as a member with the reports
+     right, which also lets the explain links work for them.
+   - Later, external addresses per schedule, behind a policy approval, as the design doc says.
