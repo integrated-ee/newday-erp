@@ -84,7 +84,9 @@ internal sealed class DemoCostingPass
     {
         while (commands.Length > 0)
         {
-            foreach (var recorded in await ReadBackAsync(commands, cancellationToken).ConfigureAwait(false))
+            var events = await ReadBackAsync(commands, cancellationToken).ConfigureAwait(false);
+            using var pass = _production.BeginPass(); // Everything the round hands on is committed.
+            foreach (var recorded in events)
             {
                 if (resumed.Contains(recorded.CommandId) && recorded.Event is PeriodOpened or PeriodSoftClosed or PeriodReopened)
                 {
@@ -113,7 +115,15 @@ internal sealed class DemoCostingPass
                     continue;
                 }
 
+                var before = _kernel.Count;
                 var production = await _production.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
+                foreach (var committed in _kernel.After(before))
+                {
+                    // The stock streams it sent notices to: the next event of each finds them, whichever event it is, so the
+                    // commands and their order do not depend on what the costing worker remembers.
+                    _costing.ForgetCaughtUp(committed);
+                }
+
                 if (production.FirstOrDefault(a => a.Outcome is CostBatchOutcome.Refused or CostBatchOutcome.PeriodNotOpen) is { } order)
                 {
                     return Refused(ProductionCostingWorker.Actor.Id, order.OrderNo, Describe(order.Error));
@@ -215,6 +225,27 @@ internal sealed class DemoCostingPass
 
         public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) =>
             inner.SimulateAsync(context, plan, cancellationToken);
+
+        /// <summary>How many results are kept now.</summary>
+        public int Count
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _committed.Count;
+                }
+            }
+        }
+
+        /// <summary>The kept results after the first <paramref name="count"/>, in commit order; they stay kept.</summary>
+        public ExecutionResult[] After(int count)
+        {
+            lock (_gate)
+            {
+                return [.. _committed.Skip(count)];
+            }
+        }
 
         /// <summary>What committed since the last call, in commit order.</summary>
         public ExecutionResult[] Drain()

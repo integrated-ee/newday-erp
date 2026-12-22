@@ -394,12 +394,20 @@ public static class BankProposalFacts
             {
                 foreach (var vendor in VendorBankAccountLookups.VendorsWithIbanInEffect(company, iban, reads).OrderBy(v => v.VendorId.ToString("D"), StringComparer.Ordinal))
                 {
-                    var items = (reads.Get<VendorInvoiceIndex>(BankStreams.VendorInvoices(company, vendor.VendorId))?.DocumentNos ?? [])
-                        .Select(no => OpenItems.Find(company, no, reads))
-                        .OfType<OpenItemState>()
-                        .Where(IsOpen)
-                        .Select(Candidate)
-                        .ToArray();
+                    var documents = reads.Get<VendorInvoiceIndex>(BankStreams.VendorInvoices(company, vendor.VendorId))?.DocumentNos ?? [];
+                    var items = new List<BankOpenItemCandidate>();
+                    foreach (var page in documents.Chunk(IReadContext.MaxPrefetch))
+                    {
+                        // Each page is read before the next is named: a vendor's documents have no cap, and the plan's
+                        // footprint limit stops the reads, so at most one page is ever loaded past it.
+                        reads.Prefetch([.. page.Where(no => !string.IsNullOrWhiteSpace(no)).Select(no => PaymentStreams.OpenItem(company, no))]);
+                        items.AddRange(page
+                            .Select(no => OpenItems.Find(company, no, reads))
+                            .OfType<OpenItemState>()
+                            .Where(IsOpen)
+                            .Select(Candidate));
+                    }
+
                     vendors.Add(new BankVendorCandidate(vendor.VendorId, PurchaseStreams.Party(vendor.VendorId), items));
                 }
             }
@@ -422,6 +430,49 @@ public static class BankProposalFacts
             references,
             payment,
             vendors);
+    }
+
+    /// <summary>
+    /// Names, ahead of the lines of a statement being imported (docs/adr/0047-prefetch-hint.md), the rows their own text
+    /// leads to whatever the books hold: the bank reference, a credit's structured reference, a debit's payment and the
+    /// counterparty's IBAN. What those rows lead to is known only once they are read. Bounded, though every page is named
+    /// before any is read: the handler has refused more than <see cref="BankStatementParts.MaxLines"/> (500) lines by then,
+    /// and a line names at most three rows.
+    /// </summary>
+    internal static void Prefetch(string bankAccount, IReadOnlyList<BankStatementLine> lines, IReadContext reads)
+    {
+        var company = reads.Context.Company;
+        var soon = new List<StreamId> { PaymentStreams.Setup(company), RuleBindings.RecordOf(company, BankSlots.EntryProposal.Name) };
+        foreach (var line in lines)
+        {
+            if (!string.IsNullOrWhiteSpace(line.BankReference))
+            {
+                soon.Add(BankStreams.EntryReference(company, bankAccount, line.BankReference.Trim()));
+            }
+
+            if (line.Amount > 0m && line.Reference is { } quoted && PaymentReferences.Normalize(quoted) is var reference && reference.Length > 0 && reference.All(char.IsAsciiLetterOrDigit))
+            {
+                soon.Add(PaymentStreams.Reference(company, reference));
+            }
+
+            if (line.Amount < 0m)
+            {
+                if (!string.IsNullOrWhiteSpace(line.EndToEndId))
+                {
+                    soon.Add(PaymentStreams.Payment(company, line.EndToEndId.Trim()));
+                }
+
+                if (line.CounterpartyIban is { } iban && Finance.BankIdentifiers.Compact(iban) is var compact && Finance.BankIdentifiers.IsIban(compact))
+                {
+                    soon.Add(PurchaseStreams.VendorIban(company, compact));
+                }
+            }
+        }
+
+        foreach (var page in soon.Distinct().Chunk(IReadContext.MaxPrefetch))
+        {
+            reads.Prefetch(page);
+        }
     }
 
     private static BankOpenItemCandidate[] ItemsWithReference(CompanyId company, string reference, IReadContext reads) =>

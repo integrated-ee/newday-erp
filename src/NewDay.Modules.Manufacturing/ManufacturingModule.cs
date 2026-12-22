@@ -109,7 +109,6 @@ public sealed class ManufacturingModule : IHostedModule
             .InternalRecord<FixedOverheadHoursRow>(ProductionStreamsM2.FixedOverheadHoursCategory)
             .InternalRecord<WorkCenterAbsorptionRow>(ProductionStreamsM2.AbsorptionCategory)
             .RecordDirectory(ProductionStreamsM2.FixedOverheadHoursDirectoryCategory, ProductionStreamsM2.FixedOverheadHoursCategory, MasterDataHandlers.CompanyPart)
-            .RecordDirectory(ProductionStreamsM2.PendingDirectoryCategory, ProductionStreams.PendingCategory, MasterDataHandlers.CompanyPart)
             .Projection<ProductionOrderState>(ProductionStreams.OrderCategory, ProductionOrders.Fold)
             .Projection<ProductionCostLogState>(ProductionStreamsM2.CostLogCategory, ProductionCostLogState.Fold)
             .Projection<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverheadCategory, FixedOverheadSettlementState.Fold)
@@ -119,7 +118,11 @@ public sealed class ManufacturingModule : IHostedModule
                 ProductionStreamsM2.VariancePendingIndex,
                 ProductionStreams.VariancePendingCategory,
                 (stream, row) => row.Pending ? [new ListIndexEntry(ListKeys.Company(stream), row.OrderNo)] : [])
-            .RecordDirectory(ProductionStreamsM2.VariancePendingDirectoryCategory, ProductionStreams.VariancePendingCategory, MasterDataHandlers.CompanyPart)
+            .SyncProjectionByKeys<ProductionOpenRow>(ProductionCloseRows.OpenCategory, ProductionCloseRows.OpenEvents, ProductionCloseRows.OpenKeys, ProductionCloseRows.FoldOpen)
+            .RecordProjection<NewDay.Modules.Inventory.CostInboxState, ProductionOrdersRow>(
+                ProductionCloseRows.NotifiedCategory, NewDay.Modules.Inventory.InventoryM2Streams.CostInboxCategory, ProductionCloseRows.NotifiedKeys, ProductionCloseRows.FoldNotified)
+            .RecordProjection<ProductionVariancePendingRow, ProductionOrdersRow>(
+                ProductionCloseRows.UnsettledCategory, ProductionStreams.VariancePendingCategory, ProductionCloseRows.UnsettledKeys, ProductionCloseRows.FoldUnsettled)
             .RecordDirectory(ManufacturingStreams.OverheadRuleDirectoryCategory, ManufacturingStreams.OverheadRuleCategory, MasterDataHandlers.CompanyPart)
             .RecordProjection<ManufacturingPostingSetupState, ManufacturingAccountUsesRow>(
                 ManufacturingStreams.AccountUsesCategory, ManufacturingStreams.PostingSetupCategory, MasterDataHandlers.UsesKeys, MasterDataHandlers.ApplyUses)
