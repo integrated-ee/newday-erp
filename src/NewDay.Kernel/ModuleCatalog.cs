@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 
 namespace NewDay.Kernel;
@@ -27,6 +28,7 @@ public sealed partial class ModuleCatalog
     private IReadOnlyDictionary<string, ReadModelInfo>? _readModelInfos;
     private IReadOnlySet<string>? _personalDataKinds;
     private HashSet<string>? _customFieldEntities;
+    private FrozenSet<string>? _attachmentCategories;
     private readonly Dictionary<Type, List<Func<Command, IReadContext, Command>>> _defaulters = [];
     private readonly Dictionary<Type, List<Func<Command, IReadContext, IEnumerable<TypedError>>>> _validators = [];
     private readonly Dictionary<Type, List<RegisteredContributor>> _contributors = [];
@@ -597,6 +599,15 @@ public sealed partial class ModuleCatalog
 
     /// <summary>The record types the read surface serves, in registration order.</summary>
     public IReadOnlyList<RecordReadDefinition> RecordReads => _recordReads;
+
+    /// <summary>
+    /// True when a record read of an installed module shows attachments on records of <paramref name="category"/>
+    /// (<see cref="RecordReadDefinition.Attachments"/>): the categories a file may be attached to (#407), what
+    /// <see cref="IReadContext.TakesAttachments"/> answers. Each module sets the flag on its own record reads.
+    /// </summary>
+    /// <param name="category">The stream category.</param>
+    public bool TakesAttachments(string category) =>
+        (_attachmentCategories ??= _recordReads.Where(r => r.Attachments).Select(r => r.Category).ToFrozenSet(StringComparer.Ordinal)).Contains(category);
 
     /// <summary>
     /// The entities a company can add custom fields to: those with a custom field slot on a command of an installed

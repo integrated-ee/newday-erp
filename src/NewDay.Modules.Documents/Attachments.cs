@@ -35,10 +35,21 @@ public static class RetentionClasses
 /// one of <see cref="AttachmentUploads.AllowedMediaTypes"/> (<c>attachment.media-type-not-allowed</c>), the length is not 1 to 52,428,800 bytes (<c>attachment.length-invalid</c>),
 /// the record is not <c>category/key</c> with a key of the context's company (<c>attachment.record-invalid</c>), the
 /// source is <see cref="AttachmentSource.Rendered"/> (<c>attachment.source-reserved</c>), or the same hash is already
-/// attached to the record (<c>attachment.duplicate</c>).
+/// attached to the record (<c>attachment.duplicate</c>). After those checks the record must take attachments (a record
+/// read of its category says <see cref="RecordReadDefinition.Attachments"/>; rule <c>attachable-record</c>, decided
+/// before anything is read) and exist, a record created by an earlier step of the plan included (rule
+/// <c>record-exists</c>): otherwise <c>attachment.record-not-found</c> (#407).
+/// <para>
+/// Creating a record and attaching to it in one plan is safe only when the caller chooses the record's key: the id of
+/// a customer, vendor, project entry or inbound e-invoice. Attach a document whose number its posting draws (an invoice,
+/// a credit memo, a journal) after the posting has committed, by the committed number or the record read's
+/// <c>stream</c>. In one plan the attach can only name the number the caller expects. If another posting takes that
+/// number before the plan commits, the plan is decided again, its posting draws the next number, and the file lands on
+/// the other posting's document, which exists, so the existence check cannot tell (file-upload decision 4).
+/// </para>
 /// </summary>
 /// <param name="CommandId">The idempotency key; also the attachment id.</param>
-/// <param name="Record">The record's stream, e.g. <c>sales.invoice/{company}:SI-1</c>.</param>
+/// <param name="Record">The record's stream as its record read returns it (<c>stream</c>), e.g. <c>sales.invoice/{company}:SI-1</c>.</param>
 /// <param name="Sha256">Lowercase hex SHA-256 of the content (<see cref="ContentStore"/>).</param>
 /// <param name="Length">The content's length in bytes.</param>
 /// <param name="FileName">The file name shown and used on download.</param>
@@ -49,7 +60,10 @@ public static class RetentionClasses
 [Label("et", "Lisa manus")]
 public sealed record AddAttachment(
     Guid CommandId,
-    [Label("en", "Record"), Label("et", "Kirje")] string Record,
+    [Label("en", "Record"), Label("et", "Kirje")]
+    [Hint("en", "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.")]
+    [Hint("et", "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirjetüüp, mille kirjel describe_read'is (kind record) või GET /contracts vastuses on attachments true.")]
+    string Record,
     [Label("en", "SHA-256"), Label("et", "SHA-256")] string Sha256,
     [Label("en", "Size (bytes)"), Label("et", "Suurus (baiti)")] long Length,
     [UntrustedText("an uploaded, mailed or imported file: its name as the sender gave it")] [Label("en", "File name"), Label("et", "Faili nimi")] string FileName,
