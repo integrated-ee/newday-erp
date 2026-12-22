@@ -154,7 +154,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
   record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and its
   `production-pending` row (no reader since #809, ADR 0046). It writes no production row that another order's posting writes,
-  except the work center's absorption row of the month. Dates never go back within an order (`production.backdated`).
+  with two exceptions: the work center's absorption row of the month, and, for a time posting under a fixed overhead rule,
+  that rule's `FixedOverheadHoursRow` of the month, which every order shares. Dates never go back within an order (`production.backdated`).
 - **Production cost stream** (`manufacturing.production-cost-row/{company}:{order}`, an event stream written only by
   `production.adjust-cost` since #515 (erratum E87, ADR 0038): each batch appends `production.cost-row-changed`, the
   row's scalars plus only the unit pools, output lines, cost lines, period marks and progress reports that are new or

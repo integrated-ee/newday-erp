@@ -64,10 +64,15 @@ ever released or costed. The close read five names for each of them, and a compa
 - *Existing databases* build the three categories from the event log and the record versions on the first start with this
   version, in the kernel's first-use build (ADR 0015 item 4), without a migration or a manual step; that start waits for
   the build. An order costed to the end before #515 (`manufacturing.production-cost`, no cost row events) stays listed
-  until its next cost batch: the close then reads it needlessly but does not block on it.
+  until its next cost batch: the close then reads it needlessly but does not block on it. *Limit:* each such order costs
+  the close about four names, so a database with about 1,200 of them would have its close refused again.
 - *Deploys.* As for every synchronous projection (ADR 0022, ADR 0023 item 7), old and new servers must not run side by
   side: an old one commits without folding the new rows. Deploy without overlap, or run `RebuildProjectionsAsync` after the
-  last old server has stopped. Going back to an earlier version works: it builds its directories again from
+  last old server has stopped. **Today neither happens:** the live release starts the new server while the old one still
+  commits, and nothing calls `RebuildProjectionsAsync`. An order the old server releases, closes or costs in that time can be
+  missing from the rows, and a close would then not see it. So this version must not be released to an environment with
+  production orders until [#826](https://github.com/integrated-ee/newday-erp/issues/826) ("Release: an old server that still
+  commits leaves gaps in new projections") is solved. Going back to an earlier version works: it builds its directories again from
   `production-pending` and `production-variance-pending` on first use.
 - The kernel folds an order's or a cost row's states while it checks a decision with one of the folded events
   (ADR 0045), and loads those events' projection rows one by one (#786). Postings are not among them; cost batches are.
