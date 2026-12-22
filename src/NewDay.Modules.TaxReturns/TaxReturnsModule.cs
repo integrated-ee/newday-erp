@@ -19,8 +19,9 @@ namespace NewDay.Modules.TaxReturns;
 /// <c>vat.record-filing-result</c>, the pending settlement reversals and their reactor on opened, reopened and soft-closed
 /// accounting periods (<c>vat.post-settlement-reversal</c>, spec durable-filing-answer), the tax-line rows a filing reads (one synchronous projection per document kind,
 /// keyed by company and month, ADR 0018), the <c>vat.amendment-due</c> contributors on the four posting commands, the
-/// period-status provider, the record read <see cref="TaxReturnReadNames.Period"/>, the VAT returns page view and the
-/// tax period routes (<see cref="TaxReturnReader"/>, spec vat-returns-web). The I/O of electronic channels runs in
+/// period-status provider, the record read <see cref="TaxReturnReadNames.Period"/>, the VAT returns page view, the tax
+/// period routes and the VAT reconciliation over a range of periods (<see cref="TaxReturnReader"/>, specs vat-returns-web and
+/// standard-reports section 5; <see cref="TaxReturnReadOptions"/>). The I/O of electronic channels runs in
 /// <see cref="TaxFilingWorker"/>, never in a handler.
 /// </para>
 /// </summary>
@@ -51,6 +52,22 @@ public sealed class TaxReturnsModule : IHostedModule
         """;
 
     private static readonly TaxReturnHandlers.PendingReversalReactor PendingReversals = new();
+
+    private readonly TaxReturnReadOptions _options;
+
+    /// <summary>The module with the default read options.</summary>
+    public TaxReturnsModule()
+        : this(new TaxReturnReadOptions())
+    {
+    }
+
+    /// <summary>The module with the given read options (a test host lowers the ledger scan's cap).</summary>
+    /// <param name="options">The read options.</param>
+    public TaxReturnsModule(TaxReturnReadOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _options = options;
+    }
 
     /// <inheritdoc />
     public string Name => "tax-returns";
@@ -213,6 +230,8 @@ public sealed class TaxReturnsModule : IHostedModule
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
+        services.AddSingleton(_options);
+        services.AddSingleton<VatReconciliationSlots>();
         TaxFilingServer.AddServices(services, context);
     }
 

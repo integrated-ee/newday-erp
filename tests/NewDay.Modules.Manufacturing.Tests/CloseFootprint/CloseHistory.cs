@@ -186,12 +186,8 @@ internal sealed class CloseHistory
                 H.Execute(new AdjustProductionCost(Id(), target.No, row, row));
                 break;
             case HistoryOp.CostOneNotice:
-                // Not a notice of a stock line the order has yet to cost: the worker takes the row first, and by hand
-                // production.adjust-cost throws instead of refusing (reported with #809; not this issue's behaviour).
-                var inboxes = new Scan(H.Kernel.Streams()).Orders
-                    .Where(o => o.Notices.MinBy(n => n.N) is { } first && !o.Rows.SelectMany(r => r.StockLines).OfType<StockLineRef>().Any(s =>
-                        first.Source == $"stock:{s.ItemNo}:{s.LocationCode}" && first.Lines.Any(l => l.Version == s.Version && l.Line == s.Line)))
-                    .ToArray();
+                // By hand, so also for a posting the order has yet to cost: that is refused (#814) and the history goes on.
+                var inboxes = new Scan(H.Kernel.Streams()).Orders.Where(o => o.Notices.Count > 0).ToArray();
                 if (inboxes.Length > 0)
                 {
                     var pending = inboxes[step.A % inboxes.Length];

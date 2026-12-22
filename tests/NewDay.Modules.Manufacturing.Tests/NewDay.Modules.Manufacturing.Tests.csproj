@@ -31,6 +31,11 @@
     <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostingChecks.cs" Link="B\CostingChecks.cs" />
   </ItemGroup>
 
+  <!-- #771: the scan and the event log's answer for the rows the period close finds pending cost adjustments by. -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostCloseRowsKit.cs" Link="B\CostCloseRowsKit.cs" />
+  </ItemGroup>
+
   <!-- #515 E91: a database written by main before #515 (Perf515/CostRowUpgradePostgresTests). -->
   <ItemGroup>
     <None Include="Perf515\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />

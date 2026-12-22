@@ -115,8 +115,9 @@ public sealed class CloseFootprintTests(FinishedOrdersCompany company) : IClassF
 
     /// <summary>
     /// Every name as text, sorted, one entry per name. Only the version at the end of an <c>inventory.movement</c> key is
-    /// masked: the inventory blocker (#771, not this issue) asks for each item's next movement row, whose version grows with
-    /// every stock posting and says nothing about finished orders. How many such rows are read still counts.
+    /// masked: it grows with every stock posting and says nothing about finished orders. Since #771 the close reads no
+    /// movement row of an item and location whose cost is adjusted, only of a pending one. The item, the location and how many
+    /// such rows are read still count.
     /// </summary>
     private static string[] Comparable(IEnumerable<StreamId> names) =>
     [
@@ -127,20 +128,25 @@ public sealed class CloseFootprintTests(FinishedOrdersCompany company) : IClassF
     [Fact]
     public void F1_the_footprint_comparison_still_catches_one_more_finished_order()
     {
-        // Guards the mask above: a name of a finished order, added or read instead of an open order's, and one more movement
-        // row of an item already read all make two footprints differ.
+        // Guards the mask above: a name of a finished order, added or read instead of an open order's, a first movement row, one
+        // more of an item already read and one of another item all make two footprints differ; only the version does not. The
+        // movement rows are named here, because the close reads none when every cost is adjusted (#771).
         var names = PageKit.Names(company.LargePeriod);
         var finished = new Scan(company.Harness.Kernel.Streams()).Orders.Last(o => !company.Open.Contains(o.Order.No)).Order.No;
         var added = ProductionStreams.Cost(Company, finished);
         var opens = names.First(n => n.Key.Split(':').Contains(company.Open[0]));
         var swapped = new StreamId(opens.Category, string.Join(':', opens.Key.Split(':').Select(k => k == company.Open[0] ? finished : k)));
-        var movement = names.First(n => n.Category == "inventory.movement");
-        var another = new StreamId(movement.Category, movement.Key[..movement.Key.LastIndexOf(':')] + ":1");
+        var movement = Inventory.InventoryStreams.Movement(Company, R, Plant, 2);
+        var another = Inventory.InventoryStreams.Movement(Company, R, Plant, 1);
+        var otherItem = Inventory.InventoryStreams.Movement(Company, K, Plant, 2);
 
-        Assert.DoesNotContain(names, n => n == added || n == swapped || n == another);
+        Assert.DoesNotContain(names, n => n == added || n == swapped || n == movement || n == another || n == otherItem);
         Assert.NotEqual(Comparable(names), Comparable(names.Append(added)));
         Assert.NotEqual(Comparable(names), Comparable(names.Where(n => n != opens).Append(swapped)));
-        Assert.NotEqual(Comparable(names), Comparable(names.Append(another)));
+        Assert.NotEqual(Comparable(names), Comparable(names.Append(movement)));
+        Assert.NotEqual(Comparable(names.Append(movement)), Comparable(names.Append(movement).Append(another)));
+        Assert.NotEqual(Comparable(names.Append(movement)), Comparable(names.Append(otherItem)));
+        Assert.Equal(Comparable(names.Append(movement)), Comparable(names.Append(another)));
     }
 
     [Fact]
