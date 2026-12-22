@@ -72,6 +72,12 @@ what lives where.
   state, a directory row only when the record is new). Phase 2 reads every row the decided plan folds, those included,
   in the same batch as the read set. Neither records a read: the read set, the plan footprint and every outcome are
   the same as without them.
+- **Prefetch hint** (`IReadContext.Prefetch`, #786, [ADR 0047](../../adr/0047-prefetch-hint.md)):
+  `RecordingReadContext.Prefetch` passes the first 1000 distinct streams on to the view when it is an
+  `IPrefetchingView`, and does nothing else (the in-memory kernel's view is none). `OverlayStateView` leaves out the
+  streams the plan has changed; `PgStateView.Prefetch` leaves out what it holds and loads the rest in one statement when
+  they are two or more. The rows wait as stored JSON and are deserialized by the `Load` that needs them, so a stream named
+  in vain neither fails nor asks the keyring for a personal data key.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
   `VersionRead` like `Get` and also returns the stream version the read saw (overlay included). `Exists` (#407) loads
   the stream without a state type and records `ValueRead(stream, exists, state is not null)`, or the committed
@@ -1022,5 +1028,7 @@ input the commit folds with; it folds a stream's events only when an event of it
 `ArgumentException` catch that answers `kernel.invalid-projection-key` (a fold that throws is a bug and surfaces).
 `KernelRebuild.SyncProjectionRows` (replay, `RebuildProjectionsAsync`, first-use build) computes the states before the
 keys. A category registered after history exists is folded on first
-use like any other (`PendingBuild`), with no schema migration. The first users are the Projects close rows
-([Modules.Projects](Modules.Projects.md)).
+use like any other (`PendingBuild`), with no schema migration. The users are the Projects close rows
+([Modules.Projects](Modules.Projects.md)) and Manufacturing's `manufacturing.production-open`
+([Modules.Manufacturing](Modules.Manufacturing.md), [ADR 0046](../../adr/0046-production-close-rows.md)), whose events come
+from two streams, the order's and its cost row's.

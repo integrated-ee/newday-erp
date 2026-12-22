@@ -325,9 +325,9 @@ Both refusals tell where the name comes from (the `stream` of `GET /records/{ent
 no suggestion (no command resolves them, explain-palette E28) and no record content. The `record` field's hint (en and
 et) says the same and points at `attachments: true` in the record type's entry of `describe_read` (kind `record`) or
 `GET /contracts`. `inbox.complete`'s `inbox.record-invalid` message no longer gives `purchase.invoice/...` as its
-example (the spec's IN10 and IN13 still use it, #845); `inbox.complete` still does not check that the record exists
-(#846). The design doc's Attachments row still says "files on any record or line" (#857, for Villem); documents
-decision 16 and file-upload decision 7 still say there is no existence check (#845).
+example (`ItemLifecycleTests` still uses it, #845); `inbox.complete` still does not check that the record exists
+(#846). The design doc's Attachments row names the same record types and puts lines, partner records and quotes later
+(#857).
 
 ## Transient kernel answers (#318)
 

@@ -348,3 +348,5 @@ From the specs' "not in this change" sections:
 Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the open item, open item per party and bank account lookups raised their definition version to 2
 and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
 unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).
+
+**Reads ahead (#786, [ADR 0047](../../adr/0047-prefetch-hint.md)).** Recording a payment or a refund names the company, the bank account, the party's personal data subject, the quoted reference's index row and the open items it applies before it reads them, so they are loaded together. A hint only: the reads recorded and every outcome are the same.
