@@ -208,10 +208,12 @@ public sealed class InboundCloseOpenSetPostgresTests(EInvoicingPostgres postgres
     {
         // [INVARIANT] Both kernels: the same history gives the same warnings, the same open-set rows and the same inbound
         // e-invoices read by the close.
+        // One history for both kernels: History() draws fresh ids for some inbound e-invoices.
+        var history = History();
         var memory = new InMemoryKernel(ModuleCatalog.Build(AllModules()), new FixedClock(At));
-        await OkAsync(memory, History());
+        await OkAsync(memory, history);
         await using var pg = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), AllModules(), Options(), Ct);
-        await OkAsync(pg, History());
+        await OkAsync(pg, history);
 
         var inMemory = memory.Simulate(SignedIn, CommandPlan.Of(new ClosePeriod(Id(), Nov1)));
         var onPostgres = await pg.SimulateAsync(SignedIn, CommandPlan.Of(new ClosePeriod(Id(), Nov1)), Ct);
