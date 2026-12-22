@@ -67,6 +67,7 @@ export function MappingTab({
   const filterId = useId();
   const [mapping, setMapping] = useState<AnnualReportMapping | null>(null);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
+  const [reading, setReading] = useState(true);
   const [reads, setReads] = useState(0);
   const [changes, setChanges] = useState<Readonly<Record<string, string | null>>>({});
   const [unmappedOnly, setUnmappedOnly] = useState(false);
@@ -86,10 +87,13 @@ export function MappingTab({
 
   useEffect(() => {
     const abort = new AbortController();
-    setLoadFailure(null);
+    // What was read before stays, and so do the choices, until the new answer is here (#959).
+    setReading(true);
     client.getAnnualReportMapping(definition, start, company.id, abort.signal).then(
       (read) => {
         if (abort.signal.aborted) return;
+        setReading(false);
+        setLoadFailure(null);
         setMapping(read);
         // A choice the server now has is saved; one it does not have (the save never arrived) stays to be saved again.
         const now = new Map(read.accounts.map((a) => [a.account, a]));
@@ -102,7 +106,11 @@ export function MappingTab({
           ),
         );
       },
-      (error: unknown) => !abort.signal.aborted && setLoadFailure(failureOf(error)),
+      (error: unknown) => {
+        if (abort.signal.aborted) return;
+        setReading(false);
+        setLoadFailure(failureOf(error));
+      },
     );
     return () => abort.abort();
   }, [client, company.id, definition, start, reads]);
@@ -130,7 +138,8 @@ export function MappingTab({
     return (account: AnnualReportMappingAccount) => (INCOME_STATEMENT.includes(account.category) ? change : balance);
   }, [preview.statements, locale]);
 
-  if (loadFailure !== null) return <FailureNotice failure={loadFailure} />;
+  const retry = () => setReads((n) => n + 1);
+  if (loadFailure !== null && (mapping === null || loadFailure.kind === 'forbidden')) return <FailureNotice failure={loadFailure} reading={reading} onRetry={retry} />;
   if (mapping === null) return <p className="muted">{t('app.loading')}</p>;
 
   const nameOf = (line: string | null) => (line === null ? t('annualReport.mapping.noLine') : (names.get(line) ?? line));
@@ -200,6 +209,14 @@ export function MappingTab({
 
   return (
     <>
+      {loadFailure !== null && (
+        <FailureNotice
+          failure={loadFailure}
+          reading={reading}
+          stale={[t('annualReport.mapping.stale'), !saved && changed.length > 0 ? t('annualReport.mapping.kept') : ''].filter(Boolean).join(' ')}
+          onRetry={retry}
+        />
+      )}
       <MessageList tone="danger" messages={refused} preview={preview} actionOf={() => null} />
       {requestFailed && (
         <p className="notice notice-danger" role="alert">
@@ -217,7 +234,7 @@ export function MappingTab({
           <input {...NO_AUTOFILL} id={filterId} type="checkbox" checked={unmappedOnly} onChange={(e) => setUnmappedOnly(e.target.checked)} /> {t('annualReport.mapping.unmapped')}
         </label>
         {mayChange && (
-          <button type="button" className="button button-primary" disabled={busy || changed.length === 0} onClick={() => void simulate()}>
+          <button type="button" className="button button-primary" disabled={busy || changed.length === 0 || saved} onClick={() => void simulate()}>
             {t('annualReport.mapping.save')}
           </button>
         )}

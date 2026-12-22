@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useId, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { AnnualReportRequestError, type AnnualReportPreview, type AnnualReportStatement } from '../api/annualReports';
 import { ApiError } from '../api/http';
@@ -121,10 +121,22 @@ export function failureOf(error: unknown): Failure {
   return { kind: 'failed' };
 }
 
-/** Why a read failed: the server's reason in the UI language when it gave one (also 503 `read.not-available`), or that it could not be loaded. */
-export function FailureNotice({ failure }: { failure: Failure }) {
+/**
+ * Why a read failed: the server's reason in the UI language when it gave one (also 503 `read.not-available`), or that it
+ * could not be loaded, with *Try again* beside it (#959). `stale` says what is still shown below from before the failure.
+ */
+export function FailureNotice({ failure, reading, stale, onRetry }: { failure: Failure; reading: boolean; stale?: string; onRetry: () => void }) {
   const { t, locale } = useI18n();
   const { catalog } = useSession();
+  const button = useRef<HTMLButtonElement>(null);
+  // Once the read succeeds the notice goes, and the focus on its button goes to the tab or the page it was about.
+  useLayoutEffect(() => {
+    const element = button.current;
+    const place = element?.closest<HTMLElement>('[role=tabpanel]') ?? element?.closest('.page')?.querySelector<HTMLElement>('h1');
+    return () => {
+      if (element !== null && document.activeElement === element) place?.focus();
+    };
+  }, []);
   if (failure.kind === 'forbidden') {
     return (
       <p className="notice notice-warning" role="alert">
@@ -133,15 +145,25 @@ export function FailureNotice({ failure }: { failure: Failure }) {
     );
   }
   return (
-    <div className="notice notice-danger" role="alert">
-      {failure.kind === 'failed' ? (
-        <p>{t('annualReport.failed')}</p>
-      ) : (
-        failure.errors.map((error, i) => {
-          const shown = localizeWarning(error, catalog.messages, locale);
-          return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
-        })
-      )}
+    <div className="notice notice-danger annual-report-failure">
+      {/* While it reads again the reason makes way, so that the same reason is announced once more. */}
+      <div role="alert">
+        {reading ? (
+          <p>{t('app.loading')}</p>
+        ) : failure.kind === 'failed' ? (
+          <p>{t('annualReport.failed')}</p>
+        ) : (
+          failure.errors.map((error, i) => {
+            const shown = localizeWarning(error, catalog.messages, locale);
+            return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
+          })
+        )}
+      </div>
+      {stale !== undefined && <p>{stale}</p>}
+      {/* Not `disabled`: a button that is loses the focus. */}
+      <button ref={button} type="button" className="button button-small" aria-disabled={reading || undefined} onClick={() => !reading && onRetry()}>
+        {t('app.retry')}
+      </button>
     </div>
   );
 }
