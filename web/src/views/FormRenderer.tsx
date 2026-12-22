@@ -208,8 +208,8 @@ export function FormRenderer({
   const opened = useRef(values);
   // The same without the lists the caller did not give: an optional list the form opened without is sent only once it has
   // a line (#360, #391). A record's lines as prefilled: a cell still holding the record's value counts as filled (#360).
-  const opening = useRef(openingValues(command, values, given));
-  const prefilledRows = useRef(prefilledFromRecord ? givenRows(command, opening.current) : undefined);
+  const opening = useLazyRef(() => openingValues(command, values, given));
+  const prefilledRows = useLazyRef(() => (prefilledFromRecord ? givenRows(command, opening.current) : undefined));
   const valuesRef = useRef(values);
   const ids = useRef<Record<string, string>>({});
   const freshIds = useCallback(() => {
@@ -1474,6 +1474,19 @@ const filled = (value: unknown) => value !== '' && value !== null && value !== u
 
 /** The rows of the lists a form prefilled from a record opened with, by list and row key (`givenRows`). */
 type PrefilledRows = ReturnType<typeof givenRows>;
+
+/** A lazy ref's "not computed yet" (undefined is a value such a ref may hold). */
+const UNSET = Symbol('unset');
+
+/**
+ * A ref whose start value is computed once, on the first render: `useRef(start())` would compute it on every render and
+ * throw it away. Its value is changed as any ref's (`ref.current = ...`).
+ */
+function useLazyRef<T>(start: () => T): RefObject<T> {
+  const ref = useRef<T | typeof UNSET>(UNSET);
+  if (ref.current === UNSET) ref.current = start();
+  return ref as RefObject<T>;
+}
 
 /**
  * Whether a line's cell counts as filled: it holds a value, or (a form prefilled from a record, `prefilledFromRecord`) it
