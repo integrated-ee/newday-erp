@@ -253,12 +253,27 @@ public sealed class PendingRetryPostgresTests(InventoryPostgres postgres) : ICla
             },
             $"FILTER was not costed at {string.Join(", ", locations)}");
 
-        /// <summary>Receives a WIDGET and waits until it is costed: the service has then had every event before it.</summary>
+        /// <summary>
+        /// Receives a WIDGET and waits until the service's stored position has passed it: the service has then had every event
+        /// before it. That WIDGET is costed does not say so: a period event of the setup costs whatever is pending by then.
+        /// </summary>
         public async Task PassedSentinelAsync(DateOnly date)
         {
-            var before = await PositionAsync(W, Shop);
             await OkAsync(Kernel, Receipt(date, Shop, RLine(W, 1m, 1.00m)));
-            await UntilAsync(async () => await PositionAsync(W, Shop) > before, "WIDGET was not costed");
+            var sentinel = (await Kernel.ReadLogAsync(Ct)).Last(e => e.Event is StockMovementPosted { ItemNo: W }).Position;
+            await UntilAsync(
+                async () =>
+                {
+                    await using var passed = _host!.Services.GetRequiredService<NpgsqlDataSource>().CreateCommand(
+                        """
+                        SELECT count(*) FROM subscriber_position s
+                        JOIN event e ON (s.tx_id, s.position) >= (e.tx_id, e.position)
+                        WHERE s.name = 'inventory.costing' AND e.position = $1
+                        """);
+                    passed.Parameters.Add(new NpgsqlParameter { Value = sentinel });
+                    return (long)(await passed.ExecuteScalarAsync(Ct))! == 1;
+                },
+                "WIDGET's event was not handled");
         }
 
         public async Task UntilAsync(Func<Task<bool>> done, string otherwise)
