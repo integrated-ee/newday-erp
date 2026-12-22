@@ -610,6 +610,16 @@ yet (earlier commits of this branch); each changes only the call, its assertions
 - The local file erasure log can be left with a torn last line by a crash during an append (the next start refuses it;
   the operator truncates the partial tail), and its header rename is not followed by a directory fsync (a crash right
   after a tenant's first commit can lose the header; start refuses until the log is restored).
+- **Erratum (#96, `docs/specs/report-export-and-scheduling.md`), pending Villem's answer to that spec's question 3.**
+  E-mailed report packs keep their files: rendered snapshots of reports, stored by hash in the content store's area
+  `report-deliveries`. One file can name many parties (an aged report names every customer with an open item).
+  Increment 2's deletion of renders at erasure (*Not in this increment*, *Stored files*) does not reach these files:
+  erasing a party a file names neither changes nor deletes it, also when it is the only party named. Each file records
+  the parties it names (`PreparedReportFile.Parties`), and it is deleted with its delivery when the delivery's
+  retention ends (`Reporting:DeliveryRetentionDays`, 400 days). This follows the recommendation of question 3 and
+  departs from the design doc, which encrypts evidence that holds personal data with the person's key. If Villem
+  chooses the alternative (files that name one person encrypted with that person's key), this erratum is narrowed to
+  files that name several persons.
 
 ## Open questions for Villem (choices made)
 

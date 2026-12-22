@@ -699,7 +699,7 @@ public sealed partial class AgentRedactionRestTests
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, null, null, Ct);
+        return await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
     }
 
     private static async Task<string> CallAsync(McpClient mcp, string tool, JsonObject arguments)
