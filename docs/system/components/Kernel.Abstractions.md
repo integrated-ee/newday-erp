@@ -24,7 +24,9 @@
 
 - **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
   `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
-  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues. With
+  `ApproverOperation` it names the route operation a person needs to approve the command when it waits for an approval
+  (#503: `documents.set-company-logo` only, `ApproverOperationTests` lists them); without it nobody can approve it.
 - **Partner contracts (`PartnerContracts.cs`, #552):** `PartnerCommand`, `PartnerEvent`, `PartnerRecordState`,
   `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
   and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules

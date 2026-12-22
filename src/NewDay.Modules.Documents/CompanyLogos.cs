@@ -2,12 +2,13 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.Documents;
 
-// The public signatures of docs/specs/invoice-logo-and-address.md increment B (#503). Nothing here is implemented or
-// registered yet.
+// The company's logo (docs/specs/invoice-logo-and-address.md increment B, #503): its record, its two commands and the
+// upload's answer. The file check is CompanyLogoImages, the routes are CompanyLogoServer.
 
 /// <summary>
 /// Makes a stored image the company's logo (record <see cref="DocumentStreams.CompanyLogo"/>). Internal: only the
-/// route <c>POST /documents/logo</c> runs it, after it has checked and stored the bytes.
+/// route <c>POST /documents/logo</c> runs it, after it has checked and stored the bytes; a person who approves it needs
+/// that route's operation.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Sha256">The stored content's hash, 64 lowercase hex.</param>
@@ -16,7 +17,7 @@ namespace NewDay.Modules.Documents;
 /// <param name="Width">Width in pixels.</param>
 /// <param name="Height">Height in pixels.</param>
 [ContractName("documents.set-company-logo")]
-[InternalCommand]
+[InternalCommand(ApproverOperation = DocumentRoutes.LogoUploadOperation)]
 [Label("en", "Set company logo")]
 [Label("et", "Määra ettevõtte logo")]
 public sealed record SetCompanyLogo(
@@ -64,32 +65,6 @@ public sealed record IssuedLogo(
     [Label("en", "Length"), Label("et", "Pikkus")] long Length,
     [Label("en", "Media type"), Label("et", "Meediatüüp")] string MediaType);
 
-/// <summary>What <see cref="CompanyLogoImages.Check"/> found.</summary>
-/// <param name="MediaType">The media type by the bytes, or null when refused before it was known.</param>
-/// <param name="Width">Width in pixels.</param>
-/// <param name="Height">Height in pixels.</param>
-/// <param name="Error">Why the file is refused, or null when it is accepted.</param>
-public sealed record CompanyLogoCheck(string? MediaType, int Width, int Height, TypedError? Error);
-
-/// <summary>Checks a logo file by its bytes, without an image library. Pure.</summary>
-public static class CompanyLogoImages
-{
-    /// <summary>The largest file.</summary>
-    public const long MaxBytes = 262_144;
-
-    /// <summary>The most pixels a side.</summary>
-    public const int MaxPixels = 2_000;
-
-    /// <summary>Whether <paramref name="content"/> is one whole PNG or JPEG image within the limits (decision B3).</summary>
-    /// <param name="content">The file's bytes.</param>
-    public static CompanyLogoCheck Check(ReadOnlySpan<byte> content) => throw new NotImplementedException("#503 B");
-
-    /// <summary>The <c>data:</c> URI a template prints.</summary>
-    /// <param name="mediaType">The media type.</param>
-    /// <param name="content">The bytes.</param>
-    public static string DataUri(string mediaType, ReadOnlySpan<byte> content) => throw new NotImplementedException("#503 B");
-}
-
 /// <summary>The query of <c>POST /documents/logo</c>.</summary>
 /// <param name="Simulate">True checks the file and simulates the change; nothing is written.</param>
 public sealed record LogoUploadQuery([Hint("en", "true checks the file and simulates the change; nothing is written.")] bool? Simulate);
@@ -104,3 +79,76 @@ public sealed record LogoUploadQuery([Hint("en", "true checks the file and simul
 /// <param name="ApprovalId">The approval the change waits for, or null.</param>
 public sealed record CompanyLogoUploaded(
     string Sha256, long Length, string MediaType, int Width, int Height, bool Changed, Guid? ApprovalId = null);
+
+/// <summary>The logo commands' handlers (spec CL1–CL6, CL15a, CL20). Pure: they see the reference, never the bytes.</summary>
+internal static class CompanyLogoHandlers
+{
+    /// <summary>Saves the logo; the current one again saves nothing.</summary>
+    public static Decision Set(SetCompanyLogo command, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(reads);
+        if (PersonRefusal(reads.Context.Actor) is { } refusal)
+        {
+            return Decision.Refuse(refusal);
+        }
+
+        // The route has checked the file; these are the bounds any checked file is within.
+        var errors = new List<TypedError>();
+        if (!ContentStore.IsSha256(command.Sha256))
+        {
+            errors.Add(new TypedError(DocumentErrors.LogoUnreadable, "The logo's hash is not a SHA-256 in 64 lowercase hex characters.", "sha256", "sha256-lowercase-hex"));
+        }
+
+        if (command.Length < 1)
+        {
+            errors.Add(new TypedError(DocumentErrors.LogoEmpty, "The logo's file is empty.", "length", "file-not-empty"));
+        }
+        else if (command.Length > CompanyLogoImages.MaxBytes)
+        {
+            errors.Add(CompanyLogoImages.TooLarge("length"));
+        }
+
+        if (command.MediaType is not (CompanyLogoImages.Png or CompanyLogoImages.Jpeg))
+        {
+            errors.Add(CompanyLogoImages.TypeNotAllowed("The logo's media type is image/png or image/jpeg.", "mediaType"));
+        }
+
+        if (command.Width is < 1 or > CompanyLogoImages.MaxPixels)
+        {
+            errors.Add(CompanyLogoImages.DimensionsInvalid("width"));
+        }
+
+        if (command.Height is < 1 or > CompanyLogoImages.MaxPixels)
+        {
+            errors.Add(CompanyLogoImages.DimensionsInvalid("height"));
+        }
+
+        return errors.Count > 0
+            ? Decision.Refuse(errors)
+            : Save(reads, new CompanyLogo(command.Sha256, command.Length, command.MediaType, command.Width, command.Height));
+    }
+
+    /// <summary>Saves a version without a logo; without a logo it saves nothing.</summary>
+    public static Decision Clear(ClearCompanyLogo command, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(reads);
+        return PersonRefusal(reads.Context.Actor) is { } refusal ? Decision.Refuse(refusal) : Save(reads, null);
+    }
+
+    /// <summary>
+    /// The refusal of an agent or a plugin, also when it acts for a person; null for a person and for a system actor (in-process
+    /// host code). The logo is printed seller data (decision B7, seller-master-data decision 12).
+    /// </summary>
+    /// <param name="actor">Who runs the command or calls the upload route.</param>
+    internal static TypedError? PersonRefusal(Actor actor) => actor.Kind is ActorKind.Agent or ActorKind.Plugin
+        ? new TypedError(DocumentErrors.LogoNeedsPerson, "Only a person can change the logo printed on the company's documents.", rule: "person-required")
+        : null;
+
+    private static Decision Save(IReadContext reads, CompanyLogo? logo)
+    {
+        var record = DocumentStreams.CompanyLogo(reads.Context.Company);
+        return reads.Get<CompanyLogoState>(record)?.Logo == logo ? Decision.None : Decision.Save(record, new CompanyLogoState(logo));
+    }
+}

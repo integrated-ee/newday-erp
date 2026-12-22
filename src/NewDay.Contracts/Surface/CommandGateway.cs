@@ -364,7 +364,9 @@ internal static partial class CommandGateway
     /// <summary>
     /// A person approves only what they may run themselves (spec policy-engine decision 13, PE56): every command an
     /// approval in the plan would run is checked with the same access policy as a command call, and its refusal is
-    /// returned before the kernel runs anything. An approval the kernel cannot find is left to the kernel to refuse.
+    /// returned before the kernel runs anything. An internal command that declares an approver operation (the operation of
+    /// the route that runs it) is checked against that operation; every other internal command is refused, as when it is
+    /// sent. An approval the kernel cannot find is left to the kernel to refuse.
     /// </summary>
     private static async Task<TypedError[]> ApproverCeilingAsync(
         IServiceProvider services, Caller caller, ContractSet contracts, IReadOnlyList<Command> commands, CancellationToken cancellationToken)
@@ -383,12 +385,15 @@ internal static partial class CommandGateway
             var row = await state.GetStateAsync(caller.Context.Tenant, Approvals.Stream(caller.Context.Company, approve.ApprovalId), cancellationToken).ConfigureAwait(false);
             foreach (var step in (row?.State as ApprovalState)?.Steps ?? [])
             {
-                var refusal = contracts.FindCommand(step.Command) is { } contract
-                    ? policy.Check(caller, contract)
-                    : new TypedError(
+                var refusal = contracts.FindCommand(step.Command) switch
+                {
+                    null => new TypedError(
                         ContractErrorCodes.UnknownCommand,
                         $"The approval runs {step.Command}, which no surface offers, so you cannot run it yourself.",
-                        rule: "approver-may-run-the-commands");
+                        rule: "approver-may-run-the-commands"),
+                    { ApproverOperation: { } operation } => policy.CheckOperation(caller, operation),
+                    { } contract => policy.Check(caller, contract),
+                };
                 if (refusal is not null && !errors.Contains(refusal))
                 {
                     errors.Add(refusal);

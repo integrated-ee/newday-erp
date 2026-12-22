@@ -101,7 +101,8 @@ the [reference](../reference/identity.md).
 | `identity.accept-invitation` *(internal)* | Issued only by the token service at sign-in. Links issuer + subject to the person, makes them an active member with the invitation's roles, writes the email and linked-identity indexes. Accepted when pending, not expired, and either the verified email matches or the link key hashes to the stored hash. | `person-id-required`, `identity-required`, `invitation-expired`, `invitation-mismatch`, `already-member`, `identity-linked` | `identity.revoke-membership` |
 | `identity.issue-invitation-link` *(internal)* | Issued only by `POST /api/identity/invitations/{id}/link`: stores the hash of a fresh key, replacing an older link. The issuer must hold every role of the invitation. | `invitation-not-found`, `invitation-not-pending`, `invitation-expired`, `grant-exceeds-own`, `invalid-link-key-hash` | issue again |
 
-Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`.
+Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`. The scope
+`documents.admin` holds the route operation `documents.upload-logo` and `documents.clear-company-logo` (#503).
 `GenericRestoreGuard` refuses the kernel's `record.restore-version` on any `identity.*` record
 (`identity.restore-not-allowed`, spec I28): restoring a membership would re-admit a person without an invitation.
 

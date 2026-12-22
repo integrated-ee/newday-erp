@@ -47,6 +47,12 @@ public sealed class CommandContract
     public bool Internal => NewDay.Kernel.InternalCommandAttribute.IsOn(CommandType);
 
     /// <summary>
+    /// For an internal command that a route runs for its caller: the route operation that a person who approves it needs
+    /// (<see cref="NewDay.Kernel.InternalCommandAttribute.ApproverOperation"/>). Null for every other command.
+    /// </summary>
+    public string? ApproverOperation => NewDay.Kernel.InternalCommandAttribute.ApproverOperationOf(CommandType);
+
+    /// <summary>
     /// The preview feature the command belongs to (<see cref="NewDay.Kernel.FeatureAttribute"/>, on the command or its
     /// module), or null. A tenant's view leaves the command out unless the tenant turned the feature on.
     /// </summary>

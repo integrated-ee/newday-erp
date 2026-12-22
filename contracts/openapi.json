@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:65704ed484675210",
+    "version": "sha256:556985ff404887e3",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -12636,6 +12636,190 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/documents.activate-template-version"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/documents.clear-company-logo": {
+      "post": {
+        "operationId": "documents_clear_company_logo",
+        "summary": "Remove company logo",
+        "description": "Remove company logo. Executes and commits the command.",
+        "tags": [
+          "documents"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/documents.clear-company-logo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/documents.clear-company-logo/simulate": {
+      "post": {
+        "operationId": "documents_clear_company_logo_simulate",
+        "summary": "Remove company logo (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "documents"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/documents.clear-company-logo"
               }
             }
           }
@@ -54172,6 +54356,229 @@
         }
       }
     },
+    "/documents/logo": {
+      "post": {
+        "operationId": "upload_company_logo",
+        "summary": "Upload the company's logo",
+        "description": "Checks one PNG or JPEG file by its bytes, stores it and makes it the logo that sales documents issued from now on print. The current logo again changes nothing. With simulate true nothing is stored or written. Only a person may call it.",
+        "tags": [
+          "documents"
+        ],
+        "x-operation": "documents.upload-logo",
+        "x-scope": "documents.admin",
+        "parameters": [
+          {
+            "name": "simulate",
+            "in": "query",
+            "required": false,
+            "description": "true checks the file and simulates the change; nothing is written.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "The file, at most 262144 bytes."
+                  },
+                  "reason": {
+                    "title": "Reason",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-labels": {
+                      "en": "Reason"
+                    }
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The logo, and whether it changed. HTTP 202 with changed false and the approvalId when the company's policy makes the change wait for an approval (200 when simulated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyLogoUploaded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required), no file (company-logo.no-file), an empty file (company-logo.empty), simulate is not true or false, the reason is not valid or the multipart body is malformed (contract.invalid-payload).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not change the logo (auth.missing-scope, auth.not-permitted), or is not a person (company-logo.needs-person).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 256 KB (company-logo.too-large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "By its bytes the file is not a PNG or an RGB or grey JPEG image (company-logo.type-not-allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The image is damaged (company-logo.unreadable) or too large in pixels (company-logo.dimensions-invalid), or the change was refused (the command's errors).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The store has a damaged copy of this image (company-logo.content-damaged); nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (contract.kernel-unavailable), or every upload slot stayed taken (upload.busy, with Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_company_logo",
+        "summary": "The company's logo",
+        "description": "The stored bytes of the company's current logo, under the media type decided from the bytes when it was uploaded. For persons only.",
+        "tags": [
+          "documents"
+        ],
+        "x-operation": "documents.read",
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the company, or is not a person (auth.not-permitted, read.untrusted-content).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no logo (company-logo.not-set).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The stored bytes are missing or damaged (company-logo.content-damaged).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/reports": {
       "get": {
         "operationId": "list_reports",
@@ -66019,6 +66426,37 @@
         "x-labels": {
           "en": "Activate template version",
           "et": "Aktiveeri malli versioon"
+        }
+      },
+      "documents.clear-company-logo": {
+        "title": "Remove company logo",
+        "x-contract": "documents.clear-company-logo",
+        "x-module": "documents",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Remove company logo",
+          "et": "Eemalda ettevõtte logo"
         }
       },
       "documents.define-template": {
@@ -95129,6 +95567,75 @@
           "mediaType",
           "fileName",
           "duplicate"
+        ],
+        "additionalProperties": false
+      },
+      "CompanyLogoUploaded": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "title": "Sha 256",
+            "type": "string",
+            "x-labels": {
+              "en": "Sha 256"
+            }
+          },
+          "length": {
+            "title": "Length",
+            "type": "integer",
+            "x-labels": {
+              "en": "Length"
+            }
+          },
+          "mediaType": {
+            "title": "Media type",
+            "type": "string",
+            "x-labels": {
+              "en": "Media type"
+            }
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer",
+            "x-labels": {
+              "en": "Width"
+            }
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer",
+            "x-labels": {
+              "en": "Height"
+            }
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Changed"
+            }
+          },
+          "approvalId": {
+            "title": "Approval id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-labels": {
+              "en": "Approval id"
+            }
+          }
+        },
+        "required": [
+          "sha256",
+          "length",
+          "mediaType",
+          "width",
+          "height",
+          "changed",
+          "approvalId"
         ],
         "additionalProperties": false
       },

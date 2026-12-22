@@ -1,5 +1,5 @@
 {
-  "version": "sha256:65704ed484675210",
+  "version": "sha256:556985ff404887e3",
   "languages": [
     "en",
     "et"
@@ -12863,6 +12863,48 @@
           "options": null
         }
       ],
+      "scopes": [
+        "documents.admin"
+      ]
+    },
+    {
+      "name": "documents.clear-company-logo",
+      "module": "documents",
+      "tool": "documents_clear_company_logo",
+      "labels": {
+        "en": "Remove company logo",
+        "et": "Eemalda ettevõtte logo"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Remove company logo",
+        "x-contract": "documents.clear-company-logo",
+        "x-module": "documents",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Remove company logo",
+          "et": "Eemalda ettevõtte logo"
+        }
+      },
+      "fields": [],
       "scopes": [
         "documents.admin"
       ]
@@ -66611,6 +66653,50 @@
               "en": "Tax categories",
               "et": "Maksukategooriad"
             }
+          },
+          "logo": {
+            "title": "Logo",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "sha256": {
+                "title": "SHA-256",
+                "type": "string",
+                "x-labels": {
+                  "en": "SHA-256",
+                  "et": "SHA-256"
+                }
+              },
+              "length": {
+                "title": "Length",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Length",
+                  "et": "Pikkus"
+                }
+              },
+              "mediaType": {
+                "title": "Media type",
+                "type": "string",
+                "x-labels": {
+                  "en": "Media type",
+                  "et": "Meediatüüp"
+                }
+              }
+            },
+            "required": [
+              "sha256",
+              "length",
+              "mediaType"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Logo",
+              "et": "Logo"
+            }
           }
         },
         "required": [
@@ -117272,6 +117358,13 @@
               }
             },
             {
+              "value": "documents.clear-company-logo",
+              "label": {
+                "en": "Remove company logo",
+                "et": "Eemalda ettevõtte logo"
+              }
+            },
+            {
               "value": "documents.define-template",
               "label": {
                 "en": "Define document template",
@@ -139605,6 +139698,60 @@
           "et": "Kalendris peab olema vähemalt üks tööpäev, igaüks üks kord."
         }
       },
+      "company-logo.content-damaged": {
+        "message": {
+          "en": "The stored copy of this image cannot be read. Save the picture as a new file and upload that.",
+          "et": "Selle pildi salvestatud koopiat ei saa lugeda. Salvesta pilt uue failina ja laadi see üles."
+        }
+      },
+      "company-logo.dimensions-invalid": {
+        "message": {
+          "en": "The logo can be at most 2,000 pixels wide and high.",
+          "et": "Logo võib olla kuni 2000 pikslit lai ja kõrge."
+        }
+      },
+      "company-logo.empty": {
+        "message": {
+          "en": "The file is empty.",
+          "et": "Fail on tühi."
+        }
+      },
+      "company-logo.needs-person": {
+        "message": {
+          "en": "Only a person can change the logo.",
+          "et": "Logo saab muuta ainult inimene."
+        }
+      },
+      "company-logo.no-file": {
+        "message": {
+          "en": "Choose an image file.",
+          "et": "Vali pildifail."
+        }
+      },
+      "company-logo.not-set": {
+        "message": {
+          "en": "The company has no logo.",
+          "et": "Ettevõttel pole logo."
+        }
+      },
+      "company-logo.too-large": {
+        "message": {
+          "en": "The logo can be at most 256 KB.",
+          "et": "Logo võib olla kuni 256 KB."
+        }
+      },
+      "company-logo.type-not-allowed": {
+        "message": {
+          "en": "The logo must be a PNG or an RGB or grey JPEG image.",
+          "et": "Logo peab olema PNG-pilt või RGB- või hallskaalas JPEG-pilt."
+        }
+      },
+      "company-logo.unreadable": {
+        "message": {
+          "en": "The image is damaged, incomplete or has extra data after the picture. Save it as a new file and upload that.",
+          "et": "Pilt on vigane, poolik või on faili lõpus liigseid andmeid. Salvesta pilt uue failina ja laadi see üles."
+        }
+      },
       "company.address-street-required": {
         "message": {
           "en": "The address needs a street.",
@@ -140981,6 +141128,12 @@
         "nextStep": {
           "en": "Issue the credit memo from the system that issued the original invoice.",
           "et": "Väljasta kreeditarve süsteemist, kus algne arve väljastati."
+        }
+      },
+      "document.logo-unavailable": {
+        "message": {
+          "en": "The logo this document was issued with cannot be read.",
+          "et": "Logo, millega dokument väljastati, ei ole loetav."
         }
       },
       "document.reason-required": {
