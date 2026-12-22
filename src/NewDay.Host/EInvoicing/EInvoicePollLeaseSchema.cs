@@ -68,7 +68,9 @@ public static class EInvoicePollLeaseSchema
         // token and expires: the lease while a poll runs, null once it ended.
         // A table from before #307 has no kind: it gains the column (existing rows are inbound leases) and the column
         // joins the key. The check runs first so a current table is never altered (no exclusive lock on every start).
-        // send_wait: stream and version name the event in the log; the 24 hours count from first_failure_at.
+        // send_wait: stream and version name the event in the log; the 24 hours count from first_failure_at; environment is
+        // the one its channel had when the row was made, and a row is never sent to another one; answered: the operator has
+        // answered and that could not be recorded, so the row is never given up.
         const string Ddl = $"""
             CREATE SCHEMA IF NOT EXISTS {Schema};
             CREATE TABLE IF NOT EXISTS {Table} (
@@ -124,6 +126,8 @@ public static class EInvoicePollLeaseSchema
                 next_at timestamptz NOT NULL,
                 failures integer NOT NULL,
                 last_error text NOT NULL,
+                environment text NOT NULL,
+                answered boolean NOT NULL,
                 PRIMARY KEY (tenant, stream, version)
             );
             """;

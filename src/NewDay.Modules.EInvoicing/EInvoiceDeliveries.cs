@@ -12,7 +12,20 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="Failures">How many tries failed.</param>
 /// <param name="LastError">Why the last try failed.</param>
 /// <param name="Environment">The environment of the channel the row was made for (<see cref="EInvoiceEnvironments"/>).</param>
-public sealed record EInvoiceWaiting(TenantId Tenant, StreamId Stream, long Version, DateTimeOffset FirstFailureAt, DateTimeOffset NextAt, int Failures, string LastError, string Environment = EInvoiceEnvironments.Local);
+/// <param name="Answered">
+/// The channel took or refused the document at an earlier try and that could not be recorded: the event is tried until it is,
+/// and never given up.
+/// </param>
+public sealed record EInvoiceWaiting(
+    TenantId Tenant,
+    StreamId Stream,
+    long Version,
+    DateTimeOffset FirstFailureAt,
+    DateTimeOffset NextAt,
+    int Failures,
+    string LastError,
+    string Environment = EInvoiceEnvironments.Local,
+    bool Answered = false);
 
 /// <summary>The waiting sends (table <c>e_invoicing.send_wait</c>).</summary>
 public interface IEInvoiceWaitStore
@@ -22,15 +35,27 @@ public interface IEInvoiceWaitStore
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<IReadOnlyList<EInvoiceWaiting>> ListAsync(TenantId tenant, CancellationToken cancellationToken = default);
 
+    /// <summary>The row of one event, or null when it does not wait.</summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="stream">The event's stream.</param>
+    /// <param name="version">The event's version.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<EInvoiceWaiting?> FindAsync(TenantId tenant, StreamId stream, long version, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Adds a row for an event that has none. A row that is there stays as it is, its failures and its next try included: the
-    /// log delivered the event again, which is no try of its own (a crash between the row and the log's cursor).
+    /// log delivered the event again, which is no try of its own (a crash between the row and the log's cursor). Only that the
+    /// channel answered (<see cref="EInvoiceWaiting.Answered"/>) is added to it.
     /// </summary>
     /// <param name="row">The row.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     Task AddAsync(EInvoiceWaiting row, CancellationToken cancellationToken = default);
 
-    /// <summary>Adds or changes a row; an existing row keeps its <see cref="EInvoiceWaiting.FirstFailureAt"/>.</summary>
+    /// <summary>
+    /// Adds or changes a row. An existing row keeps its <see cref="EInvoiceWaiting.Environment"/>, stays
+    /// <see cref="EInvoiceWaiting.Answered"/> once it was, and keeps its <see cref="EInvoiceWaiting.FirstFailureAt"/> unless the
+    /// given one is earlier: that only ever moves back, when the clock did.
+    /// </summary>
     /// <param name="row">The row.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     Task SaveAsync(EInvoiceWaiting row, CancellationToken cancellationToken = default);
@@ -60,10 +85,14 @@ public sealed class InMemoryEInvoiceWaitStore : IEInvoiceWaitStore
         ]);
 
     /// <inheritdoc />
+    public Task<EInvoiceWaiting?> FindAsync(TenantId tenant, StreamId stream, long version, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_rows.GetValueOrDefault((tenant, stream, version)));
+
+    /// <inheritdoc />
     public Task AddAsync(EInvoiceWaiting row, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        _rows.TryAdd((row.Tenant, row.Stream, row.Version), row);
+        _rows.AddOrUpdate((row.Tenant, row.Stream, row.Version), row, (_, old) => old with { Answered = old.Answered || row.Answered });
         return Task.CompletedTask;
     }
 
@@ -71,7 +100,15 @@ public sealed class InMemoryEInvoiceWaitStore : IEInvoiceWaitStore
     public Task SaveAsync(EInvoiceWaiting row, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(row);
-        _rows.AddOrUpdate((row.Tenant, row.Stream, row.Version), row, (_, old) => row with { FirstFailureAt = old.FirstFailureAt });
+        _rows.AddOrUpdate(
+            (row.Tenant, row.Stream, row.Version),
+            row,
+            (_, old) => row with
+            {
+                FirstFailureAt = old.FirstFailureAt < row.FirstFailureAt ? old.FirstFailureAt : row.FirstFailureAt,
+                Environment = old.Environment,
+                Answered = old.Answered || row.Answered,
+            });
         return Task.CompletedTask;
     }
 
@@ -93,17 +130,33 @@ public sealed class EInvoiceCallPause(TimeProvider time)
     /// <param name="channel">The channel's code.</param>
     public void Start(string channel) => _started[channel] = time.GetUtcNow();
 
-    /// <summary>Whether the channel must not be called now. A clock that was set back ends the pause instead of making it longer.</summary>
+    /// <summary>Whether the channel must not be called now. After the clock was set back the pause counts from now, so it is never longer than a minute.</summary>
     /// <param name="channel">The channel's code.</param>
-    public bool IsOn(string channel) =>
-        _started.TryGetValue(channel, out var started) && (time.GetUtcNow() - started).Duration() < EInvoiceDeliveries.CallPause;
+    public bool IsOn(string channel)
+    {
+        if (!_started.TryGetValue(channel, out var started))
+        {
+            return false;
+        }
+
+        var now = time.GetUtcNow();
+        if (started > now)
+        {
+            _started.TryUpdate(channel, now, started);
+            return true;
+        }
+
+        return now - started < EInvoiceDeliveries.CallPause;
+    }
 }
 
 /// <summary>
 /// The send subscriber's deliveries and the rounds through what waits (spec e-invoice-channel-seams, decisions 10 to 13):
 /// an event that cannot be sent now, because its channel cannot be reached or its receiver list was never read, gets a row and
 /// the log moves on. A round tries the rows that are due again. A row that has waited <see cref="GiveUpAfter"/> is given up on
-/// the document at its next failure, whatever that is, so nothing waits for ever and nothing is dropped without a trace.
+/// the document at its next failure, whatever that is, so nothing waits for ever and nothing is dropped without a trace. The
+/// exception is a row whose channel has answered (<see cref="EInvoiceWaiting.Answered"/>): it is tried until the answer is
+/// recorded, because the document may have arrived.
 /// </summary>
 /// <param name="worker">The worker that sends.</param>
 /// <param name="log">The log the waiting events are read from.</param>
@@ -120,6 +173,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     public static readonly TimeSpan CallPause = TimeSpan.FromMinutes(1);
 
     private static readonly int[] PauseMinutes = [1, 2, 4, 8, 15];
+
+    /// <summary>A next try further ahead than this is from before the clock was set back: no wait is longer than half of it.</summary>
+    private static readonly TimeSpan FarAhead = TimeSpan.FromMinutes(30);
 
     /// <summary>
     /// Taken for one event from the log or one waiting row at a time, so the two never run side by side and a round through
@@ -153,7 +209,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
         // The channels this round is over for, each with why it could not be reached, or null when it was only paused.
         var over = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var row in (await waiting.ListAsync(tenant, cancellationToken).ConfigureAwait(false)).Where(r => r.NextAt <= start))
+        foreach (var row in (await waiting.ListAsync(tenant, cancellationToken).ConfigureAwait(false)).Where(r => r.NextAt <= start || r.NextAt - start > FarAhead))
         {
             if (await InTurnAsync(() => TryAgainAsync(row, over, cancellationToken), cancellationToken).ConfigureAwait(false) is { } outcome)
             {
@@ -166,40 +222,71 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
     private async Task<EInvoiceOutcome> DeliverAsync(RecordedEvent recorded, CancellationToken cancellationToken)
     {
+        // An event that is delivered again may have a row from before. One that does not concern e-invoicing never has.
+        var row = EInvoiceOutboundWorker.DocumentOf(recorded).No is null ? null : await waiting.FindAsync(tenant, recorded.Stream, recorded.Version, cancellationToken).ConfigureAwait(false);
+        if (row is { Answered: true })
+        {
+            // Tried by the rounds until the answer is recorded. Here its failures would hold up the log, for they have no limit.
+            return Waits(recorded);
+        }
+
         EInvoiceOutcome outcome;
         try
         {
-            outcome = await retries.HandleAsync(worker, recorded, cancellationToken).ConfigureAwait(false);
+            outcome = await retries.HandleAsync(worker, recorded, row?.Environment, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (MustWait(e))
         {
             var now = time.GetUtcNow();
-            await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, now, now + Pause(1), 1, EInvoiceCause.Of(e)), cancellationToken).ConfigureAwait(false);
+            var environment = await worker.EnvironmentOfAsync(recorded, cancellationToken).ConfigureAwait(false);
+            await waiting.AddAsync(
+                new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, now, now + Pause(1), 1, EInvoiceCause.Of(e), environment, e is EInvoiceAnswerNotRecordedException),
+                cancellationToken).ConfigureAwait(false);
             return Waits(recorded);
         }
 
-        // An event that was delivered again may have a row from before. One that does not concern e-invoicing never had one,
-        // and most events are of that kind.
-        if (outcome.Kind != EInvoiceOutcomeKind.Ignored)
+        if (row is not null)
         {
-            await waiting.RemoveAsync(tenant, recorded.Stream, recorded.Version, cancellationToken).ConfigureAwait(false);
+            await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
         }
 
         return outcome;
     }
 
-    /// <summary>One row's try; null when the round is over for its channel and the row stays as it is.</summary>
+    /// <summary>One row's try; null when the round is over for its channel and the row stays as it is, and when it ended without a document.</summary>
     private async Task<EInvoiceOutcome?> TryAgainAsync(EInvoiceWaiting row, Dictionary<string, string?> over, CancellationToken cancellationToken)
     {
         RecordedEvent? recorded = null;
         string? channel = null;
         try
         {
-            recorded = (await log.ReadStreamAsync(tenant, row.Stream, cancellationToken).ConfigureAwait(false)).FirstOrDefault(e => e.Version == row.Version)
-                ?? throw new InvalidOperationException($"The event {row.Stream}@{row.Version} that waits to be sent is not in the log.");
+            var now = time.GetUtcNow();
+            if (row.FirstFailureAt > now)
+            {
+                // The clock was set back: the 24 hours count from now. Kept at once, for this may not be a try.
+                row = row with { FirstFailureAt = now };
+                await waiting.SaveAsync(row, cancellationToken).ConfigureAwait(false);
+            }
+
+            var waitedLong = now - row.FirstFailureAt >= GiveUpAfter;
+            recorded = (await log.ReadStreamAsync(tenant, row.Stream, cancellationToken).ConfigureAwait(false)).FirstOrDefault(e => e.Version == row.Version);
+            if (recorded is null && waitedLong)
+            {
+                // The database was restored to a moment before the event, for example. There is no document to show it on.
+                await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
+                worker.LogEventMissing(row.Stream, row.Version);
+                return null;
+            }
+
+            if (recorded is null)
+            {
+                const string Missing = "The event is not in the log.";
+                return await MoveAsync(row, null, Missing, Missing, answered: false, cancellationToken).ConfigureAwait(false);
+            }
+
             channel = await worker.ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false);
             var isOver = channel is not null && over.ContainsKey(channel);
-            if (time.GetUtcNow() - row.FirstFailureAt >= GiveUpAfter)
+            if (waitedLong && !row.Answered)
             {
                 return await LastTryAsync(row, recorded, channel, isOver, over, cancellationToken).ConfigureAwait(false);
             }
@@ -209,7 +296,10 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 return null;
             }
 
-            var outcome = await retries.HandleAsync(worker, recorded, cancellationToken).ConfigureAwait(false);
+            // Once the channel has answered, failures are not counted: they are no failures to send.
+            var outcome = row.Answered
+                ? await worker.HandleAsync(recorded, mayCall: true, row.Environment, cancellationToken).ConfigureAwait(false)
+                : await retries.HandleAsync(worker, recorded, row.Environment, cancellationToken).ConfigureAwait(false);
             await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
             return outcome;
         }
@@ -226,22 +316,24 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 over[channel] = EInvoiceCause.Of(e);
             }
 
-            return await MoveAsync(row, recorded, e, cancellationToken).ConfigureAwait(false);
+            // Nobody else sees the failure of a waiting event, so it is logged; what says "not now" is logged where it happens.
+            return await MoveAsync(row, recorded, EInvoiceCause.Of(e), MustWait(e) ? null : EInvoiceCause.ForLog(e), e is EInvoiceAnswerNotRecordedException, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
     /// The try of a row that has waited <see cref="GiveUpAfter"/>: it works, or it is given up on the document. When the round
-    /// is over for the channel the checks before the call are still made, so what is finished already is not given up.
+    /// is over for the channel the checks before the call are still made, so what is finished already is not given up. An
+    /// answer that cannot be recorded is thrown on: it is no failure to send.
     /// </summary>
     private async Task<EInvoiceOutcome> LastTryAsync(EInvoiceWaiting row, RecordedEvent recorded, string? channel, bool isOver, Dictionary<string, string?> over, CancellationToken cancellationToken)
     {
         EInvoiceOutcome outcome;
         try
         {
-            outcome = await worker.HandleAsync(recorded, mayCall: !isOver, cancellationToken).ConfigureAwait(false);
+            outcome = await worker.HandleAsync(recorded, mayCall: !isOver, row.Environment, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             var cause = EInvoiceCause.Of(e);
             if (channel is not null && e is EInvoiceChannelUnavailableException)
@@ -263,15 +355,15 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         return outcome;
     }
 
-    /// <summary>The row waits for its next pause; the failure is logged, for nobody else sees it.</summary>
-    private async Task<EInvoiceOutcome> MoveAsync(EInvoiceWaiting row, RecordedEvent? recorded, Exception failure, CancellationToken cancellationToken)
+    /// <summary>The row waits for its next try after a longer pause.</summary>
+    private async Task<EInvoiceOutcome> MoveAsync(EInvoiceWaiting row, RecordedEvent? recorded, string cause, string? logged, bool answered, CancellationToken cancellationToken)
     {
         var failures = row.Failures + 1;
         var next = time.GetUtcNow() + Pause(failures);
-        await waiting.SaveAsync(row with { Failures = failures, NextAt = next, LastError = EInvoiceCause.Of(failure) }, cancellationToken).ConfigureAwait(false);
-        if (!MustWait(failure))
+        await waiting.SaveAsync(row with { Failures = failures, NextAt = next, LastError = cause, Answered = row.Answered || answered }, cancellationToken).ConfigureAwait(false);
+        if (logged is not null)
         {
-            worker.LogStillWaiting(row.Stream, row.Version, next, failure);
+            worker.LogStillWaiting(row.Stream, row.Version, next, logged);
         }
 
         return Waits(recorded);
@@ -279,8 +371,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
     private Task RemoveAsync(EInvoiceWaiting row, CancellationToken cancellationToken) => waiting.RemoveAsync(tenant, row.Stream, row.Version, cancellationToken);
 
-    /// <summary>The failures that say "not now": the channel cannot be reached, is paused, or its receiver list was never read.</summary>
-    internal static bool MustWait(Exception failure) => failure is EInvoiceChannelUnavailableException or EInvoiceCallPausedException or EInvoiceReceiversUnknownException;
+    /// <summary>The failures that say "not now": the channel cannot be reached or is paused, its receiver list was never read, or its answer could not be recorded.</summary>
+    internal static bool MustWait(Exception failure) =>
+        failure is EInvoiceChannelUnavailableException or EInvoiceCallPausedException or EInvoiceReceiversUnknownException or EInvoiceAnswerNotRecordedException;
 
     private static EInvoiceOutcome Waits(RecordedEvent? recorded)
     {

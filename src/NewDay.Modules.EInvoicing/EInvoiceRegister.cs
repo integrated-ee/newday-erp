@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using NewDay.Modules.Finance;
 
 namespace NewDay.Modules.EInvoicing;
 
@@ -153,8 +154,8 @@ public sealed record EInvoiceRegisterSyncOutcome(EInvoiceRegisterSyncKind Kind, 
 
 /// <summary>
 /// Fetches a channel's receiver list and replaces the copy with it, all or nothing (spec e-invoice-channel-seams, decisions 6
-/// to 8). Whatever goes wrong while listing is recorded as a failed sync and leaves the copy as it was; a failure of our own
-/// database is thrown on.
+/// to 8). Whatever goes wrong while the list is read or stored is recorded as a failed sync and leaves the copy as it was. Only
+/// when that cannot be recorded either, the failure is thrown on.
 /// </summary>
 /// <param name="store">The copies.</param>
 /// <param name="time">The clock.</param>
@@ -164,13 +165,26 @@ public sealed class EInvoiceRegisterSync(IEInvoiceReceiverStore store, TimeProvi
     /// <summary>The server setting that accepts a list that really halved.</summary>
     public const string SmallestRegisterKey = "EInvoicing:SmallestRegister";
 
+    /// <summary>
+    /// The most entries a list may have. The whole list is held in memory while it is taken over, about 250 MB for this many
+    /// (measured with numbers of 8 digits). A country with a few hundred thousand companies is far below it; a register that is
+    /// not needs another way than a copy.
+    /// </summary>
+    public const int LongestList = 2_000_000;
+
     /// <summary>From how many numbers on a copy is not replaced by less than half of it.</summary>
     private const int LargeCopy = 1_000;
 
     /// <summary>How long after a failed sync the next one is due, once one succeeded.</summary>
     private static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
 
-    /// <summary>Where an unexpected failure is logged with all it says; the status keeps only its type.</summary>
+    /// <summary>How long after a list could not be stored the next sync is due, while none ever succeeded: the whole list would be fetched again in every cycle.</summary>
+    private static readonly TimeSpan StoreAgainAfter = TimeSpan.FromMinutes(15);
+
+    /// <summary>How long reading the list may take before the channel counts as unreachable; default 10 minutes.</summary>
+    public TimeSpan ListTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Where an unexpected failure is logged with where it came from; the status keeps only its type.</summary>
     internal ILogger? Logger { get; init; }
 
     /// <summary>Syncs one channel's register.</summary>
@@ -198,19 +212,23 @@ public sealed class EInvoiceRegisterSync(IEInvoiceReceiverStore store, TimeProvi
     public static bool IsDue(EInvoiceRegisterStatus status, DateTimeOffset now, TimeOnly syncAt)
     {
         ArgumentNullException.ThrowIfNull(status);
+        var utc = now.ToUniversalTime();
+
+        // Forwards or backwards: a clock that was set back does not put the next sync off.
+        var sinceLastTry = status.LastAttemptAt is { } tried ? (utc - tried).Duration() : TimeSpan.MaxValue;
         if (status.LastSuccessAt is not { } success)
         {
-            return true;
+            // Automatic sends wait for the first list, so every cycle asks for it.
+            return status.ErrorCode != EInvoiceErrors.RegisterNotStored || sinceLastTry >= StoreAgainAfter;
         }
 
-        var utc = now.ToUniversalTime();
         var daily = new DateTimeOffset(DateOnly.FromDateTime(utc.DateTime).ToDateTime(syncAt), TimeSpan.Zero);
         if (daily > utc)
         {
             daily = daily.AddDays(-1);
         }
 
-        return success < daily && (status.ErrorCode is null || status.LastAttemptAt is not { } failed || utc - failed >= RetryAfter);
+        return (success < daily || success - utc > RetryAfter) && (status.ErrorCode is null || sinceLastTry >= RetryAfter);
     }
 
     /// <summary>A registration number as the copy holds it: without spaces, invisible characters and anything a database could not store.</summary>
@@ -244,14 +262,37 @@ public sealed class EInvoiceRegisterSync(IEInvoiceReceiverStore store, TimeProvi
             }
 
             var (numbers, problem) = await ListAsync(channel, register, copy.Count, cancellationToken).ConfigureAwait(false);
+            problem ??= await StoreAsync(channel, numbers, cancellationToken).ConfigureAwait(false);
             if (problem is not null)
             {
                 await store.RecordFailureAsync(code, environment, problem, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
                 return new EInvoiceRegisterSyncOutcome(EInvoiceRegisterSyncKind.Failed, copy.Count, problem);
             }
 
-            await store.ReplaceAsync(code, environment, numbers, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
             return new EInvoiceRegisterSyncOutcome(EInvoiceRegisterSyncKind.Completed, numbers.Count, null);
+        }
+    }
+
+    /// <summary>Replaces the copy; or says why it could not be, so that the sync ends as a failed one and the whole list is not fetched again in the next cycle.</summary>
+    private async Task<EInvoiceProblem?> StoreAsync(IEInvoiceChannel channel, IReadOnlyCollection<string> numbers, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await store.ReplaceAsync(channel.Code, channel.Environment, numbers, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogNotTaken(channel, e);
+            return new EInvoiceProblem(EInvoiceErrors.RegisterNotStored, $"The channel's receiver list could not be stored ({EInvoiceCause.Of(e)}); the earlier list is kept.");
+        }
+    }
+
+    private void LogNotTaken(IEInvoiceChannel channel, Exception failure)
+    {
+        if (Logger is { } logger)
+        {
+            EInvoiceWorkerLog.RegisterNotTaken(logger, channel.Code, channel.Environment, EInvoiceCause.ForLog(failure));
         }
     }
 
@@ -261,8 +302,17 @@ public sealed class EInvoiceRegisterSync(IEInvoiceReceiverStore store, TimeProvi
         HashSet<string> numbers;
         try
         {
-            var listed = await register.ListReceiversAsync(cancellationToken).ConfigureAwait(false);
-            numbers = listed.Select(Number).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var listed = await EInvoiceCalls.WithinAsync(ListTimeout, register.ListReceiversAsync, cancellationToken).ConfigureAwait(false);
+            ArgumentNullException.ThrowIfNull(listed);
+            if (listed.Count > LongestList)
+            {
+                return ([], new EInvoiceProblem(EInvoiceErrors.RegisterNotStored, string.Create(CultureInfo.InvariantCulture, $"The channel's receiver list has more than {LongestList} entries and was not stored; the earlier list is kept.")));
+            }
+
+            // What no customer's number can be is left out: an entry longer than those are, and one with a NUL, whose rest could
+            // be another company's number.
+            numbers = listed.Where(n => n is not null && !n.Contains('\0', StringComparison.Ordinal)).Select(Number)
+                .Where(n => n.Length is > 0 and <= PartyDetails.MaxNumberLength).ToHashSet(StringComparer.Ordinal);
         }
         catch (EInvoiceChannelUnavailableException e)
         {
@@ -270,15 +320,11 @@ public sealed class EInvoiceRegisterSync(IEInvoiceReceiverStore store, TimeProvi
         }
         catch (EInvoiceChannelRefusedException e)
         {
-            return ([], new EInvoiceProblem(e.Problem.Code, EInvoiceCause.Of(e)));
+            return ([], EInvoiceCause.Clean(e.Problem));
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (Logger is { } logger)
-            {
-                EInvoiceWorkerLog.RegisterUnreadable(logger, channel.Code, channel.Environment, e);
-            }
-
+            LogNotTaken(channel, e);
             return ([], new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"The receiver list could not be read ({EInvoiceCause.Of(e)})."));
         }
 

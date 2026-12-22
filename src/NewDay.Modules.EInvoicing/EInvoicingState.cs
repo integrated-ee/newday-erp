@@ -563,6 +563,14 @@ public static class EInvoiceErrors
     [Text("en", EInvoiceTexts.RegisterIncomplete)]
     [Text("et", "Kanali vastuvõtjate nimekiri oli alla poole varasemast; varasem nimekiri jäi alles.")]
     public const string RegisterIncomplete = "e-invoice.register-incomplete";
+
+    /// <summary>
+    /// A sync of the receiver register got a list that could not be stored, or one that is too long
+    /// (<see cref="EInvoiceRegisterSync.LongestList"/>); nothing was replaced (spec e-invoice-channel-seams, decision 6).
+    /// </summary>
+    [Text("en", "The channel's receiver list could not be stored; the earlier list is kept.")]
+    [Text("et", "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles.")]
+    public const string RegisterNotStored = "e-invoice.register-not-stored";
 }
 
 /// <summary>The approved English texts of codes that are also recorded with a document or a sync, said once.</summary>

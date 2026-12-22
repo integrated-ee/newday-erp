@@ -6,17 +6,36 @@ namespace NewDay.Host;
 /// A PostgreSQL session advisory lock named after a subscriber (or another job that one instance does at a time), held on its
 /// own connection while the work runs. <see cref="AcquireAsync"/> waits (polling) while another instance holds it,
 /// <see cref="TryAcquireAsync"/> does not; disposing releases it (closing the connection does too).
+/// <para>
+/// PostgreSQL keeps the lock for exactly as long as the connection's session lives. When the connection is cut, by a network
+/// fault or a failover, another instance can take the lock while this one still works. So work that two must never do at once
+/// asks <see cref="EnsureHeldAsync"/> before each step that others can see, and runs in <see cref="RunWhileHeldAsync"/>, which
+/// stops it when the lock is gone and starts it again once the lock is held again.
+/// </para>
 /// </summary>
 public sealed class SubscriberLease : IAsyncDisposable
 {
+    /// <summary>How many seconds the database has to answer whether the lock is still held, and to take it back.</summary>
+    private const int AnswerSeconds = 5;
+
+    private readonly NpgsqlDataSource _dataSource;
     private readonly NpgsqlConnection _connection;
     private readonly long _key;
+    private readonly CancellationTokenSource _lost = new();
 
-    private SubscriberLease(NpgsqlConnection connection, long key)
+    /// <summary>One question at a time: a connection runs one command at a time.</summary>
+    private readonly SemaphoreSlim _asking = new(1, 1);
+
+    private SubscriberLease(NpgsqlDataSource dataSource, NpgsqlConnection connection, long key)
     {
+        _dataSource = dataSource;
         _connection = connection;
         _key = key;
+        Lost = _lost.Token;
     }
+
+    /// <summary>Cancelled once <see cref="EnsureHeldAsync"/> found the lock gone. Nothing else notices: who never asks never learns it.</summary>
+    public CancellationToken Lost { get; }
 
     /// <summary>The lock key of a subscriber name: the first 8 bytes of its SHA-256.</summary>
     /// <param name="name">The subscriber's name.</param>
@@ -40,7 +59,7 @@ public sealed class SubscriberLease : IAsyncDisposable
                 await Task.Delay(poll, cancellationToken).ConfigureAwait(false);
             }
 
-            return new SubscriberLease(connection, key);
+            return new SubscriberLease(dataSource, connection, key);
         }
         catch
         {
@@ -62,7 +81,7 @@ public sealed class SubscriberLease : IAsyncDisposable
         try
         {
             held = await TryLockAsync(connection, key, cancellationToken).ConfigureAwait(false);
-            return held ? new SubscriberLease(connection, key) : null;
+            return held ? new SubscriberLease(dataSource, connection, key) : null;
         }
         finally
         {
@@ -73,10 +92,87 @@ public sealed class SubscriberLease : IAsyncDisposable
         }
     }
 
-    private static async Task<bool> TryLockAsync(NpgsqlConnection connection, long key, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs work that only the holder of the lock may do, until the work ends or the server stops. When the lock is found gone
+    /// (<see cref="EnsureHeldAsync"/>) the work's token is cancelled, and once the work has stopped it starts again under a lock
+    /// taken anew. While the database cannot be asked for the lock it is asked again, ever less often but at least once a
+    /// minute; that never ends the server. A failure of the work is thrown on, unless its token was cancelled: then whatever it
+    /// fails with is its end.
+    /// </summary>
+    /// <param name="dataSource">The database.</param>
+    /// <param name="name">The subscriber's name.</param>
+    /// <param name="poll">How long to wait between attempts while another instance holds the lock.</param>
+    /// <param name="work">The work. It gets the lock it runs under, and a token that is cancelled when that is lost or the server stops.</param>
+    /// <param name="interrupted">Told each time the work cannot go on: null when the lock was lost, otherwise why it could not be taken, or what the work failed with when the lock was lost.</param>
+    /// <param name="stoppingToken">Stops the work and the waiting.</param>
+    public static async Task RunWhileHeldAsync(
+        NpgsqlDataSource dataSource,
+        string name,
+        TimeSpan poll,
+        Func<SubscriberLease, CancellationToken, Task> work,
+        Action<Exception?> interrupted,
+        CancellationToken stoppingToken)
     {
-        await using var command = new NpgsqlCommand("SELECT pg_try_advisory_lock($1)", connection) { Parameters = { new() { Value = key } } };
-        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true;
+        ArgumentNullException.ThrowIfNull(dataSource);
+        ArgumentNullException.ThrowIfNull(work);
+        ArgumentNullException.ThrowIfNull(interrupted);
+        var failures = 0;
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                SubscriberLease lease;
+                try
+                {
+                    lease = await AcquireAsync(dataSource, name, poll, stoppingToken).ConfigureAwait(false);
+                    failures = 0;
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                {
+                    interrupted(e);
+                    await Task.Delay(Backoff(poll, ++failures), stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (await RunUnderAsync(lease, work, interrupted, stoppingToken).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                // Another instance that waits has the first try.
+                await Task.Delay(poll, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>
+    /// Returns when the lock is still held, and throws <see cref="OperationCanceledException"/> when it is gone; <see cref="Lost"/>
+    /// is cancelled then as well. The question goes over the lock's own connection: its session is what holds the lock, so an
+    /// answer means that nobody else does. No answer within a few seconds counts as gone.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the question; that says nothing about the lock.</param>
+    public async Task EnsureHeldAsync(CancellationToken cancellationToken = default)
+    {
+        await _asking.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Lost.ThrowIfCancellationRequested();
+            await using var command = new NpgsqlCommand("SELECT 1", _connection) { CommandTimeout = AnswerSeconds };
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!Lost.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            await _lost.CancelAsync().ConfigureAwait(false);
+            throw new OperationCanceledException("The connection that held the lock is gone, and the lock with it.", e, Lost);
+        }
+        finally
+        {
+            _asking.Release();
+        }
     }
 
     /// <summary>Releases the lock and closes its connection.</summary>
@@ -84,16 +180,56 @@ public sealed class SubscriberLease : IAsyncDisposable
     {
         try
         {
-            await using var command = new NpgsqlCommand("SELECT pg_advisory_unlock($1)", _connection) { Parameters = { new() { Value = _key } } };
+            await using var command = new NpgsqlCommand("SELECT pg_advisory_unlock($1)", _connection) { Parameters = { new() { Value = _key } }, CommandTimeout = AnswerSeconds };
             await command.ExecuteScalarAsync().ConfigureAwait(false);
         }
-        catch (NpgsqlException)
+        catch (Exception e) when (e is NpgsqlException or InvalidOperationException)
         {
-            // The connection is gone, and with it the lock.
+            // Mostly the connection is gone, and the lock with it. If it is not, it must not wait in the pool with the lock on it,
+            // where nobody could take the lock: a connection that comes back to a cleared pool is closed.
+            _dataSource.Clear();
         }
         finally
         {
             await _connection.DisposeAsync().ConfigureAwait(false);
+            _asking.Dispose();
+            _lost.Dispose();
         }
+    }
+
+    /// <summary>Runs the work under one lock and gives that back; false when it was lost, so that the work has to start again.</summary>
+    private static async Task<bool> RunUnderAsync(SubscriberLease lease, Func<SubscriberLease, CancellationToken, Task> work, Action<Exception?> interrupted, CancellationToken stoppingToken)
+    {
+        await using (lease.ConfigureAwait(false))
+        {
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lease.Lost);
+            Exception? failure = null;
+            try
+            {
+                await work(lease, held.Token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (held.IsCancellationRequested)
+            {
+                failure = e is OperationCanceledException ? null : e;
+            }
+
+            if (!lease.Lost.IsCancellationRequested || stoppingToken.IsCancellationRequested)
+            {
+                return true;
+            }
+
+            interrupted(failure);
+            return false;
+        }
+    }
+
+    /// <summary>The wait after a number of failures in a row: the poll, doubled with each further one, at most a minute.</summary>
+    private static TimeSpan Backoff(TimeSpan poll, int failures) =>
+        TimeSpan.FromTicks(Math.Min(poll.Ticks << Math.Min(failures - 1, 10), TimeSpan.TicksPerMinute));
+
+    private static async Task<bool> TryLockAsync(NpgsqlConnection connection, long key, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("SELECT pg_try_advisory_lock($1)", connection) { Parameters = { new() { Value = key } } };
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true;
     }
 }

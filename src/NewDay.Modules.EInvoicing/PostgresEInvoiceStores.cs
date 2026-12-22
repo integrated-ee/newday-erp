@@ -13,23 +13,27 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="dataSource">The server's database.</param>
 public sealed class PostgresEInvoiceWaitStore(NpgsqlDataSource dataSource) : IEInvoiceWaitStore
 {
-    private const string List = $"""
-        SELECT stream, version, first_failure_at, next_at, failures, last_error FROM {EInvoicePollLeaseSchema.SendWaitTable}
-        WHERE tenant = @tenant
-        ORDER BY next_at, first_failure_at, stream COLLATE "C", version
+    private const string Select = $"SELECT stream, version, first_failure_at, next_at, failures, last_error, environment, answered FROM {EInvoicePollLeaseSchema.SendWaitTable} WHERE tenant = @tenant";
+
+    private const string TheEvent = " AND stream = @stream AND version = @version";
+
+    private const string List = Select + """ ORDER BY next_at, first_failure_at, stream COLLATE "C", version""";
+
+    private const string Find = Select + TheEvent;
+
+    private const string Add = $"""
+        INSERT INTO {EInvoicePollLeaseSchema.SendWaitTable} AS waiting (tenant, stream, version, first_failure_at, next_at, failures, last_error, environment, answered)
+        VALUES (@tenant, @stream, @version, @first, @next, @failures, @error, @environment, @answered)
+        ON CONFLICT (tenant, stream, version) DO UPDATE SET answered = waiting.answered OR EXCLUDED.answered
         """;
 
-    private const string Insert = $"""
-        INSERT INTO {EInvoicePollLeaseSchema.SendWaitTable} (tenant, stream, version, first_failure_at, next_at, failures, last_error)
-        VALUES (@tenant, @stream, @version, @first, @next, @failures, @error)
-        ON CONFLICT (tenant, stream, version)
+    private const string Save = Add + """
+        ,
+            first_failure_at = LEAST(waiting.first_failure_at, EXCLUDED.first_failure_at),
+            next_at = EXCLUDED.next_at, failures = EXCLUDED.failures, last_error = EXCLUDED.last_error
         """;
 
-    private const string Add = Insert + " DO NOTHING";
-
-    private const string Save = Insert + " DO UPDATE SET next_at = EXCLUDED.next_at, failures = EXCLUDED.failures, last_error = EXCLUDED.last_error";
-
-    private const string Remove = $"DELETE FROM {EInvoicePollLeaseSchema.SendWaitTable} WHERE tenant = @tenant AND stream = @stream AND version = @version";
+    private const string Remove = $"DELETE FROM {EInvoicePollLeaseSchema.SendWaitTable} WHERE tenant = @tenant" + TheEvent;
 
     private const string Tenants = $"SELECT tenant FROM {EInvoicePollLeaseSchema.SendWaitTable} GROUP BY tenant ORDER BY min(next_at), tenant";
 
@@ -56,21 +60,15 @@ public sealed class PostgresEInvoiceWaitStore(NpgsqlDataSource dataSource) : IEI
     {
         await using var command = dataSource.CreateCommand(List);
         command.Parameters.AddWithValue("tenant", tenant.Value);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        var rows = new List<EInvoiceWaiting>();
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-        {
-            rows.Add(new EInvoiceWaiting(
-                tenant,
-                StreamId.Parse(reader.GetString(0)),
-                reader.GetInt64(1),
-                reader.GetFieldValue<DateTimeOffset>(2),
-                reader.GetFieldValue<DateTimeOffset>(3),
-                reader.GetInt32(4),
-                reader.GetString(5)));
-        }
+        return await RowsAsync(command, tenant, cancellationToken).ConfigureAwait(false);
+    }
 
-        return rows;
+    /// <inheritdoc />
+    public async Task<EInvoiceWaiting?> FindAsync(TenantId tenant, StreamId stream, long version, CancellationToken cancellationToken = default)
+    {
+        await using var command = dataSource.CreateCommand(Find);
+        Key(command, tenant, stream, version);
+        return (await RowsAsync(command, tenant, cancellationToken).ConfigureAwait(false)).SingleOrDefault();
     }
 
     /// <inheritdoc />
@@ -87,6 +85,27 @@ public sealed class PostgresEInvoiceWaitStore(NpgsqlDataSource dataSource) : IEI
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task<IReadOnlyList<EInvoiceWaiting>> RowsAsync(NpgsqlCommand command, TenantId tenant, CancellationToken cancellationToken)
+    {
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var rows = new List<EInvoiceWaiting>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new EInvoiceWaiting(
+                tenant,
+                StreamId.Parse(reader.GetString(0)),
+                reader.GetInt64(1),
+                reader.GetFieldValue<DateTimeOffset>(2),
+                reader.GetFieldValue<DateTimeOffset>(3),
+                reader.GetInt32(4),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetBoolean(7)));
+        }
+
+        return rows;
+    }
+
     private async Task WriteAsync(string sql, EInvoiceWaiting row, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -96,6 +115,8 @@ public sealed class PostgresEInvoiceWaitStore(NpgsqlDataSource dataSource) : IEI
         command.Parameters.AddWithValue("next", row.NextAt.ToUniversalTime());
         command.Parameters.AddWithValue("failures", row.Failures);
         command.Parameters.AddWithValue("error", EInvoiceCause.Storable(row.LastError));
+        command.Parameters.AddWithValue("environment", row.Environment);
+        command.Parameters.AddWithValue("answered", row.Answered);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -115,6 +136,9 @@ public sealed class PostgresEInvoiceWaitStore(NpgsqlDataSource dataSource) : IEI
 /// <param name="dataSource">The server's database.</param>
 public sealed class PostgresEInvoiceReceiverStore(NpgsqlDataSource dataSource) : IEInvoiceReceiverStore
 {
+    /// <summary>How many seconds one statement of a replacement may take: the longest list that is taken over has two million numbers.</summary>
+    private const int ReplaceSeconds = 300;
+
     private const string Contains = $"""
         SELECT EXISTS (
             SELECT 1 FROM {EInvoicePollLeaseSchema.ReceiverTable}
@@ -185,7 +209,7 @@ public sealed class PostgresEInvoiceReceiverStore(NpgsqlDataSource dataSource) :
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         // The status first: its row makes two replacements of one copy wait for each other, so neither leaves a mix of both.
-        await using (var succeeded = Of(new NpgsqlCommand(Succeeded, connection, transaction), channel, environment))
+        await using (var succeeded = Of(new NpgsqlCommand(Succeeded, connection, transaction) { CommandTimeout = ReplaceSeconds }, channel, environment))
         {
             succeeded.Parameters.AddWithValue("at", at.ToUniversalTime());
             succeeded.Parameters.AddWithValue("count", numbers.Length);
@@ -195,7 +219,7 @@ public sealed class PostgresEInvoiceReceiverStore(NpgsqlDataSource dataSource) :
         // Only what changed is written: most of a list is the same from one day to the next.
         foreach (var sql in new[] { Drop, Insert })
         {
-            await using var command = Of(new NpgsqlCommand(sql, connection, transaction), channel, environment);
+            await using var command = Of(new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = ReplaceSeconds }, channel, environment);
             command.Parameters.Add(new NpgsqlParameter("numbers", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = numbers });
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }

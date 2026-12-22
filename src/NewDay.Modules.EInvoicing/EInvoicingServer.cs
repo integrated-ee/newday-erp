@@ -165,10 +165,12 @@ public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, b
 /// <summary>
 /// The hosted e-invoicing worker. Before anything starts it checks the channels and the settings. One instance sends at a
 /// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
-/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. A failure that is not "the channel cannot be reached" is
-/// counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30 while
-/// the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
+/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and every round whether it still
+/// has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
+/// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30
+/// while the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
 /// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
+/// Nothing here gives a logger an exception that may come from a channel: it gets <see cref="EInvoiceCause.ForLog"/>.
 /// </summary>
 internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogger<EInvoicingWorker> logger) : BackgroundService, IHostedLifecycleService
 {
@@ -194,6 +196,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     /// <summary>Held for one event of the log or one waiting send at a time. Never disposed: it holds nothing, and a loop that is still stopping may use it.</summary>
     private readonly SemaphoreSlim _turn = new(1, 1);
+
+    /// <summary>The lease this instance sends under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
 
     /// <summary>Stops the start, before any worker or the web server runs, when a channel or a setting is not what it may be. Calls no channel.</summary>
     /// <param name="cancellationToken">Not used: nothing is waited for.</param>
@@ -237,29 +242,39 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         await Task.WhenAll(SendLoopAsync(stoppingToken), PollLoopAsync(stoppingToken)).ConfigureAwait(false);
     }
 
-    /// <summary>What only the instance with the subscriber's lease does: follow the event log and go through the sends that wait.</summary>
-    private async Task SendLoopAsync(CancellationToken stoppingToken)
+    /// <summary>
+    /// What only the instance with the subscriber's lease does: follow the event log and go through the sends that wait. When
+    /// the connection that holds the lease is cut, another instance can take it, so both stop until this one has it again.
+    /// </summary>
+    private Task SendLoopAsync(CancellationToken stoppingToken)
     {
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            await Task.WhenAll(
-                SubscribeAsync(kernel, interval, stoppingToken),
-                GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, stoppingToken)).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Stopping.
-        }
+        return SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            async (lease, held) =>
+            {
+                _lease = lease;
+                await Task.WhenAll(
+                    SubscribeAsync(kernel, interval, held),
+                    GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, held)).ConfigureAwait(false);
+            },
+            failure => LogLeaseMissing(logger, failure is null ? "the connection that held it was cut" : EInvoiceCause.ForLog(failure)),
+            stoppingToken);
     }
+
+    /// <summary>Throws, and stops both loops, when another instance may be sending by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The e-invoicing worker sends only under its lease.")).EnsureHeldAsync(cancellationToken);
 
     private async Task SubscribeAsync(PostgresKernel kernel, TimeSpan interval, CancellationToken stoppingToken)
     {
         var subscriber = kernel.Subscriber(SubscriberName);
         var failures = 0;
+        var handling = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -267,7 +282,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 await subscriber.RunAsync(
                     async (recorded, ct) =>
                     {
+                        handling = true;
                         await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
+                        handling = false;
                         failures = 0;
                     },
                     interval,
@@ -275,9 +292,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
-                // A background service that lets an exception out stops the host: log, back off, deliver the event again.
+                // A background service that lets an exception out stops the host: log, back off, deliver the event again. What
+                // the kernel itself says when the log cannot be read ("run the migration first") is ours and is logged in full;
+                // as a copy, because a logger writes the exceptions inside one too. No channel was asked for anything then.
                 failures++;
-                LogFailed(logger, failures, e);
+                LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
+                handling = false;
                 await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
             }
         }
@@ -298,8 +318,20 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
         // What cannot be sent now waits and the log goes on. Another failure is rethrown (the event is delivered again after
         // a pause) until the event's attempts are used up.
-        var outcome = await Workers(kernel, audit[0].Tenant).Deliveries.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
-        LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+        Log(await Workers(kernel, audit[0].Tenant).Deliveries.HandleAsync(recorded, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>What became of a document; with the codes of the errors when an automatic send was refused.</summary>
+    private void Log(EInvoiceOutcome outcome)
+    {
+        if (outcome.Errors is { Count: > 0 } errors)
+        {
+            LogRefused(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo, string.Join(", ", errors.Select(e => e.Code)));
+        }
+        else
+        {
+            LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+        }
     }
 
     /// <summary>
@@ -315,6 +347,17 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         {
             if (last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
             {
+                // Between two events of the log, so that a call under way ends and its answer is recorded before the loops stop.
+                await _turn.WaitAsync(stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    await EnsureLeaseAsync(stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _turn.Release();
+                }
+
                 await RoundAsync(kernel, waiting, stoppingToken).ConfigureAwait(false);
                 last = clock.GetUtcNow();
             }
@@ -336,7 +379,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            LogRoundFailed(logger, e);
+            LogRoundFailed(logger, EInvoiceCause.ForLog(e));
         }
 
         foreach (var tenant in tenants)
@@ -345,12 +388,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             {
                 foreach (var outcome in await Workers(kernel, tenant).Deliveries.RetryDueAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+                    Log(outcome);
                 }
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                LogRoundFailed(logger, e);
+                LogRoundFailed(logger, EInvoiceCause.ForLog(e));
             }
         }
     }
@@ -368,14 +411,14 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 }
                 catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                 {
-                    LogPollFailed(logger, "-", e);
+                    LogPollFailed(logger, "-", EInvoiceCause.ForLog(e));
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
-            // Stopping.
+            // Stopping. Whatever a call says when it is cancelled is its end; let out, the host would log it as it came.
         }
     }
 
@@ -408,24 +451,24 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             {
                 foreach (var outcome in setup.Receive ? await inbound.PollAsync(company, cancellationToken).ConfigureAwait(false) : [])
                 {
-                    LogReceived(logger, outcome.Kind, outcome.MessageId, outcome.Errors is { Count: > 0 } errors ? errors[0].Message : null);
+                    LogReceived(logger, outcome.Kind, EInvoiceCause.Part(outcome.MessageId), outcome.Errors is { Count: > 0 } errors ? EInvoiceCause.Clean(errors[0].Message) : null);
                 }
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                LogPollFailed(logger, company.ToString(), e);
+                LogPollFailed(logger, company.ToString(), EInvoiceCause.ForLog(e));
             }
 
             try
             {
                 foreach (var outcome in await outbound.RefreshStatusesAsync(company, cancellationToken).ConfigureAwait(false))
                 {
-                    LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+                    Log(outcome);
                 }
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                LogRefreshFailed(logger, company.ToString(), e);
+                LogRefreshFailed(logger, company.ToString(), EInvoiceCause.ForLog(e));
             }
         }
     }
@@ -462,7 +505,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                LogRegisterSyncFailed(logger, channel.Code, channel.Environment, e);
+                LogRegisterSyncFailed(logger, channel.Code, channel.Environment, EInvoiceCause.ForLog(e));
             }
         }
     }
@@ -487,7 +530,10 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 Logger: logger);
             var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
             var outbound = new EInvoiceOutboundWorker(
-                kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder, new PostgresEInvoiceReceiverStore(dataSource), _pause);
+                kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder, new PostgresEInvoiceReceiverStore(dataSource), _pause)
+            {
+                BeforeCall = EnsureLeaseAsync,
+            };
             return (
                 outbound,
                 new EInvoiceInboundWorker(kernel, kernel, content, installed.Providers, channels, t, clock, leases, _holder),
@@ -503,11 +549,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         return interval < EInvoiceInboundWorker.MinimumPollInterval ? EInvoiceInboundWorker.MinimumPollInterval : interval;
     }
 
+    // No method but LogFailed takes an exception, and that one never what a channel threw.
     [LoggerMessage(EventId = 4901, Level = LogLevel.Information, Message = "E-invoicing: {Kind} {DocumentType} {DocumentNo}")]
     private static partial void LogOutcome(ILogger logger, EInvoiceOutcomeKind kind, string? documentType, string? documentNo);
 
-    [LoggerMessage(EventId = 4902, Level = LogLevel.Error, Message = "E-invoicing: sending failed ({Failures} in a row); the event is delivered again after a pause")]
-    private static partial void LogFailed(ILogger logger, int failures, Exception exception);
+    [LoggerMessage(EventId = 4902, Level = LogLevel.Error, Message = "E-invoicing: sending failed ({Failures} in a row); the event is delivered again after a pause: {Cause}")]
+    private static partial void LogFailed(ILogger logger, int failures, string cause, Exception? own);
 
     [LoggerMessage(EventId = 4903, Level = LogLevel.Warning, Message = "E-invoicing: no channel is configured, so e-invoices are not received, send requests are recorded as failed and automatic sends as refused")]
     private static partial void LogNoChannel(ILogger logger);
@@ -515,15 +562,15 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     [LoggerMessage(EventId = 4904, Level = LogLevel.Information, Message = "E-invoicing: received {Kind} {MessageId} {Error}")]
     private static partial void LogReceived(ILogger logger, EInvoiceOutcomeKind kind, string? messageId, string? error);
 
-    [LoggerMessage(EventId = 4905, Level = LogLevel.Error, Message = "E-invoicing: polling {Company} failed; it is tried again on the next tick")]
-    private static partial void LogPollFailed(ILogger logger, string company, Exception exception);
+    [LoggerMessage(EventId = 4905, Level = LogLevel.Error, Message = "E-invoicing: polling {Company} failed; it is tried again on the next tick: {Cause}")]
+    private static partial void LogPollFailed(ILogger logger, string company, string cause);
 
-    [LoggerMessage(EventId = 4906, Level = LogLevel.Error, Message = "E-invoicing: refreshing delivery statuses of {Company} failed; they are asked again on the next tick")]
-    private static partial void LogRefreshFailed(ILogger logger, string company, Exception exception);
+    [LoggerMessage(EventId = 4906, Level = LogLevel.Error, Message = "E-invoicing: refreshing delivery statuses of {Company} failed; they are asked again on the next tick: {Cause}")]
+    private static partial void LogRefreshFailed(ILogger logger, string company, string cause);
 
-    // 4907 to 4911 are EInvoiceWorkerLog's.
-    [LoggerMessage(EventId = 4912, Level = LogLevel.Error, Message = "E-invoicing: going through the sends that wait failed; it is tried again in a minute")]
-    private static partial void LogRoundFailed(ILogger logger, Exception exception);
+    // 4907 to 4911, 4916 and 4917 are EInvoiceWorkerLog's.
+    [LoggerMessage(EventId = 4912, Level = LogLevel.Error, Message = "E-invoicing: going through the sends that wait failed; it is tried again in a minute: {Cause}")]
+    private static partial void LogRoundFailed(ILogger logger, string cause);
 
     [LoggerMessage(EventId = 4913, Level = LogLevel.Information, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) was read, {Count} receivers")]
     private static partial void LogRegisterSynced(ILogger logger, string channel, string environment, int count);
@@ -531,6 +578,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     [LoggerMessage(EventId = 4914, Level = LogLevel.Warning, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) was not taken over ({Code}): {Error}")]
     private static partial void LogRegisterNotSynced(ILogger logger, string channel, string environment, string code, string error);
 
-    [LoggerMessage(EventId = 4915, Level = LogLevel.Error, Message = "E-invoicing: storing the receiver list of {Channel} ({Environment}) failed; it is tried again on the next tick")]
-    private static partial void LogRegisterSyncFailed(ILogger logger, string channel, string environment, Exception exception);
+    [LoggerMessage(EventId = 4915, Level = LogLevel.Error, Message = "E-invoicing: the sync of the receiver list of {Channel} ({Environment}) could not be recorded; it is tried again on the next tick: {Cause}")]
+    private static partial void LogRegisterSyncFailed(ILogger logger, string channel, string environment, string cause);
+
+    [LoggerMessage(EventId = 4918, Level = LogLevel.Warning, Message = "E-invoicing: this instance has no lease to send; it sends nothing until it has one: {Cause}")]
+    private static partial void LogLeaseMissing(ILogger logger, string cause);
+
+    [LoggerMessage(EventId = 4919, Level = LogLevel.Information, Message = "E-invoicing: {Kind} {DocumentType} {DocumentNo}: {Codes}")]
+    private static partial void LogRefused(ILogger logger, EInvoiceOutcomeKind kind, string? documentType, string? documentNo, string codes);
 }

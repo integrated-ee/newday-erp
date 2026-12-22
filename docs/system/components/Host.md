@@ -82,7 +82,8 @@ Other host-owned tables (never kernel migrations):
   - `receiver` (#84): key `(channel, environment, registration_number)`, the copies of the channels' receiver registers.
   - `receiver_sync` (#84): key `(channel, environment)`, where each copy stands. Neither has a tenant: the list is the
     operator's and holds nothing of a tenant's.
-  - `send_wait` (#84): key `(tenant, stream, version)`, the sends that wait for their next try.
+  - `send_wait` (#84): key `(tenant, stream, version)`, the sends that wait for their next try, each with the environment of
+    its channel and whether the channel has answered already.
 
   One migration creates all four; the three of #84 are added to a database that has only the leases, and what is there stays.
 - Subject keys for personal data live outside the tenant database (`PersonalData:KeysConnectionString`, by default the
@@ -402,6 +403,14 @@ releases it. Used by modules' workers: documents rendering, email, inbox hand-on
 `SubscriberLease.TryAcquireAsync` (#84) takes the same kind of lock without waiting, or answers null while another instance
 holds it; the e-invoicing module's register sync uses it.
 
+A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
+means that the lease is still held; no answer within 5 seconds counts as lost, throws `OperationCanceledException` and
+cancels `Lost`. `RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
+lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
+again, at least once a minute. A failure of the work itself is thrown on. The e-invoicing send worker uses both; the other
+workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the
+connection pool: the pool is cleared.
+
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
 one minute. The channels themselves are registered by [Server](Server.md).
@@ -492,7 +501,7 @@ from ServiceDefaults.
 - The app role owns nothing and can only read and write rows: `DatabaseRolesTests`.
 - Scheduled inputs are wired: `ScheduleWorkerInputTests`; poll leases: `EInvoicePollLeaseTests`,
   `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
-  `EInvoiceTablesMigrationTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `EInvoiceTablesMigrationTests`; subscriber leases: `SubscriberLeaseTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 

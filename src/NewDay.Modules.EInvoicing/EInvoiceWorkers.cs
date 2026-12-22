@@ -102,7 +102,10 @@ public sealed record EInvoiceOutcome(
 /// could not be ended. A failure that becomes a waiting send is logged there too, because nobody sees its exception. Null for
 /// none.
 /// </param>
-/// <param name="CallTimeout">How long a send or a receiver check may take before it counts as unreachable; null for 3 minutes.</param>
+/// <param name="CallTimeout">
+/// How long a send, a receiver check or a question about a delivery may take before the channel counts as unreachable; null for
+/// <see cref="DefaultCallTimeout"/>.
+/// </param>
 public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null)
 {
     /// <summary>The status window when none is given: 30 days.</summary>
@@ -110,6 +113,9 @@ public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempt
 
     /// <summary>The status refresh interval when none is given: 2 minutes (spec N112).</summary>
     public static TimeSpan DefaultStatusRefreshInterval { get; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>The time limit of a call when none is given: 3 minutes (spec e-invoice-channel-seams, decision 11).</summary>
+    public static TimeSpan DefaultCallTimeout { get; } = TimeSpan.FromMinutes(3);
 }
 
 /// <summary>
@@ -133,6 +139,12 @@ public sealed class EInvoiceOutboundWorker
     private readonly EInvoiceCallPause? _pause;
     private readonly IEInvoicePollLeases? _leases;
     private readonly string? _holder;
+
+    /// <summary>The end of a text about a send that is given up although the channel may have the document (spec e-invoice-channel-seams, decision 12).</summary>
+    private const string ArrivalUnknown = ". It is not known whether the e-invoice arrived.";
+
+    /// <summary>The end of a text about a posting that is not sent automatically.</summary>
+    private const string NotSentAutomatically = ", so the invoice was not sent automatically.";
 
     /// <summary>Creates the worker.</summary>
     /// <param name="kernel">The kernel.</param>
@@ -210,6 +222,12 @@ public sealed class EInvoiceOutboundWorker
     /// <summary>The system actor the worker commits as.</summary>
     public static Actor Actor { get; } = new("e-invoicing.send", ActorKind.System);
 
+    /// <summary>
+    /// Awaited right before a send or a receiver check. The server asks here whether it still holds the lease that lets one
+    /// instance send at a time; when it throws, nothing is called. Null for no question.
+    /// </summary>
+    internal Func<CancellationToken, Task>? BeforeCall { get; init; }
+
     /// <summary>The id of the <c>e-invoice.send</c> an auto-send of a posting runs, derived from the tenant and the posting event (<c>DerivedIds.For</c>).</summary>
     /// <param name="tenant">The tenant the posting belongs to.</param>
     /// <param name="posting">The posting event.</param>
@@ -240,13 +258,14 @@ public sealed class EInvoiceOutboundWorker
     /// <exception cref="EInvoiceReceiversUnknownException">The channel's receiver register was never read, so an automatic send cannot be decided; nothing was recorded.</exception>
     /// <exception cref="EInvoicePdfNotReadyException">The PDF is not rendered yet; nothing was sent.</exception>
     public Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default) =>
-        HandleAsync(recorded, mayCall: true, cancellationToken);
+        HandleAsync(recorded, mayCall: true, madeFor: null, cancellationToken);
 
-    /// <summary>
-    /// Handles one committed event. Without <paramref name="mayCall"/> everything but a call to a channel is done; where one is
-    /// needed, <see cref="EInvoiceCallPausedException"/> is thrown as in a pause.
-    /// </summary>
-    internal async Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, bool mayCall, CancellationToken cancellationToken)
+    /// <summary>Handles one committed event, which may have waited.</summary>
+    /// <param name="recorded">The event.</param>
+    /// <param name="mayCall">False to do everything but a call to a channel; where one is needed, <see cref="EInvoiceCallPausedException"/> is thrown as in a pause.</param>
+    /// <param name="madeFor">The environment the event waited for (<see cref="EInvoiceWaiting.Environment"/>): when the channel has another one now, the event ends without a call. Null for an event that did not wait.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    internal async Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, bool mayCall, string? madeFor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(recorded);
         if (EInvoicingStreams.CompanyOf(recorded.Stream.Key) is not { } company)
@@ -256,11 +275,11 @@ public sealed class EInvoiceOutboundWorker
 
         if (RequestOf(recorded) is { } request)
         {
-            return await SendAsync(company, recorded, request, mayCall, cancellationToken).ConfigureAwait(false);
+            return await SendAsync(company, recorded, request, mayCall, madeFor, cancellationToken).ConfigureAwait(false);
         }
 
         return PostingOf(recorded) is { } posting
-            ? await AutoSendAsync(company, recorded, posting, mayCall, cancellationToken).ConfigureAwait(false)
+            ? await AutoSendAsync(company, recorded, posting, mayCall, madeFor, cancellationToken).ConfigureAwait(false)
             : new EInvoiceOutcome(EInvoiceOutcomeKind.Ignored);
     }
 
@@ -271,7 +290,7 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="recorded">The event.</param>
     /// <param name="reason">The last exception.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    public Task<EInvoiceOutcome> GiveUpAsync(RecordedEvent recorded, Exception reason, CancellationToken cancellationToken = default)
+    public async Task<EInvoiceOutcome> GiveUpAsync(RecordedEvent recorded, Exception reason, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recorded);
         ArgumentNullException.ThrowIfNull(reason);
@@ -279,19 +298,14 @@ public sealed class EInvoiceOutboundWorker
         // An unreachable channel is channel-unavailable, and an answer that never came does not say whether the e-invoice
         // did. Anything else that kept failing (the PDF never came, the file could not be made) is channel-rejected, so a
         // person sees it and can send again.
-        var (failure, refusal) = reason switch
-        {
-            EInvoiceChannelUnavailableException => (
-                new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel could not be reached. It is not known whether the e-invoice arrived. Last error: {EInvoiceCause.Of(reason)}"),
-                new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel could not be reached, so the invoice was not sent automatically. Last error: {EInvoiceCause.Of(reason)}")),
-            EInvoicePdfNotReadyException => (
-                new EInvoiceProblem(EInvoiceErrors.ChannelRejected, "The document's PDF was not rendered in time, so the e-invoice was not sent."),
-                new EInvoiceProblem(EInvoiceErrors.ChannelRejected, "The document's PDF was not rendered in time, so the invoice was not sent automatically.")),
-            _ => (
-                new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"The e-invoice could not be sent ({reason.GetType().Name})."),
-                new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"The invoice could not be sent automatically ({reason.GetType().Name}).")),
-        };
-        return GiveUpAsync(recorded, failure, refusal, cancellationToken);
+        var unreachable = reason is EInvoiceChannelUnavailableException;
+        var code = unreachable ? EInvoiceErrors.ChannelUnavailable : EInvoiceErrors.ChannelRejected;
+        var what = unreachable ? "The channel could not be reached"
+            : reason is EInvoicePdfNotReadyException ? "The document's PDF was not rendered in time"
+            : $"Sending the e-invoice failed ({EInvoiceCause.Of(reason)})";
+        var arrival = unreachable ? ArrivalUnknown : await ArrivalAsync(recorded, cancellationToken).ConfigureAwait(false);
+        var last = unreachable ? $" Last error: {EInvoiceCause.Of(reason)}" : "";
+        return await GiveUpAsync(recorded, new EInvoiceProblem(code, what + arrival + last), new EInvoiceProblem(code, what + NotSentAutomatically + last), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -303,7 +317,7 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="cancellationToken">Cancels the step.</param>
     internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken) => GiveUpAsync(
         recorded,
-        new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up. It is not known whether the e-invoice arrived. Last error: {cause}"),
+        new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up{ArrivalUnknown} Last error: {cause}"),
         new EInvoiceProblem(EInvoiceErrors.ReceiverCheckUnavailable, $"{EInvoiceTexts.ReceiverCheckUnavailable} Last error: {cause}"),
         cancellationToken);
 
@@ -340,6 +354,12 @@ public sealed class EInvoiceOutboundWorker
             ? (await EInvoiceStates.GetAsync<EInvoicingSetup>(_state, _tenant, EInvoicingStreams.Setup(company), cancellationToken).ConfigureAwait(false))?.Channel
         : null;
 
+    /// <summary>The environment an event that has to wait is kept for: the one its channel has now.</summary>
+    /// <param name="recorded">The event.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    internal async Task<string> EnvironmentOfAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
+        await ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false) is { } code && Channel(code) is { } channel ? channel.Environment : EInvoiceEnvironments.Local;
+
     /// <summary>The document an event is about; nulls when it is not about sending one.</summary>
     /// <param name="recorded">The event.</param>
     internal static (string? Type, string? No) DocumentOf(RecordedEvent recorded) =>
@@ -351,12 +371,23 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="stream">The event's stream.</param>
     /// <param name="version">The event's version.</param>
     /// <param name="next">When it is tried again.</param>
-    /// <param name="failure">The failure.</param>
-    internal void LogStillWaiting(StreamId stream, long version, DateTimeOffset next, Exception failure)
+    /// <param name="cause">The failure, as it may be logged.</param>
+    internal void LogStillWaiting(StreamId stream, long version, DateTimeOffset next, string cause)
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.StillWaiting(logger, stream, version, next, failure);
+            EInvoiceWorkerLog.StillWaiting(logger, stream, version, next, cause);
+        }
+    }
+
+    /// <summary>Logs that a waiting event was given up because the log does not have it: no document can show that.</summary>
+    /// <param name="stream">The event's stream.</param>
+    /// <param name="version">The event's version.</param>
+    internal void LogEventMissing(StreamId stream, long version)
+    {
+        if (_options.Logger is { } logger)
+        {
+            EInvoiceWorkerLog.EventMissing(logger, stream, version);
         }
     }
 
@@ -430,10 +461,12 @@ public sealed class EInvoiceOutboundWorker
         foreach (var row in await EInvoiceStates.ListAsync(_state, _tenant, EInvoicingStreams.OutboundCategory, company, cancellationToken).ConfigureAwait(false))
         {
             // The latest attempt that reached the channel: a status may change again (delivered, then rejected by the
-            // buyer, then delivered after all), and each change is recorded.
+            // buyer, then delivered after all), and each change is recorded. Only in the environment it was sent to: a
+            // message id means nothing in another one, or another document (spec e-invoice-channel-seams, decision 2).
             if (row.State is OutboundEInvoiceState { Attempts.Count: > 0 } state
-                && state.Attempts[^1] is { MessageId: not null, Status: OutboundEInvoiceStatus.Sent or OutboundEInvoiceStatus.Delivered or OutboundEInvoiceStatus.ReceiverRejected } attempt
-                && _channels.FirstOrDefault(c => c.Code == attempt.Channel) is { } channel
+                && state.Attempts[^1] is { MessageId: { Length: > 0 }, Status: OutboundEInvoiceStatus.Sent or OutboundEInvoiceStatus.Delivered or OutboundEInvoiceStatus.ReceiverRejected } attempt
+                && Channel(attempt.Channel) is { } channel
+                && (attempt.Environment ?? EInvoiceEnvironments.Local) == channel.Environment
                 && (attempt.Status == OutboundEInvoiceStatus.Sent || await StillAskedAsync(row.Stream, cancellationToken).ConfigureAwait(false)))
             {
                 questions.Add(new StatusQuestion(row.Stream, row.Version, state, attempt, channel));
@@ -460,7 +493,8 @@ public sealed class EInvoiceOutboundWorker
             }
 
             account ??= await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
-            if (await channel.GetStatusAsync(account, attempt.MessageId!, cancellationToken).ConfigureAwait(false) is not { } report)
+            var asked = account;
+            if (await WithinTheLimitAsync(token => channel.GetStatusAsync(asked, attempt.MessageId!, token), cancellationToken).ConfigureAwait(false) is not { } report)
             {
                 continue;
             }
@@ -473,7 +507,9 @@ public sealed class EInvoiceOutboundWorker
                 break;
             }
 
-            // One id per report and per stream version: the same report again is a retry, a later change is new.
+            // One id per report and per stream version: the same report again is a retry, a later change is new. The detail is
+            // compared as it is kept, or the same answer would be a new one at every refresh.
+            var detail = EInvoiceCause.Part(report.Detail);
             var command = new RecordEInvoiceDeliveryStatus(
                 DerivedIds.For(
                     _tenant,
@@ -482,12 +518,12 @@ public sealed class EInvoiceOutboundWorker
                     version.ToString(CultureInfo.InvariantCulture),
                     attempt.Attempt.ToString(CultureInfo.InvariantCulture),
                     report.Status.ToString(),
-                    EInvoiceIds.Text(report.Detail ?? "")),
+                    EInvoiceIds.Text(detail ?? "")),
                 state.DocumentType,
                 state.DocumentNo,
                 attempt.Attempt,
                 report.Status,
-                report.Detail);
+                detail);
             var context = Context(company, $"Record the delivery status {channel.Code} reported", new SourceReference("event", stream.ToString()));
             var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
             if (result.Committed && !result.Duplicate && result.Events.Count > 0)
@@ -538,7 +574,7 @@ public sealed class EInvoiceOutboundWorker
         return last is not null && Now() - last.CommittedAt <= (_options.StatusWindow ?? EInvoiceWorkerOptions.DefaultStatusWindow);
     }
 
-    private async Task<EInvoiceOutcome> SendAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, bool mayCall, CancellationToken cancellationToken)
+    private async Task<EInvoiceOutcome> SendAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, bool mayCall, string? madeFor, CancellationToken cancellationToken)
     {
         if (!await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false))
         {
@@ -549,16 +585,25 @@ public sealed class EInvoiceOutboundWorker
         if (Channel(request.Channel) is not { } channel || format is null)
         {
             // No connection to the channel (or the format is gone): recorded as failed, never left pending. A request that
-            // waited may have been tried while there was a connection, so this does not say that nothing was sent.
-            var missing = format is null ? "The e-invoice format is not installed" : "No connection to the channel is configured on this server";
-            return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, missing + ", so the e-invoice cannot be sent."), cancellationToken).ConfigureAwait(false);
+            // waited may have been sent while there was a connection.
+            var gone = format is null ? "The e-invoice format is not installed" : "No connection to the channel is configured on this server";
+            var arrival = await ArrivalAsync(recorded, cancellationToken).ConfigureAwait(false);
+            return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, gone + arrival), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsForAnother(channel, madeFor, out var moved))
+        {
+            return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, moved + ArrivalUnknown), cancellationToken).ConfigureAwait(false);
         }
 
         // The same request always serializes to the same bytes under the same key (spec N25): a retry after a crash
         // sends exactly what the channel may already have.
         var key = RecordCommandId(_tenant, recorded);
         var fileId = FileIdOf(key);
-        if (await AttemptBytesAsync(company, key, fileId, format, recorded, request, cancellationToken).ConfigureAwait(false) is not { } attemptBytes)
+        var attempt = await PinnedAttemptAsync(company, key, cancellationToken).ConfigureAwait(false);
+        var pdf = attempt is { Bytes: null } ? null : await PdfAsync(company, request.DocumentType, request.DocumentNo, cancellationToken).ConfigureAwait(false);
+        attempt ??= await PinAttemptAsync(company, key, fileId, format, recorded, request, cancellationToken).ConfigureAwait(false);
+        if (attempt.Bytes is not { } bytes)
         {
             // The attempt's pinned bytes are gone from the content store. Rebuilding them could send something other than
             // what the channel may already hold under this key (after an erasure, without the name), and throwing would
@@ -566,12 +611,10 @@ public sealed class EInvoiceOutboundWorker
             // its own bytes (#508 ILE3).
             var missing = new EInvoiceProblem(
                 EInvoiceErrors.AttemptContentMissing,
-                "The stored file of this sending attempt is missing from the content store, so it was not sent again; send the e-invoice again.");
+                "The stored file of this sending attempt is missing from the content store, so it was not sent again" + ArrivalUnknown);
             return await FailAsync(company, recorded, request, missing, cancellationToken).ConfigureAwait(false);
         }
 
-        var (bytes, stored) = attemptBytes;
-        var pdf = await PdfAsync(company, request.DocumentType, request.DocumentNo, cancellationToken).ConfigureAwait(false);
         var account = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
         var fileName = FileName(request.DocumentNo) + format.FileExtension;
         var message = new EInvoiceOutboundMessage(
@@ -586,87 +629,139 @@ public sealed class EInvoiceOutboundWorker
             pdf is null ? (ReadOnlyMemory<byte>?)null : pdf,
             pdf is null ? null : FileName(request.DocumentNo) + ".pdf",
             request.Invoice.Buyer);
-        var result = await CallAsync(channel, mayCall, () => channel.SendAsync(message, cancellationToken)).ConfigureAwait(false);
-        if (result.Accepted)
-        {
-            // The message id as the channel gives it, with the environment beside it: an e-invoice a test service accepted
-            // never looks like one the buyer got (spec e-invoice-channel-seams, decision 2).
-            var sent = new RecordEInvoiceSent(key, request.DocumentType, request.DocumentNo, request.Attempt, stored.Sha256, stored.Length, fileName, result.MessageId ?? "", result.AlreadySent, channel.Environment);
-            return await RecordAsync(company, recorded, request, sent, EInvoiceOutcomeKind.Sent, cancellationToken).ConfigureAwait(false);
-        }
+        var result = await CallAsync(channel, mayCall, token => channel.SendAsync(message, token), cancellationToken).ConfigureAwait(false);
 
-        var error = result.Error ?? new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"{channel.Code} refused the e-invoice without a reason.");
-        return await FailAsync(company, recorded, request, error, cancellationToken).ConfigureAwait(false);
+        // What the channel answers is text from outside: it is cleaned before it is kept, the message id only of what cannot be
+        // stored (decision 12). The environment stands beside the id, so an e-invoice a test service accepted never looks like
+        // one the buyer got (decision 2).
+        Command answer = result.Accepted
+            ? new RecordEInvoiceSent(key, request.DocumentType, request.DocumentNo, request.Attempt, attempt.Stored.Sha256, attempt.Stored.Length, fileName, EInvoiceCause.MessageId(result.MessageId), result.AlreadySent, channel.Environment)
+            : Failure(recorded, request, EInvoiceCause.Clean(result.Error ?? new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"{channel.Code} refused the e-invoice without a reason.")));
+        try
+        {
+            return await RecordAsync(company, recorded, request, answer, result.Accepted ? EInvoiceOutcomeKind.Sent : EInvoiceOutcomeKind.Failed, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The channel has answered, so this never becomes "could not be sent": the event waits, and the next try asks again
+            // under the same key (decision 12).
+            if (_options.Logger is { } logger)
+            {
+                EInvoiceWorkerLog.AnswerNotRecorded(logger, channel.Code, channel.Environment, result.Accepted ? "accepted" : "refused", request.DocumentType, request.DocumentNo, EInvoiceCause.ForLog(e));
+            }
+
+            throw new EInvoiceAnswerNotRecordedException(result.Accepted, e);
+        }
     }
 
     private IEInvoiceChannel? Channel(string code) => _channels.FirstOrDefault(c => c.Code == code);
 
     /// <summary>
-    /// Calls the channel, unless it is paused (spec e-invoice-channel-seams, decision 11). This is the last check before the
-    /// call, so an event that needs none ends during an outage as well. An unreachable answer starts the pause.
+    /// Whether an event waited for another environment than the channel has now (spec e-invoice-channel-seams, decision 11): the
+    /// server was given another connection under the same code. A test invoice must not go to a buyer, and a real one must not
+    /// vanish into a test service.
     /// </summary>
-    private async Task<T> CallAsync<T>(IEInvoiceChannel channel, bool mayCall, Func<Task<T>> call)
+    private static bool IsForAnother(IEInvoiceChannel channel, string? madeFor, out string moved)
+    {
+        moved = $"It was to go through the {madeFor} environment of the channel, and this server now uses the {channel.Environment} one";
+        return madeFor is not null && madeFor != channel.Environment;
+    }
+
+    /// <summary>
+    /// Calls the channel, unless it is paused (spec e-invoice-channel-seams, decision 11). This is the last check before the
+    /// call, so an event that needs none ends during an outage as well. An unreachable answer, or none within the time limit,
+    /// starts the pause.
+    /// </summary>
+    private async Task<T> CallAsync<T>(IEInvoiceChannel channel, bool mayCall, Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken)
     {
         if (!mayCall || _pause?.IsOn(channel.Code) == true)
         {
             throw new EInvoiceCallPausedException();
         }
 
+        if (BeforeCall is { } before)
+        {
+            await before(cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
-            return await call().ConfigureAwait(false);
+            return await WithinTheLimitAsync(call, cancellationToken).ConfigureAwait(false);
         }
         catch (EInvoiceChannelUnavailableException e)
         {
             _pause?.Start(channel.Code);
             if (_options.Logger is { } logger)
             {
-                EInvoiceWorkerLog.ChannelUnreachable(logger, channel.Code, channel.Environment, e);
+                EInvoiceWorkerLog.ChannelUnreachable(logger, channel.Code, channel.Environment, EInvoiceCause.ForLog(e));
             }
 
             throw;
         }
     }
 
-    /// <summary>
-    /// The bytes of a send attempt (#508 ILE2, ILE3). The first delivery serializes the request with each line's item
-    /// name (BT-153) as it reads on the invoice: the line's sealed person text unless erased, else the plain description;
-    /// the format never sees the sealed value. The bytes are stored and pinned under the attempt's key before sending, so
-    /// a redelivery of the same attempt sends exactly those bytes again, even after the subject's erasure. Null when the
-    /// attempt has a pin whose content is no longer in the store.
-    /// </summary>
-    private async Task<(byte[] Bytes, ContentRef Stored)?> AttemptBytesAsync(CompanyId company, Guid key, string fileId, IEInvoiceFormat format, RecordedEvent recorded, EInvoiceSendRequested request, CancellationToken cancellationToken)
-    {
-        var pin = "e-invoice-attempt-" + key.ToString("N");
-        if (await _content.PinnedAsync(_tenant, company, pin, cancellationToken).ConfigureAwait(false) is { } pinned)
-        {
-            return await _content.ReadAsync(_tenant, company, pinned.Sha256, cancellationToken).ConfigureAwait(false) is { } earlier ? (earlier, pinned) : null;
-        }
+    private Task<T> WithinTheLimitAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken) =>
+        EInvoiceCalls.WithinAsync(_options.CallTimeout ?? EInvoiceWorkerOptions.DefaultCallTimeout, call, cancellationToken);
 
+    /// <summary>
+    /// The pin that holds the bytes of a send attempt. It is made right before the attempt's first call, so an attempt that has
+    /// one may have reached the channel, and one that has none has not.
+    /// </summary>
+    private static string PinOf(Guid key) => "e-invoice-attempt-" + key.ToString("N");
+
+    /// <summary>
+    /// How a text about a send request that ends here goes on: once the channel may have been called, nobody can say that the
+    /// document did not arrive (spec e-invoice-channel-seams, decision 12).
+    /// </summary>
+    private async Task<string> ArrivalAsync(RecordedEvent recorded, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
+                && await _content.PinnedAsync(_tenant, company, PinOf(RecordCommandId(_tenant, recorded)), cancellationToken).ConfigureAwait(false) is null
+                ? ", so the e-invoice was not sent."
+                : ArrivalUnknown;
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return ArrivalUnknown; // the store cannot say
+        }
+    }
+
+    /// <summary>The bytes an earlier delivery of a send attempt pinned, or null when none did.</summary>
+    private async Task<AttemptContent?> PinnedAttemptAsync(CompanyId company, Guid key, CancellationToken cancellationToken) =>
+        await _content.PinnedAsync(_tenant, company, PinOf(key), cancellationToken).ConfigureAwait(false) is { } pinned
+            ? new AttemptContent(pinned, await _content.ReadAsync(_tenant, company, pinned.Sha256, cancellationToken).ConfigureAwait(false))
+            : null;
+
+    /// <summary>
+    /// The bytes of a send attempt (#508 ILE2, ILE3). The first delivery that can send serializes the request with each line's
+    /// item name (BT-153) as it reads on the invoice: the line's sealed person text unless erased, else the plain description;
+    /// the format never sees the sealed value. The bytes are stored and pinned under the attempt's key before sending, so
+    /// a redelivery of the same attempt sends exactly those bytes again, even after the subject's erasure.
+    /// </summary>
+    private async Task<AttemptContent> PinAttemptAsync(CompanyId company, Guid key, string fileId, IEInvoiceFormat format, RecordedEvent recorded, EInvoiceSendRequested request, CancellationToken cancellationToken)
+    {
         var invoice = request.Invoice with
         {
             Lines = [.. request.Invoice.Lines.Select(l => l.PersonItemName is null ? l : l with { ItemName = SalesLineText.Display(l.ItemName, l.PersonItemName), PersonItemName = null })],
         };
         var bytes = format.Serialize(invoice, new EInvoiceSerializeContext(fileId, FileDateOf(recorded, request)));
         var stored = await _content.PutAsync(_tenant, company, bytes, cancellationToken).ConfigureAwait(false);
-        var winner = await _content.PinAsync(_tenant, company, pin, stored, cancellationToken).ConfigureAwait(false);
-        if (winner.Sha256 == stored.Sha256)
-        {
-            return (bytes, stored);
-        }
+        var winner = await _content.PinAsync(_tenant, company, PinOf(key), stored, cancellationToken).ConfigureAwait(false);
+        return winner.Sha256 == stored.Sha256
+            ? new AttemptContent(stored, bytes)
 
-        // Another delivery of the same attempt pinned first: send what it pinned.
-        return await _content.ReadAsync(_tenant, company, winner.Sha256, cancellationToken).ConfigureAwait(false) is { } theirs ? (theirs, winner) : null;
+            // Another delivery of the same attempt pinned first: send what it pinned.
+            : new AttemptContent(winner, await _content.ReadAsync(_tenant, company, winner.Sha256, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Records the attempt of a send request as failed for good.</summary>
-    private Task<EInvoiceOutcome> FailAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, EInvoiceProblem problem, CancellationToken cancellationToken) => RecordAsync(
-        company,
-        recorded,
-        request,
-        new RecordEInvoiceSendFailure(RecordCommandId(_tenant, recorded), request.DocumentType, request.DocumentNo, request.Attempt, problem.Code, problem.Message, problem.Field, problem.Rule),
-        EInvoiceOutcomeKind.Failed,
-        cancellationToken);
+    private Task<EInvoiceOutcome> FailAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, EInvoiceProblem problem, CancellationToken cancellationToken) =>
+        RecordAsync(company, recorded, request, Failure(recorded, request, problem), EInvoiceOutcomeKind.Failed, cancellationToken);
+
+    private RecordEInvoiceSendFailure Failure(RecordedEvent recorded, EInvoiceSendRequested request, EInvoiceProblem problem) =>
+        new(RecordCommandId(_tenant, recorded), request.DocumentType, request.DocumentNo, request.Attempt, problem.Code, problem.Message, problem.Field, problem.Rule);
 
     private async Task<EInvoiceOutcome> RecordAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, Command command, EInvoiceOutcomeKind kind, CancellationToken cancellationToken)
     {
@@ -677,16 +772,12 @@ public sealed class EInvoiceOutboundWorker
             return new EInvoiceOutcome(EInvoiceOutcomeKind.AlreadyRecorded, request.DocumentType, request.DocumentNo);
         }
 
-        if (!result.Succeeded)
-        {
-            throw new InvalidOperationException(
-                $"Recording the e-invoice {request.DocumentNo} was refused: {string.Join("; ", result.Errors.Select(e => $"{e.Code} {e.Message}"))}");
-        }
-
-        return new EInvoiceOutcome(kind, request.DocumentType, request.DocumentNo);
+        return result.Succeeded
+            ? new EInvoiceOutcome(kind, request.DocumentType, request.DocumentNo)
+            : throw new EInvoiceNotRecordedException($"Recording the result of sending {request.DocumentNo}", result.Errors);
     }
 
-    private async Task<EInvoiceOutcome> AutoSendAsync(CompanyId company, RecordedEvent recorded, Posting posting, bool mayCall, CancellationToken cancellationToken)
+    private async Task<EInvoiceOutcome> AutoSendAsync(CompanyId company, RecordedEvent recorded, Posting posting, bool mayCall, string? madeFor, CancellationToken cancellationToken)
     {
         if (!await IsMarkedAsync(company, posting, cancellationToken).ConfigureAwait(false))
         {
@@ -702,8 +793,13 @@ public sealed class EInvoiceOutboundWorker
         if (setup is null || Channel(setup.Channel) is not { } channel)
         {
             // Never dropped: the document shows why it was not sent (spec e-invoice-channel-seams, decision 13).
-            var missing = new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, "No connection to the channel is configured on this server, so the invoice was not sent automatically.");
+            var missing = new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, "No connection to the channel is configured on this server" + NotSentAutomatically);
             return await RefuseAsync(company, recorded, posting, [missing], cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsForAnother(channel, madeFor, out var moved))
+        {
+            return await RefuseAsync(company, recorded, posting, [new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, moved + NotSentAutomatically)], cancellationToken).ConfigureAwait(false);
         }
 
         var country = EInvoiceBuilder.KnownBuyerCountry(posting.Buyer?.CountryCode, posting.Buyer?.VatNumber);
@@ -725,7 +821,7 @@ public sealed class EInvoiceOutboundWorker
         else
         {
             var account = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
-            if (!await CallAsync(channel, mayCall, () => channel.IsReceiverAsync(account, posting.AsParty(country), cancellationToken)).ConfigureAwait(false))
+            if (!await CallAsync(channel, mayCall, token => channel.IsReceiverAsync(account, posting.AsParty(country), token), cancellationToken).ConfigureAwait(false))
             {
                 return posting.Ends(EInvoiceOutcomeKind.NotAReceiver);
             }
@@ -746,13 +842,12 @@ public sealed class EInvoiceOutboundWorker
             return posting.Ends(EInvoiceOutcomeKind.Requested);
         }
 
-        // The rules refuse the document, or its format is not installed any more: the document shows it.
-        return result.Errors.Any(e => e.Code is EInvoiceErrors.BusinessRule or EInvoiceErrors.FormatUnknown)
-            ? await RefuseAsync(company, recorded, posting, EInvoiceRules.AsProblems(result.Errors), cancellationToken).ConfigureAwait(false)
-
-            // Sent meanwhile by a person, e-invoicing turned off, or the pair marked an internal correction since the
-            // posting (spec annex-internal-pairs decision 5): nothing to record, and nothing to retry.
-            : posting.Ends(EInvoiceOutcomeKind.AlreadyRecorded, result.Errors);
+        // A person sent it meanwhile, or the pair was marked an internal correction since the posting (spec
+        // annex-internal-pairs decision 5): nothing to record, and nothing to retry. Whatever else refuses it, a rule of ours
+        // or another module's, the invoice did not go out and the document shows why (decision 13).
+        return result.Errors.Any(e => e.Code is EInvoiceErrors.SendPending or EInvoiceErrors.ReasonRequired or EInvoiceErrors.InternalCorrectionMarked)
+            ? posting.Ends(EInvoiceOutcomeKind.AlreadyRecorded, result.Errors)
+            : await RefuseAsync(company, recorded, posting, EInvoiceRules.AsProblems(result.Errors), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -795,8 +890,7 @@ public sealed class EInvoiceOutboundWorker
         if (!result.Succeeded && !result.Errors.Any(e => e.Code is EInvoiceErrors.SendPending or KernelErrorCodes.CommandIdReused))
         {
             // Neither sent meanwhile nor refused before: it is not recorded, so it is not done.
-            throw new InvalidOperationException(
-                $"Recording that {posting.DocumentNo} was not sent automatically was refused: {string.Join("; ", result.Errors.Select(e => $"{e.Code} {e.Message}"))}");
+            throw new EInvoiceNotRecordedException($"Recording that {posting.DocumentNo} was not sent automatically", result.Errors);
         }
 
         return posting.Ends(
@@ -879,6 +973,9 @@ public sealed class EInvoiceOutboundWorker
         public EInvoiceOutcome Ends(EInvoiceOutcomeKind kind, IReadOnlyList<TypedError>? errors = null) => new(kind, DocumentType, DocumentNo, Errors: errors);
     }
 
+    /// <summary>What a send attempt sends: the content as it is stored, and its bytes, or null when the content store no longer has them.</summary>
+    private sealed record AttemptContent(ContentRef Stored, byte[]? Bytes);
+
     /// <summary>A sent attempt to ask the channel about: its stream at the version read, and the channel to ask.</summary>
     private sealed record StatusQuestion(StreamId Stream, long Version, OutboundEInvoiceState State, OutboundEInvoiceAttempt Attempt, IEInvoiceChannel Channel);
 
@@ -918,29 +1015,83 @@ public sealed class EInvoiceOutboundWorker
         {
             if (_options.Logger is { } logger)
             {
-                EInvoiceWorkerLog.StatusLeaseNotEnded(logger, company, e);
+                EInvoiceWorkerLog.StatusLeaseNotEnded(logger, company, EInvoiceCause.ForLog(e));
             }
         }
     }
 }
 
-/// <summary>What the e-invoice workers log that is not a failure of their step (spec N122).</summary>
+/// <summary>
+/// What the e-invoice workers log that is not a failure of their step (spec N122). None takes an exception, only what
+/// <see cref="EInvoiceCause.ForLog"/> says of it.
+/// </summary>
 internal static partial class EInvoiceWorkerLog
 {
     [LoggerMessage(EventId = 4907, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} was lost to another instance; this refresh stopped and the new holder asks the rest")]
     public static partial void StatusLeaseLost(ILogger logger, CompanyId company);
 
-    [LoggerMessage(EventId = 4908, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} could not be ended; it expires on its own")]
-    public static partial void StatusLeaseNotEnded(ILogger logger, CompanyId company, Exception exception);
+    [LoggerMessage(EventId = 4908, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} could not be ended; it expires on its own: {Cause}")]
+    public static partial void StatusLeaseNotEnded(ILogger logger, CompanyId company, string cause);
 
-    [LoggerMessage(EventId = 4909, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) could not be reached; it is not called for a minute, and what was to be sent waits")]
-    public static partial void ChannelUnreachable(ILogger logger, string channel, string environment, Exception exception);
+    [LoggerMessage(EventId = 4909, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) could not be reached; it is not called for a minute, and what was to be sent waits: {Cause}")]
+    public static partial void ChannelUnreachable(ILogger logger, string channel, string environment, string cause);
 
-    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}")]
-    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, Exception exception);
+    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
+    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
 
-    [LoggerMessage(EventId = 4911, Level = LogLevel.Error, Message = "E-invoicing: reading the receiver list of {Channel} ({Environment}) failed unexpectedly; the earlier list is kept")]
-    public static partial void RegisterUnreadable(ILogger logger, string channel, string environment, Exception exception);
+    [LoggerMessage(EventId = 4911, Level = LogLevel.Error, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) could not be read or stored; the earlier list is kept: {Cause}")]
+    public static partial void RegisterNotTaken(ILogger logger, string channel, string environment, string cause);
+
+    [LoggerMessage(EventId = 4916, Level = LogLevel.Error, Message = "E-invoicing: the channel {Channel} ({Environment}) {Answered} {DocumentType} {DocumentNo} and that could not be recorded; it is asked again under the same key: {Cause}")]
+    public static partial void AnswerNotRecorded(ILogger logger, string channel, string environment, string answered, string documentType, string documentNo, string cause);
+
+    [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours to be sent and is not in the event log; nothing is sent, and no document shows it")]
+    public static partial void EventMissing(ILogger logger, StreamId stream, long version);
+}
+
+/// <summary>The kernel refused to record what became of a document. Only the codes are named: another module may have written the texts.</summary>
+/// <param name="what">What was to be recorded.</param>
+/// <param name="errors">Why it was refused.</param>
+internal sealed class EInvoiceNotRecordedException(string what, IReadOnlyList<TypedError> errors)
+    : Exception($"{what} was refused: {string.Join(", ", errors.Select(e => e.Code))}");
+
+/// <summary>
+/// The channel answered and that could not be recorded. It may have taken the document, so this is never counted as a failed try
+/// and never given up (spec e-invoice-channel-seams, decision 12).
+/// </summary>
+/// <param name="accepted">Whether it took the document.</param>
+/// <param name="cause">Why its answer could not be recorded.</param>
+internal sealed class EInvoiceAnswerNotRecordedException(bool accepted, Exception cause)
+    : Exception($"The channel {(accepted ? "accepted" : "refused")} the e-invoice, but that could not be recorded: {EInvoiceCause.Of(cause)}", cause);
+
+/// <summary>Calls to a channel that do not wait for ever (spec e-invoice-channel-seams, decision 11).</summary>
+internal static class EInvoiceCalls
+{
+    /// <summary>
+    /// The answer to a call, or <see cref="EInvoiceChannelUnavailableException"/> when there is none within the limit, whether or
+    /// not the connector heeds the cancellation. What it answers later is lost.
+    /// </summary>
+    /// <param name="limit">How long the call may take.</param>
+    /// <param name="call">The call.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static async Task<T> WithinAsync<T>(TimeSpan limit, Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken)
+    {
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limited.CancelAfter(limit);
+
+        // On another thread, for a connector may block before it awaits anything; and its failure is looked at, though nobody
+        // waits for it any more.
+        var calling = Task.Run(() => call(limited.Token), CancellationToken.None);
+        _ = calling.ContinueWith(static c => c.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try
+        {
+            return await calling.WaitAsync(limited.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (limited.IsCancellationRequested && !cancellationToken.IsCancellationRequested && e is not (EInvoiceChannelUnavailableException or EInvoiceChannelRefusedException))
+        {
+            throw new EInvoiceChannelUnavailableException(string.Create(CultureInfo.InvariantCulture, $"no answer within {limit.TotalSeconds} s"), new TimeoutException());
+        }
+    }
 }
 
 /// <summary>
@@ -1317,9 +1468,9 @@ public sealed class EInvoiceInboundWorker
 /// still being rendered) the worker gives up on it (<see cref="EInvoiceOutboundWorker.GiveUpAsync(RecordedEvent, Exception, CancellationToken)"/>):
 /// a send request is recorded as failed, a marked posting as a refused automatic send. The two kinds of failure are counted
 /// apart, so a send that waited long for its PDF is not given up at the first other error. A failure that says "not now" (an
-/// unreachable or paused channel, a receiver list that was never read) is thrown on without counting:
-/// <see cref="EInvoiceDeliveries"/> lets the event wait. Counts are kept per event in memory, by its stream and version, so
-/// every tenant has its own.
+/// unreachable or paused channel, a receiver list that was never read, an answer that could not be recorded) is thrown on
+/// without counting: <see cref="EInvoiceDeliveries"/> lets the event wait. Counts are kept per event in memory, by its stream
+/// and version, so every tenant has its own.
 /// </summary>
 /// <param name="maxAttempts">Tries of an event before giving up; at least 1.</param>
 /// <param name="pdfAttempts">Tries of an event whose document's PDF is not there before giving up; at least 1.</param>
@@ -1337,14 +1488,22 @@ public sealed class EInvoiceRetries(int maxAttempts = 5, int pdfAttempts = 30)
     /// <param name="worker">The worker of the event's tenant.</param>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    public async Task<EInvoiceOutcome> HandleAsync(EInvoiceOutboundWorker worker, RecordedEvent recorded, CancellationToken cancellationToken = default)
+    public Task<EInvoiceOutcome> HandleAsync(EInvoiceOutboundWorker worker, RecordedEvent recorded, CancellationToken cancellationToken = default) =>
+        HandleAsync(worker, recorded, madeFor: null, cancellationToken);
+
+    /// <summary>Handles one event that may have waited, as <see cref="HandleAsync(EInvoiceOutboundWorker, RecordedEvent, CancellationToken)"/> does.</summary>
+    /// <param name="worker">The worker of the event's tenant.</param>
+    /// <param name="recorded">The event.</param>
+    /// <param name="madeFor">The environment it waited for, or null.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    internal async Task<EInvoiceOutcome> HandleAsync(EInvoiceOutboundWorker worker, RecordedEvent recorded, string? madeFor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(worker);
         ArgumentNullException.ThrowIfNull(recorded);
         EInvoiceOutcome outcome;
         try
         {
-            outcome = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
+            outcome = await worker.HandleAsync(recorded, mayCall: true, madeFor, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {

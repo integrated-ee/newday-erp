@@ -402,7 +402,9 @@ Product work, not infrastructure; each is the same on any host:
 - **Outgoing email.** No SMTP server is configured, so email requests stay "requested" and nothing is
   sent. They would all be sent the moment SMTP is configured: look at the queue first.
 - **E-invoices.** There is no real operator channel: sends are recorded as failed
-  (`e-invoice.channel-unavailable`) and nothing is received.
+  (`e-invoice.channel-unavailable`) and nothing is received. When there is one: no e-invoice may be
+  pending when its environment changes (test to live, or back); how to see that is in step 2 of "Bring a
+  database in from elsewhere".
 - **Electronic tax filing.** There is no real channel to the tax authority; a filing through it is
   recorded as failed. The local fakes of both are left off on purpose: they would pretend.
 - **Inbound mail.** The provider is in-memory in every environment; company inbox addresses are made at
@@ -514,6 +516,11 @@ would refuse removing the rule again): the work runs as a job inside the environ
    brings the source's schema with it, and the live server image must be the one that fits it.
 2. **Back up and rehearse at the source**: `tools/backup-local.sh`, then `tools/restore-local.sh` on
    the result (`docs/runbooks/local-backup.md`). Nothing may write to the source after the backup.
+   **No e-invoice may be pending at that moment.** A request that was never tried does not say which
+   service it was meant for, so the server here would send it through its own connection, for example a
+   test invoice to a real buyer. Look while the source's server still runs, a minute after the last
+   posting: `SELECT count(*) FROM e_invoicing.send_wait` must give 0, and in every company the query
+   `e-invoice.outbound-list` with the filter `status` = `requested` must give no rows.
 3. **Stop `server`** ("Stop and tear down" below).
 4. **Look at what live holds** before replacing it, and note the time now that nothing writes: it is the
    point to restore to ("Restore" above) if the move goes wrong.
