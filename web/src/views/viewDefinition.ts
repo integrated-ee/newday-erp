@@ -15,6 +15,12 @@ export interface ViewDefinition {
   title: LocalizedText;
   /** Form views: the command the form submits. */
   command?: string;
+  /**
+   * Form views: the command that saves the form's content as a draft (docs/specs/sales-invoice-drafts.md, #350), e.g.
+   * `sales.save-invoice-draft`. The form shows *Save draft* when the session permits it. Both commands have the members
+   * `draftId` and `draftVersion`.
+   */
+  draft?: string;
   /** Grid views: the query whose rows are shown. */
   query?: string;
   /** Page views: the app page it opens, e.g. `reports` (`/reports`). Spec reports-and-navigation-ui RN63. */

@@ -36,7 +36,9 @@ export type FieldType =
   /** A list of texts without a lookup (e.g. serial numbers): typed comma, space or line separated, sent as an array. */
   | 'text-list'
   /** A list of dates (e.g. a calendar's non-working days): sent as an array of yyyy-MM-dd in picked order. */
-  | 'date-list';
+  | 'date-list'
+  /** A record's custom field values (docs/specs/sales-invoice-drafts.md DR59a): never shown, only a source for prefilling. */
+  | 'custom';
 
 /** How prominent a field is. The layout algorithm orders by it; tertiary fields start collapsed. */
 export type Importance = 'primary' | 'secondary' | 'tertiary';
