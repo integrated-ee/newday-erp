@@ -652,7 +652,7 @@ function Changes({ detail }: { detail: TaxPeriodDetail }) {
   const documents = (rows: TaxReturnAnnexRow[]) => rows.map((r) => (r.rate !== null ? `${r.listedNo} (${formatDecimal(r.rate, locale)}%)` : r.listedNo)).join(', ');
   const parties = (rows: TaxReturnPartyRow[]) => rows.map((r) => r.vatNumber ?? t('vat.noVatNumber')).join(', ');
   return (
-    <section className="vat-section" aria-labelledby={titleId}>
+    <section className="vat-section">
       <h2 id={titleId} className="section-title">
         {t('vat.changes')}
       </h2>

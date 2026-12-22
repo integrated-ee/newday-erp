@@ -26,7 +26,8 @@ function tableName(box: HTMLElement): Name {
  * The box around a wide or long table, which scrolls instead of the page (`.grid-scroll` with a frame, `.table-scroll`
  * without one). Safari's keyboard cannot reach a box that scrolls by itself (#955): while it scrolls and has no control
  * inside, it is a Tab stop, a region with a name. A box that does not scroll, or has a control, is none, so it adds no
- * stop. The name is the table's own; `label` is for a table without one.
+ * stop. The name is the table's own; `label` is for a table without one. While the person is on the box it stays a stop,
+ * whatever changes: taking it away would throw the focus to the page's start.
  */
 export function ScrollBox({ className = 'grid-scroll', label, children }: { className?: string; label?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -37,23 +38,32 @@ export function ScrollBox({ className = 'grid-scroll', label, children }: { clas
     if (element === null) return;
     // The controls first: a table of links or inputs is then never measured.
     const next = !hasControl(element) && scrolls(element) ? (label !== undefined ? { label } : tableName(element)) : null;
-    setRegion((now) => (now?.label === next?.label && now?.labelledBy === next?.labelledBy && (now === null) === (next === null) ? now : next));
+    const focused = document.activeElement === element;
+    setRegion((now) => (next === null && focused ? now : now?.label === next?.label && now?.labelledBy === next?.labelledBy && (now === null) === (next === null) ? now : next));
   }, [label]);
 
-  // The content may have changed with any render.
+  // The content may have changed with any render; what changes without one (a component inside, the window) is observed.
   useLayoutEffect(measure);
 
   useLayoutEffect(() => {
     const element = box.current;
-    if (element === null || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const child of element.children) observer.observe(child);
-    return () => observer.disconnect();
+    if (element === null) return;
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
+    const observeSizes = () => [element, ...element.children].forEach((e) => sizes?.observe(e));
+    observeSizes();
+    const content = new MutationObserver(() => {
+      observeSizes();
+      measure();
+    });
+    content.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'tabindex', 'href'] });
+    return () => {
+      sizes?.disconnect();
+      content.disconnect();
+    };
   }, [measure]);
 
   return (
-    <div ref={box} className={className} {...(region !== null ? { role: 'region', tabIndex: 0, 'aria-label': region.label, 'aria-labelledby': region.labelledBy } : {})}>
+    <div ref={box} className={className} onBlur={(event) => event.target === event.currentTarget && measure()} {...(region !== null ? { role: 'region', tabIndex: 0, 'aria-label': region.label, 'aria-labelledby': region.labelledBy } : {})}>
       {children}
     </div>
   );

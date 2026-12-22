@@ -256,12 +256,11 @@ function GlDetailForm({ from, to, accounts, onRun }: { from: string; to: string;
 
 function AccountRegion({ account, onLine }: { account: GlDetailAccount; onLine: (target: { kind: 'line'; sequence: string; line: number }, title: string) => void }) {
   const { t, locale } = useI18n();
-  const headingId = useId();
   const label = account.name ? `${account.account} ${account.name}` : account.account;
   const amount = (value: string) => formatAmount(value, locale, 2);
   return (
-    <section className="report-account" aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title">
+    <section className="report-account">
+      <h2 className="section-title">
         <Link to={`/records/account/${encodeURIComponent(account.account)}`}>{label}</Link>
       </h2>
       <ScrollBox label={label}>

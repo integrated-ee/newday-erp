@@ -406,7 +406,8 @@ and records the mock has no data for are made up from the contract.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
-or caption; `label` for a table without one). A box that does not scroll, or has a control, adds no stop.
+or caption; `label` for a table without one). A box that does not scroll, or has a control, adds no stop; one that has the
+focus stays a stop until the person leaves it. The section around a box is not named the same.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again

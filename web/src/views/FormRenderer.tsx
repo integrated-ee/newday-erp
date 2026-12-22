@@ -2101,7 +2101,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
   const label = text(list.label);
   const cell = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : typeof value === 'boolean' ? String(value) : '—');
   return (
-    <section className="preview-list" aria-label={label}>
+    <section className="preview-list">
       <h3 className="preview-subtitle">{label}</h3>
       <ScrollBox label={label}>
         <table className="grid">
