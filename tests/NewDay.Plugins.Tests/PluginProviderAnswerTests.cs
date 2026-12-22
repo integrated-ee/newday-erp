@@ -13,6 +13,8 @@ public sealed class PluginProviderAnswerTests
 
     private static readonly DateOnly Nov30 = new(2026, 11, 30);
 
+    private static readonly ProviderSlot<string, Nested> NestedSlot = ProviderSlot.Chained<string, Nested>("answers.nested", _ => new Nested([new Part("first")]));
+
     /// <summary>Closes November; the plugin answers after the modules given.</summary>
     private static ScenarioResult Close(string answer, params IModule[] before)
     {
@@ -51,19 +53,17 @@ public sealed class PluginProviderAnswerTests
     }
 
     [Theory]
-    [InlineData("""{"result":{"naturalPerson":true,"linked":[null]}}""")]
-    [InlineData("""{"result":{"naturalPerson":true,"Linked":[null]}}""")]
-    [InlineData("""{"result":{"naturalPerson":true}}""")]
+    [InlineData("""{"result":{"parts":[{"name":"a"},null]}}""")]
+    [InlineData("""{"result":{"Parts":[null]}}""")]
+    [InlineData("""{"result":{"parts":null}}""")]
+    [InlineData("""{"result":{}}""")]
     public async Task PC106_what_is_inside_an_answer_is_read_the_same(string answer)
     {
-        // [SCENARIO] PC106: a list inside the answer, its name in any case.
-        using var plugin = AnsweringPlugin.Module((
-            new ExtensionHookDeclaration(ExtensionHookKind.Provider, PersonalDataSlots.Subjects.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
+        // [SCENARIO] PC106: a list inside the answer, its name in any case, in a slot that keeps nothing.
+        using var plugin = AnsweringPlugin.Module((new ExtensionHookDeclaration(ExtensionHookKind.Provider, NestedSlot.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
 
         var refused = await Assert.ThrowsAsync<HookRefusedException>(() => new InMemoryKernel(new Slots(), plugin).ReadCommittedAsync(
-            TestContexts.Default,
-            reads => reads.Provide(PersonalDataSlots.Subjects, new PersonalDataSubject("customer", Guid.NewGuid())),
-            TestContext.Current.CancellationToken));
+            TestContexts.Default, reads => reads.Provide(NestedSlot, "asked"), TestContext.Current.CancellationToken));
 
         Assert.Equal((PluginErrorCodes.InvalidOutput, "plugin-output-valid"), (refused.Error.Code, refused.Error.Rule));
     }
@@ -73,8 +73,12 @@ public sealed class PluginProviderAnswerTests
     {
         public string Name => "slots";
 
-        public void Register(IModuleBuilder builder) => builder.DeclareSlot(PeriodSlots.CloseBlockers).DeclareSlot(PersonalDataSlots.Subjects);
+        public void Register(IModuleBuilder builder) => builder.DeclareSlot(PeriodSlots.CloseBlockers).DeclareSlot(NestedSlot);
     }
+
+    private sealed record Nested(IReadOnlyList<Part> Parts);
+
+    private sealed record Part(string Name);
 
     private sealed class Reporting : IModule, IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
     {
