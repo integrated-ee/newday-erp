@@ -7,10 +7,10 @@
 import { addDecimals, compareDecimals, multiplyDecimals, roundDecimal } from '../src/format/decimal.ts';
 import type { Company } from '../src/api/client.ts';
 import type { CommandResult, EventSummary, JournalLine, QueryMeta, TypedError } from '../src/contracts/types.ts';
+import { approvalAnswer, approvedStep, isOwn, stepAnswer, titleOf, type StepAnswer, type Waiting } from './approvals.ts';
 import {
   COMMAND_NAMES,
   COMPANIES,
-  commandLabelEn,
   CONTRACTS_BODY,
   DEV_USERS,
   FIRST_OPEN_DATE,
@@ -235,17 +235,7 @@ interface PlanAnswer {
   committed: boolean;
   duplicate: boolean;
   succeeded: boolean;
-  steps: {
-    command: string;
-    commandId: string;
-    succeeded: boolean;
-    events: EventSummary[];
-    journalEntries: { lines: JournalLine[] }[];
-    numbers: { series: string; value: string }[];
-    errors: TypedError[];
-    records: never[];
-    warnings: TypedError[];
-  }[];
+  steps: StepAnswer[];
   errors: TypedError[];
   warnings: TypedError[];
   policy: HeldPolicy | null;
@@ -255,20 +245,27 @@ interface PlanAnswer {
  * A command or plan a policy rule holds for a person's approval (policy-engine decision 5): what it runs when approved,
  * who asked (they may not approve it themselves, decision 13), and the answer a retry gets while it waits.
  */
-interface Held {
-  approvalId: string;
+interface Held extends Waiting {
   companyId: string;
-  requester: string;
-  status: 'pending' | 'approved' | 'rejected';
-  /** The rejection's reason code. */
-  reason: string | null;
   /** The plan's id; a single command's is its command id. */
   planId: string;
-  steps: { command: string; payload: Payload }[];
   /** The steps as the kernel compares them (see `stepsKey`): a retry under the plan id with other commands is a reused id. */
   key: string;
   answer: PlanAnswer;
 }
+
+/** Who calls: a seeded person, or the agent they let work for them. */
+interface MockUser {
+  email: string;
+  name: string;
+  scopes: readonly string[];
+  agentOf?: string;
+}
+
+/** The queue's agent sends commands too, as `dev:intake`, for the accountant and with their scopes (#116). */
+const INTAKE: MockUser = { email: 'intake', name: 'Intake', scopes: DEV_USERS.find((u) => u.email === 'accountant@dev')?.scopes ?? [], agentOf: 'accountant@dev' };
+
+const actorOf = ({ email, agentOf }: MockUser): ActorRef => ({ id: email, kind: agentOf === undefined ? 'person' : 'agent' });
 
 /**
  * A command as the kernel compares it under its command id (KernelIdempotency: the company, the command and its
@@ -518,6 +515,8 @@ export class MockServer {
   private changes: Change[] = [...seedHistory(this.customers), ...seedAccountHistory(this.accounts), ...seedSetupHistory(this.currencies, this.schedules)];
   private queue = seedQueue();
   private committed = new Map<string, CommandResult>();
+  /** The answers of committed approvals, by command id: the commands each of them ran. */
+  private approved = new Map<string, PlanAnswer>();
   private ticks = 0;
   private firstOpenDate = FIRST_OPEN_DATE;
   private eePacks = seedEePacks();
@@ -562,6 +561,7 @@ export class MockServer {
     this.changes = [...seedHistory(this.customers), ...seedAccountHistory(this.accounts), ...seedSetupHistory(this.currencies, this.schedules)];
     this.queue = seedQueue();
     this.committed.clear();
+    this.approved.clear();
     this.ticks = 0;
     this.firstOpenDate = FIRST_OPEN_DATE;
     this.eePacks = seedEePacks();
@@ -603,6 +603,11 @@ export class MockServer {
       if (path === '/views') return { status: 200, body: VIEWS };
       if (path === '/companies') return { status: 200, body: this.companies(params.get('includeArchived') === 'true') };
       if (path === '/queue') return { status: 200, body: this.queue[companyId] ?? [] };
+      const approval = /^\/approvals\/([^/]+)$/.exec(path);
+      if (approval) {
+        const asked = this.heldByApproval.get(decodeURIComponent(approval[1] ?? ''));
+        return asked?.companyId === companyId ? { status: 200, body: approvalAnswer(asked, user.email) } : notFound('approval.not-found', 'There is no such approval.', 'approvalId');
+      }
       // System and modules (spec system-modules §5): every member reads it (a member operation, no scope).
       if (path === '/system/modules') return systemModulesResponse(companyId, this.eePacks.get(companyId));
       if (path === '/me/commands') {
@@ -700,6 +705,8 @@ export class MockServer {
       // A committed command id answers with what it committed, a simulation too: a duplicate, nothing runs again. A retry
       // of what waits answers the same approval, and is no duplicate (the kernel's Retried: nothing is kept yet).
       const done = this.committed.get(commandId);
+      const approved = this.approved.get(commandId);
+      if (approved) return { status: 200, body: { ...approved, ...(simulate ? { mode: 'simulate', committed: false } : {}), duplicate: true } };
       if (done) return { status: 200, body: simulate ? { ...done, status: 'simulated', duplicate: true } : { ...done, duplicate: true } };
       if (!simulate && waiting?.status === 'pending') return { status: 200, body: { ...waiting.answer, duplicate: false } };
       const elsewhere = this.pendingElsewhere(commandId, commandId);
@@ -716,13 +723,13 @@ export class MockServer {
 
       // A person's command a policy rule holds for approval (policy-engine decision 5): decided as a simulation, not
       // committed, listed in the queue. Simulate shows nothing of it here (the server's would carry the decision).
-      const holding = simulate ? undefined : this.ruleFor(companyId, name);
+      const holding = simulate ? undefined : this.ruleFor(companyId, name, user);
       if (holding?.level === 'approval-required') return this.hold(name, payload, companyId, commandId, holding.code, user);
 
       const outcome = this.run(name, payload, companyId, simulate);
       if (outcome.result.status === 'refused') return { status: 422, body: outcome.result };
       if (!simulate) {
-        this.commit(name, commandId, PERSON(user.email), outcome, companyId);
+        this.commit(name, commandId, actorOf(user), outcome, companyId);
         this.committed.set(commandId, outcome.result);
         this.sent.set(commandId, fingerprintOf(companyId, name, payload));
       }
@@ -733,13 +740,13 @@ export class MockServer {
   }
 
   /**
-   * The rule that decides a person's command (policy-engine decision 4): of the rules for persons whose pattern matches
-   * (the exact name, `<prefix>.*` or `*`), the most specific, and of those the most restrictive. The mock ignores
-   * `condition` and `actorId` (its users are all persons).
+   * The rule that decides a person's or an agent's command (policy-engine decision 4): of the rules for that kind of actor
+   * whose pattern matches (the exact name, `<prefix>.*` or `*`), the most specific, and of those the most restrictive. The
+   * mock ignores `condition` and `actorId`.
    */
-  private ruleFor(companyId: string, command: string): PolicyRule | undefined {
+  private ruleFor(companyId: string, command: string, user: MockUser): PolicyRule | undefined {
     const specificity = (pattern: string) => (pattern === command ? 2 : pattern === '*' ? 0 : pattern.endsWith('.*') && command.startsWith(pattern.slice(0, -1)) ? 1 : -1);
-    const candidates = (this.policies.get(companyId) ?? []).filter((r) => r.actorKind === 'person' && specificity(r.command) >= 0);
+    const candidates = (this.policies.get(companyId) ?? []).filter((r) => r.actorKind === actorOf(user).kind && specificity(r.command) >= 0);
     const best = Math.max(...candidates.map((r) => specificity(r.command)));
     return candidates
       .filter((r) => specificity(r.command) === best)
@@ -752,36 +759,10 @@ export class MockServer {
    * `committed` false, the proposal's steps (numbers previewed) and `policy.approvalId`; the queue lists the approval
    * (its id is the approval id, its title the command's label, waiting).
    */
-  private hold(name: string, payload: Payload, companyId: string, commandId: string, rule: string, person: { email: string; name: string }): MockResponse {
+  private hold(name: string, payload: Payload, companyId: string, commandId: string, rule: string, user: MockUser): MockResponse {
     const proposal = this.run(name, payload, companyId, true);
     if (proposal.result.status === 'refused') return { status: 422, body: proposal.result };
-    const approvalId = `5a1e0000-0000-4000-8000-${String(++this.approvals).padStart(12, '0')}`;
-    const answer: PlanAnswer = {
-      planId: commandId,
-      mode: 'execute',
-      committed: false,
-      duplicate: false,
-      succeeded: true,
-      steps: [
-        {
-          command: name,
-          commandId,
-          succeeded: true,
-          events: proposal.result.events,
-          journalEntries: [],
-          numbers: proposal.result.numbers.map((n) => ({ series: n.series, value: n.number })),
-          errors: [],
-          records: [],
-          warnings: proposal.result.warnings,
-        },
-      ],
-      errors: [],
-      warnings: proposal.result.warnings,
-      policy: { level: 'approval-required', rule, policyVersion: 1, consequenceClass: false, approvalId, noticeId: null, followUp: null },
-    };
-    const steps = [{ command: name, payload }];
-    this.keep({ approvalId, companyId, requester: person.email, status: 'pending', reason: null, planId: commandId, steps, key: stepsKey(companyId, steps), answer }, person.name);
-    return { status: 200, body: answer };
+    return this.keep(companyId, commandId, [{ command: name, payload }], [{ command: name, outcome: proposal }], rule, user);
   }
 
   /** The refusal of a command id that waits in another plan's approval (PlanPolicy: one pending approval per command). */
@@ -799,27 +780,38 @@ export class MockServer {
       : undefined;
   }
 
-  /** Keeps what was held: by plan id and approval id, its command ids with their payloads, and the queue's item (PE58). */
-  private keep(held: Held, person: string): void {
-    this.held.set(held.planId, held);
-    this.heldByApproval.set(held.approvalId, held);
-    for (const step of held.steps) this.sent.set(str(step.payload.commandId), fingerprintOf(held.companyId, step.command, step.payload));
-    const command = held.steps[0]?.command ?? '';
-    this.queue[held.companyId] = [
-      { id: held.approvalId, title: commandLabelEn(command), command, actor: { kind: 'person', name: person }, createdAt: this.now(), status: 'waiting' },
-      ...(this.queue[held.companyId] ?? []),
+  /**
+   * Keeps what a rule holds: by plan id and approval id, its command ids with their payloads, and the queue's item (PE58).
+   * The answer has what it would do, and which approval it waits for (PE57).
+   */
+  private keep(companyId: string, planId: string, steps: Held['steps'], proposal: readonly { command: string; outcome: Outcome }[], rule: string, user: MockUser): MockResponse {
+    const approvalId = `5a1e0000-0000-4000-8000-${String(++this.approvals).padStart(12, '0')}`;
+    const policy: HeldPolicy = { level: 'approval-required', rule, policyVersion: 1, consequenceClass: false, approvalId, noticeId: null, followUp: null };
+    const answer = planAnswer(planId, 'execute', false, proposal, policy);
+    const openedAt = this.now();
+    const onBehalfOf = user.agentOf === undefined ? null : PERSON(user.agentOf);
+    const held: Held = { approvalId, companyId, planId, steps, key: stepsKey(companyId, steps), answer, rule, openedAt, asker: actorOf(user), onBehalfOf, status: 'pending', decidedBy: null, reason: null, note: null };
+    this.held.set(planId, held);
+    this.heldByApproval.set(approvalId, held);
+    for (const step of steps) this.sent.set(str(step.payload.commandId), fingerprintOf(companyId, step.command, step.payload));
+    const labels = titleOf(steps);
+    this.queue[companyId] = [
+      { id: approvalId, title: labels.en, command: steps[0]?.command ?? '', actor: { kind: held.asker.kind, name: held.asker.id }, createdAt: openedAt, status: 'waiting', kind: 'approval', labels },
+      ...(this.queue[companyId] ?? []),
     ];
+    return { status: 200, body: answer };
   }
 
   /**
    * approval.approve and approval.reject (policy-engine decisions 12, 13): any person decides what waits for a person,
-   * but never approves their own request (four-eyes). Approving runs what was held, as its requester, and commits it (a
-   * refusal now refuses the approval and runs nothing); a retry of it is then answered as committed. Rejecting keeps it
-   * from ever running: a retry is refused (`approval.rejected`). Either takes the approval off the queue.
+   * but never approves their own request or their agent's (four-eyes). Approving runs what was held, as who asked, and
+   * commits it (a refusal now refuses the approval and runs nothing); a retry of it is then answered as committed.
+   * Rejecting keeps it from ever running: a retry is refused (`approval.rejected`). Either takes the approval off the queue.
    */
-  private decide(name: string, payload: Payload, companyId: string, user: { email: string }, simulate: boolean): MockResponse {
+  private decide(name: string, payload: Payload, companyId: string, user: MockUser, simulate: boolean): MockResponse {
     const commandId = str(payload.commandId);
     const refuse = (error: TypedError): MockResponse => ({ status: 422, body: result('refused', commandId, { errors: [error] }) });
+    if (user.agentOf !== undefined) return refuse({ code: 'approval.person-required', message: 'Only a person decides on an approval.', field: null, rule: 'person-decides', suggestion: null });
     const held = this.heldByApproval.get(str(payload.approvalId));
     if (!held || held.companyId !== companyId) return refuse({ code: 'approval.not-found', message: 'There is no such approval.', field: 'approvalId', rule: null, suggestion: null });
     if (held.status !== 'pending') {
@@ -831,13 +823,20 @@ export class MockServer {
       if (str(payload.reason) === 'other' && note.trim() === '') return refuse({ code: 'approval.note-required', message: 'Say why in the note.', field: 'note', rule: null, suggestion: null });
       if (note.length > 500) return refuse({ code: 'approval.note-too-long', message: 'The note may be at most 500 characters.', field: 'note', rule: null, suggestion: null });
     } else {
-      if (held.requester === user.email) return refuse({ code: 'approval.self-approval', message: 'You cannot approve your own request.', field: null, rule: 'four-eyes', suggestion: null });
+      if (isOwn(held, user.email)) return refuse({ code: 'approval.self-approval', message: 'You cannot approve your own request.', field: null, rule: 'four-eyes', suggestion: null });
       ran = held.steps.map((step) => ({ command: step.command, outcome: this.run(step.command, step.payload, companyId, true) }));
       const refusal = ran.find((r) => r.outcome.result.status === 'refused');
       if (refusal) return { status: 422, body: result('refused', commandId, { errors: refusal.outcome.result.errors }) };
     }
-    if (simulate) return { status: 200, body: result('simulated', commandId) };
+    // What an approval does is what its commands do: its own step first, then theirs (RVA20).
+    const approval = (): PlanAnswer => {
+      const plan = planAnswer(commandId, simulate ? 'simulate' : 'execute', !simulate, ran, null, (stream) => this.version(stream) + (simulate ? 1 : 0));
+      return { ...plan, steps: [approvedStep(commandId, companyId, held.approvalId), ...plan.steps] };
+    };
+    if (simulate) return { status: 200, body: name === 'approval.approve' ? approval() : result('simulated', commandId) };
 
+    held.decidedBy = PERSON(user.email);
+    held.note = str(payload.note).trim() === '' ? null : str(payload.note);
     if (name === 'approval.reject') {
       held.status = 'rejected';
       held.reason = str(payload.reason) || 'other';
@@ -845,7 +844,7 @@ export class MockServer {
       ran = held.steps.map((step) => {
         const stepId = str(step.payload.commandId);
         const outcome = this.run(step.command, step.payload, companyId, false);
-        this.commit(step.command, stepId, PERSON(held.requester), outcome, companyId);
+        this.commit(step.command, stepId, held.asker, outcome, companyId);
         this.committed.set(stepId, outcome.result);
         return { command: step.command, outcome };
       });
@@ -859,7 +858,10 @@ export class MockServer {
     this.commit(name, commandId, PERSON(user.email), { result: decided }, companyId);
     this.committed.set(commandId, decided);
     this.sent.set(commandId, fingerprintOf(companyId, name, payload));
-    return { status: 200, body: decided };
+    if (name === 'approval.reject') return { status: 200, body: decided };
+    const answer = approval();
+    this.approved.set(commandId, answer);
+    return { status: 200, body: answer };
   }
 
   /**
@@ -870,7 +872,7 @@ export class MockServer {
    * (`approval.command-already-pending`). Executed, a plan with a step a policy rule holds waits as a whole; otherwise
    * every step commits.
    */
-  private plan(body: Payload, companyId: string, user: { email: string; name: string; scopes: readonly string[] }, simulate: boolean): MockResponse {
+  private plan(body: Payload, companyId: string, user: MockUser, simulate: boolean): MockResponse {
     const planId = str(body.planId);
     const mode = simulate ? 'simulate' : 'execute';
     const steps = (Array.isArray(body.steps) ? body.steps : [])
@@ -921,19 +923,13 @@ export class MockServer {
     if (refusal) return refuse(refusal.outcome.result.errors);
     if (simulate) return { status: 200, body: planAnswer(planId, 'simulate', false, proposal) };
 
-    const holding = steps.map((step) => this.ruleFor(companyId, step.command)).find((rule) => rule?.level === 'approval-required');
-    if (holding) {
-      const approvalId = `5a1e0000-0000-4000-8000-${String(++this.approvals).padStart(12, '0')}`;
-      const policy: HeldPolicy = { level: 'approval-required', rule: holding.code, policyVersion: 1, consequenceClass: false, approvalId, noticeId: null, followUp: null };
-      const answer = planAnswer(planId, 'execute', false, proposal, policy);
-      this.keep({ approvalId, companyId, requester: user.email, status: 'pending', reason: null, planId, steps, key, answer }, user.name);
-      return { status: 200, body: answer };
-    }
+    const holding = steps.map((step) => this.ruleFor(companyId, step.command, user)).find((rule) => rule?.level === 'approval-required');
+    if (holding) return this.keep(companyId, planId, steps, proposal, holding.code, user);
 
     const ran = steps.map((step) => {
       const stepId = str(step.payload.commandId);
       const outcome = this.run(step.command, step.payload, companyId, false);
-      this.commit(step.command, stepId, PERSON(user.email), outcome, companyId);
+      this.commit(step.command, stepId, actorOf(user), outcome, companyId);
       this.committed.set(stepId, outcome.result);
       this.sent.set(stepId, fingerprintOf(companyId, step.command, step.payload));
       return { command: step.command, outcome };
@@ -951,10 +947,10 @@ export class MockServer {
     return COMPANIES.map((c) => ({ ...c, archived: this.archived.has(c.id) })).filter((c) => includeArchived || !c.archived);
   }
 
-  private user(authorization: string | undefined) {
+  private user(authorization: string | undefined): MockUser | undefined {
     const token = authorization?.replace(/^Bearer\s+/i, '') ?? '';
     const email = token.startsWith('dev:') ? token.slice(4) : '';
-    return DEV_USERS.find((u) => u.email === email);
+    return [...DEV_USERS, INTAKE].find((u) => u.email === email);
   }
 
   /** The mock clock: 09:00Z on 5 Nov 2026 for the first commit after a reset, one minute more per commit. */
@@ -2532,25 +2528,15 @@ function templateState(t: MockTemplate): Record<string, unknown> {
   return { code: t.code, description: t.description, lines: t.lines, reverseNextDay: t.reverseNextDay };
 }
 
-/** A plan's answer in the server's wire form, from what each step did (or would do). */
-function planAnswer(planId: string, mode: 'simulate' | 'execute', committed: boolean, ran: readonly { command: string; outcome: Outcome }[], policy: HeldPolicy | null = null): PlanAnswer {
+/** A plan's answer in the server's wire form, from what each step did (or would do). `version`: see `stepAnswer`. */
+function planAnswer(planId: string, mode: 'simulate' | 'execute', committed: boolean, ran: readonly { command: string; outcome: Outcome }[], policy: HeldPolicy | null = null, version?: (stream: string) => number): PlanAnswer {
   return {
     planId,
     mode,
     committed,
     duplicate: false,
     succeeded: true,
-    steps: ran.map(({ command, outcome }) => ({
-      command,
-      commandId: outcome.result.commandId,
-      succeeded: true,
-      events: outcome.result.events,
-      journalEntries: outcome.result.journalLines.length > 0 ? [{ lines: outcome.result.journalLines }] : [],
-      numbers: outcome.result.numbers.map((n) => ({ series: n.series, value: n.number })),
-      errors: [],
-      records: [],
-      warnings: outcome.result.warnings,
-    })),
+    steps: ran.map(({ command, outcome }) => stepAnswer(command, outcome, version)),
     errors: [],
     warnings: ran.flatMap(({ outcome }) => outcome.result.warnings),
     policy,
