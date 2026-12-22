@@ -14,8 +14,8 @@ namespace NewDay.Modules.Manufacturing.Tests.LateNotice;
 
 /// <summary>
 /// #879 in memory: the production costing worker meets a notice of a posting it has not costed yet, while a notice sent
-/// later is dated earlier. It does not throw; it ends with the amounts of a worker that was never behind, whichever side it
-/// takes first; nothing is left waiting and the periods close.
+/// later is dated earlier. It does not throw; the order's postings go first; every period ends with the amounts of a worker
+/// that was never behind; nothing is left waiting and the periods close.
 /// </summary>
 public sealed class LateNoticeTests
 {
@@ -24,7 +24,7 @@ public sealed class LateNoticeTests
     [Fact]
     public void The_worker_catches_up_on_a_reversal_when_a_freight_invoice_of_an_earlier_month_came_after_it()
     {
-        // [SCENARIO] #879, the history of CsCheck seed e16796-38oO6 without the orders that play no part.
+        // [SCENARIO] MF343 (#879), the history of CsCheck seed e16796-38oO6 without the orders that play no part.
         var h = NewHarness(CreateV4(), LateCostRule(2, Nov(1)));
 
         // 7 Dec: MO-1 for 2 KIT takes 0.5 kg of RESIN lot L-R1, 4.25 at the average of 8.50. The lot cost 8.00: notice 1, −0.25.
@@ -45,6 +45,12 @@ public sealed class LateNoticeTests
 
         CatchUp(h);
 
+        // The reversal goes before the freight, and a reversed output takes no later cost (decision 18). So December keeps the
+        // 2.00 the output was costed at, and work in progress the rest with all of the freight, 2.15; January takes the 2.00
+        // back. Had the freight gone first, December would say 2.08 and 2.07.
+        Assert.Equal((2.00m, 2.15m), (PostedIn(h, Dec1, FinishedGoods), PostedIn(h, Dec1, Wip)));
+        Assert.Equal((-2.00m, 2.00m), (PostedIn(h, Jan(1), FinishedGoods), PostedIn(h, Jan(1), Wip)));
+
         // 0.5 kg at 8.30, all of it in work in progress; no kit in stock and no value left there; the rest of the 173.00 of
         // RESIN on its account. Without notice 3 the order would hold 4.00, with it twice 4.30.
         AssertCaughtUp(h);
@@ -59,8 +65,9 @@ public sealed class LateNoticeTests
     [MemberData(nameof(Histories))]
     public void No_amount_is_lost_or_counted_twice(string history)
     {
-        // [SCENARIO] #879: work in progress, stock value and variances are those of the same history with every notice arriving
-        // after its posting is costed; after the order's close and the period-end pass too.
+        // [SCENARIO] MF343 and MF344 (#879), with MF114: in every period work in progress, stock value and variances are those
+        // of the same history with every notice arriving after its posting is costed; after the order's close and the period-end
+        // pass too.
         var (never, h) = (NeverBehind(Of(history)), Behind(Of(history)));
 
         CatchUp(h);
@@ -87,7 +94,7 @@ public sealed class LateNoticeTests
         h.SettleEndedPeriods(Feb(5));
 
         Assert.Equal(-0.25m, Assert.Single(NoticeOf(h, Mo1, 2).Lines).Delta.Total);
-        Assert.Contains(Amounts(h), a => a.StartsWith($"4051 {Mo1} ", StringComparison.Ordinal));
+        Assert.Contains(Amounts(h), a => a.Contains($" 4051 {Mo1} ", StringComparison.Ordinal));
         Assert.Equal(0.00m, WipOf(h.Kernel, Mo1));
     }
 
@@ -133,9 +140,9 @@ public sealed class LateNoticeTests
     [Fact]
     public void The_period_end_pass_goes_on_past_an_order_in_this_state()
     {
-        // [SCENARIO] #879 where the host's pass makes the state itself: on 5 Dec it settles November's fixed overhead, dated
-        // 30 Nov, and costs the orders it notified. MO-1 took resin on 3 Dec, which waits; MO-2 has nothing to do with it, and
-        // its November variances are settled too. Then November closes.
+        // [SCENARIO] MF345 (#879), where the host's pass makes the state itself: on 5 Dec it settles November's fixed overhead,
+        // dated 30 Nov, and costs the orders it notified. MO-1 took resin on 3 Dec, which waits; MO-2 has nothing to do with it,
+        // and its November variances are settled too. Then November closes.
         static ManufacturingHarness Company(bool behind)
         {
             var h = NewHarness(FixedOhCnc(), Expense(Nov(15), 70.00m));
@@ -185,9 +192,9 @@ public sealed class LateNoticeTests
     [MemberData(nameof(Histories))]
     public async Task By_hand_the_order_page_leads_out_of_the_state(string history)
     {
-        // [SCENARIO] #879: the page's Update cost offers "the next batch of the production costing worker, by the worker's own
-        // rule" (docs/specs/production-web.md), so with the worker still stopped every batch it offers commits, until the order
-        // is costed with the same amounts. A person is never left with only refusals.
+        // [SCENARIO] MF343 (#879), by hand: the page's Update cost offers "the next batch of the production costing worker, by
+        // the worker's own rule" (docs/specs/production-web.md), so with the worker still stopped every batch it offers commits,
+        // until the order is costed with the same amounts in every period. A person is never left with only refusals.
         var x = Of(history);
         var (never, h) = (NeverBehind(x), Behind(Of(history)));
         for (var batch = 1; ; batch++)

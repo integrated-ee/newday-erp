@@ -16,7 +16,8 @@ namespace NewDay.Modules.Manufacturing.Tests.LateNotice;
 /// Shared kit of #879. The state: the production costing worker is behind, the next notice of an order's inbox names a
 /// posting the order has not costed yet, and a notice sent after it is dated before that posting. The earlier date says
 /// "notices first" (erratum E14), but the next notice cannot be applied; the postings may not go first because of the earlier
-/// date. The worker threw, and by hand no command committed. The tests say how it must end, not which side goes first.
+/// date. The worker threw, and by hand no command committed. Decided: when the next notice names one of the order's own
+/// postings, the postings go first, up to that one. Then every period gets what a worker never behind gives it (MF114).
 /// </summary>
 internal static class LateNoticeKit
 {
@@ -34,7 +35,10 @@ internal static class LateNoticeKit
     public sealed record History(Command[] Givens, Command[] Before, Command[] Behind, Command[] After, string Posting, long Next, DateOnly PendingFrom);
 
     /// <summary>The histories by name, for the theories.</summary>
-    public static TheoryData<string> Histories => new() { "reversed output", "reversed output after another posting", "resin from another location into a table", "month end" };
+    public static TheoryData<string> Histories => new()
+    {
+        "reversed output", "reversed output after another posting", "reversed output a month after another posting", "resin from another location into a table", "month end",
+    };
 
     public static History Of(string name) => name switch
     {
@@ -55,9 +59,18 @@ internal static class LateNoticeKit
             [],
             "MP-2", 2, Dec(7)),
 
+        // Two postings wait and each has a notice of its own. The first notice goes between them: were the reversal costed
+        // before it, the output would be reversed at another value than December gave it.
+        "reversed output a month after another posting" => new(
+            [.. LateCosts(), ShopStock()],
+            KitOrder(),
+            [Consume(Mo1, Dec(20), new ProductionConsumptionLine(0.5m, ComponentLineNo: 2, LocationCode: Shop, Lot: "L-R1")), ReversePosting("MP-2", Jan(12)), Freight()],
+            [],
+            "MP-3", 2, Dec(7)),
+
         // A standard order, so what the notices change ends in variances. The two notices are of one item at two locations.
         "resin from another location into a table" => new(
-            [.. LateCosts(), new PostStockTransfer(Id(), Nov(2), Plant, Shop, [new StockTransferLine(R, 2m, Lot: "L-R1")])],
+            [.. LateCosts(), ShopStock()],
             [
                 CreateOrder(T, 2m, Dec(7)), Release(Mo1, Dec(7)),
                 Consume(Mo1, Dec(7), Comp(3, 0.5m, lot: "L-R1")), Output(Mo1, Dec(8), 1m, lot: "T-1"),
@@ -79,6 +92,9 @@ internal static class LateNoticeKit
 
     /// <summary>The carrier, and rule 2: a late cost follows the goods into the orders that used them.</summary>
     private static Command[] LateCosts() => [CreateV4(), LateCostRule(2, Nov(1))];
+
+    /// <summary>2 of the 10 kg of lot L-R1 stand in the shop.</summary>
+    private static PostStockTransfer ShopStock() => new(Id(), Nov(2), Plant, Shop, [new StockTransferLine(R, 2m, Lot: "L-R1")]);
 
     /// <summary>A KIT order of 2 takes RESIN 0.5 kg on 7 Dec (MP-1) and puts out 1 on 8 Dec (MP-2).</summary>
     private static Command[] KitOrder() =>
@@ -142,18 +158,27 @@ internal static class LateNoticeKit
     // --- what must be true at the end -----------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Every primary balance other than 0: work in progress and variances by production order, stock value by item and
-    /// location, the rest by party.
+    /// What the entries of each month post to the primary accounts, other than 0: work in progress and variances by production
+    /// order, stock value by item and location, the rest by party.
     /// </summary>
-    public static string[] Amounts(IEnumerable<JournalEntry> journal) =>
-    [
-        .. journal.SelectMany(e => e.Lines).Where(l => l.Ledger is null)
-            .GroupBy(l => string.Create(CultureInfo.InvariantCulture, $"{l.Account} {l.CostObject?.Id} {(l.Stock is { } s ? s.Item + "/" + s.Location : "")} {l.Party}"))
-            .Select(g => (g.Key, Amount: g.Sum(l => l.Amount.Amount))).Where(x => x.Amount != 0m)
-            .Select(x => string.Create(CultureInfo.InvariantCulture, $"{x.Key} {x.Amount:0.00}")).Order(StringComparer.Ordinal),
-    ];
+    public static string[] Amounts(IEnumerable<JournalEntry> journal) => Sums(journal, Month);
+
+    private static string Month(DateOnly date) => date.ToString("yyyy-MM ", CultureInfo.InvariantCulture);
+
+    private static string[] Sums(IEnumerable<JournalEntry> journal, Func<DateOnly, string> period) =>
+        [.. ByKey(journal, period).Where(x => x.Value != 0m).Select(x => string.Create(CultureInfo.InvariantCulture, $"{x.Key} {x.Value:0.00}")).Order(StringComparer.Ordinal)];
+
+    private static Dictionary<string, decimal> ByKey(IEnumerable<JournalEntry> journal, Func<DateOnly, string> period) =>
+        journal.SelectMany(e => e.Lines.Where(l => l.Ledger is null).Select(l => (e.PostingDate, Line: l)))
+            .GroupBy(x => string.Create(CultureInfo.InvariantCulture, $"{period(x.PostingDate)}{x.Line.Account} {x.Line.CostObject?.Id} {(x.Line.Stock is { } s ? s.Item + "/" + s.Location : "")} {x.Line.Party}"))
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Line.Amount.Amount));
 
     public static string[] Amounts(ManufacturingHarness h) => Amounts(h.Kernel.Journal.Select(e => e.Entry));
+
+    /// <summary>What the entries of one month post to an account, all orders and items together.</summary>
+    public static decimal PostedIn(ManufacturingHarness h, DateOnly month, string account) =>
+        h.Kernel.Journal.Select(e => e.Entry).Where(e => (e.PostingDate.Year, e.PostingDate.Month) == (month.Year, month.Month))
+            .SelectMany(e => e.Lines).Where(l => l.Ledger is null && l.Account == account).Sum(l => l.Amount.Amount);
 
     /// <summary>The order has costed every posting, and every inbox has applied every notice.</summary>
     public static void AssertCaughtUp(ManufacturingHarness h)
@@ -163,10 +188,30 @@ internal static class LateNoticeKit
         EveryInboxIsCaughtUp(h.Kernel);
     }
 
-    /// <summary>The same amounts, to the cent, as <paramref name="never"/>; balanced entries; a replay rebuilds the same state.</summary>
+    /// <summary>The same amounts, to the cent, as <paramref name="never"/> in every period and account (MF114), and all of the next.</summary>
     public static void AssertSameAmounts(ManufacturingHarness never, ManufacturingHarness h)
     {
         Assert.Equal(Amounts(never), Amounts(h));
+        AssertSameBalances(never, h);
+    }
+
+    /// <summary>In every period and account the amount of <paramref name="never"/>, give or take <paramref name="bound"/>.</summary>
+    public static void AssertSamePeriods(ManufacturingHarness never, ManufacturingHarness h, decimal bound)
+    {
+        var (expected, actual) = (ByKey(never.Kernel.Journal.Select(e => e.Entry), Month), ByKey(h.Kernel.Journal.Select(e => e.Entry), Month));
+        Assert.All(expected.Keys.Union(actual.Keys), key =>
+        {
+            var (was, now) = (expected.GetValueOrDefault(key), actual.GetValueOrDefault(key));
+            Assert.True(Math.Abs(was - now) <= bound, string.Create(CultureInfo.InvariantCulture, $"{key}: {now}, but {was} with a worker that was never behind; the bound is {bound}."));
+        });
+    }
+
+    /// <summary>The same balances, to the cent, as <paramref name="never"/>; balanced entries; a replay rebuilds the same state.</summary>
+    public static void AssertSameBalances(ManufacturingHarness never, ManufacturingHarness h)
+    {
+        static string[] Balances(ManufacturingHarness company) => Sums(company.Kernel.Journal.Select(e => e.Entry), _ => "");
+
+        Assert.Equal(Balances(never), Balances(h));
         Assert.Equal(never.Values(), h.Values());
         EveryEntryBalances(h.Kernel);
         ReplayAssert.RebuildsIdenticalState(h.Kernel);

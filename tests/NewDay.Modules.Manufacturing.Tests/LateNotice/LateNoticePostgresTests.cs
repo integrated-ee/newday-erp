@@ -11,8 +11,8 @@ using static NewDay.Modules.Manufacturing.Tests.NotCosted.NotCostedKit;
 namespace NewDay.Modules.Manufacturing.Tests.LateNotice;
 
 /// <summary>
-/// #879 on PostgreSQL 17: the same histories, the workers over the committed log. The amounts are those of the company in
-/// memory whose worker was never behind. Every test makes its own database. Needs Docker.
+/// #879 on PostgreSQL 17: the same histories, the workers over the committed log. In every period the amounts are those of
+/// the company in memory whose worker was never behind (MF114). Every test makes its own database. Needs Docker.
 /// </summary>
 public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IClassFixture<ManufacturingPostgres>
 {
@@ -39,6 +39,19 @@ public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IC
             {
                 var result = await kernel.ExecuteAsync(Ctx, CommandPlan.Of(command), Ct);
                 Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())}: {Json(result.Errors)}");
+            }
+        }
+
+        /// <summary>
+        /// As the harness in memory: the workers run after each command, the production worker unless it is behind. So the
+        /// notices come in the same order, which is part of the state.
+        /// </summary>
+        public async Task RunAsync(IEnumerable<Command> commands, bool production = true)
+        {
+            foreach (var command in commands)
+            {
+                await PostAsync([command]);
+                await QuiesceAsync(production);
             }
         }
 
@@ -76,15 +89,10 @@ public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IC
     private static async Task<Server> BehindAsync(string database, History x)
     {
         var server = await Server.StartAsync(database);
-        await server.PostAsync([.. Givens(), .. GStockM2(), .. x.Givens, .. x.Before]);
+        await server.PostAsync([.. Givens(), .. GStockM2(), .. x.Givens]);
         await server.QuiesceAsync();
-        foreach (var command in x.Behind)
-        {
-            // The items' worker runs after each, as in memory: the order of the notices is part of the state.
-            await server.PostAsync([command]);
-            await server.QuiesceAsync(production: false);
-        }
-
+        await server.RunAsync(x.Before);
+        await server.RunAsync(x.Behind, production: false);
         AssertIsTheState(x, new Scan(await server.Kernel.StreamsAsync(Ct)).Orders.Single(o => o.Order.No == Mo1));
         return server;
     }
@@ -104,8 +112,8 @@ public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IC
     [MemberData(nameof(Histories))]
     public async Task On_PostgreSQL_the_worker_catches_up_with_the_amounts_in_memory_and_a_second_run_changes_nothing(string history)
     {
-        // [SCENARIO] #879 on PostgreSQL. By hand the state gives #814's refusal, in simulate and commit, and writes nothing;
-        // the worker does not throw; no amount is lost or counted twice; every event again to a new server changes nothing.
+        // [SCENARIO] MF343, MF344 on PostgreSQL. By hand the state gives #814's refusal, in simulate and commit, writing nothing;
+        // the worker does not throw; every period has the amounts in memory; every event again to a new server changes nothing.
         var x = Of(history);
         var database = await postgres.CreateDatabaseAsync();
         await using var server = await BehindAsync(database, x);
@@ -148,7 +156,7 @@ public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IC
     public async Task On_PostgreSQL_two_servers_that_catch_up_at_the_same_time_apply_every_notice_once()
     {
         // [SCENARIO] #879, concurrency: two app servers work off the same backlog. Whichever is first, neither throws and the
-        // amounts are those of one worker that was never behind.
+        // amounts of every period are those of one worker that was never behind.
         var x = Of("reversed output after another posting");
         var database = await postgres.CreateDatabaseAsync();
         await using var one = await BehindAsync(database, x);
