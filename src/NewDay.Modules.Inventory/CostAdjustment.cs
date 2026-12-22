@@ -1545,7 +1545,7 @@ internal static class CostAdjustment
             _pending.RemoveAll(p => p.Version == version && p.Line == line);
             if (cursor != 0)
             {
-                // The takes left get what waited here and this late cost in one share, so it is dated no earlier than either (#976).
+                // The takes left get what they have not had yet, so it is dated no earlier than what waited here or this late cost (#976).
                 _pending.Add(new CostForwarding(version, line, waited is not null && waited.Date > date ? waited.Date : date));
             }
         }
