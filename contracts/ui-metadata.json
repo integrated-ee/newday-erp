@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6ff0e84a1777d296",
+  "version": "sha256:a6d0187a4a3a1e1f",
   "languages": [
     "en",
     "et"
@@ -140859,12 +140859,12 @@
       },
       "cost.source-pending": {
         "message": {
-          "en": "The cost of {item} at {location} must be adjusted first.",
-          "et": "Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}."
+          "en": "The cost of {item} at {location} must be brought up to date in order first.",
+          "et": "Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada."
         },
         "nextStep": {
-          "en": "Adjust the cost of {item} at {location} first.",
-          "et": "Korrigeeri esmalt kauba {item} kulu laos {location}."
+          "en": "Send cost.adjust with only item {item} and location {location}, without versions or notices.",
+          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta."
         }
       },
       "cost.stale-batch": {
