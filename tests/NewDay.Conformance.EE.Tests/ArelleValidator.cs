@@ -42,13 +42,13 @@ public sealed class ArelleValidator : IAsyncLifetime
     private const uint ArelleUser = 1000;
 
     /// <summary>
-    /// The calculation and definition linkbases of the balance sheet (role 201012) and income statement scheme 1 (role
+    /// The calculation and definition linkbases of the balance sheet (role 201010, E16) and income statement scheme 1 (role
     /// 301011). From the schema reference alone Arelle loads no linkbase and checks no calculation (E7).
     /// </summary>
     private static readonly string[] Linkbases =
     [
-        Taxonomy + "et-gaap_2026-01-01/role-201000/cal_StatementOfFinancialPosition_role-201012.xml",
-        Taxonomy + "et-gaap_2026-01-01/role-201000/def_StatementOfFinancialPosition_role-201012.xml",
+        Taxonomy + "et-gaap_2026-01-01/role-201000/cal_StatementOfFinancialPosition_role-201010.xml",
+        Taxonomy + "et-gaap_2026-01-01/role-201000/def_StatementOfFinancialPosition_role-201010.xml",
         Taxonomy + "et-gaap_2026-01-01/role-301000/cal_IncomeStatementScheme1_role-301011.xml",
         Taxonomy + "et-gaap_2026-01-01/role-301000/def_IncomeStatementScheme1_role-301011.xml",
     ];
