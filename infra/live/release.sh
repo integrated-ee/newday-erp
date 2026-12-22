@@ -43,6 +43,14 @@ api="https://api.live.newdayerp.com"
 by_hand='infra/README.md, live, "Building everything again by hand"'
 az_() { az "$@" --subscription "$sub"; }
 
+# Is there really no such job? Only a list of the jobs shows that: one that has `migrate`, and not this one. A
+# command on the job may fail for any reason.
+no_job() {  # <job>
+  local jobs
+  jobs="$(az_ containerapp job list -g "$rg" --query "[].name" -o tsv | tr -d '\r')" || return 1
+  grep -qx migrate <<< "$jobs" && ! grep -qx "$1" <<< "$jobs"
+}
+
 # Someone stopped the apps on purpose: a release must not start them again behind their back.
 status="$(az_ containerapp show -n server -g "$rg" --query properties.runningStatus -o tsv 2>/dev/null || true)"
 if [ "$status" = "Stopped" ]; then
@@ -57,8 +65,12 @@ if $ask && ! $database_only; then
     exit 1
   fi
   if ! az_ containerapp job show -n check-new-projections -g "$rg" -o none; then
-    echo "No job check-new-projections in $rg (see above). This creates it, then makes this release:" >&2
-    echo "  SERVER_IMAGE=$server_image WEB_IMAGE=$web_image bash infra/live/deploy.sh" >&2
+    if no_job check-new-projections; then
+      echo "No job check-new-projections in $rg. This creates it, then makes this release:" >&2
+      echo "  SERVER_IMAGE=$server_image WEB_IMAGE=$web_image bash infra/live/deploy.sh" >&2
+    else
+      echo "Cannot tell whether $rg has the job check-new-projections (see above). Nothing was changed: run the same release again." >&2
+    fi
     exit 1
   fi
 fi
@@ -91,33 +103,42 @@ run_job() {  # <job> : start it, wait, show its log when it fails
   fi
 }
 
-image_of() { az_ containerapp show -n "$1" -g "$rg" --query "properties.template.containers[0].image" -o tsv; }  # <app>
+image_of() { az_ containerapp show -n "$1" -g "$rg" --query "properties.template.containers[0].image" -o tsv | tr -d '\r'; }  # <app>
+newest_revision() { az_ containerapp show -n "$1" -g "$rg" --query properties.latestRevisionName -o tsv | tr -d '\r'; }  # <app>
 
 # ---- how a run that ends early says what to do --------------------------------------------------------------
 
-stage=start      # start, migrating, rolling, then answers: the new server does
+stage=start      # start, migrating, migrated, rolling, then answers: the new server does
 stopping=false   # the old server is stopped or may be, by this run or by one before it
 others=""        # the old revisions that were active beside the new one at the last look
 released=false   # everything is done
 worked="" old_server_image="" old_web_image=""   # the revision that worked last, and the images from before
 newest=""        # the server's newest revision at the start
 keep=""          # the same if it is of this very version: then only the others are old
-go_on="put right what failed and run the same release again. Every step can be repeated."
+new_revision=""  # the new server's revision, once Azure has named it
+go_on=""         # the way on when running the same release again is not enough
 
 on_signal_exit() { trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; }
 
 # At every end of the script, also after Ctrl-C or a closed terminal. It does not look at the exit code: after
-# a signal that can be 0.
+# a signal that can be 0. The way on comes first, except after a migration that failed with the server stopped: that
+# is seldom put right quickly, and nothing answers meanwhile.
 explain() {
   if $released; then return; fi
-  local now server_before="$old_server_image" web_before="$old_web_image" named=""
+  local now back forward back_first=false server_before="$old_server_image" web_before="$old_web_image" named=""
+  case "$stage" in rolling|answers) if $stopping && [ -z "$go_on" ]; then last_look; fi ;; esac
   if [ "$stage" = answers ]; then
     now="The new server answers at $api, but this release is not finished."
   elif $stopping && [ -z "$others" ]; then
     now="The old server is stopped, or may be, and no new one is known to work: $api may not answer."
+    # Not when this run is itself the way back.
+    if [ "$stage" = migrating ] && [ "$old_server_image" != "$server_image" ]; then
+      back_first=true
+      now="$now"$'\n'"The migration is not known to have succeeded, so try the way back first:"
+    fi
   elif [ "$stage" = rolling ]; then
     now="The new version is not known to work. The old one may still be the one that answers."
-  elif [ "$stage" = migrating ]; then
+  elif [ "$stage" = migrating ] || [ "$stage" = migrated ]; then
     now="No server was stopped or started"
     if [ -n "$worked" ]; then now="$now, so the old one goes on"; fi
     cat >&2 <<END
@@ -133,15 +154,12 @@ END
   if [ -z "$server_before" ] || [ "$server_before" = "$server_image" ]; then server_before="<server-image>" web_before="<web-image>"; fi
   if [ "$named_image" != "$old_server_image" ]; then web_before="<web-image>"; fi
   case "$server_before $web_before" in *"<"*) named=$'\n            with the images that the first run of this release printed' ;; esac
-  cat >&2 <<END
-
-$now
-  Go on:    $go_on
-  Go back:  bash infra/live/release.sh --stop-old-server $server_before $web_before$named
+  forward="  Go on:    ${go_on:-put right what failed and run the same release again. Every step can be repeated.}"
+  back="  Go back:  bash infra/live/release.sh --stop-old-server $server_before $web_before$named
             If its migration fails because the database is newer than that version, going back is not possible:
             go on, or restore to the restore point that the first run of this release printed
-            (infra/README.md, live, "Restore").
-END
+            (infra/README.md, live, \"Restore\")."
+  if $back_first; then printf '%s\n' "" "$now" "$back" "$forward" >&2; else printf '%s\n' "" "$now" "$forward" "$back" >&2; fi
 }
 
 # ---- the server's revisions ---------------------------------------------------------------------------------
@@ -231,10 +249,39 @@ runs_beside() {
     go_on="bash infra/live/release.sh --stop-old-server $server_image $web_image
             This stops the old server first and then makes the same release again."
   else
-    echo "What that one saves is missing from the projections that it does not know, and nothing notices." >&2
+    echo "What the old one saves is missing from the projections that it does not know, and nothing notices. Nor would" >&2
+    echo "the next run of this release: it sees only what runs then. So the rebuild comes first." >&2
     go_on="deactivate $others, stop the server and run the job rebuild-projections
             ($by_hand). Then run the same release again."
   fi
+}
+
+# Says that nobody knows. After a stop the next run of the release cannot find out either, so a person has to look.
+cannot_see() {
+  echo "Cannot tell whether an old server runs beside the new one." >&2
+  if $stopping; then
+    go_on="see whether an old revision of the server is active. If so, deactivate it, stop the server and run
+            the job rebuild-projections ($by_hand).
+            Then put right what failed and run the same release again."
+  fi
+}
+
+# For a run that ends early after a stop. The new server may have built projections by then. If an old one runs beside
+# it, only the rebuild helps, and only this run can still say so. A second Ctrl-C ends this look and not the script.
+last_look() {
+  local beside=0
+  trap : HUP INT TERM
+  echo "Looking once more for an old server that runs (Ctrl-C skips this)" >&2
+  if [ -z "$new_revision" ]; then  # it ended before Azure had named the new one, which may still name the one from before
+    new_revision="$(newest_revision server)" || new_revision=""
+    if [ "$new_revision" = "$newest" ] && [ -z "$keep" ]; then new_revision=""; fi
+  fi
+  if [ -n "$new_revision" ]; then
+    beside_new || beside=$?
+  else  # an active revision may then be the old one or the new one, so only a list without any says something
+    server_revisions | awk -F '\t' 'tolower($2) != "false" { active = 1 } END { exit NR == 0 || active }' || beside=2
+  fi
+  case "$beside" in 0) ;; 1) runs_beside ;; *) cannot_see ;; esac
 }
 
 # ---- the question -------------------------------------------------------------------------------------------
@@ -250,7 +297,10 @@ ask_image() {  # <server-image>
   local job="check-new-projections" run execution status="" seen log="" problem="" names answer=0
   on_signal_exit  # it runs in $(...), which does not have the script's traps
   run="release-$(date -u +%Y%m%d%H%M%S)-$RANDOM"  # tells this answer from any other
-  az_ containerapp job update -n "$job" -g "$rg" --image "$1" --set-env-vars "CheckNewProjections__Run=$run" -o none || return 2
+  if ! az_ containerapp job update -n "$job" -g "$rg" --image "$1" --set-env-vars "CheckNewProjections__Run=$run" -o none; then
+    if no_job "$job"; then return 2; fi
+    return 1
+  fi
   execution="$(az_ containerapp job start -n "$job" -g "$rg" --query name -o tsv)" || return 1
   for _ in $(seq 1 90); do
     if ! grep -q " run=$run .* end" <<< "$log"; then
@@ -300,21 +350,35 @@ projection_answer() {  # <run>
 
 # ---- rolling the apps ---------------------------------------------------------------------------------------
 
-roll() {
-  local app="$1" image="$2" current revision active
+rolled=""  # the revision that the last roll put the image on
+
+roll() {  # <app> <image>
+  local app="$1" image="$2" current before active
+  rolled=""
   current="$(image_of "$app")"
+  before="$(newest_revision "$app")"
+  [ -n "$before" ] || { echo "Cannot tell which revision of $app is the newest, so $app is not touched." >&2; return 1; }
   if [ "$current" = "$image" ]; then
-    revision="$(az_ containerapp show -n "$app" -g "$rg" --query properties.latestRevisionName -o tsv)"
-    active="$(az_ containerapp revision show -n "$app" -g "$rg" --revision "$revision" --query properties.active -o tsv)"
+    active="$(az_ containerapp revision show -n "$app" -g "$rg" --revision "$before" --query properties.active -o tsv)"
     case "$active" in
       # A release that did not get further had stopped it.
-      [Ff]alse*) az_ containerapp revision activate -n "$app" -g "$rg" --revision "$revision" -o none ;;
+      [Ff]alse*) az_ containerapp revision activate -n "$app" -g "$rg" --revision "$before" -o none ;;
       # Same image: restart so the server picks up what the migration changed (e.g. the app role's password).
-      *) az_ containerapp revision restart -n "$app" -g "$rg" --revision "$revision" -o none ;;
+      *) az_ containerapp revision restart -n "$app" -g "$rg" --revision "$before" -o none ;;
     esac
-  else
-    az_ containerapp update -n "$app" -g "$rg" --image "$image" -o none
+    rolled="$before"
+    return 0
   fi
+  az_ containerapp update -n "$app" -g "$rg" --image "$image" -o none
+  # Azure may name the revision from before for a while yet. Taken for the new one it would look ready at once, and
+  # the new one would look like an old server.
+  for _ in $(seq 1 30); do
+    if rolled="$(newest_revision "$app")" && [ -n "$rolled" ] && [ "$rolled" != "$before" ]; then return 0; fi
+    sleep 10
+  done
+  rolled=""
+  echo "Cannot tell which revision of $app is the new one: after five minutes Azure still names $before, as before the update." >&2
+  return 1
 }
 
 # An old revision that was not stopped keeps answering until the new one is ready, and for good if the new
@@ -351,7 +415,7 @@ if ! $database_only; then
   worked="$(az_ containerapp show -n server -g "$rg" --query properties.latestReadyRevisionName -o tsv | tr -d '\r')" || worked=""
   line="$(server_revisions | awk -F '\t' -v worked="$worked" 'worked != "" && $1 == worked { print tolower($2), $4 }')" || line=""
   read -r active old_server_image <<< "$line"
-  newest="$(az_ containerapp show -n server -g "$rg" --query properties.latestRevisionName -o tsv | tr -d '\r')"
+  newest="$(newest_revision server)"
   # An image named by a tag may have changed under the same name, so only a digest shows the same version.
   case "$server_image" in *@sha256:*) if [ "$named_image" = "$server_image" ]; then keep="$newest"; fi ;; esac
   trap explain EXIT
@@ -371,6 +435,7 @@ if ! $database_only; then
       echo "Images that the apps name: $named_image $old_web_image" >&2 ;;
   esac
   echo "If a run of this release has failed before, the restore point and the images that the first one printed count." >&2
+  echo "If one of them named the rebuild, that comes first: this run cannot see that an old server ran beside the new one." >&2
   if $same; then
     echo "Both images are the ones from before, so this run brings no new version: it migrates, checks and restarts." >&2
   fi
@@ -382,6 +447,7 @@ stage=migrating
 echo "Running migrations on $pg with $server_image" >&2
 az_ containerapp job update -n migrate -g "$rg" --image "$server_image" -o none
 run_job migrate
+stage=migrated
 # After migrate: the app role exists only once the first migration has created it.
 echo "Granting the app role its rights in the key database" >&2
 run_job dbinit
@@ -401,6 +467,8 @@ if $ask; then
          # No server answers, so it costs little to stop every other version too, such as one that did not work.
          echo "Nothing." >&2
          stop_first
+       elif [ -n "$worked" ] && [ "$worked" = "$newest" ] && [ "$named_image" = "$server_image" ]; then
+         echo "Nothing: the server that answers has this image already, so it only restarts." >&2
        elif [ -n "$worked" ]; then
          echo "Nothing: the old server answers until the new one is ready." >&2
        else
@@ -417,8 +485,7 @@ fi
 
 stage=rolling
 roll server "$server_image"
-new_revision="$(az_ containerapp show -n server -g "$rg" --query properties.latestRevisionName -o tsv | tr -d '\r')"
-[ -n "$new_revision" ] || { echo "Cannot tell which revision the new server has." >&2; exit 1; }
+new_revision="$rolled"
 roll web "$web_image"
 settled server "$server_image"
 settled web "$web_image"
@@ -469,7 +536,7 @@ done
 case "$beside" in
   0) ;;
   1) runs_beside; exit 1 ;;
-  *) echo "Cannot tell whether an old server runs beside the new one." >&2; exit 1 ;;
+  *) cannot_see; exit 1 ;;
 esac
 
 if $same; then echo "Done. The same images as before run again: no new version." >&2; else echo "Released: $server_image $web_image" >&2; fi

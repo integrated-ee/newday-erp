@@ -34,10 +34,12 @@ cat > "$tmp/bin/az" <<'EOF'
 #!/usr/bin/env bash
 # The az of tools/test-release-projection-steps.sh: never reaches Azure. State in the current folder: calls (the log;
 # lines starting with "= " say what happened), revisions (the server's: name, active, replicas, image; the last is the
-# newest), ready (the server's revision that became ready last), web (the web app's image), log and ends (the job's log,
-# @RUN@ for the run it was asked for, and how the job ends), later-log and later-ends (the same once the new server has
-# answered; without them: nothing left to build), and one file a setting, such as lingers: at how many looks at
-# the revisions an old one is still active after an update.
+# newest), ready (the server's revision that became ready last), web and web-revision (the web app's image, and the number
+# of its newest revision), log and ends (the job's log, @RUN@ for the run it was asked for, and how the job ends), later-log
+# and later-ends (the same once the new server has answered; without them: nothing left to build), and one file a setting,
+# such as lingers: at how many looks at the revisions an old one is still active after an update, or name-lags: for which app
+# and for how many looks Azure still names the newest revision from before the update; name-fails: the first look at the name
+# after the server's update fails.
 set -eu
 all=" $* " name="" query="" image="" revision="" settings=""
 while [ $# -gt 0 ]; do
@@ -52,22 +54,34 @@ replace() { awk -F '\t' -v OFS='\t' "$@" revisions > revisions.new; mv revisions
 newest() { tail -n 1 revisions | cut -f "$1"; }
 starts() { if [ ! -f never-ready ]; then newest 1 > ready; fi; }
 later() { [ -f answered ]; }
+newest_of() { if [ "$1" = server ]; then newest 1; else echo "web--$(setting web-revision 1)"; fi; }
+lags() { if [ -f name-lags ] && [ "$(cut -d' ' -f1 name-lags)" = "$1" ]; then newest_of "$1" > "before-$1"; cut -d' ' -f2 name-lags > "lagging-$1"; rm name-lags; fi; }
+latest() {  # <app> : its latestRevisionName, as Azure gives it
+  if [ -f name-fails ] && [ -f updated ]; then rm name-fails; echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
+  if [ ! -f "lagging-$1" ]; then newest_of "$1"; return; fi
+  cat "before-$1"; left=$(( $(cat "lagging-$1") - 1 )); echo "$left" > "lagging-$1"; if [ "$left" -eq 0 ]; then rm "lagging-$1"; fi
+}
 case "$all" in
   " extension show "*) [ ! -f no-extension ] ;;
   " postgres flexible-server show "*) echo Ready ;;
-  " containerapp job show -n check-new-projections "*) if [ -f no-job ]; then echo "(ResourceNotFound)" >&2; exit 3; fi ;;
+  " containerapp job show -n check-new-projections "*)
+    if [ -f no-job ]; then echo "(ResourceNotFound)" >&2; exit 3; fi
+    if [ -f job-show-fails ]; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi ;;
+  " containerapp job list "*)
+    if [ -f job-list-fails ]; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
+    if [ ! -f job-list-is-empty ]; then printf '%s\r\n' migrate dbinit; if [ ! -f no-job ]; then printf '%s\r\n' check-new-projections rebuild-projections; fi; fi ;;
   " containerapp job show "*) echo pg-test.postgres.database.azure.com ;;
   " containerapp job update -n check-new-projections "*|" containerapp job update -n rebuild-projections "*)
     if [ -f no-job ]; then echo "(ResourceNotFound)" >&2; exit 3; fi
     if [ "$name" = rebuild-projections ]; then say "rebuild job $image"; exit 0; fi
+    if [ -f job-update-fails ]; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
     say "ask $image"; echo "${settings#CheckNewProjections__Run=}" > run; echo 0 > looks ;;
   " containerapp job update "*) ;;
-  " containerapp job start "*) say "start $name"; echo "$name-1" ;;
+  " containerapp job start "*) say "start $name"; pause; echo "$name-1" ;;
   " containerapp job execution show -n check-new-projections "*)
     echo $(( $(cat looks) + 1 )) > looks
     if [ "$(cat looks)" -lt 3 ]; then echo Running; elif later; then setting later-ends Succeeded; else setting ends Succeeded; fi ;;
-  " containerapp job execution show -n migrate "*) if [ -f migrate-fails ]; then echo Failed; else echo Succeeded; fi ;;
-  " containerapp job execution show "*) echo Succeeded ;;
+  " containerapp job execution show "*) if [ -f "$name-fails" ]; then echo Failed; else echo Succeeded; fi ;;
   " containerapp job logs show -n check-new-projections "*)
     file=log
     if later; then
@@ -79,6 +93,7 @@ case "$all" in
     sed "s/@RUN@/$(cat run)/g" "$file" ;;
   " containerapp job logs show "*) echo "the log of $name" ;;
   " containerapp revision list "*)
+    if [ -f slow-list ] && [ -f updated ]; then say "list the revisions"; pause; fi
     if [ -f list-fails ]; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
     if [ -f list-is-empty ]; then exit 0; fi
     if [ -f lingering ]; then
@@ -103,20 +118,25 @@ case "$all" in
   " containerapp revision activate "*) say "activate $revision"; replace -v r="$revision" '$1 == r { $2 = "True"; $3 = 1 } { print }'; starts ;;
   " containerapp revision restart "*) say "restart $name"; if [ "$name" = server ]; then starts; fi ;;
   " containerapp update -n server "*)
-    say "update server $image"
+    if [ -f update-refused ]; then say "update server $image"; echo "ERROR: (InvalidParameterValueInContainerTemplate) manifest unknown" >&2; exit 1; fi
+    lags server
     if [ -f lingers ]; then mv lingers lingering; else replace '{ $2 = "False"; $3 = 0; print }'; fi
     if [ -f revive ]; then replace -v r="$(cat revive)" '$1 == r { $2 = "True"; $3 = 1 } { print }'; fi
     if [ -f list-fails-later ]; then touch list-fails; fi
     if [ -f list-is-empty-later ]; then touch list-is-empty; fi
-    printf 'server--%s\tTrue\t1\t%s\n' "$(( $(tail -n 1 revisions | sed 's/^server--\([0-9]*\).*/\1/') + 1 ))" "$image" >> revisions; starts ;;
-  " containerapp update -n web "*) say "update web $image"; echo "$image" > web ;;
-  " containerapp show -n web "*) case "$query" in *"join("*) echo "web--1 web--1 $(cat web)" ;; *image*) cat web ;; *) echo web--1 ;; esac ;;
+    printf 'server--%s\tTrue\t1\t%s\n' "$(( $(tail -n 1 revisions | sed 's/^server--\([0-9]*\).*/\1/') + 1 ))" "$image" >> revisions; starts
+    touch updated; say "update server $image"; pause ;;
+  " containerapp update -n web "*)
+    lags web; echo "$image" > web; echo $(( $(setting web-revision 1) + 1 )) > web-revision
+    say "update web $image"; pause ;;
+  " containerapp show -n web "*)
+    case "$query" in *"join("*) r="$(latest web)"; echo "$r $r $(cat web)" ;; *image*) cat web ;; *) latest web ;; esac ;;
   " containerapp show -n server "*)
     case "$query" in
       *runningStatus*) echo Running ;;
-      *"join("*) echo "$(newest 1) $(cat ready) $(newest 4)" ;;
+      *"join("*) r="$(latest server)"; echo "$r $(cat ready) $(newest 4)" ;;
       *latestReadyRevisionName*) if [ ! -f no-ready ]; then cat ready; fi ;;
-      *latestRevisionName*) newest 1 ;;
+      *latestRevisionName*) latest server ;;
       *image*) newest 4 ;;
     esac ;;
   *) echo "The fake az does not know: az$all" >&2; exit 2 ;;
@@ -134,14 +154,18 @@ printf 200
 EOF
 cat > "$tmp/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
-# Does not wait, except in a case that interrupts the release: there the 40 seconds last two.
+# Does not wait.
 echo "$1" >> waits
-if [ "$1" = 40 ]; then
-  echo "= wait 40 seconds" >> calls
-  if [ -f slow ]; then exec /bin/sleep 2; fi
-fi
+if [ "$1" = 40 ]; then echo "= wait 40 seconds" >> calls; pause; fi
 EOF
-chmod +x "$tmp/bin/az" "$tmp/bin/curl" "$tmp/bin/sleep"
+cat > "$tmp/bin/pause" <<'EOF'
+#!/usr/bin/env bash
+# For a case that interrupts the release: when what happened last is in the file moments, waits there for the signal. One to
+# the group ends this too, and one to the release alone comes with the file signalled.
+if [ ! -f moments ] || ! grep -qFx -- "$(tail -n 1 calls)" moments; then exit 0; fi
+for _ in $(seq 1 600); do if [ -f signalled ]; then break; fi; /bin/sleep 0.1; done
+EOF
+chmod +x "$tmp/bin/az" "$tmp/bin/curl" "$tmp/bin/sleep" "$tmp/bin/pause"
 
 # ---- running a case ---------------------------------------------------------------------------------------------------
 
@@ -162,18 +186,22 @@ release() {  # <release.sh arguments> : sets $code, and $out to the file with wh
   AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000826 PATH="$tmp/bin:$PATH" \
     "$BASH" "$script" "$@" > "$out" 2>&1 < /dev/null || code=$?
 }
-interrupted() {  # <signal> <to the script alone, or to its group> <after what has happened> <release.sh arguments> : like release
-  local signal=$1 to=$2 after=$3 pid; shift 3
-  start; touch slow
+again=""  # what has to happen after that for interrupted to send the signal a second time
+interrupted() {  # <signal> <to the script alone, or to its group> <when this has happened> <release.sh arguments> : like release
+  local signal=$1 to=$2 moment=$3 pid; shift 3
+  start; rm -f signalled; printf '= %s\n' "$moment" ${again:+"$again"} > moments
   # A process group of its own, and the signals as in a terminal: when this test itself runs in the background or with
   # nohup, some are ignored, which a script cannot undo for what it starts.
   set -m
   AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000826 PATH="$tmp/bin:$PATH" \
     perl -e '@SIG{qw(HUP INT TERM)} = ("DEFAULT") x 3; exec @ARGV' "$BASH" "$script" "$@" > "$out" 2>&1 < /dev/null & pid=$!
-  for _ in $(seq 1 200); do if grep -qFx "= $after" calls; then break; fi; /bin/sleep 0.1; done
-  if [ "$to" = group ]; then kill "-$signal" -- "-$pid"; else kill "-$signal" "$pid"; fi
+  set +m
+  for moment in "$moment" ${again:+"$again"}; do
+    while kill -0 "$pid" 2>/dev/null && ! grep -qFx "= $moment" calls; do /bin/sleep 0.1; done
+    if [ "$to" = group ]; then kill "-$signal" -- "-$pid"; else kill "-$signal" "$pid"; touch signalled; fi || true
+  done
   wait "$pid" 2>/dev/null || code=$?
-  set +m; rm slow
+  rm moments
 }
 expect() {  # <what> <command...>
   local that=$1; shift
@@ -188,6 +216,7 @@ fails() { [ "$code" -ne 0 ]; }
 says() { grep -qF -- "$1" "$out"; }
 silent() { ! says "$1"; }
 steps() { [ "$(grep '^= ' calls | grep -vE '^= start (migrate|dbinit)$' | sed 's/^= //' | tr '\n' ';')" = "$1" ]; }  # exactly these, in this order
+first() { [ "$(grep -nF -- "$1" "$out" | head -n 1 | cut -d: -f1)" -lt "$(grep -nF -- "$2" "$out" | head -n 1 | cut -d: -f1)" ]; }  # <said> <said later>
 before() { [ "$(grep -nFx "= $1" calls | head -n 1 | cut -d: -f1)" -lt "$(grep -nFx "= $2" calls | head -n 1 | cut -d: -f1)" ]; }  # <happened> <later>
 ask="ask $new;start check-new-projections;"
 gone="wait 40 seconds;replicas of server--2;"             # what a stop looks at after the last replica by Azure's count
@@ -195,6 +224,9 @@ stop="deactivate server--2;old server gone;$gone"
 roll_new="update server $new;update web $new_web;"
 after="rebuild job $new;$ask"                              # once the new server answers
 back="Go back:  bash infra/live/release.sh --stop-old-server"
+rerun="Go on:    put right what failed and run the same release again."
+rebuild="stop the server and run the job rebuild-projections"
+look="Go on:    see whether an old revision of the server is active."
 
 # ---- what the new image answers ---------------------------------------------------------------------------------------
 
@@ -284,6 +316,24 @@ expect "nothing ran, not even the migration" test "$(grep -c '^= ' calls)" -eq 0
 expect "the command it gives releases these images, not the ones that run" says "SERVER_IMAGE=$new WEB_IMAGE=$new_web bash infra/live/deploy.sh"
 done_
 
+case_ "  ... but a job that Azure only does not show is not missing: nobody is sent to deploy.sh"
+touch job-show-fails
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "nothing ran, not even the migration" test "$(grep -c '^= ' calls)" -eq 0
+expect "it says what it does not know" says "Cannot tell whether rg-newdayerp-live-ne has the job check-new-projections"
+expect "it does not say that there is none" silent "No job"
+expect "nor how to create it" silent "infra/live/deploy.sh"
+done_
+
+case_ "cannot tell: the job does not take the new image"
+touch job-update-fails
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "nothing is stopped or rolled" steps ""
+expect "it says how to go on without the question" says "infra/live/release.sh --stop-old-server $new $new_web"
+done_
+
 case_ "a bash that is too old: refused at once, with the reason"
 start
 "$BASH" "$tmp/tree/infra/live/old-bash.sh" "$new" "$new_web" > "$out" 2>&1 < /dev/null || code=$?
@@ -299,6 +349,18 @@ expect "the release succeeds" succeeds
 expect "it says so before it begins" says "this run brings no new version"
 expect "and at the end" says "The same images as before run again: no new version."
 expect "it does not say that it released something" silent "Released:"
+expect "the server that runs is not called an old one" says "Nothing: the server that answers has this image already, so it only restarts."
+done_
+
+case_ "  ... and the same when only the web app is new"
+answers "$(marker 0 "")" Succeeded
+printf 'server--2\tFalse\t0\t%s\nserver--3\tTrue\t1\t%s\n' "$old" "$new" > revisions
+echo server--3 > ready
+release "$new" "$new_web"
+expect "the release succeeds" succeeds
+expect "the server only restarts" steps "${ask}restart server;update web $new_web;$after"
+expect "it says so" says "Nothing: the server that answers has this image already, so it only restarts."
+expect "it does not call it the old one" silent "the old server answers"
 done_
 
 # ---- stopping the old server -------------------------------------------------------------------------------------------
@@ -409,6 +471,7 @@ expect "nor in other words" silent "answers until"
 expect "it says how to go on" says "Go on:"
 expect "the server's image to go back to is the one that worked; which web image that was, only the first run knows" says "$back $old <web-image>"
 expect "it says so" says "with the images that the first run of this release printed"
+expect "the migration went well, so the way on comes first" first "Go on:" "Go back:"
 done_
 
 case_ "a second run with another new image that fails too"
@@ -427,6 +490,15 @@ release "$new" "$new_web"
 expect "the release fails" fails
 expect "it says how to go on" says "Go on:"
 expect "it says how to go back" says "$back $old <web-image>"
+expect "nothing answers until the migration succeeds, so the way back comes first" first "Go back:" "Go on:"
+expect "it says why" says "The migration is not known to have succeeded, so try the way back first:"
+done_
+
+what="  ... but in a run that is itself the way back, the way on stays first"
+release --stop-old-server "$old" "$old_web"
+expect "the release fails" fails
+expect "it does not send anyone back to where this run was going" first "Go on:" "Go back:"
+expect "nor say so" silent "try the way back first"
 done_
 
 case_ "a first run whose migration fails: the old server goes on"
@@ -480,7 +552,134 @@ expect "it says how to go on" says "Go on:"
 expect "it says how to go back" says "$back $old <web-image>"
 done_
 
+# Interrupted while the apps roll, after a stop. The new server may have built by then, so an old one beside it is what the
+# way on depends on, and only this run can still say it.
+while IFS='|' read -r where moment; do
+  case_ "Ctrl-C while the apps roll after a stop, and the old revision is active again ($where)"
+  answers "$(marker 3 toy-credit.used)" Failed
+  echo server--2 > revive
+  interrupted INT group "$moment" "$new" "$new_web"
+  expect "it ends with 130" test "$code" -eq 130
+  expect "it ends there" test "$(grep '^= ' calls | tail -n 1)" = "= $moment"
+  expect "it names the revision, and no other" says "An old server runs beside the new one (server--2)."
+  expect "it does not say that the old server is stopped" silent "The old server is stopped"
+  expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, $rebuild"
+  expect "it says why the release again is not enough" says "it sees only what runs then"
+  done_
+done <<EOF
+during the web app's update|update web $new_web
+during the server's own update|update server $new
+EOF
+
+while IFS='|' read -r where moment; do
+  case_ "  ... and no old revision is active ($where): the same release again is enough"
+  answers "$(marker 3 toy-credit.used)" Failed
+  interrupted INT group "$moment" "$new" "$new_web"
+  expect "it ends with 130" test "$code" -eq 130
+  expect "every step can be repeated" says "$rerun"
+  expect "there is no word of the job rebuild-projections" silent "rebuild-projections"
+  expect "it says how to go back" says "$back $old $old_web"
+  done_
+done <<EOF
+during the web app's update|update web $new_web
+during the server's own update|update server $new
+EOF
+
+while IFS='|' read -r where moment state content; do
+  case_ "  ... and nobody can tell ($where): a person has to look"
+  answers "$(marker 3 toy-credit.used)" Failed
+  echo "$content" > "$state"
+  interrupted INT group "$moment" "$new" "$new_web"
+  expect "it ends with 130" test "$code" -eq 130
+  expect "it says so" says "Cannot tell whether an old server runs beside the new one."
+  expect "it does not take the new one for an old one" silent "An old server runs"
+  expect "the way on begins with a look at the revisions" says "$look"
+  expect "and names the rebuild" says "the job rebuild-projections"
+  done_
+done <<EOF
+Azure gives no list|update web $new_web|list-fails-later|
+the list is empty|update web $new_web|list-is-empty-later|
+the new one has no name yet|update server $new|name-lags|server 1000
+its name cannot be read|update server $new|name-fails|
+EOF
+
+case_ "  ... and Ctrl-C again during that look: it ends the look, not the explanation"
+answers "$(marker 3 toy-credit.used)" Failed
+echo server--2 > revive; touch slow-list
+again="list the revisions"
+interrupted INT group "update web $new_web" "$new" "$new_web"
+again=""
+expect "it still ends with 130" test "$code" -eq 130
+expect "the way on begins with a look at the revisions" says "$look"
+expect "it says how to go back" says "$back $old $old_web"
+done_
+
+case_ "Ctrl-C once the new server answers, after a stop, and the old revision is active again"
+echo server--2 > revive-later
+interrupted INT group "start check-new-projections" --stop-old-server "$new" "$new_web"
+expect "it ends with 130" test "$code" -eq 130
+expect "the new server is known to answer" says "The new server answers at"
+expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, $rebuild"
+done_
+
+case_ "Ctrl-C while the apps roll and nothing was stopped: nothing was built, so the same release again is enough"
+answers "$(marker 0 "")" Succeeded
+echo 1000 > lingers
+interrupted INT group "update web $new_web" "$new" "$new_web"
+expect "it ends with 130" test "$code" -eq 130
+expect "every step can be repeated" says "$rerun"
+expect "it does not look again" silent "Looking once more"
+done_
+
 # ---- after the roll ----------------------------------------------------------------------------------------------------
+
+case_ "Azure refuses the new image after the old server stopped"
+answers "$(marker 3 toy-credit.used)" Failed
+touch update-refused
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "nothing else is updated" steps "$ask${stop}update server $new;"
+expect "no server runs, so the same release again is enough" says "$rerun"
+expect "it says how to go back, with the images that ran" says "$back $old $old_web"
+done_
+
+# The name of the newest revision tells the new server from an old one.
+while IFS='|' read -r app fails; do
+  case_ "Azure still names the revision of $app from before the update for a while${fails:+, and once it does not answer}: the release waits"
+  answers "$(marker 3 toy-credit.used)" Failed
+  echo "$app 3" > name-lags
+  if [ -n "$fails" ]; then touch "$fails"; fi
+  release "$new" "$new_web"
+  expect "the release succeeds" succeeds
+  expect "each app is updated once" steps "$ask$stop$roll_new$after"
+  expect "it waited for the name" grep -qx 10 waits
+  expect "it names what it released" says "Released: $new $new_web"
+  done_
+done <<EOF
+server|
+server|name-fails
+web|
+EOF
+
+case_ "  ... and when the server's new name never comes, the release fails, and the new server is not taken for an old one"
+answers "$(marker 3 toy-credit.used)" Failed
+echo "server 1000" > name-lags
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "the web app is left alone" steps "$ask${stop}update server $new;"
+expect "it says why" says "Cannot tell which revision of server is the new one: after five minutes Azure still names server--2"
+expect "it names no old server" silent "An old server runs"
+expect "one of the two is active, so a person has to look" says "$look"
+done_
+
+case_ "  ... and when the web app's never comes"
+answers "$(marker 0 "")" Succeeded
+echo "web 1000" > name-lags
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "it says why" says "Cannot tell which revision of web is the new one: after five minutes Azure still names web--1"
+expect "it does not say that it released something" silent "Released:"
+done_
 
 case_ "the update brings the old revision back beside the new one"
 answers "$(marker 3 toy-credit.used)" Failed
@@ -490,7 +689,8 @@ expect "the release fails" fails
 expect "at the first look, before anything else" steps "$ask$stop$roll_new"
 expect "it names the revision" says "An old server runs beside the new one (server--2)."
 expect "it does not say that the old server is stopped as well" silent "The old server is stopped"
-expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
+expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, $rebuild"
+expect "it says why the release again is not enough" says "it sees only what runs then"
 done_
 
 case_ "the old revision comes back when the new server already answers"
@@ -500,7 +700,7 @@ release "$new" "$new_web"
 expect "the release fails" fails
 expect "the new server is known to answer" says "The new server answers at"
 expect "it names the revision" says "An old server runs beside the new one (server--2)."
-expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
+expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, $rebuild"
 expect "it does not say that it released something" silent "Released:"
 done_
 
@@ -522,7 +722,7 @@ expect "it stops nothing" steps "$ask$roll_new$after"
 expect "the new server is known to answer" says "The new server answers at"
 expect "it names the revision" says "An old server runs beside the new one (server--2)."
 expect "the way on stops it" says "Go on:    bash infra/live/release.sh --stop-old-server $new $new_web"
-expect "nothing was built, so there is no word of a rebuild" silent "rebuild"
+expect "nothing was built, so there is no word of the job rebuild-projections" silent "$rebuild"
 expect "it says how to go back" says "$back $old $old_web"
 expect "it does not say that it released something" silent "Released:"
 done_
@@ -544,7 +744,7 @@ while IFS='|' read -r who image; do
   release "$new" "$new_web"
   expect "the release fails" fails
   expect "it names the revision" says "An old server runs beside the new one (server--2)."
-  expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
+  expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, $rebuild"
   expect "it does not say that it released something" silent "Released:"
   done_
 done <<EOF
@@ -558,7 +758,7 @@ printf 'server--1\tTrue\t1\t%s\nserver--2\tTrue\t1\t%s\n' "$third" "$old" > revi
 echo server--1 > revive
 release "$new" "$new_web"
 expect "the release fails" fails
-expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--1, stop the server and run the job rebuild-projections"
+expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--1, $rebuild"
 done_
 
 # What Azure lists of the server's revisions says nothing: it fails, is empty, or does not have the new one.
@@ -570,7 +770,8 @@ while IFS='|' read -r when answer ends file; do
   expect "the release fails" fails
   expect "the new server is known to answer" says "The new server answers at"
   expect "it says why" says "Cannot tell whether an old server runs beside the new one."
-  expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
+  expect "the way on" says "$( [ "$answer" = 0 ] && echo "$rerun" || echo "$look")"
+  expect "it looks no further" silent "Looking once more"
   expect "it does not say that it released something" silent "Released:"
   done_
 done <<EOF
@@ -601,7 +802,7 @@ answers_later "$(marker 1 "")" Failed
 release "$new" "$new_web"
 expect "the release fails" fails
 expect "it says that the new server answers" says "The new server answers at"
-expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
+expect "every step can be repeated" says "$rerun"
 done_
 
 # --stop-old-server forgives a job that fails without a word: the image may not know the question. One that ends the
@@ -614,7 +815,7 @@ while IFS='|' read -r ends why file option; do
   expect "the release fails" fails
   expect "it says that the new server answers" says "The new server answers at"
   expect "it says what it does not know" says "It cannot tell whether anything is left to build."
-  expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
+  expect "every step can be repeated" says "$rerun"
   expect "it does not say that it released something" silent "Released:"
   done_
 done <<EOF
@@ -676,11 +877,46 @@ expect "it warns that the rebuild's job has another image" says "WARNING: the jo
 expect "it warns that nothing was answered" says "WARNING: it cannot tell"
 done_
 
+while IFS='|' read -r why files; do
+  case_ "  ... but not when the job only does not take the image, $why"
+  touch $files
+  release --stop-old-server "$new" "$new_web"
+  expect "the release fails" fails
+  expect "the new server is known to answer" says "The new server answers at"
+  expect "it says what it does not know" says "It cannot tell whether anything is left to build."
+  expect "every step can be repeated" says "$rerun"
+  expect "it does not say that it released something" silent "Released:"
+  done_
+done <<EOF
+and Azure lists it|job-update-fails
+and Azure does not list the jobs|job-update-fails job-list-fails
+and the list is empty, although the migration's job exists|job-update-fails job-list-is-empty
+EOF
+
 case_ "  ... but not when the answer is that something is missing"
 answers_later "$(marker 3 toy-credit.used)" Failed
 release --stop-old-server "$new" "$new_web"
 expect "the release fails" fails
 expect "it names toy-credit.used" says "  toy-credit.used"
+done_
+
+case_ "  ... and when the migration fails, nothing answers any more: the way back comes first"
+touch migrate-fails
+release --stop-old-server "$new" "$new_web"
+expect "the release fails" fails
+expect "the old server is stopped, and nothing rolls" steps "$stop"
+expect "it says that nothing answers" says "The old server is stopped, or may be, and no new one is known to work"
+expect "it says how to go back, with the images that ran" says "$back $old $old_web"
+expect "before how to go on" first "Go back:" "Go on:"
+expect "it says how to go on" says "$rerun"
+done_
+
+case_ "  ... and when the step after the migration fails, the way on stays first"
+touch dbinit-fails
+release --stop-old-server "$new" "$new_web"
+expect "the release fails" fails
+expect "nothing rolls" steps "$stop"
+expect "the way on comes first" first "Go on:" "Go back:"
 done_
 
 case_ "  ... and when the old server does not stop, the migration does not run"
