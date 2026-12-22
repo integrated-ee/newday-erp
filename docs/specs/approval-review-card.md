@@ -139,8 +139,8 @@ From top to bottom. One column at every width; no cards inside cards.
 10. **Only a person decides, and never over MCP.** An agent, an integration and the system are refused
     `approval.person-required` today. The gateway refuses `approval.approve` and `approval.reject` with the same error for
     every caller on the MCP surface, alone, in a plan and in a simulation: what arrives there was chosen by a model, also
-    when a person connected it (the reasoning of agent-redaction decision 1). The two tools leave the tool list
-    and stand on `McpParity.AllowList` with this reason.
+    when a person connected it (the reasoning of agent-redaction decision 1). The two tools leave the tool list,
+    and the parity check (`McpParity`) records them with this reason.
 11. **Nobody approves their own request or their agent's** (`approval.self-approval`, policy-engine decision 8). They may
     take it back: the same `approval.reject`, called *Withdraw*.
 12. **The rights are the API's.** The web app sends the same two commands. It shows the server's refusal and adds none.
