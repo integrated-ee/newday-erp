@@ -282,11 +282,11 @@ The hosted `CostingService` also runs the period-end cycle settlement pass (`Cos
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
 The same service tries the items and locations whose costs are pending, at the start and then every
 `Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
-tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
-two intervals is zero or from 100 ms to one day; any other value stops start-up.
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations").
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
+For the bounds of these three intervals see *How long the background services wait* below.
 
 ## Identity and access
 
@@ -454,6 +454,25 @@ side recognises. E-mail is the exposed one: the message can go out twice, with t
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
 one minute. The channels themselves are registered by [Server](Server.md).
+
+**How long the background services wait** (`PassInterval`; #951, MF373 of [manufacturing](../../specs/manufacturing.md)). A
+setting for the time between passes or polls is at most one day. A number alone counts days, so `60` is 60 days; no timer
+takes that long, and the work would fail or end. Each service reads its waits when the host makes it, so with a wait out of
+bounds, a negative one or no time at all the server does not start, and the failure names the setting. The one exception is
+`CountryPacks:CheckInterval`: a negative value or no time at all is logged, and the default applies. An architecture test
+finds a wait that is read in another way.
+
+| Setting | Default | Shortest |
+|---|---|---|
+| `Costing:CyclePassInterval`, `Costing:PendingPassInterval`, `ProductionCosting:PeriodEndPassInterval` | 15 min | 100 ms, or zero: no pass at all |
+| `CountryPacks:CheckInterval` | 1 h | 100 ms, or zero: no check at all |
+| `EInvoicing:PollInterval` | 10 min | 2 min; a shorter one counts as that |
+| `Inbox:PollInterval` | 1 min | 5 s; a shorter one counts as that |
+| `Documents:PollInterval`, `Email:PollInterval`, `EInvoicing:SubscriberInterval`, `Inbox:HandOnInterval`, `Inbox:HandOnRetryDelay`, `TaxFiling:PollInterval` | 2 s | zero |
+| `NumberSeries:IndexPollInterval` | 500 ms | zero |
+| `Costing:PollInterval`, `ProductionCosting:PollInterval` | 100 ms | zero |
+| `Scheduler:TickSeconds`, a whole number | 60 | 1; zero counts as that |
+| `PersonalData:MaintenanceHours`, a whole number | 24 | 1; zero counts as that |
 
 **Personal data**: the host opens the subject key store and, when `PersonalData:ErasureLogDirectory` is set, a
 `FilePersonalDataErasureLog` (one append-only, hash-chained JSON-lines file per tenant, outside the database; one writer

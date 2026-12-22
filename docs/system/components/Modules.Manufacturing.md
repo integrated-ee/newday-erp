@@ -298,6 +298,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
+  The interval is zero or from 100 ms to one day, and `ProductionCosting:PollInterval` is at most a day; with any other value
+  the server does not start (#951, [Host](Host.md), *How long the background services wait*).
   The pending orders are read through the `manufacturing.production-variance-pending-open` list index
   (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
