@@ -71,8 +71,48 @@ public sealed partial class ProductionCostingWorker
 
     private Guid _lastChecked;
 
+    /// <summary>The fixed rules' expense accounts per company as the current pass read them; null outside a pass.</summary>
+    private Dictionary<Guid, string[]>? _passAccounts;
+
     /// <summary>The companies the worker has handled an event of, for the period-end pass.</summary>
     private readonly SortedSet<Guid> _companies = [];
+
+    /// <summary>
+    /// Starts a pass over events that are all committed already: until the returned scope is disposed the worker reads the
+    /// fixed overhead rules' expense accounts once per company instead of once per command handled. A host that hands on a
+    /// batch opens one around each batch; outside a pass they are read for every command and nothing is remembered. A second
+    /// pass started before the first is disposed takes its place.
+    /// </summary>
+    /// <remarks>
+    /// <para>What is remembered is only which accounts' lines to look for, over every version of the rules. Which months a
+    /// line touches is decided with the rules as they are then, in a pass or not. So an account a new version leaves out
+    /// makes no difference at all: a line on it settles nothing, with or without a pass.</para>
+    /// <para>An account a new version adds after the read is looked for from the next read of the rules. For the pass's
+    /// events, all committed before it began, that is what a worker without passes does when it handles them just before
+    /// the rule is set. Neither worker settles a month again because a rule changed: the month keeps its settlement until
+    /// the next command that posts in it to an account the rules then name, a period event while it is open, or a change of
+    /// its hours, and that settlement reads the whole actual overhead, every earlier line included (decision 83). The next
+    /// pass alone does not. An event committed during the pass is outside this contract: a line on the added account
+    /// handled in the same pass waits for one of those three, where a worker without passes settles it at once.</para>
+    /// </remarks>
+    /// <returns>The pass; disposing it ends it, and disposing it again, or after a later pass started, does nothing.</returns>
+    public IDisposable BeginPass()
+    {
+        var accounts = new Dictionary<Guid, string[]>();
+        _passAccounts = accounts;
+        return new Pass(this, accounts);
+    }
+
+    private sealed class Pass(ProductionCostingWorker worker, Dictionary<Guid, string[]> accounts) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (ReferenceEquals(worker._passAccounts, accounts))
+            {
+                worker._passAccounts = null;
+            }
+        }
+    }
 
     /// <summary>Handles one committed event: sends production.adjust-cost for what it leaves unprocessed.</summary>
     /// <param name="recorded">The event.</param>
@@ -600,7 +640,8 @@ public sealed partial class ProductionCostingWorker
         CompanyId company, IExplainService explain, Guid commandId, bool full, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         var context = new CommandContext(Tenant, company, Actor);
-        var accounts = await Reads.ReadCommittedAsync(
+        var pass = _passAccounts;
+        var accounts = !full && pass?.GetValueOrDefault(company.Value) is { } known ? known : await Reads.ReadCommittedAsync(
             context,
             reads => (reads.Get<RecordKeys>(ManufacturingStreams.OverheadRuleDirectory(company))?.Keys ?? [])
                 .Select(key => reads.Get<OverheadRuleState>(StreamId.For(ManufacturingStreams.OverheadRuleCategory, key)))
@@ -611,6 +652,7 @@ public sealed partial class ProductionCostingWorker
                 .Order(StringComparer.Ordinal)
                 .ToArray(),
             cancellationToken).ConfigureAwait(false);
+        pass?[company.Value] = accounts;
         if (accounts.Length == 0)
         {
             return;

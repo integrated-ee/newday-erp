@@ -24,6 +24,16 @@ internal static partial class InvoiceHandlers
 
     public static Decision PostInvoice(PostSalesInvoice c, IReadContext reads)
     {
+        if (c.CustomerId != Guid.Empty)
+        {
+            // Read by every invoice that posts: the last one by the kernel, for the party of the receivables line (ADR 0047).
+            reads.Prefetch([
+                FinanceStreams.Company(reads.Context.Company),
+                SalesStreams.Customer(reads.Context.Company, c.CustomerId),
+                new PersonalDataSubject(SalesStreams.CustomerPartyKind, c.CustomerId).Stream,
+            ]);
+        }
+
         if (!SalesRules.CompanyExists(reads))
         {
             return Decision.Refuse(SalesRules.CompanyNotFound());

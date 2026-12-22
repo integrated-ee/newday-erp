@@ -294,3 +294,5 @@ company's collation; `sales.customer-lookup` (v3) displays in that order and fol
 sort partitions of `sales.invoice-list` (v3) and `sales.credit-memo-list` (v3) are collated; `sales.invoice-lookup` (v4)
 and `sales.credit-memo-lookup` (v2) fold their word keys. Search on the lists and lookups is accent-insensitive
 (`pohja` finds *Põhja Puit OÜ*). In an Estonian company customers sort Š, Z, Ž before T and Õ, Ä, Ö, Ü after W.
+
+**Reads ahead (#786, [ADR 0047](../../adr/0047-prefetch-hint.md)).** `sales.post-invoice` names the company, the customer and the customer's personal data subject before it reads them, so they are loaded together. A hint only: the reads recorded and every outcome are the same.
