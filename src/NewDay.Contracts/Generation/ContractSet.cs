@@ -193,7 +193,9 @@ public sealed partial class ContractSet
         var queries = ReadMetadata.Queries(catalog, problems);
         var records = ReadMetadata.Records(catalog, problems);
         var lookups = ReadMetadata.Lookups(catalog);
-        var messages = MessageCatalog.Build(CodeAssemblies(catalog), problems).ToJsonString();
+        var texts = MessageCatalog.Build(CodeAssemblies(catalog), problems);
+        texts["commands"] = MessageCatalog.Labels(ApproverLabels(commands, catalog.Endpoints));
+        var messages = texts.ToJsonString();
         var rules = RuleContracts.Build(catalog, problems);
         var facts = PolicyFactsContracts.Build(catalog, problems);
         if (problems.Count > 0)
@@ -674,7 +676,7 @@ public sealed partial class ContractSet
         }
 
         var messages = JsonNode.Parse(_messages)!.AsObject();
-        messages["scopes"] = MessageCatalog.Scopes(_scopeLabels);
+        messages["scopes"] = MessageCatalog.Labels(_scopeLabels);
         metadata["messages"] = messages;
         if (_tenant is { } tenant)
         {
@@ -849,6 +851,24 @@ public sealed partial class ContractSet
         }
 
         return root;
+    }
+
+    /// <summary>
+    /// What a text can name though no client can send it: the internal commands that a person approves, and the route operations
+    /// that say what they are called (spec docs/specs/approval-review-card.md RVA37).
+    /// </summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> ApproverLabels(IEnumerable<CommandContract> commands, IEnumerable<RegisteredEndpoint> endpoints)
+    {
+        var labels = commands.Where(c => c.ApproverOperation is not null).ToDictionary(c => c.Name, c => c.Labels, StringComparer.Ordinal);
+        foreach (var (_, route) in endpoints)
+        {
+            if (route is { Operation: { } operation, OperationLabels: { } said })
+            {
+                labels.TryAdd(operation, said);
+            }
+        }
+
+        return labels;
     }
 
     private static string Fingerprint(IReadOnlyList<CommandContract> commands, IReadOnlyList<EventContract> events, string? queries, string? records, string? lookups, string messages, DeclaredEndpoints? endpoints, IReadOnlyList<string> sourceKinds, string rules, string facts)

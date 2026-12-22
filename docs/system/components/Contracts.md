@@ -497,6 +497,10 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   stored is shown as it is. Its label and the names of its fields are the module's own: the UI metadata marks every command
   and event that a partner module declares with `"partner": true` (`ContractSet.WithPartner`, RVA28), so a client can say
   whose words they are. Nothing else has the member.
+- **What a client can name but not send.** `messages.commands` of the UI metadata has a label in every language for each
+  internal command with an `ApproverOperation`, its own, and for that operation, which one of its routes declares in
+  `EndpointContract.OperationLabels` (`ContractSet.ApproverLabels`, RVA37). `commands` lists neither. No other internal
+  command is named. `ApproverLabelTests` goes over all shipped ones.
 - **Sources** have the ids of `SourceIds.Shown`, for persons too.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An

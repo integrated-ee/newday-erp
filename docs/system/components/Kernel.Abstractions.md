@@ -270,7 +270,9 @@ whether agents may use it (`AgentReadable`). Since [mcp-parity](../../specs/mcp-
 more init members, all optional: `Command` (the command whose permission authorizes the route instead of a route
 operation), `AgentWritable` (a POST that changes state only through commands: an MCP tool that is not read-only),
 `Upload` (`EndpointUpload(Field, MaxBytes, Form)`: a multipart file and the record of the other form fields) and
-`Binary` (`EndpointBinary(MediaTypes)`: the 200 answer is a file). The catalog's checks are in Kernel.md. `MetaTools`
+`Binary` (`EndpointBinary(MediaTypes)`: the 200 answer is a file). `OperationLabels` says in each language what the
+operation is called where a person reads of it (approval-review-card RVA37, #116); the operation of an
+`InternalCommandAttribute.ApproverOperation` needs it. The catalog's checks are in Kernel.md. `MetaTools`
 (`Access.cs`) names the non-command MCP tools: `simulate`, `explain`, `execute_plan`.
 | `CountryPack`, `About`, `ExtensionPoint`, `Provides`, `CompanyCountryPacks` | packs and the System and modules page |
 

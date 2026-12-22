@@ -1,5 +1,5 @@
 {
-  "version": "sha256:d24f63868ae12e45",
+  "version": "sha256:7006845428d51f54",
   "languages": [
     "en",
     "de",
@@ -2359,6 +2359,7 @@
     },
     "facts": {},
     "values": {},
+    "commands": {},
     "scopes": {}
   },
   "limits": {

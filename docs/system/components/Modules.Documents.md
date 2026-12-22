@@ -206,7 +206,8 @@ the bytes are checked (415 or 422); they are stored in the company's content sto
 damaged there earlier is found (500 `company-logo.content-damaged`, no command); `documents.set-company-logo` runs as
 the caller with a new command id, the file as its provenance source. The answer says whether the logo `changed`. When
 the policy makes the change wait: 202 (simulated: 200) with `changed: false` and the `approvalId`. A simulation stores nothing. The file name is only
-a cleaned label in the provenance. Both routes are on `McpParity.AllowList`, so there is no tool.
+a cleaned label in the provenance. Both routes are on `McpParity.AllowList`, so there is no tool. A person who approves the
+change, or lacks the right to it, reads *Set company logo* and *Upload company logo* (`OperationLabels` of the route, #116).
 
 **The check** (`CompanyLogoImages.Check`) is pure and uses no image library. At most 2,000 pixels a side, read from the
 header before any picture data is unpacked.

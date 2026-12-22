@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using NewDay.Contracts.Generation;
 using NewDay.Kernel;
 
 namespace NewDay.Contracts.Tests;
