@@ -206,8 +206,11 @@ defaulters, custom fields, validators and the handler, a step whose context name
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
 and audit and an archive committed between the phases reruns the decision. Not gated: the empty company (tenant-level
 commands run without one), the system actor (workers that follow events finish committed work; work the system starts
-on its own leaves archived companies out itself, below), and commands whose type carries
-`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`.
+on its own leaves archived companies out itself, below), commands whose type carries
+`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`, and
+`approval.approve` / `approval.reject` of an approval that waits in that company for exactly one command,
+`company.unarchive` (#885; read as a value, so an answer given at the same moment reruns the decision). Every other
+approval is refused like any command, and the approver's rights, four eyes and the signed-in rule hold as always.
 `ModuleCatalog.CheckArchiveExemptions` makes the attribute on a module's command a catalog problem. **Schedules:**
 `ScheduleRunner` skips an archived company's schedules before resolving rejected occurrences (no `Missed` rows), never
 catches up after an unarchive (the run window starts no earlier than the latest unarchive's commit time), and a step
