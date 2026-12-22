@@ -14,6 +14,7 @@ import {
   tbQuery,
 } from '../test/reportFixtures';
 import { cellTexts, currentLocation, DEMO, linkTarget, READER_SCOPES, realCatalog, renderReports, reportsClient, rowOf, sessionWith, userWith } from '../test/reportPages';
+import { UNAVAILABLE, unavailableServer } from '../test/unavailableServer';
 
 // docs/specs/reports-and-navigation-ui.md section 2 (#365): a statement (trial balance, balance sheet, income statement,
 // a saved definition) at /reports/run/{code}: its period or date in the address, the rows as the server returns them
@@ -268,6 +269,23 @@ describe('RN18 refusals', () => {
     const estonian = realCatalog.messages!.errors['report.period-invalid']!.message.et!;
     expect(estonian).toBeTruthy();
     expect(await screen.findByText(estonian)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Trial balance', 'Run'],
+    ['et', 'Proovibilanss', 'Käivita'],
+  ] as const)('a server that cannot read right now says so and nothing more, and no figures stay (#95, %s)', async (locale, title, run) => {
+    const client = given();
+    const { user } = renderReports([TB_MARCH_URL], locale);
+    await tableNamed(title);
+    const server = unavailableServer();
+    client.runReport.mockImplementation((...args) => server.runReport(...args));
+
+    await user.click(screen.getByRole('button', { name: run }));
+
+    // The whole text: no next step and no time to wait, though the answer names one.
+    expect((await screen.findByRole('alert')).textContent).toBe(UNAVAILABLE[locale]);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('an unknown report says so and links back to Reports', async () => {
