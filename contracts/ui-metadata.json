@@ -1,5 +1,5 @@
 {
-  "version": "sha256:7f41486320da9f95",
+  "version": "sha256:4e6f97266b1e947b",
   "languages": [
     "en",
     "et"
@@ -64704,6 +64704,16 @@
                   "x-labels": {
                     "en": "On hand"
                   }
+                },
+                "previousTaking": {
+                  "title": "Previous taking",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Previous taking"
+                  }
                 }
               },
               "required": [
@@ -65132,6 +65142,16 @@
             ],
             "x-labels": {
               "en": "Back listed from"
+            }
+          },
+          "takingsFrom": {
+            "title": "Takings from",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Takings from"
             }
           },
           "layerValues": {

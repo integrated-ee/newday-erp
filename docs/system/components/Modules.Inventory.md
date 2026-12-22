@@ -502,7 +502,8 @@ errata E22, E29, E30, E34), decision 64.
   notice, or a transfer's destination); the rest stays in the pool. While less has left than was received, those lines are read from
   a chain (`ListedTakes`, #943): `CostState.LastTaking` names the last movement that took goods out, and each such movement's cost row the one
   before it (`PreviousTaking`), so receipts in between are not read. A receipt from before the chain (`CostState.TakingsFrom`), or one
-  whose quantity has all left, is read from the receipt on, as before. A share forwarded to a sold-out average destination
+  whose quantity has all left, is read from the receipt on,
+  as before: these are the two limits of #943, and there the reads still grow with the movements since the receipt. A share forwarded to a sold-out average destination
   stays as that pool's residue (E30). Rule 1 on average keeps the on-hand share only, as before.
 - **One entry per date.** A cost batch's forwarded shares dated on the batch's own date join its movement entry, so
   each `CA` number posts one entry per date (MF168).
