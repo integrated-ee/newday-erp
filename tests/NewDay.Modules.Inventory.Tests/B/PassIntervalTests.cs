@@ -38,10 +38,11 @@ public sealed class PassIntervalTests
         using var host = HostWith(key, value);
 
         await host.StartAsync(Ct);
-        await host.StopAsync(Ct);
 
+        // It ends by itself, without an error. Stopped sooner, it might not even have begun.
         var costing = Assert.IsType<BackgroundService>(Assert.Single(host.Services.GetServices<IHostedService>()), exactMatch: false);
-        Assert.True(costing.ExecuteTask is { IsCompletedSuccessfully: true });
+        await costing.ExecuteTask!.WaitAsync(Ct);
+        await host.StopAsync(Ct);
     }
 
     private static TheoryData<string, string> ForBothPasses(params string[] values)
