@@ -1,5 +1,5 @@
 {
-  "version": "sha256:1972057a89803871",
+  "version": "sha256:f6a5cbd10887c91c",
   "languages": [
     "en",
     "et"
@@ -140825,7 +140825,7 @@
         },
         "nextStep": {
           "en": "Send cost.adjust with only item {item} and location {location}, without versions or notices.",
-          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja teadeteta."
+          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta."
         }
       },
       "cost.stale-batch": {

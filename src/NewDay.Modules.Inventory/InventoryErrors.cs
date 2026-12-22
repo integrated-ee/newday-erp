@@ -414,7 +414,7 @@ public static class InventoryErrors
     [Text("en", "The cost of {item} at {location} must be brought up to date in order first.")]
     [Text("et", "Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada.")]
     [NextStep("en", "Send cost.adjust with only item {item} and location {location}, without versions or notices.")]
-    [NextStep("et", "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja teadeteta.")]
+    [NextStep("et", "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta.")]
     public const string CostSourcePending = "cost.source-pending";
 
     /// <summary>The batch's range names a stock movement that does not exist, or ends before it starts (args <c>item</c>, <c>location</c>, <c>version</c>).</summary>
