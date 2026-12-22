@@ -111,6 +111,7 @@ internal static class CostFolds
         return new CostState(applied.ItemNo, applied.LocationCode, applied.ToVersion, positionDate, poolQuantity, poolValue, layers, total, followed.Count == 0 ? null : followed)
         {
             Forwarding = applied.Forwarding,
+            PoolLate = applied.PoolLate is { } late ? (late == 0m ? null : late) : state?.PoolLate,
         };
     }
 
@@ -130,6 +131,6 @@ internal static class CostFolds
         var version = long.Parse(parts[^2], CultureInfo.InvariantCulture);
         var number = int.Parse(parts[^1], CultureInfo.InvariantCulture);
         var line = e.Lines.First(l => l.Version == version && l.Line == number);
-        return new CostMovementRow(e.ItemNo, e.LocationCode, line.Version, line.Line, line.Kind, line.Quantity, line.Provisional, line.Actual, line.Adjustment, line.Takes, e.FromVersion, e.ToVersion, line.DocumentNo) { Share = line.Share };
+        return new CostMovementRow(e.ItemNo, e.LocationCode, line.Version, line.Line, line.Kind, line.Quantity, line.Provisional, line.Actual, line.Adjustment, line.Takes, e.FromVersion, e.ToVersion, line.DocumentNo) { Share = line.Share, Late = line.Late, PoolLate = line.PoolLate, OnHand = line.OnHand };
     }
 }

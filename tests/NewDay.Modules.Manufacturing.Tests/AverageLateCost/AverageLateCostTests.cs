@@ -10,7 +10,7 @@ using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 namespace NewDay.Modules.Manufacturing.Tests.AverageLateCost;
 
 /// <summary>
-/// #923 (docs/specs/costing.md, erratum of the decision lead, 22 Dec 2026, COST100 to COST110): the ruling's worked cases with their
+/// #923 (docs/specs/costing.md, erratum of the decision lead, 22 Dec 2026, COST100 to COST109 and COST122): the ruling's worked cases with their
 /// exact amounts, however fast costing ran.
 /// </summary>
 public sealed class AverageLateCostTests
@@ -298,9 +298,9 @@ public sealed class AverageLateCostTests
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
     [InlineData(true, true, true)]
-    public async Task COST110_a_method_change_between_the_movement_and_the_late_cost_or_the_reversal_changes_no_amount(bool andBack, bool freightFirst, bool issueReversed)
+    public async Task COST122_a_method_change_between_the_movement_and_the_late_cost_or_the_reversal_changes_no_amount(bool andBack, bool freightFirst, bool issueReversed)
     {
-        // [SCENARIO] COST110: case 1 (and case 6), WIDGET made FIFO on 10 Dec after the freight, or made FIFO and average again before or
+        // [SCENARIO] COST122: case 1 (and case 6), WIDGET made FIFO on 10 Dec after the freight, or made FIFO and average again before or
         // after it. A freight that comes after the change to FIFO, for a receipt before it, is not decided.
         var h = NewHarness(Widgets());
         var adjustment = Balance(h.Kernel, Adjustment);
