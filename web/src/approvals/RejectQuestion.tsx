@@ -69,6 +69,7 @@ export function RejectQuestion({ own, busy, onSend, onCancel }: RejectQuestionPr
         {fieldOf(catalog, 'approval.reject', 'reason')?.options?.map(({ value, label }) => (
           <label key={value} className="card-reason">
             <input
+              {...NO_AUTOFILL}
               type="radio"
               name={`${id}-reason`}
               value={value}

@@ -477,8 +477,13 @@ function adaptKeywords(raw: unknown): { en?: string[]; et?: string[] } | undefin
 function adaptMessages(raw: unknown): MessageCatalog | undefined {
   if (!isObject(raw)) return undefined;
   const section = <T>(value: unknown): Record<string, T> => (isObject(value) ? (value as Record<string, T>) : {});
-  const commands = Object.fromEntries(Object.entries(section<unknown>(raw.commands)).map(([name, label]) => [name, adaptLabel(label, name)]));
-  return { errors: section(raw.errors), facts: section(raw.facts), values: section(raw.values), scopes: section(raw.scopes), commands };
+  return {
+    errors: section(raw.errors),
+    facts: section(raw.facts),
+    values: section(raw.values),
+    scopes: section(raw.scopes),
+    ...(isObject(raw.commands) ? { commands: Object.fromEntries(Object.entries(raw.commands).map(([name, label]) => [name, adaptLabel(label, name)])) } : {}),
+  };
 }
 
 export function adaptQuery(raw: Json): QueryMeta {

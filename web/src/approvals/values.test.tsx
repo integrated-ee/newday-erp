@@ -58,7 +58,8 @@ it('numbers: money with two decimals or all it has, a quantity as short as it is
   });
   const value = { fee: 1200, cost: new ExactNumber('0.123456'), quantity: new ExactNumber('2.50000'), year: 2026, extra: new ExactNumber('1200.00'), huge: new ExactNumber('1.2e30') };
   expect(await shown(value, contract)).toEqual({ Fee: '1,200.00', 'Unit cost': '0.123456', Quantity: '2.5', Year: '2026', extra: '1,200.00', huge: '1.2e30' });
-  expect(await shown({ fee: 1200, quantity: new ExactNumber('2.50000') }, contract, 'et')).toEqual({ Fee: '1 200,00', Quantity: '2,5' });
+  // A label in English only is the Estonian one of a like-named field, when there is one (RVA27).
+  expect(await shown({ fee: 1200, quantity: new ExactNumber('2.50000') }, contract, 'et')).toEqual({ Fee: '1 200,00', Kogus: '2,5' });
 });
 
 it('the members stand in the order of the contract, and one that it does not know is shown last', async () => {
@@ -102,7 +103,7 @@ it('the arguments of a step of a schedule are read by the contract of the comman
       </CardContext.Provider>
     </MemoryRouter>,
   );
-  expect(screen.getByText('Update customer')).toBeInTheDocument();
+  expect(screen.getByText('Change customer')).toBeInTheDocument();
   const rows = [...container.querySelectorAll('td .record-field')].map((row) => row.textContent);
   // As for the command itself: its VAT number is cleared, and a name that cannot be cleared is not said.
   expect(rows).toEqual(['Payment terms (days)0', 'VAT number(empty)']);
