@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a6d0187a4a3a1e1f",
+  "version": "sha256:11ea663541fbf463",
   "languages": [
     "en",
     "et"
@@ -64674,6 +64674,36 @@
                   "x-labels": {
                     "en": "Share"
                   }
+                },
+                "late": {
+                  "title": "Late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Late"
+                  }
+                },
+                "poolLate": {
+                  "title": "Pool late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Pool late"
+                  }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
                 }
               },
               "required": [
@@ -64854,6 +64884,16 @@
               "en": "Pool revaluation"
             }
           },
+          "poolLate": {
+            "title": "Pool late",
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Pool late"
+            }
+          },
           "forwarding": {
             "title": "Forwarding",
             "type": "array",
@@ -64880,6 +64920,63 @@
                   "format": "date",
                   "x-labels": {
                     "en": "Date"
+                  }
+                },
+                "origin": {
+                  "title": "Origin",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "itemNo": {
+                      "title": "Item no",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Item no"
+                      }
+                    },
+                    "locationCode": {
+                      "title": "Location code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Location code"
+                      }
+                    },
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    }
+                  },
+                  "required": [
+                    "itemNo",
+                    "locationCode",
+                    "version",
+                    "line"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Origin"
+                  }
+                },
+                "note": {
+                  "title": "Note",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Note"
                   }
                 }
               },
@@ -70466,6 +70563,17 @@
             "type": "boolean",
             "x-labels": {
               "en": "Already sent"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -130455,6 +130563,15 @@
                 "et": "Täpsustus"
               },
               "untrusted": true
+            },
+            {
+              "name": "environment",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Environment",
+                "et": "Keskkond"
+              }
             }
           ]
         },
@@ -139423,6 +139540,16 @@
           "et": "Kirjenda varasemad kuud, näiteks algsaldode ja kuu kokkuvõtetena."
         }
       },
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -139591,6 +139718,12 @@
         "message": {
           "en": "This type of file cannot be attached. Attach a PDF, an image (PNG, JPEG or TIFF), XML or CSV.",
           "et": "Sellist faili ei saa lisada. Lisa PDF, pilt (PNG, JPEG või TIFF), XML või CSV."
+        }
+      },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
         }
       },
       "auth.company-required": {
@@ -141705,6 +141838,12 @@
           "et": "Paranda dokumenti või osapoolte andmeid ja saada uuesti."
         }
       },
+      "e-invoice.buyer-country-missing": {
+        "message": {
+          "en": "The customer has no country, and the registration number may belong to a company in another country. Check who the customer is before you send it yourself.",
+          "et": "Kliendil puudub riik ja registrikood võib kuuluda mõne teise riigi ettevõttele. Kontrolli enne ise saatmist, kes klient on."
+        }
+      },
       "e-invoice.channel-rejected": {
         "message": {
           "en": "The channel refused the electronic invoice.",
@@ -141941,10 +142080,34 @@
           "et": "Põhjus on kohustuslik."
         }
       },
+      "e-invoice.receiver-check-unavailable": {
+        "message": {
+          "en": "The operator's receiver list could not be read for 24 hours, so the invoice was not sent automatically.",
+          "et": "Operaatori vastuvõtjate nimekirja ei saanud 24 tunni jooksul lugeda, seetõttu arvet automaatselt ei saadetud."
+        }
+      },
       "e-invoice.receiver-not-registered": {
         "message": {
           "en": "The channel does not know the buyer as a receiver.",
           "et": "Kanal ei tunne ostjat vastuvõtjana."
+        }
+      },
+      "e-invoice.register-empty": {
+        "message": {
+          "en": "The channel's receiver list was empty; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekiri oli tühi; varasem nimekiri jäi alles."
+        }
+      },
+      "e-invoice.register-incomplete": {
+        "message": {
+          "en": "The channel's receiver list was less than half of the earlier one; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekiri oli alla poole varasemast; varasem nimekiri jäi alles."
+        }
+      },
+      "e-invoice.register-not-stored": {
+        "message": {
+          "en": "The channel's receiver list could not be stored; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles."
         }
       },
       "e-invoice.send-pending": {
@@ -148996,7 +149159,7 @@
         },
         "nextStep": {
           "en": "Compare the tax accounts with the return in the G/L detail report.",
-          "et": "Võrdle maksukontosid deklaratsiooniga pearaamatu detailaruandes."
+          "et": "Võrdle maksukontosid deklaratsiooniga aruandes „Pearaamatu kanded“."
         }
       },
       "vat.return-already-filed": {

@@ -331,7 +331,8 @@ postings of the same item and location serialise.
       account and dated max(notice, movement). At most 500 lines per batch; the next line waits in `CostState.Forwarding`,
       and the item is pending until it is done. A movement or notice given by hand meanwhile joins the pass.
     - *A reversed customer return* gives the shipment's account its cost and share; only what it takes beyond that, as the
-      last goods in stock, goes to the item's adjustment account (`CostLineState.LateBeyond`, #929).
+      last goods in stock, goes to the item's adjustment account (`CostLineState.LateBeyond`, #929). Not yet for a return costed while the item was average and reversed after the change
+      to FIFO: there the share stays on the adjustment account (#932).
     - *Unchanged:* late cost rule 1, standard items, and members of a production cycle, whose settlement works out
       their pools with notices as base value.
     - *Books of before #923.* Nothing is corrected. The value in a pool is base, and a missing member means no late part. For a

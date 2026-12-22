@@ -63,7 +63,9 @@ slug. "Development-like" means the environments identity already treats as devel
   are pinned by the implementation's `OneTenantPerDatabaseFailClosedTests`, not by a TN row; the e-invoicing and inbox
   polls share the scheduler's guard method and have no test of their own.
 - Event-subscriber workers (documents, email, tax filing, inbox hand-on) are not gated: they deliver only what was
-  committed, and nothing commits while requests are refused.
+  committed, and nothing commits while requests are refused. *(22 Dec 2026, #84: the sending of e-invoices is not gated
+  either, and it goes on for a day or two when the operator cannot be reached: a posting can wait up to 24 hours and the
+  request that follows from it up to 24 hours again; `e-invoice-channel-seams.md`, decisions 11 and 12.)*
 - The audit covers `PostgresKernel` only, not `CatchUpReadModelStore`, `EventStore` or `EventSubscriber`. The in-memory
   kernel (one instance per tenant in tests) is not audited either.
 - The audit proves only that a method uses its tenant parameter, not that its SQL filters by it. Methods known to use the

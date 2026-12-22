@@ -26,4 +26,11 @@ public sealed class LocalOperatorRegistrationTests
     [Fact]
     public void Development_has_it_without_the_setting() =>
         Assert.True(ServerApp.UsesLocalOperator(new FakeEnvironment("Development"), Config()));
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void ES8_the_setting_decides_in_Development_too(string setting, bool uses) =>
+        // [SCENARIO] e-invoice-channel-seams ES8: a developer who tries a real channel switches the local operator off.
+        Assert.Equal(uses, ServerApp.UsesLocalOperator(new FakeEnvironment("Development"), Config(setting)));
 }
