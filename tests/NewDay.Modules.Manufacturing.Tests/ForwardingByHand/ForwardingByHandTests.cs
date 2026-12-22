@@ -45,13 +45,17 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         Func<Command, Task<ExecutionResult>> Execute, Func<Task<IReadOnlyDictionary<StreamId, StreamSnapshot>>> Streams, Func<Task<JournalEntry[]>> Journal);
 
     [Theory]
-    [InlineData(ByHand.Issue)]
-    [InlineData(ByHand.LateCost)]
-    [InlineData(ByHand.IssueAfterTransfer)]
-    [InlineData(ByHand.Notice)]
-    public async Task A_cost_adjust_by_hand_keeps_the_late_cost_that_still_waits(ByHand what)
+    [InlineData(ByHand.Issue, true)]
+    [InlineData(ByHand.LateCost, true)]
+    [InlineData(ByHand.IssueAfterTransfer, true)]
+    [InlineData(ByHand.Notice, true)]
+    [InlineData(ByHand.Issue, false)]
+    [InlineData(ByHand.LateCost, false)]
+    [InlineData(ByHand.IssueAfterTransfer, false)]
+    [InlineData(ByHand.Notice, false)]
+    public async Task A_cost_adjust_by_hand_keeps_the_late_cost_that_still_waits(ByHand what, bool given)
     {
-        // [SCENARIO] #976 in memory.
+        // [SCENARIO] #976 in memory. Without the batch given by hand, cost.adjust picks the work itself: that never lost anything.
         var h = NewHarness(Goods(what));
         h.StopCosting();
         await ScenarioAsync(
@@ -59,7 +63,8 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
             new World(
                 c => Task.FromResult(h.Execute(c)),
                 () => Task.FromResult<IReadOnlyDictionary<StreamId, StreamSnapshot>>(h.Kernel.Streams().ToDictionary(s => s.Key, s => s.Value)),
-                () => Task.FromResult(h.Kernel.Journal.Select(e => e.Entry).ToArray())));
+                () => Task.FromResult(h.Kernel.Journal.Select(e => e.Entry).ToArray())),
+            given);
         ReplayAssert.RebuildsIdenticalState(h.Kernel);
     }
 
@@ -108,7 +113,7 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         ];
     }
 
-    private static async Task ScenarioAsync(ByHand what, World world)
+    private static async Task ScenarioAsync(ByHand what, World world, bool given = true)
     {
         // Freight of 12.00 on the 1,200 is 0.01 for each take. By hand: after the first batch at the location 200 takes still wait.
         // Then the batch given by hand, with only its own version or notice; then cost.adjust until nothing is left.
@@ -142,7 +147,10 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
             byHand = new AdjustCost(Id(), Long, location, version, version);
         }
 
-        await RunAsync(world, byHand);
+        if (given)
+        {
+            await RunAsync(world, byHand);
+        }
 
         var waiting = (await StateAsync<CostState>(world, InventoryStreams.Cost(Company, Long, location))).Forwarding.Count;
         var shared = await SharedAsync(world, location);
@@ -184,7 +192,10 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         await AssertStockAsync(world);
     }
 
-    /// <summary>The value on hand (what was posted plus the adjustments) is what the inventory account holds, at both locations.</summary>
+    /// <summary>
+    /// The value on hand (what was posted plus the adjustments) is what the inventory account holds, at both locations. The sender of a
+    /// notice posts the amount to the other location's account at once, so what a notice that is not applied yet brings counts too.
+    /// </summary>
     private static async Task AssertStockAsync(World world)
     {
         var streams = await world.Streams();
@@ -192,7 +203,10 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         {
             var posted = streams.TryGetValue(InventoryStreams.Stock(Company, Long, location), out var s) ? ((StockState)s.State!).Value : 0m;
             var adjusted = streams.TryGetValue(InventoryStreams.Cost(Company, Long, location), out var c) ? ((CostState)c.State!).AdjustmentTotal : 0m;
-            Assert.Equal((location, posted + adjusted), (location, await BalanceAsync(world, InventoryAccount, new StockRef(Long, location))));
+            var target = InventoryM2Streams.StockTarget(Long, location);
+            var applied = streams.TryGetValue(InventoryM2Streams.CostInbox(Company, target), out var i) ? ((CostInboxState)i.State!).Applied : 0;
+            var coming = streams.Values.Select(x => x.State).OfType<CostNoticeState>().Where(n => n.Target == target && n.N > applied).Sum(n => n.Lines.Sum(l => l.Delta.Total));
+            Assert.Equal((location, posted + adjusted + coming), (location, await BalanceAsync(world, InventoryAccount, new StockRef(Long, location))));
         }
     }
 
