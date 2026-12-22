@@ -71,6 +71,18 @@
   read), `Provide(slot, request)`, `Context`; recorded as `VersionRead`, `ValueRead`, `NumberRead`. `GetWithVersion` lets a
   handler compare a version an earlier read saw without folding a counter into the state (a counter added to a fold later
   would be missing from states already stored, so stored and replayed states would differ).
+  `Exists(stream)` (#407): whether the stream has state as the command sees it, earlier steps of the plan included,
+  without a state type; recorded as a `ValueRead` of the predicate "exists", not the version (a stream an earlier step
+  wrote is recorded at its committed version, as `Use` does); a category no module stores state under is false and
+  records nothing. It says that a stream has state, not which plan created it: a key that a posting draws from a number
+  series can belong to another plan's record by the time the plan is decided again, so naming a record an earlier step
+  creates is safe only for keys the caller chooses (#856). `TakesAttachments(category)` (#407): whether a record read of
+  an installed module marks the category `RecordReadDefinition.Attachments`; catalog configuration like `DescribeSlot`,
+  so it records nothing. Both have defaults, so other implementations of `IReadContext` keep compiling: `Exists` reads
+  through `Use`, and `TakesAttachments` throws `NotSupportedException` like `GetWithVersion`, never answering a "no" a
+  context without a catalog does not know (`ExistsAndTakesAttachmentsDefaultTests`). The modules' own wrappers
+  (`CountingReads` in Manufacturing, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
+  implementation.
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
 
 ## Streams and state
