@@ -186,7 +186,9 @@ approves that one must be allowed its commands too: the scopes stored with their
 `ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
 `approval.not-found` here, before the kernel; #921. An internal command is refused, unless it declares an
-`ApproverOperation`: then the approver and every asker need that route operation, #503);
+`ApproverOperation`: then the approver and every asker need that route operation, #503. The last step of a plan the scheduler
+sent (`ScheduleRunner.SentAsync`) is its own record of the run and asks nobody for a right,
+[policy-engine](../../specs/slice-4/policy-engine.md) decision 19, #940);
 copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,

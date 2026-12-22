@@ -453,13 +453,17 @@ public sealed class ScheduledApprovalSurfaceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PE109_a_plan_by_hand_that_ends_like_a_run_is_not_approved(bool guessed)
+    [InlineData("its own")]
+    [InlineData("another company's")]
+    [InlineData("tomorrow's")]
+    public async Task PE109_a_plan_by_hand_that_ends_like_a_run_is_not_approved(string id)
     {
-        // [SCENARIO] PE109: with an id of its own, or the guessed one of tomorrow's run. Y has every right.
+        // [SCENARIO] PE109: with an id of its own, the id of another company's run, or the guessed one of tomorrow's. Y has every right.
         await using var w = await World.StartAsync();
-        var plan = guessed ? PlanId(11) : Guid.NewGuid();
+        var guessed = id == "tomorrow's";
+        var plan = guessed ? PlanId(11)
+            : id == "its own" ? Guid.NewGuid()
+            : Schedules.PlanId(FakeCallerContext.Tenant, new CompanyId(Guid.NewGuid()), Code, Due(11));
         var approval = ByHand(w, plan, NewDeposit(999m), Record(11, Succeeded, plan));
 
         RefusedForTheRecord(await w.RefusedAsync("y", approval, HttpStatusCode.Forbidden));

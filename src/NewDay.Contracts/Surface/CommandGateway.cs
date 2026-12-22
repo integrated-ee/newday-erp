@@ -371,7 +371,8 @@ internal static partial class CommandGateway
     /// command sent again answers with the stored result; the kernel refuses one that is answered. A missing one is refused
     /// here, so the kernel never runs an approval that was not checked. An internal command that declares an approver
     /// operation (the operation of the route that runs it) is checked against that operation, for the caller and the askers
-    /// alike; every other internal command is refused, as when it is sent. Null when nothing is refused.
+    /// alike; every other internal command is refused, as when it is sent. The scheduler's own record, the last step of a plan
+    /// it sent, needs no right of anyone (decision 19, <see cref="ScheduleRunner.SentAsync"/>). Null when nothing is refused.
     /// </summary>
     private static async Task<GatewayOutcome?> ApproverCeilingAsync(
         IServiceProvider services, Caller caller, ContractSet contracts, IReadOnlyList<Command> commands, CancellationToken cancellationToken)
@@ -435,7 +436,8 @@ internal static partial class CommandGateway
                 return;
             }
 
-            foreach (var step in approval.Steps.Reverse())
+            var sent = await ScheduleRunner.SentAsync(state, caller.Context.Tenant, caller.Context.Company, approval, cancellationToken).ConfigureAwait(false);
+            foreach (var step in approval.Steps.SkipLast(sent ? 1 : 0).Reverse())
             {
                 steps.Push(new StoredStep(approval, step, through));
             }

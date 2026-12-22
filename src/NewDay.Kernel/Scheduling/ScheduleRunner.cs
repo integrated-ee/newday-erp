@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace NewDay.Kernel;
 
@@ -23,6 +24,9 @@ namespace NewDay.Kernel;
 /// <item>Refusal (scope, authorization, input or a step's typed errors): only <see cref="RecordScheduleRun"/> (Refused,
 /// with the errors stored as codes, <see cref="ScheduleRunError.Of"/>) commits, as <see cref="SystemActor"/>.</item>
 /// <item>A schedule paused while its occurrence was prepared: nothing commits and nothing is recorded.</item>
+/// <item>The policy sends the plan to a person: recorded alone as waiting (<see cref="ScheduleRunOutcome.AwaitingApproval"/>).
+/// Approved, the stored plan runs with its Succeeded record; rejected, the next tick records it Refused, also when the
+/// schedule was paused since (spec policy-engine decisions 14 and 19).</item>
 /// <item>A schedule of an archived company is left out: nothing runs and nothing is recorded; after an unarchive only
 /// occurrences later than the unarchive's commit time are considered (spec company-archive §4).</item>
 /// <item>An exception (not a typed refusal) from an input, the principal check or the kernel: nothing is recorded, the
@@ -33,10 +37,12 @@ namespace NewDay.Kernel;
 /// </summary>
 public sealed class ScheduleRunner
 {
-    /// <summary>The actor that records refused and missed occurrences.</summary>
+    /// <summary>The actor that records the occurrences that did not run: missed, refused, skipped, or waiting for an approval.</summary>
     public static readonly Actor SystemActor = new("scheduler", ActorKind.System);
 
     private const int PageSize = 200;
+
+    private static readonly string RecordName = ContractNameAttribute.Of(typeof(RecordScheduleRun))!;
 
     private readonly IKernel _kernel;
     private readonly ModuleCatalog _catalog;
@@ -85,6 +91,57 @@ public sealed class ScheduleRunner
             {
                 throw new ArgumentException($"Two scheduled inputs prepare '{input.Command}'.", nameof(inputs));
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether the scheduler sent the plan that waits in this approval. The last step of such a plan is the scheduler's own
+    /// record of the run (<see cref="RecordScheduleRun"/>), a command that no caller sends, so nobody can have the right to it
+    /// (spec policy-engine decision 19). It did when the schedule says that the occurrence of that step waits for this plan:
+    /// only <see cref="SystemActor"/> writes that, once the kernel has stored the plan, and a plan id is stored once, so a plan
+    /// made by hand under a guessed id is never the one. An approval that is answered and ends so counts as well: nothing of it
+    /// runs again, and the kernel says so.
+    /// </summary>
+    /// <param name="states">Current state: approvals and the schedules' runs.</param>
+    /// <param name="tenant">The approval's tenant.</param>
+    /// <param name="company">The approval's company.</param>
+    /// <param name="approval">The approval, as it was read.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    public static async Task<bool> SentAsync(IStateStore states, TenantId tenant, CompanyId company, ApprovalState approval, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+        ArgumentNullException.ThrowIfNull(approval);
+        if (approval.Steps is not [.., var last] || RecordOf(last) is not { } record)
+        {
+            return false;
+        }
+
+        if (approval.Status != ApprovalStatus.Pending)
+        {
+            return true;
+        }
+
+        var runs = (await states.GetStateAsync(tenant, Schedules.Runs(company, record.Code), cancellationToken).ConfigureAwait(false))?.State as ScheduleRunState;
+        if (ScheduleHandlers.Waits(runs, approval.PlanId, record.Occurrence))
+        {
+            return true;
+        }
+
+        // Somebody may have answered it since it was read, which ends the wait too.
+        var now = (await states.GetStateAsync(tenant, Approvals.Stream(company, approval.ApprovalId), cancellationToken).ConfigureAwait(false))?.State;
+        return now is ApprovalState { Status: not ApprovalStatus.Pending };
+    }
+
+    /// <summary>The run a stored step records; null for any other step, and for one that no longer reads (the kernel refuses it).</summary>
+    private static RecordScheduleRun? RecordOf(ProposedStep step)
+    {
+        try
+        {
+            return step.Command == RecordName ? step.Input.Deserialize<RecordScheduleRun>(KernelJson.Options) : null;
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            return null;
         }
     }
 
@@ -186,7 +243,7 @@ public sealed class ScheduleRunner
 
     private async Task RunScheduleAsync(TenantId tenant, StateRow row, DateTimeOffset now, TickArchives archives, List<ScheduleRunReport> reports, CancellationToken cancellationToken)
     {
-        if (row.State is not ScheduleState { Enabled: true } schedule || CompanyOf(row.Stream) is not { } company)
+        if (row.State is not ScheduleState schedule || CompanyOf(row.Stream) is not { } company)
         {
             return;
         }
@@ -198,9 +255,15 @@ public sealed class ScheduleRunner
             return;
         }
 
-        var since = await EnabledSinceAsync(tenant, row, cancellationToken).ConfigureAwait(false);
+        // Also for a schedule that was paused since: the rejection is the answer to a run from before.
         var last = (await _states.GetStateAsync(tenant, Schedules.Runs(company, schedule.Code), cancellationToken).ConfigureAwait(false))?.State as ScheduleRunState;
         await ResolveRejectedAsync(tenant, company, schedule.Code, last, reports, cancellationToken).ConfigureAwait(false);
+        if (!schedule.Enabled)
+        {
+            return;
+        }
+
+        var since = await EnabledSinceAsync(tenant, row, cancellationToken).ConfigureAwait(false);
         var from = last is not null && last.LastOccurrence > since ? last.LastOccurrence : since;
 
         // Occurrences that came due while the company was archived are dropped, not caught up (CA34, CA36, decision 10).
