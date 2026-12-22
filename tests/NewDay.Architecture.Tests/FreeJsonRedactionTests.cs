@@ -48,6 +48,42 @@ public sealed class FreeJsonRedactionTests
             Assert.Equal(typeof(string), x.p.DeclaringType!.GetProperty(x.m)?.PropertyType));
     }
 
+    /// <summary>What a text member that holds JSON is called: the last word of its name.</summary>
+    private static readonly string[] JsonNames = ["Json", "Arguments", "Input", "Payload"];
+
+    /// <summary>JSON as text that holds no command's fields: the manifest of an extension package, as it was signed.</summary>
+    private static readonly string[] TextOfNoCommand =
+    [
+        "ExtensionPackageBundle.ManifestJson", "InstallExtension.ManifestJson", "InstalledExtensionState.ManifestJson", "VerifiedExtensionPackage.ManifestJson",
+    ];
+
+    [Fact]
+    public void AR49_json_held_as_text_says_which_commands_fields_it_holds()
+    {
+        // [SCENARIO] AR49 (#960): a text does not tell by its type that it is JSON, so it is found by its name, over the same types as
+        // above. A view that copies a stored command as text carries the marker of the member it copies.
+        var members = Members().Where(p => p.PropertyType == typeof(string) && JsonNames.Any(n => p.Name.EndsWith(n, StringComparison.Ordinal))).ToArray();
+
+        var marked = members.Where(p => Markers(p).Any()).Select(Name).Order(StringComparer.Ordinal);
+        var unmarked = members.Where(p => !Markers(p).Any()).Select(Name).Order(StringComparer.Ordinal);
+
+        Assert.Equal(["ScheduleStepView.Arguments"], marked);
+        Assert.Equal(TextOfNoCommand.Order(StringComparer.Ordinal), unmarked);
+        Assert.All(members.SelectMany(p => Markers(p).Select(m => (p, m))), x =>
+            Assert.Equal(typeof(string), x.p.DeclaringType!.GetProperty(x.m)?.PropertyType));
+    }
+
+    /// <summary>The members of every public type of the shipped modules and the kernel.</summary>
+    private static IEnumerable<PropertyInfo> Members()
+    {
+        var catalog = ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules());
+        return catalog.Commands.Keys.Concat(catalog.Events.Keys).Concat(catalog.Records.Values).Append(typeof(ModuleCatalog)).Append(typeof(Command))
+            .Select(t => t.Assembly).Distinct()
+            .SelectMany(a => a.GetExportedTypes())
+            .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            .Where(p => p.GetIndexParameters().Length == 0);
+    }
+
     private static string Name(PropertyInfo property) => property.DeclaringType!.Name + "." + property.Name;
 
     /// <summary>The sibling that names the command, from the marker on the property or on the constructor parameter it comes from.</summary>
