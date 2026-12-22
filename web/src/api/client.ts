@@ -29,7 +29,8 @@ export interface QueueItem {
   actor: { kind: 'agent' | 'person'; name: string };
   /** ISO timestamp (UTC). */
   createdAt: string;
-  status: 'waiting' | 'snoozed';
+  /** As the server's `QueueItemResponse.Status`: a waiting approval, a notice of work that ran by itself, or snoozed. */
+  status: 'waiting' | 'notice' | 'snoozed';
 }
 
 /**
