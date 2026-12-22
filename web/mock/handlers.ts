@@ -813,6 +813,12 @@ export class MockServer {
     const refuse = (error: TypedError): MockResponse => ({ status: 422, body: result('refused', commandId, { errors: [error] }) });
     if (user.agentOf !== undefined) return refuse({ code: 'approval.person-required', message: 'Only a person decides on an approval.', field: null, rule: 'person-decides', suggestion: null });
     const held = this.heldByApproval.get(str(payload.approvalId));
+    // In an archived company nothing is answered but a waiting request for exactly company.unarchive (#885).
+    const unarchives = held?.companyId === companyId && held.status === 'pending' && held.steps.length === 1 && held.steps[0]?.command === 'company.unarchive';
+    if (this.archived.has(companyId) && !unarchives) {
+      const suggestion = { command: 'company.unarchive', reason: 'A person with the company setup role can unarchive the company.' };
+      return refuse({ code: 'company.archived', message: `This company is archived: ${name} is refused.`, field: null, rule: 'company-not-archived', args: { command: name }, suggestion });
+    }
     if (!held || held.companyId !== companyId) return refuse({ code: 'approval.not-found', message: 'There is no such approval.', field: 'approvalId', rule: null, suggestion: null });
     if (held.status !== 'pending') {
       return refuse({ code: 'approval.not-pending', message: `This approval is no longer waiting (${held.status}).`, field: 'approvalId', rule: null, args: { status: held.status }, suggestion: null });
@@ -1691,7 +1697,8 @@ export class MockServer {
       case 'company.archive':
       case 'company.unarchive': {
         // Kernel commands on the context's company, no events (spec company-archive CA1-CA4); repeating saves nothing.
-        // The mock does not imitate the gate (company.archived): commands in an archived company still run here.
+        // Of the gate (company.archived) the mock imitates only that no request is answered in an archived company
+        // (`decide`): other commands still run here.
         const archive = name === 'company.archive';
         return {
           result: result(simulate ? 'simulated' : 'committed', commandId),

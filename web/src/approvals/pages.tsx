@@ -31,6 +31,9 @@ export function ApprovalPage() {
   return <ApprovalCard key={`${company.id}/${approvalId}`} client={client} approvalId={approvalId} />;
 }
 
+/** A request for nothing but to take the company out of the archive: the one that can be answered in there (#885). */
+const asksToUnarchive = ({ steps }: Approval): boolean => steps.length === 1 && steps[0]!.command === 'company.unarchive';
+
 function BackToQueue() {
   return <Link to={QUEUE_HREF}>{useI18n().t('card.back')}</Link>;
 }
@@ -106,8 +109,8 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
   const pending = request.status === 'pending';
   const mayApprove = permitted?.('approval.approve') ?? true;
   const mayReject = permitted?.('approval.reject') ?? true;
-  // In an archived company nothing can be changed, not even this (decision 19).
-  const closed = company.archived === true || (effect.kind === 'refused' && effect.why === 'archived');
+  // In an archived company nothing can be changed, so nothing is answered either (decision 19), but for the way out of there.
+  const closed = (company.archived === true && !asksToUnarchive(request)) || (effect.kind === 'refused' && effect.why === 'archived');
   const canApprove = pending && !own && mayApprove && !closed && effect.kind !== 'refused';
   const canReject = pending && mayReject && !closed;
   // Nothing is sent while something runs, nor while nobody knows what became of the last answer.

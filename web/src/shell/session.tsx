@@ -49,6 +49,11 @@ export interface Session {
    */
   operationPermitted?: (name: string) => boolean;
   /**
+   * For commands that were found to have run in the active company, whose answer never came: reads again what they change,
+   * as `client` does when it sees the answer. Always set by SessionProvider.
+   */
+  foundCommitted?: (commands: readonly string[]) => void;
+  /**
    * The notice after an archive moved the person to another company (CA53), until they close it, move to another page
    * or switch company; null when there is none. Always set by SessionProvider; a test session without it has none.
    */
@@ -92,10 +97,15 @@ const ARCHIVE = 'company.archive';
  */
 const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
 
+/** The one of `commands` that changes the company list: the archive when it is among them, as it decides where the app goes next. */
+function companyChange(commands: readonly string[]): string | undefined {
+  return commands.includes(ARCHIVE) ? ARCHIVE : commands.find((command) => COMPANY_CHANGES.has(command));
+}
+
 /**
  * `client` with one addition: when a command of COMPANY_CHANGES commits, by itself or because a person approved it
- * (`alsoRan`), `onCompaniesChanged` runs once with the command's name and the company it ran in: the archive's name when
- * it is among them, as it decides where the app goes next. Every other call goes to `client` unchanged.
+ * (`alsoRan`), `onCompaniesChanged` runs once with the command's name (`companyChange`) and the company it ran in. Every
+ * other call goes to `client` unchanged.
  */
 export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (command: string, companyId: string) => void): ApiClient {
   return new Proxy(client, {
@@ -103,8 +113,8 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
       if (property === 'execute') {
         return async (...args: Parameters<ApiClient['execute']>) => {
           const outcome = await target.execute(...args);
-          const changes = outcome.status === 'committed' ? [args[0], ...(outcome.alsoRan ?? [])].filter((command) => COMPANY_CHANGES.has(command)) : [];
-          if (changes[0] !== undefined) onCompaniesChanged(changes.includes(ARCHIVE) ? ARCHIVE : changes[0], args[2]);
+          const change = outcome.status === 'committed' ? companyChange([args[0], ...(outcome.alsoRan ?? [])]) : undefined;
+          if (change) onCompaniesChanged(change, args[2]);
           return outcome;
         };
       }
@@ -161,24 +171,24 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   // follows a new time zone (spec company-time-zone W8) and an archive or unarchive shows at once (company-archive
   // section 6). After an archive of the company the app is in, the app moves to the first active company by name,
   // remembers it and says so (CA53); with no other active company it stays, remembered, and shows the banner (CA54).
-  const sessionClient = useMemo(
-    () =>
-      refreshingCompanies(client, (command, commandCompany) => {
-        client.listCompanies().then(
-          (companies) => {
-            if (companies.length === 0) return;
-            setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow));
-            const { company: was, locale: order } = current.current;
-            if (command !== ARCHIVE || was === undefined || was.id !== commandCompany) return;
-            const next = firstActive(companies, order, commandCompany);
-            switchCompany(next?.id ?? commandCompany);
-            if (next) setArchiveMove({ archived: companies.find((c) => c.id === commandCompany)?.name ?? was.name, now: next.name });
-          },
-          () => undefined,
-        );
-      }),
+  const companiesChanged = useCallback(
+    (command: string, commandCompany: string) => {
+      client.listCompanies().then(
+        (companies) => {
+          if (companies.length === 0) return;
+          setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow));
+          const { company: was, locale: order } = current.current;
+          if (command !== ARCHIVE || was === undefined || was.id !== commandCompany) return;
+          const next = firstActive(companies, order, commandCompany);
+          switchCompany(next?.id ?? commandCompany);
+          if (next) setArchiveMove({ archived: companies.find((c) => c.id === commandCompany)?.name ?? was.name, now: next.name });
+        },
+        () => undefined,
+      );
+    },
     [client, switchCompany],
   );
+  const sessionClient = useMemo(() => refreshingCompanies(client, companiesChanged), [client, companiesChanged]);
 
   useEffect(() => {
     let live = true;
@@ -248,6 +258,10 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       companies: byName(loaded.companies, locale),
       company: active,
       switchCompany,
+      foundCommitted: (commands) => {
+        const change = companyChange(commands);
+        if (change) companiesChanged(change, active.id);
+      },
       archiveMove,
       dismissArchiveMove,
       commandLabel: (name) => {
@@ -260,7 +274,7 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       permitted: permittedBy(loaded.catalog.commands, scopes, myList === undefined ? [] : myList),
       operationPermitted: operationPermittedBy(myList === undefined ? [] : myList),
     };
-  }, [loaded, active, locale, sessionClient, switchCompany, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
+  }, [loaded, active, locale, sessionClient, switchCompany, companiesChanged, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
 
   // Names of people and agents (ADR 0009 item 2): one request per id per company, cached for the session.
   const activeCompany = value?.company.id;

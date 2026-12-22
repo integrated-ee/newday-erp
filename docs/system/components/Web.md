@@ -50,10 +50,10 @@
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
   `company.archive` or `company.unarchive`, sent by the person or carried out by their approval (#116), the session reads
-  `/companies` again (`refreshingCompanies`). After
-  `company.archive` of the company the app is in, it moves to the first active company by name, remembers it and keeps
-  the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with no other active
-  company it stays there, on the same page, remembered, and the banner shows (CA54).
+  `/companies` again (`refreshingCompanies`; `foundCommitted` when the answer was lost and the card finds the request
+  approved). After `company.archive` of the company the app is in, it moves to the first active company by name,
+  remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with
+  no other active company it stays there, on the same page, remembered, and the banner shows (CA54).
 
 ## Stack and build
 
@@ -75,7 +75,8 @@ Node 22.15 or later. Modes (`vite.config.ts`):
   (`mock/handlers.ts`, `mock/data.ts`) and the app uses dev sign-in. **Building with the mock is refused**, so dev
   sign-in never ships. The mock's `/companies` says `archived` on every row and leaves archived companies out unless
   asked with `includeArchived=true`; its `company.archive` / `company.unarchive` archive and unarchive the header's
-  company, but it does not refuse other commands in an archived company (company-archive).
+  company. In an archived company it answers no request but one for exactly `company.unarchive`, as the server does; other
+  commands it does not refuse there (company-archive).
 
 Runtime configuration (`src/config.ts`, Vite env): `VITE_API_BASE_URL` (default `/api`), `VITE_OIDC_AUTHORITY`
 (default `http://localhost:5180`), `VITE_OIDC_CLIENT_ID` (default `newday-web`), `VITE_OIDC_SCOPE` (unset: ask for the
@@ -850,7 +851,7 @@ reason and note (`useBoundIds`). One thing runs at a time, also for two clicks b
 | 401 | Signs in and comes back to the card; nothing is sent again by itself |
 | 403 | The server's text, and that the request can still be rejected |
 | `kernel.recent-sign-in-required` | The server's text, and to sign in again |
-| `company.archived` | The server's text; no actions |
+| `company.archived` | The server's text; no actions. In an archived company this is every request but one: the one for exactly `company.unarchive` is approved, rejected and withdrawn as in any company (#885) |
 | any other refusal | *This request cannot be carried out now.* with the server's errors and *Try again*; it can still be rejected |
 
 **Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its

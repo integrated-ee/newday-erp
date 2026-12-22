@@ -20,6 +20,7 @@ async function changedAfter(command: string, fields: Partial<CommandResult>): Pr
 it.each<[string, string, Partial<CommandResult>, string | null]>([
   ['sent by the person', 'company.archive', {}, 'company.archive'],
   ['approved with a request', 'approval.approve', { alsoRan: ['company.set-time-zone'] }, 'company.set-time-zone'],
+  ['approved in an archived company', 'approval.approve', { alsoRan: ['company.unarchive'] }, 'company.unarchive'],
   ['two of them in one request', 'approval.approve', { alsoRan: ['company.set-time-zone', 'company.archive'] }, 'company.archive'],
   ['nothing of the kind', 'approval.approve', { alsoRan: ['customer.create'] }, null],
   ['no other command', 'approval.approve', {}, null],

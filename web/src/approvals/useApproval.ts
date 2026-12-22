@@ -82,7 +82,7 @@ function useLive() {
 }
 
 export function useApproval(client: ApiClient & ApprovalsClient, approvalId: string) {
-  const { catalog, company, permitted } = useSession();
+  const { catalog, company, permitted, foundCommitted } = useSession();
   const { user } = useAuth();
   const navigate = useNavigate();
   const live = useLive();
@@ -169,6 +169,7 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     if (found === null) return undefined;
     if (found.status !== 'pending') {
       if (!pressed.current || found.decidedBy?.id !== user?.id) return 'answer';
+      if (found.status === 'approved') foundCommitted?.(found.steps.map((step) => step.command));
       return leave(found.status === 'approved' ? 'approved' : found.own ? 'withdrawn' : 'rejected', found.labels);
     }
     // It waits, so the refusal is about a request inside this one.
