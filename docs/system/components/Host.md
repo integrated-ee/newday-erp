@@ -279,6 +279,10 @@ Manufacturing M3b (#522): `cost.adjust` also covers `cost.settle-cycle`.
 The hosted `CostingService` also runs the period-end cycle settlement pass (`Costing:CyclePassInterval`, default
 15 minutes, zero turns it off) for the tenants the `TenancyGuard` serves, with today in each company's time zone from the
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
+The same service tries the items and locations whose costs are pending, at the start and then every
+`Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
+two intervals is zero or from 100 ms to one day; any other value stops start-up.
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
@@ -362,8 +366,9 @@ pure rule: otherwise it returns `tenant.one-per-database` (field `tenant`, rule 
   several tenants;
 - by readiness: the `one-tenant-per-database` health check makes `/health` unhealthy while the check refuses or the
   store cannot be read; `/alive` stays up;
-- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll and the inbox poll take their tenants from
-  `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632) while the check fails.
+- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll, the inbox poll and the costing service's pass over
+  pending items take their tenants from `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632)
+  while the check fails.
   Event subscribers (documents, email, tax filing, inbox hand-on) deliver only what already committed and are not
   gated.
 
