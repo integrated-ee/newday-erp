@@ -26,10 +26,13 @@ const int MaxPrefetch = 1000;
   sealed state whose personal data key is missing or erased do not fail, and do not ask the keyring for a key, unless the
   stream is read. If it is read, it answers or fails exactly as an unhinted read.
 - *Input.* `null` is an `ArgumentNullException` in the kernels' context (`RecordingReadContext`), in memory and in
-  PostgreSQL alike. An empty list, duplicates, `default(StreamId)` entries, streams already read, streams changed by an
+  PostgreSQL alike; the interface's default body ignores every argument, so a context that does not override it accepts
+  `null`. Callers pass a list. An empty list, duplicates, `default(StreamId)` entries, streams already read, streams changed by an
   earlier step of the same plan and streams that do not exist are all allowed. A stream that does not exist is remembered
   as empty, so reading it later costs no round trip either; the read still records its absence.
-- *Bound.* One call loads at most the first `MaxPrefetch` (1000) distinct streams of the list, in list order. The rest are
+- *Bound.* One call loads at most the first `MaxPrefetch` (1000) distinct streams of the list, in list order.
+  `default(StreamId)` entries and repeats are dropped before counting, so they use up none of the 1000; streams already
+  read, changed by an earlier step or not existing do count, since they are left out only afterwards. The rest are
   read one by one, as without the hint: a longer list is not an error. A caller with more to read calls once per page,
   just before it reads the page.
 - *When it queries.* The PostgreSQL view leaves out what it holds already and then loads the rest in one statement. With
@@ -40,7 +43,7 @@ const int MaxPrefetch = 1000;
   before; if the command is decided again there, the hint works on that transaction's view in the same way.
 - *Earlier steps of the plan win.* The overlay passes on only the streams the plan has not changed, and `Load` looks at
   the plan's own changes first, so a later step still sees an earlier step's effects.
-- *In memory it does nothing* (after the null check). The default implementation is an empty body, so other
+- *In memory it does nothing* (after the null check). The interface's default implementation is an empty body, so other
   implementations of `IReadContext` (test doubles, the read-side rule view) need no change.
 - *Plugins.* WebAssembly plugins get no host function for it in this version: their hooks are called with the state they
   declare, and the contract of the plugin host is unchanged. Trusted modules' hooks (validators, contributors, providers,

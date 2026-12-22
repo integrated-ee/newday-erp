@@ -79,11 +79,21 @@ public sealed partial class ProductionCostingWorker
     /// <summary>
     /// Starts a pass over events that are all committed already: until the returned scope is disposed the worker reads the
     /// fixed overhead rules' expense accounts once per company instead of once per command handled. A host that hands on a
-    /// batch opens one around each batch; outside a pass they are read for every command and nothing is remembered. A rule
-    /// set after the read is first seen after the pass, as if this pass's commands, which had all committed before it, had
-    /// been handled just before it was set; settling a month later reads the whole actual overhead, their postings included
-    /// (decision 83). A second pass started before the first is disposed takes its place.
+    /// batch opens one around each batch; outside a pass they are read for every command and nothing is remembered. A second
+    /// pass started before the first is disposed takes its place.
     /// </summary>
+    /// <remarks>
+    /// <para>What is remembered is only which accounts' lines to look for, over every version of the rules. Which months a
+    /// line touches is decided with the rules as they are then, in a pass or not. So an account a new version leaves out
+    /// makes no difference at all: a line on it settles nothing, with or without a pass.</para>
+    /// <para>An account a new version adds after the read is looked for from the next read of the rules. For the pass's
+    /// events, all committed before it began, that is what a worker without passes does when it handles them just before
+    /// the rule is set. Neither worker settles a month again because a rule changed: the month keeps its settlement until
+    /// the next command that posts in it to an account the rules then name, a period event while it is open, or a change of
+    /// its hours, and that settlement reads the whole actual overhead, every earlier line included (decision 83). The next
+    /// pass alone does not. An event committed during the pass is outside this contract: a line on the added account
+    /// handled in the same pass waits for one of those three, where a worker without passes settles it at once.</para>
+    /// </remarks>
     /// <returns>The pass; disposing it ends it, and disposing it again, or after a later pass started, does nothing.</returns>
     public IDisposable BeginPass()
     {
