@@ -11,6 +11,7 @@ import { failureOf, useLineExplain } from '../reports/common';
 import { CellExplanationView, type Explained } from '../reports/StatementReport';
 import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { columnText, type Column } from './common';
 
@@ -61,7 +62,7 @@ function StatementTable({ preview, statement, onExplain }: { preview: AnnualRepo
       <h2 id={titleId} className="section-title">
         {labelIn(statement.labels, locale, statement.code)}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid report-table annual-report-table" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -107,7 +108,7 @@ function StatementTable({ preview, statement, onExplain }: { preview: AnnualRepo
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

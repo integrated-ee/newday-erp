@@ -21,6 +21,7 @@ import { localizeError } from '../i18n/serverText';
 import { ExplainableAmount } from '../records/ExplainableAmount';
 import { useSession } from '../shell/session';
 import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { boxCode, labelIn, money, periodText, signedMoney } from './format';
@@ -333,7 +334,7 @@ function BoxesTable({ detail, onExplain, amountOf }: { detail: TaxPeriodDetail; 
       <h2 id={titleId} className="section-title">
         {t('vat.boxes')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -374,7 +375,7 @@ function BoxesTable({ detail, onExplain, amountOf }: { detail: TaxPeriodDetail; 
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }
@@ -388,7 +389,7 @@ function AnnexTable({ layout, annex, onExplain }: { layout: TaxReturnAnnexLayout
       <h2 id={titleId} className="section-title">
         {title}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           {layout.grouping === 'per-party' ? (
             <PartyRows layout={layout} rows={annex.partyRows ?? []} onExplain={onExplain} />
@@ -396,7 +397,7 @@ function AnnexTable({ layout, annex, onExplain }: { layout: TaxReturnAnnexLayout
             <DocumentRows rows={annex.rows} />
           )}
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }
@@ -534,7 +535,7 @@ function ExplainDialog({ explained, onClose }: { explained: Explained | null; on
             {explained?.kind === 'terms' && <h3 className="section-title">{t('vat.computedFrom')}</h3>}
             {explained?.kind === 'sources' && <h3 className="section-title">{t('vat.documents')}</h3>}
             {explained !== null && (
-              <div className="grid-scroll">
+              <ScrollBox label={explained.title}>
                 <table className="grid">
                   <tbody>
                     {explained.kind === 'sources'
@@ -568,7 +569,7 @@ function ExplainDialog({ explained, onClose }: { explained: Explained | null; on
                     </tr>
                   </tfoot>
                 </table>
-              </div>
+              </ScrollBox>
             )}
           </div>
         </Dialog.Content>
@@ -585,7 +586,7 @@ function FilingsTable({ filings, channelName }: { filings: TaxReturnFiling[]; ch
       <h2 id={titleId} className="section-title">
         {t('vat.filings')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -614,7 +615,7 @@ function FilingsTable({ filings, channelName }: { filings: TaxReturnFiling[]; ch
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }
@@ -656,7 +657,7 @@ function Changes({ detail }: { detail: TaxPeriodDetail }) {
         {t('vat.changes')}
       </h2>
       {difference.boxes.length > 0 && (
-        <div className="grid-scroll">
+        <ScrollBox>
           <table className="grid" aria-labelledby={titleId}>
             <thead>
               <tr>
@@ -689,7 +690,7 @@ function Changes({ detail }: { detail: TaxPeriodDetail }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
       {difference.annexes.length > 0 && (
         <ul className="vat-annex-changes">
@@ -717,7 +718,7 @@ function Reconciliation({ detail, errorText }: { detail: TaxPeriodDetail; errorT
       <h2 id={titleId} className="section-title">
         {t('vat.reconciliation')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -750,7 +751,7 @@ function Reconciliation({ detail, errorText }: { detail: TaxPeriodDetail; errorT
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {detail.preview.warnings.some((w) => !w.args?.confirmKey) && (
         <div className="notice notice-warning" role="status">
           {detail.preview.warnings.filter((w) => !w.args?.confirmKey).map((warning, i) => (

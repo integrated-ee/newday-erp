@@ -24,6 +24,7 @@ import {
   type LookupOption,
 } from '../widgets';
 import { FieldShell } from '../widgets/FieldShell';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { columnHeader } from '../widgets/Grid';
 import { WarningList, warningFieldLabel } from '../widgets/WarningList';
@@ -1381,7 +1382,7 @@ export function FormRenderer({
     return (
       <div className="lines-editor" role="group" aria-label={label}>
         {/* On a phone the table scrolls in this box (#935). */}
-        <div className="table-scroll">
+        <ScrollBox className="table-scroll">
           <table id={gridId} className="grid lines-grid">
             <caption className="visually-hidden">{label}</caption>
             <thead>
@@ -1504,7 +1505,7 @@ export function FormRenderer({
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
         <div className="lines-actions">
           <button id={addLineId} type="button" className="button button-small" onClick={() => addLine(field.name, field)}>
             <IconPlus size={14} stroke={1.75} aria-hidden="true" />
@@ -2102,7 +2103,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
   return (
     <section className="preview-list" aria-label={label}>
       <h3 className="preview-subtitle">{label}</h3>
-      <div className="grid-scroll">
+      <ScrollBox label={label}>
         <table className="grid">
           <thead>
             <tr>
@@ -2123,7 +2124,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }
