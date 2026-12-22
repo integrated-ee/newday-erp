@@ -4,9 +4,16 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.Documents;
 
-/// <summary>Handlers and folds of attachments (spec D28–D31). Pure.</summary>
+/// <summary>Handlers and folds of attachments (spec D28–D31, #407). Pure.</summary>
 internal static partial class AttachmentHandlers
 {
+    /// <summary>
+    /// The next step of <c>attachment.record-not-found</c> (#407): where the record's name comes from. No command resolves
+    /// the refusal, so it is told, not suggested; it names no category, so nobody copies one.
+    /// </summary>
+    private const string TakeTheRecordsStream =
+        "Read the record the file belongs to (GET /records/{entity}/{id}, or get_record) and give the stream it returns as the record.";
+
     public static Decision Add(AddAttachment command, IReadContext reads)
     {
         var company = reads.Context.Company;
@@ -58,6 +65,28 @@ internal static partial class AttachmentHandlers
         if (errors.Count > 0)
         {
             return Decision.Refuse(errors);
+        }
+
+        // The record (#407): its category must take attachments, which the catalog says before anything is read, so a
+        // stream of any other category (a number index, an attachment list, personal data) is never read and is refused
+        // the same whether it exists or not. Then the record must exist as the plan sees it, read as a predicate.
+        var record = StreamId.Parse(command.Record);
+        if (!reads.TakesAttachments(record.Category))
+        {
+            return Decision.Refuse(new TypedError(
+                DocumentErrors.AttachmentRecordNotFound,
+                "Records of this category do not take attachments. " + TakeTheRecordsStream,
+                "record",
+                "attachable-record"));
+        }
+
+        if (!reads.Exists(record))
+        {
+            return Decision.Refuse(new TypedError(
+                DocumentErrors.AttachmentRecordNotFound,
+                "This company has no such record. " + TakeTheRecordsStream,
+                "record",
+                "record-exists"));
         }
 
         var stream = DocumentStreams.Attachments(company, command.Record);
