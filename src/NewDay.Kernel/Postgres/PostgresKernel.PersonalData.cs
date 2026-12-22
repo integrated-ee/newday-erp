@@ -59,27 +59,31 @@ public sealed partial class PostgresKernel
                 }
             }
 
-            // A provenance text of several people (spec provenance-shared-key decision 10): listed for each exported person
-            // it is sealed for when everyone's share opens; a restricted person's only with restricted data and when that
-            // person is exported too; marked restricted when any of its people is.
             foreach (var text in shared)
             {
-                var exported = text.People.Where(p => wanted.Contains(p.Subject)).Select(p => p.Subject).Distinct().ToArray();
-                if (exported.Length == 0)
-                {
-                    continue;
-                }
+                AddShared(text, source, location, version, contract, null);
+            }
+        }
 
-                var opened = keyring.OpenShared(text, includeRestricted ? wanted : null, out var restricted);
-                if (opened == ErasedPersonalData.Placeholder)
-                {
-                    continue;
-                }
+        // A provenance text of several people (spec provenance-shared-key decision 10): listed for each exported person it is
+        // sealed for when everyone's share opens; a restricted person's only with restricted data and when that person is
+        // exported too; marked restricted when any of its people is.
+        void AddShared(SharedPersonalText text, string source, string location, long? version, string contract, DateTimeOffset? at)
+        {
+            if (!text.People.Any(p => wanted.Contains(p.Subject)))
+            {
+                return;
+            }
 
-                foreach (var subject in exported)
-                {
-                    items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, opened, restricted));
-                }
+            var opened = keyring.OpenShared(text, includeRestricted ? wanted : null, out var restricted, out var people);
+            if (opened == ErasedPersonalData.Placeholder)
+            {
+                return;
+            }
+
+            foreach (var subject in people.Where(wanted.Contains).Distinct())
+            {
+                items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, ProvenanceText.WithoutNul(opened), restricted, at));
             }
         }
 
@@ -93,6 +97,15 @@ public sealed partial class PostgresKernel
                 [
                     Sql.Command("SELECT category, key, version, state::text FROM record_version WHERE strpos(state::text, $1) > 0 ORDER BY id", id),
                     Sql.Command("SELECT command_id, command_name, command::text FROM audit_record WHERE strpos(command::text, $1) > 0 ORDER BY id", id),
+
+                    // A command's reason and labels are sealed for people its step read (PD101); a sealed text starts with pd1: or pd2:.
+                    Sql.Command(
+                        """
+                        SELECT command_id, command_name, committed_at, provenance::text, reads::text FROM audit_record
+                        WHERE strpos(reads::text, $1) > 0 AND strpos(provenance::text, '"pd') > 0 AND command_name <> $2 ORDER BY id
+                        """,
+                        id,
+                        ProvenanceSealing.CarrierCommand),
                 ],
                 cancellationToken).ConfigureAwait(false));
             foreach (var row in versions[0])
@@ -114,6 +127,15 @@ public sealed partial class PostgresKernel
                 if (Catalog.CommandType((string)row[1]!) is { } type)
                 {
                     Add((string)row[2]!, type, PersonalDataSources.Command, ((Guid)row[0]!).ToString("D"), null, (string)row[1]!);
+                }
+            }
+
+            foreach (var row in versions[2])
+            {
+                PersonalTextHolder[] candidates = [.. ProvenanceSealing.Subjects(Json<StoredRead[]>((string)row[4]!).Select(r => r.ToRead())).Select(c => new PersonalTextHolder(c, null))];
+                foreach (var (path, text) in ProvenanceSealing.Texts(Json<Provenance>((string)row[3]!)).Where(t => ProvenanceSealing.HasSealedForm(t.Text)))
+                {
+                    AddShared(new SharedPersonalText(path, text, candidates), PersonalDataSources.Command, ((Guid)row[0]!).ToString("D"), null, (string)row[1]!, new DateTimeOffset((DateTime)row[2]!));
                 }
             }
         }

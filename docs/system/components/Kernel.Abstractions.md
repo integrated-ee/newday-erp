@@ -286,6 +286,9 @@ status)` with `MembershipStatus` `Active` or `Revoked`, answered by the host's i
 list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
 person-id fields (inventory counts' `countedBy`).
 
+A person's data export is read with `IPersonalDataExport` (`PersonalData.cs`): a `PersonalDataExportDocument` of
+`PersonalDataItem`s. `At` is set for the reason and source labels of a command only: the time it was committed (#815).
+
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
 `ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals` (may a schedule's principal, or via `RefusalOfAsync` whoever asked for a plan that approves another approval, run a command now, #921), `IScheduledInput` (its result
 `ScheduledInputResult`: a filled command, errors, or since planning P3 `Nothing(reason)` with the reason as `Skip`),

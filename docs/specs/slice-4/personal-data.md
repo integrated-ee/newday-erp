@@ -148,6 +148,14 @@ day.
    data is read with `IPersonalDataExport.ExportPersonalDataAsync(tenant, subjects, includeRestricted)`: items
    `(subject, source record|event|command, location, version, contract, member, value, restricted)`, ordered by subject,
    source, location, version, member; derived states and rows are not listed. Empty after full erasure.
+   **Erratum #815 (decision lead, 22 Dec 2026, on #194).** The reason and the source labels given with a command are
+   sealed for the people the command stores data about, so they are personal data of those people, and the export lists
+   them **in full**, also when they name others: whoever exports checks the copy before it is handed over. Each is an item
+   with source `command`, the command's id and name, the member `provenance.reason` or `provenance.sources[n].label`, and
+   `at`, the time the command was committed (null for every other item). It is listed for each exported person it is
+   sealed for, by the rule of [provenance-shared-key](../provenance-shared-key.md) decision 10: when one of its people is
+   erased, for nobody. `approval.request` lists its texts from the command itself, not a second time. The reason of a
+   command that stores nothing about anyone is kept as written, belongs to nobody and is not listed (PD101-PD105).
 9. **Retention** is the exclusive slot `person-data.retention` (`RetentionRequest(company, recordDate)` → last day,
    inclusive). `Localization.EE`: the last day of the company's **opened financial year that contains the date** (from
    its fiscal-year history, so a shortened or extended first year counts) plus seven years (RPS §12).
@@ -234,7 +242,7 @@ day.
 
 | Id | Given / When | Then |
 | --- | --- | --- |
-| PD42 | export [P, C] | exactly P's name, both e-mails, phone, address and C's name; record v1/v2 `email`, event `billing.address`, command `phone`, C's record `name`; nothing of Q; none restricted; sorted |
+| PD42 | export [P, C] | exactly P's name, both e-mails, phone, address and C's name; record v1/v2 `email`, event `billing.address`, command `phone`, C's record `name`, and the reason given with each command (#815); nothing of Q; none restricted; sorted |
 | PD43 | export command | agent: `person-required`; person: `person-data.exported(pd-person, P, 2027-02-01, false)`; unknown: `unknown-subject` on `subjects[0].id`; fully erased: `already-erased` (partly erased: PD60) |
 | PD44 | C has P's e-mail and links P | " MARI.M@Example.test " → [C, P]; Q's phone → [Q]; P's old e-mail → none; erase [C, P] → two events in that order, both `[erased]` |
 | PD45 | a database at the schema version before #51 with data; an empty one | refused `PersonalDataMigrationException`; the empty one migrates |
@@ -277,7 +285,7 @@ phone `+372 5555 0404`, contact "Kalle Kuusemets". Company customer **A** "Acme 
 | --- | --- | --- |
 | PD66 | M, T and A created and M and T changed as above (PostgreSQL) | no table holds any of their e-mails, phones, contact persons or cities in any case; every stored state and record version of M and T holds each of `email`, `phone`, `contactName`, `postalCode` and `city` it has as a `pd1:m:` value and `countryCode`, `languageCode` as written; M, T and A read their current values as written (ADR 0024 known limit: the contact details of #248 are sealed with the party's own keys, like its address) |
 | PD67 | PD66; M and T erased (no postings: full erasure) | M's and T's `email`, `phone`, `contactName`, `postalCode`, `city` (and name and address) read `[erased]` in the state and in both record versions; country `EE` and language `et` unchanged (not personal data); M's postal code, cleared in version 2, stays null there and in the state while version 1 reads `[erased]`; nothing of A changes. PostgreSQL: no table holds M's or T's texts; replay equals live |
-| PD68 | PD66 | export of `customer:M` lists exactly: the `customer.create` command's name, address, e-mail, phone, contact person, postal code and city; the `customer.update` command's e-mail and city; record version 1 with the seven members and version 2 with six (the new e-mail and city, no postal code); none restricted; nothing of T or A. The same for `vendor:T` (`vendor.create`, `vendor.update` phone and contact person). After the erasure of PD67 both exports are empty |
+| PD68 | PD66 | export of `customer:M` lists exactly: the `customer.create` command's name, address, e-mail, phone, contact person, postal code and city; the `customer.update` command's e-mail and city; record version 1 with the seven members and version 2 with six (the new e-mail and city, no postal code); the reason of both commands with their time (#815); none restricted; nothing of T or A. The same for `vendor:T` (`vendor.create`, `vendor.update` phone and contact person). After the erasure of PD67 both exports are empty |
 | PD69 | B, M with SI-1, SI-2 and SC-1 (crediting SI-1); U, T with PI-1, PI-2 and PC-1; the four document lists read sorted by `customerName` / `vendorName`, both directions, before and after the credit memos (PostgreSQL) | no list-index partition or sort key holds a four-character piece of any of these names (any case): the sort keys built from a party's name keep only `PersonalDataSortKey.Prefix` (`AIN`, `MAR`, `URM`, `TII`); ascending lists B's documents before M's and T's before U's, descending the exact reverse; the rows show the names as written |
 | PD70 | Bot (agent-1 for Ann) creates the private vendor T from an e-mail (provenance `email`): `vendor.create` waits for approval (policy engine #32, document-sourced party data); Ben approves (the plan commits as the stored command, `CommitsAs`) | while pending: no table holds T's name, address, e-mail, phone, contact person or city (PostgreSQL: `command_log`, `audit_record`, `event`, the approval's `stream` row included); the approval's step input reads as written (decision 12 (v)). Approved: T is created as the agent; still no plaintext in any table; T reads as written |
 | PD71 | customer K and vendor K' with a registry code and `naturalPerson` true | a change leaving `naturalPerson` out keeps true (erasure simulates); `naturalPerson` given as null clears it, so it is derived again: `legal-person` on `subjects[0].id`; given true again, erasure simulates. The generated metadata marks `customer.update`'s and `vendor.update`'s `naturalPerson` as cleared by null (`x-null-clears`), like the other clearable members |
@@ -548,7 +556,21 @@ ledger text check, `BuiltFrom` with the key format, the collation refusal) (revi
 | PD99 | PostgreSQL: a database with invoices of 5 and 12 Nov and statement S1 (1-30 Nov), its `list_index.category` values stripped of `\|keys:…` and its stored keys and partitions of the marks (the old format); the kernel restarts on it. Also a scan cursor of the invoice list with its prefix set back to `s1.` | Every index records `\|keys:`, and a third start leaves every `built_at` as the second set it; the statement and open item keys carry the mark again; the latest statement as of 30 Nov is S1 and as of 29 Nov none; open items posted after 4 Nov are two, after 5 Nov one, after 12 Nov none. The new scan cursor starts `s2.`, and the `s1.` one is refused as invalid paging |
 | PD100 | Decision 14's seeded world: every query (with no filter) and every lookup (empty search); the purchase order lookup of PO-150; the inbound e-invoice order model after one e-invoice is received | No row string or option id, label or detail holds a C0 control character other than the separator (which `Join`-built row ids hold by design); PO-150's option shows `2026-11-01`; no key of the order model holds a C0 character but the separator, and its ascending key holds the receipt's ticks as 19 plain digits |
 
+### The reasons of commands in the export (#815, decision 8)
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD101 | a command about P with a reason and a label, one about P with neither; export [P]; [Q] | [P]: the reason and the label of the first, with its id, name and time; nothing of the second. [Q]: neither |
+| PD102 | a command that stores data about P and Q and only reads N; one that only reads P; export each and together | the first's texts in full for each exported one of P and Q, never for N; the second's for nobody |
+| PD103 | a shared reason of P and Q, one of P alone, one of Q alone; P erased during retention; then the retention ends | during retention: P's own only with `includeRestricted`, marked restricted; the shared one only with it and with both exported. Afterwards: P's own and the shared one for nobody, Q's own still for Q |
+| PD104 | an agent's command that waits for approval, then approved; export [P] | waiting: the request's reason and label once; approved: also those of the command, with its own time |
+| PD105 | PostgreSQL: a reason stored in the nested form from before #811 for P and Q, N only read | listed for P and Q as written, never for N |
+
 ## Approved tests changed
+
+#815 (decision 8): PD42 (`PersonalDataScenarios`) and PD68 (`PersonalDataPartyDetailsTests`, both kernels) assert the exact
+content of an export. The test context gives every command a reason, so the expected lists gain it. Nothing else in them
+changes.
 
 #752 (decision 13): `tests/NewDay.Kernel.Tests/ListKeysReviewTests.cs`
 `m8_a_descending_date_key_sorts_later_dates_first_and_leaves_the_rest_of_the_key_ascending` asserts the key of
@@ -580,7 +602,8 @@ yet (earlier commits of this branch); each changes only the call, its assertions
 - **Stored files** (PDFs, e-invoice XML, attachments): increment 2 seals evidence with the person's document key and
   deletes renders at erasure. Until then the UI does not offer the erase action (open question 4).
 - **IBANs** of natural persons: looked up by value; need a keyed (blind) index; increment 2.
-- **Free text** (line descriptions, notes, interaction text, provenance reasons) is not inventoried or sealed.
+- **Free text** (line descriptions, notes, interaction text) is not inventoried or sealed. (Reasons and source labels are,
+  since #368: [provenance-shared-key](../provenance-shared-key.md); the export lists them since #815.)
 - **Workforce data** (identity users and members): increment 3. **Unattributed data** purge after retention.
 - The Azure key store and Key Vault wrapping; the export's REST/MCP read route; record classes other than journal
   entries.

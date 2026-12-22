@@ -379,10 +379,19 @@ internal sealed class PersonalDataKeyring
     /// <param name="text">The stored text.</param>
     /// <param name="restrictedMayOpen">The restricted people whose share may open; null: none.</param>
     /// <param name="restricted">True when one of the text's people is restricted.</param>
-    public string OpenShared(SharedPersonalText text, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted)
+    public string OpenShared(SharedPersonalText text, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted) =>
+        OpenShared(text, restrictedMayOpen, out restricted, out _);
+
+    /// <summary>As the other overload; also says whom the text is sealed for, which of an audit record's candidates only opening tells.</summary>
+    /// <param name="text">The stored text.</param>
+    /// <param name="restrictedMayOpen">The restricted people whose share may open; null: none.</param>
+    /// <param name="restricted">True when one of the text's people is restricted.</param>
+    /// <param name="people">The people the opened text is sealed for. Only to be read when the text opened.</param>
+    internal string OpenShared(SharedPersonalText text, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted, out IReadOnlyList<PersonalDataSubject> people)
     {
         ArgumentNullException.ThrowIfNull(text);
         restricted = false;
+        people = [.. text.People.Select(p => p.Subject)];
         var shared = PersonalDataSharedCipher.SealedWith(text.Value);
         if (shared is null && PersonalDataCipher.SealedWith(text.Value) is null)
         {
@@ -396,7 +405,7 @@ internal sealed class PersonalDataKeyring
 
         return text.People.All(p => p.Key is not null)
             ? OpenExact(text, shared, restrictedMayOpen, out restricted)
-            : OpenAmongCandidates(text, shared, restrictedMayOpen, out restricted);
+            : OpenAmongCandidates(text, shared, restrictedMayOpen, out restricted, out people);
     }
 
     /// <summary>An approval's text: everybody is known with their key kind (decision 6).</summary>
@@ -487,9 +496,10 @@ internal sealed class PersonalDataKeyring
     /// An audit record's text: its candidates are the people its step read, in sealing order, some of whom it was not
     /// sealed for (decision 6). Every failure reads <c>[erased]</c>.
     /// </summary>
-    private string OpenAmongCandidates(SharedPersonalText text, IReadOnlyList<PersonalDataKeyKind>? shared, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted)
+    private string OpenAmongCandidates(SharedPersonalText text, IReadOnlyList<PersonalDataKeyKind>? shared, IReadOnlySet<PersonalDataSubject>? restrictedMayOpen, out bool restricted, out IReadOnlyList<PersonalDataSubject> people)
     {
         restricted = false;
+        people = [];
         var candidates = text.People.Select(p => p.Subject).ToArray();
         if (!Ready(candidates))
         {
@@ -558,6 +568,7 @@ internal sealed class PersonalDataKeyring
             }
         }
 
+        people = [.. found.Select(f => f.Subject)];
         return opened is null ? ErasedPersonalData.Placeholder : Shown(opened);
     }
 
