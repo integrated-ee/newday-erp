@@ -64,22 +64,16 @@ internal sealed class ProductionCloseBlockers : IChainedProvider<CloseBlockersRe
         return blockers;
     }
 
-    /// <summary>Every order with a movement row or notice not yet costed, dated on or before <paramref name="end"/> (all when null).</summary>
+    /// <summary>Every order with a movement row or notice not yet costed, dated on or before <paramref name="end"/> (all when null), in ordinal order.</summary>
     internal static IEnumerable<(string Order, DateOnly Date)> Pending(CompanyId company, DateOnly? end, IReadContext reads)
     {
-        var keys = reads.Get<RecordKeys>(ProductionStreamsM2.PendingDirectory(company))?.Keys ?? [];
-        foreach (var key in keys)
+        // Only the orders the kernel's rows name (#809): a finished order is not read. An open, caught-up order is, so a
+        // posting that commits meanwhile makes the close decide again.
+        foreach (var order in ProductionCloseRows.CostCandidates(company, reads))
         {
-            var row = reads.Get<ProductionPendingRow>(StreamId.For(ProductionStreams.PendingCategory, key));
-            if (row is null)
+            if (PendingDate(company, order, reads) is { } pending && (end is null || pending <= end))
             {
-                continue;
-            }
-
-            var date = PendingDate(company, row.OrderNo, reads);
-            if (date is { } pending && (end is null || pending <= end))
-            {
-                yield return (row.OrderNo, pending);
+                yield return (order, pending);
             }
         }
     }

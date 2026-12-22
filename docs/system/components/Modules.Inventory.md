@@ -582,13 +582,30 @@ implements `ICostDependants` (a `production.cost-applied` that sent notices to o
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
 
+**Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
+nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
+cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker pages its directory by 200.
+`StockPostings.Prefetch` does the same for the items, locations and stock streams of a posting. After a committed batch of
+movements that left nothing to cost (it reached the newest movement the worker's read found, below the 500th; that read
+found no notice and no forwarding page; the batch left no forwarding page and sent its own stream no notice), the worker
+does not read the item and location again, and it does not read when that batch's own `cost.applied` arrives (spec costing.md, erratum of 22 Dec 2026). This is safe
+because everything that can give it new work (a movement, a notice, a period event) commits an event of its own, which
+the subscriber delivers after the batch and which is read for. The one exception is an event skipped after a failure (next
+paragraph). The memory is one command id per item and location, in the process only: after a restart, or for any other
+`cost.applied`, the worker reads as before. `ForgetCaughtUp(result)` drops it for the streams a committed result sent
+notices to, for a host that needs the next event of such a stream, whichever it is, to find a notice another worker just
+sent (the demo tool). `StockPostings.Prefetch` names at most the first 500 items and locations of a posting.
+
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
 transient failure (`KernelConflictException` or `NpgsqlException`, also wrapped) is delivered again after a backoff, at
 most 3 attempts; any other failure gets 1. Then the event is skipped and logged at Error (EventId 5305) with the item,
 the location, the event and its log position. The item and location stays cost pending, so the `cost.pending` blocker
 still shows it, and its next movement or a period event tries it again. A failure on one item of a `cost.applied`
-(its dependants) or of a period event skips the rest of that event's items too; they stay pending the same way. A
+(its dependants) or of a period event skips the rest of that event's items too; they stay pending the same way. That
+holds also for a dependant whose own re-read was left out because its last batch had left nothing (#786): the read could
+have found the notice, so without it the notice waits for the item's next movement or a period event. `cost.pending`
+counts unapplied notices, so the close stays blocked until then. A
 pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
 (`InvalidOperationException`), handled as such a failure.
 

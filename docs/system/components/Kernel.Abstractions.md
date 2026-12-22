@@ -84,6 +84,10 @@
   (`CountingReads` in Manufacturing, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
   implementation.
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
+  `Prefetch(streams)` is a hint that these streams are about to be read (#786,
+  [ADR 0047](../../adr/0047-prefetch-hint.md)): a store that pays a round trip per read loads them together, at most
+  `MaxPrefetch` (1000) per call. It records nothing and changes no answer; a stream named and not read has no effect. The
+  default implementation does nothing. Plugins cannot call it.
 
 ## Streams and state
 

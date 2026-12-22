@@ -260,6 +260,7 @@ internal static class PaymentHandlers
         IReadContext reads)
     {
         var company = reads.Context.Company;
+        Prefetch(company, party, bankAccount, reference, applications, reads);
         if (PaymentRules.AccountingCurrency(company, reads) is not { } accounting)
         {
             return Decision.Refuse(PaymentRules.CompanyNotFound());
@@ -396,6 +397,33 @@ internal static class PaymentHandlers
             decision = settled.Events.Aggregate(decision, (d, e) => d.AndEmit(e.Stream, e.Event));
             return settled.Entries.Aggregate(decision, (d, entry) => d.AndPost(entry));
         });
+    }
+
+    /// <summary>
+    /// Names what recording a payment reads, known from the command (docs/adr/0047-prefetch-hint.md): the company, the bank
+    /// account, the quoted reference's documents, the items it applies and, read by the kernel for the control line, the party.
+    /// </summary>
+    private static void Prefetch(
+        CompanyId company, PartyRef party, string? bankAccount, string? reference, IReadOnlyList<PaymentApplication>? applications, IReadContext reads)
+    {
+        var soon = new List<StreamId> { FinanceStreams.Company(company) };
+        if (FinanceCodes.IsValid(bankAccount))
+        {
+            soon.Add(FinanceStreams.Account(company, bankAccount!));
+        }
+
+        if (PersonalDataLedgers.SubjectOf(party) is { } subject)
+        {
+            soon.Add(subject.Stream);
+        }
+
+        if (!string.IsNullOrWhiteSpace(reference) && PaymentReferences.Normalize(reference) is var quoted && PaymentReferences.IsLettersAndDigits(quoted))
+        {
+            soon.Add(PaymentStreams.Reference(company, quoted));
+        }
+
+        soon.AddRange((applications ?? []).Select(a => a?.DocumentNo).Where(no => !string.IsNullOrWhiteSpace(no)).Take(IReadContext.MaxPrefetch).Select(no => PaymentStreams.OpenItem(company, no!)));
+        reads.Prefetch(soon);
     }
 
     /// <summary>

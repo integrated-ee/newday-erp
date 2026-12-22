@@ -5,6 +5,7 @@
 *.pdf binary
 *.wasm binary
 *.ttf binary
+*.zip binary
 
 # Generated contract files (#422). merge=binary is git's built-in driver (no local config): when both sides changed
 # a file git reports a conflict and keeps the branch's side, without conflict markers; tools/merge-main.sh then takes
