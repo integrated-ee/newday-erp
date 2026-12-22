@@ -48,13 +48,7 @@ public static partial class NewDayHost
         // through the identity module's commands. Without one there is no token service, so no identity module either.
         // The demo source kind is declared only where the server takes demo data (docs/specs/demo-data.md 1.3).
         var demoData = DemoData.Allowed(builder.Environment, builder.Configuration);
-        var installed = modules?.Select(m => m is IdentityModule identity && identity.DemoData != demoData ? new IdentityModule(demoData) : m).ToList()
-            ?? throw new ArgumentNullException(nameof(modules));
-        if (builder.Configuration.GetConnectionString(DatabaseName) is { Length: > 0 } && !installed.Any(m => m is IdentityModule))
-        {
-            installed.Add(new IdentityModule(demoData));
-        }
-
+        var installed = InstalledModules(modules, builder.Configuration.GetConnectionString(DatabaseName) is { Length: > 0 }, demoData);
         var catalog = ModuleCatalog.Build(installed);
         builder.Services.AddSingleton(catalog);
         builder.Services.AddNewDayContracts(catalog);
@@ -81,9 +75,7 @@ public static partial class NewDayHost
             // default the database {tenant}_keys on the same server); erasure needs an erasure log, a folder backed up apart
             // from the database (PersonalData:ErasureLogDirectory); without one the kernel refuses to erase.
             // With migration off the key store is the migration job's: the server only checks it (spec migration-off decision 7).
-            var keysConnectionString = builder.Configuration[KeysConnectionStringKey] is { Length: > 0 } configuredKeys
-                ? configuredKeys
-                : PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString);
+            var keysConnectionString = KeysConnectionString(builder.Configuration, connectionString);
             var keys = PostgresPersonalDataKeyStore.Open(keysConnectionString, createOnFirstUse: migrate);
             if (!migrate)
             {
@@ -96,7 +88,7 @@ public static partial class NewDayHost
                     services.GetRequiredService<ILogger<DatabaseStartCheck>>()));
             }
 
-            var erasureLog = builder.Configuration[ErasureLogDirectoryKey] is { Length: > 0 } logDirectory ? new FilePersonalDataErasureLog(logDirectory) : null;
+            var erasureLog = ErasureLog(builder.Configuration);
             builder.Services.AddSingleton<IKernel>(services => new PostgresKernel(
                 services.GetRequiredService<NpgsqlDataSource>(),
                 catalog,
@@ -154,6 +146,31 @@ public static partial class NewDayHost
         HostedModules.AddServices(builder, installed, withDatabase);
         return builder;
     }
+
+    /// <summary>
+    /// The modules a server with these installs: with a database, the identity module is added when the list has none; it
+    /// declares the demo source kind only where the server takes demo data. <see cref="ProjectionModes"/> builds its catalog
+    /// from the same list.
+    /// </summary>
+    internal static List<IModule> InstalledModules(IEnumerable<IModule> modules, bool withDatabase, bool demoData)
+    {
+        var installed = modules?.Select(m => m is IdentityModule identity && identity.DemoData != demoData ? new IdentityModule(demoData) : m).ToList()
+            ?? throw new ArgumentNullException(nameof(modules));
+        if (withDatabase && !installed.Any(m => m is IdentityModule))
+        {
+            installed.Add(new IdentityModule(demoData));
+        }
+
+        return installed;
+    }
+
+    /// <summary>The subjects' key store: <see cref="KeysConnectionStringKey"/>, or the database <c>{tenant}_keys</c> on the same server.</summary>
+    internal static string KeysConnectionString(IConfiguration configuration, string connectionString) =>
+        configuration[KeysConnectionStringKey] is { Length: > 0 } configured ? configured : PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString);
+
+    /// <summary>The erasure log in <see cref="ErasureLogDirectoryKey"/>; null without one.</summary>
+    internal static FilePersonalDataErasureLog? ErasureLog(IConfiguration configuration) =>
+        configuration[ErasureLogDirectoryKey] is { Length: > 0 } directory ? new FilePersonalDataErasureLog(directory) : null;
 
     /// <summary>
     /// Configuration key of how long a server with <c>Database:MigrateOnStartup</c> off waits for an unreachable database

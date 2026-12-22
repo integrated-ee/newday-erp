@@ -124,6 +124,34 @@ public static partial class NewDayDatabase
     }
 
     /// <summary>
+    /// Waits up to about three minutes for the database, which may have just been started (an office-hours schedule): the
+    /// executable's modes that run before a server (<c>migrate</c>, <see cref="ProjectionModes"/>) start with it.
+    /// </summary>
+    /// <param name="database">The database.</param>
+    /// <param name="output">Where each failed attempt is noted.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <exception cref="NpgsqlException">The database is still not reachable, or it answered with a refusal (at once).</exception>
+    public static async Task WaitUntilReachableAsync(NpgsqlDataSource database, TextWriter output, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(output);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var probe = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            // Unreachable, or reachable but still starting up or recovering (57P03).
+            catch (NpgsqlException e) when (attempt < 36 && e is not PostgresException { SqlState: not PostgresErrorCodes.CannotConnectNow })
+            {
+                await output.WriteLineAsync($"Database not reachable yet ({e.Message}); retrying.").ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
     /// Refuses, before anything is changed, a key connection that names no user (it would sign in as whoever runs the
     /// job) or names the tenant database itself (docs/specs/migration-off.md decision 8).
     /// </summary>
