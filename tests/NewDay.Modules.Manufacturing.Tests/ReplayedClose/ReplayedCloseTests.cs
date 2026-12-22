@@ -18,6 +18,9 @@ public sealed class ReplayedCloseTests(ManufacturingPostgres postgres) : IClassF
 {
     private static readonly CommandContext Ctx = TestContexts.Default;
 
+    private static readonly string[] VarianceAccounts =
+        [MaterialUsage, MaterialCost, LabourRate, LabourEfficiency, MachineRate, MachineEfficiency, OverheadVariance, SubcontractingVariance];
+
     /// <summary>What happens to MO-1 (standard T, 10 output on 5 Nov) after its output. Each hour booked costs money and changes what its month owes.</summary>
     private static Command[] Of(string history, string order) => history switch
     {
@@ -90,31 +93,36 @@ public sealed class ReplayedCloseTests(ManufacturingPostgres postgres) : IClassF
     {
         // [SCENARIO] #912, the same event late instead of twice: production costing gets the close when the order is open again. It
         // settles nothing. The period-end pass does, and then every value is that of a worker that kept up.
-        ManufacturingHarness Company(bool behind)
-        {
-            var h = NewHarness();
-            var order = GMo1(h).Order;
-            if (behind)
-            {
-                h.StopProduction();
-            }
-
-            foreach (var command in Of(history, order))
-            {
-                h.Run(command);
-            }
-
-            h.StartProduction();
-            return h;
-        }
-
-        var (keptUp, late) = (Company(behind: false), Company(behind: true));
+        var (keptUp, late) = (StandardOrder(history, behind: false), StandardOrder(history, behind: true));
         Assert.Equal([], late.Kernel.Log.Select(e => e.Event).OfType<ProductionVariancesSettled>().Select(s => (s.Period, s.DocumentNo)));
 
         keptUp.SettleEndedPeriods(Jan(1));
         late.SettleEndedPeriods(Jan(1));
         Assert.Contains(late.Kernel.Log, e => e.Event is ProductionVariancesSettled);
-        Assert.Equal(keptUp.Values(), late.Values());
+        AssertSame(keptUp, late);
+    }
+
+    [Theory]
+    [InlineData("reopened, closed next month")]
+    [InlineData("reopened next month, closed")]
+    [InlineData("reopened twice, closed next month")]
+    public void A_worker_that_was_behind_settles_every_month_of_an_order_that_is_closed_in_the_end(string history)
+    {
+        // [SCENARIO] #912: production costing gets every close when the order is closed again. It settles every month at once, as a
+        // worker that kept up, and leaves nothing in WIP and nothing for the period-end pass.
+        var (keptUp, late) = (StandardOrder(history, behind: false), StandardOrder(history, behind: true));
+        foreach (var h in new[] { keptUp, late })
+        {
+            var cost = CostOf(h.Kernel, "MO-1")!;
+            var settlements = h.Kernel.State<ProductionVarianceState>(ProductionStreamsM2.Variance(Company, "MO-1"));
+            var months = ProductionVariances.Months(cost, DateOnly.MaxValue).ToArray();
+            Assert.Equal([Nov1, Dec1], months);
+            Assert.DoesNotContain(months, m => ProductionVariances.Unsettled(cost, settlements, m));
+            Assert.Equal(0m, Balance(h.Kernel, Wip));
+        }
+
+        AssertSame(keptUp, late);
+        Assert.Empty(late.SettleEndedPeriods(Jan(1)));
     }
 
     [Theory]
@@ -218,6 +226,41 @@ public sealed class ReplayedCloseTests(ManufacturingPostgres postgres) : IClassF
             }
         }
     }
+
+    /// <summary>MO-1 (standard T) with its history. Production costing keeps up, or it is behind and gets everything after the output at once.</summary>
+    private static ManufacturingHarness StandardOrder(string history, bool behind)
+    {
+        var h = NewHarness();
+        var order = GMo1(h).Order;
+        if (behind)
+        {
+            h.StopProduction();
+        }
+
+        foreach (var command in Of(history, order))
+        {
+            h.Run(command);
+        }
+
+        h.StartProduction();
+        return h;
+    }
+
+    /// <summary>The same values, and the same variances in the same months: a settlement is dated the last day of its month.</summary>
+    private static void AssertSame(ManufacturingHarness keptUp, ManufacturingHarness late)
+    {
+        Assert.NotEmpty(Variances(keptUp));
+        Assert.Equal(Variances(keptUp), Variances(late));
+        Assert.Equal(keptUp.Values(), late.Values());
+    }
+
+    private static (DateOnly Date, string Account, decimal Amount)[] Variances(ManufacturingHarness h) =>
+    [
+        .. h.Kernel.Journal
+            .SelectMany(e => e.Entry.Lines.Where(l => l.Ledger is null && VarianceAccounts.Contains(l.Account)).Select(l => (Date: e.Entry.PostingDate, l.Account, l.Amount.Amount)))
+            .GroupBy(l => (l.Date, l.Account)).Select(g => (g.Key.Date, g.Key.Account, Amount: g.Sum(l => l.Amount))).Where(b => b.Amount != 0m)
+            .OrderBy(b => b.Date).ThenBy(b => b.Account, StringComparer.Ordinal),
+    ];
 
     private static void AssertNothingNew(RecordedEvent[] events, int entries) =>
         Assert.True(
