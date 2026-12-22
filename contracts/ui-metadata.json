@@ -1,5 +1,5 @@
 {
-  "version": "sha256:37d3b3e85f12b19d",
+  "version": "sha256:be493fd882942353",
   "languages": [
     "en",
     "et"
@@ -70379,6 +70379,17 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -141967,8 +141978,8 @@
       },
       "e-invoice.pdf-required": {
         "message": {
-          "en": "The channel needs a PDF with the electronic invoice.",
-          "et": "Kanal nõuab elektroonilise arvega koos PDF-i."
+          "en": "The electronic invoice is not sent without its PDF.",
+          "et": "Elektroonilist arvet ei saadeta ilma PDF-ita."
         }
       },
       "e-invoice.proposal-lines-invalid": {
