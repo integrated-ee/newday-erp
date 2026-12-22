@@ -168,6 +168,12 @@ A format implements `IEInvoiceFormat` (recognize, validate, serialize, parse); a
 `IEInvoiceChannel` (send, delivery status, receiver check, fetch) and is registered in DI by the host. The module is
 also an `IInboundClassifierSource`: each installed format classifies inbox files as kind `e-invoice`.
 
+A format whose schema takes only so many characters in a text field cuts the text with `EInvoiceText.Cut(text, length)`
+(spec e-invoice-channel-seams decision 32, #900). It returns the first `length` UTF-16 characters. A character of two
+halves (a surrogate pair) that the cut would split is left out whole, so the result may be one character shorter. Only the
+file is cut: the model, the event and the printed document keep the full text. `EInvoiceCause` cuts what it keeps the same
+way.
+
 What a channel can say about itself, all with a default, so a channel written before #84 needs no change:
 
 | Member | Default | Use |
