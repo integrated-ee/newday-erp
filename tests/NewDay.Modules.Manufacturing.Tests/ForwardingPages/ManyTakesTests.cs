@@ -20,6 +20,9 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private const string Long = "LONG";
     private const string Gadget = "GADGET";
 
+    /// <summary>GADGET (FIFO, actual cost) is made of 1 LONG.</summary>
+    private static Command[] MadeOfLong => [Item(Gadget, "Gadget", "PCS", Products, CostingMethod.Fifo), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)];
+
     private static readonly CommandContext Ctx = TestContexts.Default;
 
     /// <summary>A company on one of the kernels. Its costing services run when a test starts them.</summary>
@@ -82,9 +85,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     public async Task Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order()
     {
         // [SCENARIO] #1005. A small part: each order takes 1 of the receipt with a document of its own, and gets a notice of its own.
-        await using var world = await CompanyAsync(
-            false,
-            Received(1, 1000, [Item(Gadget, "Gadget", "PCS", Products, CostingMethod.Fifo), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)]));
+        await using var world = await CompanyAsync(false, Received(1, 1000, MadeOfLong));
         for (var i = 0; i < 1000; i++)
         {
             var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 1m, Nov(3))));
@@ -101,6 +102,39 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         var orders = (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().ToArray();
         Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged.Material)));
         await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task Freight_on_a_material_reaches_what_was_issued_of_every_order_that_used_it()
+    {
+        // [SCENARIO] #1005. 100 orders made 30 each, and all of it is issued on lines of 1. Every order sends the item a notice of the same
+        // date, and the item applies them in one batch.
+        await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
+        for (var i = 0; i < 100; i++)
+        {
+            var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 30m, Nov(3))));
+            await RunAsync(world, Release(order, Nov(3)));
+            await RunAsync(world, Consume(order, Nov(4), Comp(1, 30m)));
+            await RunAsync(world, Output(order, Nov(4), 30m));
+        }
+
+        foreach (var issue in Issued(Plant, 3000, item: Gadget))
+        {
+            await RunAsync(world, issue);
+        }
+
+        await ServeAsync(world);
+        var expense = await BalanceAsync(world, Adjustment);
+
+        await RunAsync(world, Freight(1, 3000));
+        await ServeAsync(world);
+
+        await AssertSharesAsync(world, Plant, Late(3000), 100);
+        await AssertSharesAsync(world, Plant, Late(3000), 3000, Gadget);
+        Assert.Equal(
+            (Late(3000), 0m, 0m, 0m),
+            (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await BalanceAsync(world, Wip), await BalanceAsync(world, FinishedGoods)));
+        await AssertDoneAsync(world, Gadget);
     }
 
     [Theory]
@@ -159,8 +193,8 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     ];
 
     /// <summary>Issues of 500 lines of 1.</summary>
-    private static Command[] Issued(string location, int pieces, int day = 5) =>
-        [.. Enumerable.Repeat(0, pieces / 500).Select(_ => StockOut(Nov(day), location, [.. Enumerable.Repeat(ILine(Long, 1m), 500)]))];
+    private static Command[] Issued(string location, int pieces, int day = 5, string item = Long) =>
+        [.. Enumerable.Repeat(0, pieces / 500).Select(_ => StockOut(Nov(day), location, [.. Enumerable.Repeat(ILine(item, 1m), 500)]))];
 
     /// <summary>One freight invoice of 10 Nov with a line for each line of GR-5.</summary>
     private static PostPurchaseInvoice Freight(int lines, int pieces) => new(
@@ -221,14 +255,14 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     }
 
     /// <summary>
-    /// LONG's layers at the location got <paramref name="late"/> in all, and each of their <paramref name="takes"/> takes has its part of
-    /// its layer's R: round(R × T_j / in) − round(R × T_(j−1) / in), whatever page it came with.
+    /// The item's layers at the location got <paramref name="late"/> in all, and each of their <paramref name="takes"/> takes has its part
+    /// of its layer's R: round(R × T_j / in) − round(R × T_(j−1) / in), whatever page it came with.
     /// </summary>
-    private static async Task AssertSharesAsync(World world, string location, decimal late, int takes)
+    private static async Task AssertSharesAsync(World world, string location, decimal late, int takes, string item = Long)
     {
         var states = (await world.Streams()).Values.Select(s => s.State).ToArray();
-        var layers = states.OfType<CostLayerState>().Where(l => l.ItemNo == Long && l.LocationCode == location).ToDictionary(l => (l.Version, l.Line));
-        var taken = states.OfType<CostTakeState>().Where(t => t.ItemNo == Long && t.LocationCode == location).ToArray();
+        var layers = states.OfType<CostLayerState>().Where(l => l.ItemNo == item && l.LocationCode == location).ToDictionary(l => (l.Version, l.Line));
+        var taken = states.OfType<CostTakeState>().Where(t => t.ItemNo == item && t.LocationCode == location).ToArray();
         Assert.Equal((late, takes), (layers.Values.Sum(l => l.Revaluation), taken.Length));
         foreach (var take in taken)
         {
@@ -239,14 +273,14 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     }
 
     /// <summary>Nothing is left to cost: services started again post nothing, <c>cost.adjust</c> finds nothing and no cost keeps November open.</summary>
-    private static async Task AssertDoneAsync(World world)
+    private static async Task AssertDoneAsync(World world, string item = Long)
     {
         var (events, entries) = ((await world.Log()).Count, (await world.Journal()).Length);
         await ServeAsync(world);
         Assert.Equal((events, entries), ((await world.Log()).Count, (await world.Journal()).Length));
         foreach (var location in new[] { Plant, Shop })
         {
-            var last = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new AdjustCost(Id(), Long, location)), Ct);
+            var last = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new AdjustCost(Id(), item, location)), Ct);
             Assert.Equal(InventoryErrors.CostUpToDate, Assert.Single(last.Errors).Code);
         }
 
