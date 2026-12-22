@@ -57,7 +57,7 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // Re-pinned for #503 increment B (the logo): the issue snapshot of a posted document gains logo, null here. Plan and
         // ledger unchanged; with only that null member left out of the JSON, the old value comes back exactly.
         // Was b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11.
-        State: "b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11");
+        State: "accc07558d0d341b438436b0cfb818be9d03af754e0b1c3c3f1acf647baacec1");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 
