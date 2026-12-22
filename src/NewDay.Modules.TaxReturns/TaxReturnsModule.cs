@@ -330,6 +330,13 @@ public sealed class TaxFilingWorker
     /// <summary>The system actor that records channel answers.</summary>
     public static Actor Actor { get; } = new("tax-returns.filing", ActorKind.System);
 
+    /// <summary>
+    /// Asked before the channel is asked about a filing and again before a filing is submitted; what it throws ends the work as
+    /// it is, and the filing stays pending. Never asked once a filing was handed over, until its answer is recorded. A host that
+    /// runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The id of the <c>vat.record-filing-result</c> command for a filing event: derived from the tenant and the event's stream and version.</summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="trigger">The committed filing event.</param>
@@ -388,8 +395,9 @@ public sealed class TaxFilingWorker
     /// authority may have the submission but cannot say what it answered, the delivery is deferred
     /// (<see cref="TaxFilingDeferredException"/>).
     /// </summary>
-    private static async Task<TaxFilingReceipt> AnswerAsync(ITaxFilingChannel? channel, TaxFilingSubmission submission, CancellationToken cancellationToken)
+    private async Task<TaxFilingReceipt> AnswerAsync(ITaxFilingChannel? channel, TaxFilingSubmission submission, CancellationToken cancellationToken)
     {
+        await MayGoOnAsync(cancellationToken).ConfigureAwait(false);
         if (channel is null)
         {
             return new TaxFilingReceipt(TaxFilingOutcome.Failed, null, ["channel-unavailable"]);
@@ -405,6 +413,7 @@ public sealed class TaxFilingWorker
                 throw Deferred(submission, TaxFilingDeferral.InProgress, null);
         }
 
+        await MayGoOnAsync(cancellationToken).ConfigureAwait(false);
         TaxFilingDelivery delivery;
         Exception failure;
         try
@@ -438,6 +447,8 @@ public sealed class TaxFilingWorker
             ? new TaxFilingReceipt(TaxFilingOutcome.Failed, null, ["channel-error"])
             : throw Deferred(submission, TaxFilingDeferral.UnknownDelivery, failure);
     }
+
+    private Task MayGoOnAsync(CancellationToken cancellationToken) => BeforeStep?.Invoke(cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>The channel's lookup, or null when the query failed (the authority cannot be asked).</summary>
     private static async Task<TaxFilingLookup?> AskAsync(ITaxFilingChannel channel, TaxFilingSubmission submission, CancellationToken cancellationToken)
