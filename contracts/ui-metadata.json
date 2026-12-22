@@ -1,5 +1,5 @@
 {
-  "version": "sha256:69eef6fcda3ea906",
+  "version": "sha256:60ff3c47d3b9f6c4",
   "languages": [
     "en",
     "et"
@@ -990,6 +990,28 @@
               "suspicious",
               "other"
             ],
+            "x-options": {
+              "incorrect": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              },
+              "duplicate": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              },
+              "not-needed": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              },
+              "suspicious": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              },
+              "other": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            },
             "x-labels": {
               "en": "Reason",
               "et": "Põhjus"
@@ -1057,11 +1079,41 @@
           "hints": {},
           "scale": null,
           "options": [
-            "incorrect",
-            "duplicate",
-            "not-needed",
-            "suspicious",
-            "other"
+            {
+              "value": "incorrect",
+              "label": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              }
+            },
+            {
+              "value": "duplicate",
+              "label": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              }
+            },
+            {
+              "value": "not-needed",
+              "label": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              }
+            },
+            {
+              "value": "suspicious",
+              "label": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              }
+            },
+            {
+              "value": "other",
+              "label": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            }
           ]
         },
         {
@@ -139404,6 +139456,16 @@
           "et": "Kirjenda varasemad kuud, näiteks algsaldode ja kuu kokkuvõtetena."
         }
       },
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -139572,6 +139634,12 @@
         "message": {
           "en": "This type of file cannot be attached. Attach a PDF, an image (PNG, JPEG or TIFF), XML or CSV.",
           "et": "Sellist faili ei saa lisada. Lisa PDF, pilt (PNG, JPEG või TIFF), XML või CSV."
+        }
+      },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
         }
       },
       "auth.company-required": {

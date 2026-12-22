@@ -524,7 +524,10 @@ public sealed record ApprovalActor(ActorKind Kind, string Id);
 /// <param name="CommandId">The command's id.</param>
 /// <param name="Labels">Its label in each language.</param>
 /// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
-/// <param name="Withheld">True when the caller may not see the input (<c>identity.*</c> and <c>person-data.*</c> without <c>identity.admin</c>).</param>
+/// <param name="Withheld">
+/// True when the caller may not see the input: it is about access or personal data (<see cref="IReadAccessPolicy.CheckContents"/>), or
+/// nobody can say which of its texts came from outside.
+/// </param>
 /// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
 public sealed record ApprovalStepResponse(
     string Command,

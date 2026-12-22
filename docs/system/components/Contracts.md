@@ -271,10 +271,12 @@ Testing):
 
 `IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
 `CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
-one record: every state of a history, the view of `GET /records/...`, or a state a command saved (spec
-[identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two exactly as a record that does
-not exist. A command's answer names the saved record with its version, and every member of its `data` is null and listed in
-`redacted`. The last two let everything through unless a policy says otherwise.
+one record: every state of a history, the view of `GET /records/...`, one command of a request, or a state a command saved (spec
+[identity](../../specs/slice-2/identity.md), I61). The history and record routes answer a refusal of the last two exactly as
+a record that does not exist. A request names the command and withholds its input
+([below](#one-request-and-what-the-queue-says-of-its-items-116)). A command's answer names the saved record with its version,
+and every member of its `data` is null and listed in `redacted`. The last two let everything through unless a policy says
+otherwise.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
@@ -459,9 +461,11 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   approvers (`approval.self-approval`).
 - **`openedAt`** is the time in the request's queue row, which stays after the answer, so the queue and the request show
   the same time. A request without such a row has null.
-- **Inputs** are shown as stored, with these exceptions. An `identity.*` or `person-data.*` command is withheld (`input`
-  null, `withheld` true) from a reader who may not run it (`ICommandAccessPolicy.Permits`, asked at every read; nothing
-  is logged as refused). A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
+- **Inputs** are shown as stored, with these exceptions. A command about access or personal data, and one that carries such
+  a command (a schedule's steps), is withheld (`input` null, `withheld` true) from a reader without the right to it. Which
+  commands those are is the read policy's to say: `IReadAccessPolicy.CheckContents` is asked about the request with one
+  command at a time, so the rule is the one that decides who reads the request's history (identity I61), and the other
+  commands stay readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
   paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
   is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
   is no longer installed) is withheld from a redacted reader whole. A person sees a partner command's payload, the form its
