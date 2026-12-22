@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:089e2bd7cfd8e45a",
+    "version": "sha256:65704ed484675210",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -65037,6 +65037,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -65045,6 +65046,10 @@
             "x-labels": {
               "en": "Address",
               "et": "Aadress"
+            },
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
             }
           },
           "vatTreatment": {
@@ -65527,6 +65532,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
@@ -65535,7 +65541,10 @@
               "en": "Address",
               "et": "Aadress"
             },
-            "description": "Left out, the stored value is kept; null clears it.",
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+            },
             "x-null-clears": true
           },
           "expectedVersion": {

@@ -10210,6 +10210,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -10950,11 +10951,11 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Left out, the stored value is kept; null clears it."
+            ]
           },
           "expectedVersion": {
             "title": "Expected version",

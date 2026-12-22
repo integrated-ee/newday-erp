@@ -1,5 +1,5 @@
 {
-  "version": "sha256:089e2bd7cfd8e45a",
+  "version": "sha256:65704ed484675210",
   "languages": [
     "en",
     "et"
@@ -10920,6 +10920,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -10928,6 +10929,10 @@
             "x-labels": {
               "en": "Address",
               "et": "Aadress"
+            },
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
             }
           },
           "vatTreatment": {
@@ -11220,7 +11225,10 @@
             "en": "Address",
             "et": "Aadress"
           },
-          "hints": {},
+          "hints": {
+            "en": "Only the street and house. Postal code, city and region have their own fields.",
+            "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+          },
           "scale": null,
           "options": null
         },
@@ -11853,6 +11861,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
@@ -11861,7 +11870,10 @@
               "en": "Address",
               "et": "Aadress"
             },
-            "description": "Left out, the stored value is kept; null clears it.",
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+            },
             "x-null-clears": true
           },
           "expectedVersion": {
@@ -12196,7 +12208,10 @@
             "en": "Address",
             "et": "Aadress"
           },
-          "hints": {},
+          "hints": {
+            "en": "Only the street and house. Postal code, city and region have their own fields.",
+            "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+          },
           "scale": null,
           "options": null,
           "nullClears": true

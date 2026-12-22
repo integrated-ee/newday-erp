@@ -38,7 +38,8 @@
 - **Internal correction mark**: a person asserts that an invoice and its credit memo were never issued to the
   customer, so the tax return annexes leave the pair out.
 - **Customer address**: `address` (the street line, or an old address in one text), `street2`, `postalCode`, `city`,
-  `region`, `countryCode`; all optional, none required by another.
+  `region`, `countryCode`; all optional, none required by another. The hint of `address` on `customer.create` and
+  `customer.update` says that it is the street only and that postal code, city and region have their own fields.
 - **Party snapshot**: the customer's name, numbers and address as they were when the document posted, with the address
   line the document prints.
 - **Invoice draft**: the content of an invoice saved without posting it (#350): only the customer is required. It is
@@ -181,7 +182,11 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
 - `sales.post-credit-memo` and `sales.reverse-credit-memo` copy the snapshot of the document they are about, so they
   carry the same line after the customer has moved.
 - `street2` and `region` are personal data like `city`: sealed in the commands, the customer's record and the snapshot
-  (`PrintedAddress` with it), part of the export, and `[erased]` after an erasure.
+  (`PrintedAddress` with it), part of the export, and `[erased]` after an erasure. The country is not personal data: it
+  stays on the customer's record, but in the snapshot, which is sealed as a whole, it reads `[erased]` too.
+- An erasure does not reach the copies outside this module, and the export does not list them: the buyer that a sent
+  e-invoice keeps in plain text (#897, [Modules.EInvoicing](Modules.EInvoicing.md), *Known limits and follow-ups*), and
+  stored PDFs ([personal-data](../../specs/slice-4/personal-data.md), *Not in this increment*).
 - `customer.create` leaves `street2` and `region` out of its JSON while they are null, so a command without them keeps its
   canonical JSON and fingerprint.
 - Nothing was migrated. An event stored before #503 reads without a line and prints its `address` alone, as it did, also
@@ -228,7 +233,7 @@ None. The module has no worker and no external channel.
 | Standalone credit memos and reversals | `StandaloneSalesCreditMemoTests` (SCM40–SCM44, SCM60, SCM71–SCM72) |
 | Simulate and commit run the same path | `SalesKernelParityTests` |
 | A one-text customer's snapshot has the values it had before #503; any other's has the expected line or none; no later change of the customer changes a posted snapshot; replay and simulate agree | `BuyerAddressPropertyTests` |
-| No part of an erased customer's address can be read again, on PostgreSQL either | `BuyerAddressPersonalDataTests` |
+| After an erasure every text of a customer's address reads `[erased]` in its record, which keeps the country, and in the snapshots of its posted documents; on PostgreSQL no table holds the second line or the region in plain text, before or after. Not covered: the copies in a sent e-invoice (#897) and in stored files | `BuyerAddressPersonalDataTests` |
 | Internal correction marks and their effect on annexes | `NewDay.Modules.TaxReturns.Tests/AnnexInternalPairs` (`MarkingTests`, `InternalPairsPropertyTests`) |
 | Invoice drafts DR100–DR107: at most one posting per draft, in the step of exactly one invoice; saves and discards touch nothing else; a draft adds only its closing event and its stream to a posting; the net is the sum of the rounded lines; a record sent back unchanged changes nothing; replay and PostgreSQL agree with the in-memory kernel | `InvoiceDrafts/InvoiceDraftPropertyTests`, `InvoiceDrafts/InvoiceDraftPostgresTests` (concurrent posts, saves and discards of one draft) |
 
