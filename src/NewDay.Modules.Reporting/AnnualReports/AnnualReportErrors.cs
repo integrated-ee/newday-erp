@@ -39,6 +39,11 @@ public static class AnnualReportErrors
     /// <summary>The line's statement does not fit the account's category. Rule <c>mapping-fits-statement</c>, args <c>account</c>, <c>category</c>, <c>line</c>, <c>statement</c>.</summary>
     [Text("en", "Account {account} ({category}) cannot feed {line} on statement {statement}.")]
     [Text("et", "Konto {account} ({category}) ei saa minna aruande {statement} reale {line}.")]
+    [ArgText("category", "asset", "en", "asset"), ArgText("category", "asset", "et", "vara")]
+    [ArgText("category", "liability", "en", "liability"), ArgText("category", "liability", "et", "kohustis")]
+    [ArgText("category", "equity", "en", "equity"), ArgText("category", "equity", "et", "omakapital")]
+    [ArgText("category", "income", "en", "income"), ArgText("category", "income", "et", "tulu")]
+    [ArgText("category", "expense", "en", "expense"), ArgText("category", "expense", "et", "kulu")]
     [NextStep("en", "Map the account to a line of the right statement.")]
     [NextStep("et", "Suuna konto õige aruande reale.")]
     public const string MappingWrongStatement = "annual-report.mapping-wrong-statement";
@@ -87,7 +92,9 @@ public static class AnnualReportErrors
 
     /// <summary>An account with an amount feeds no line. Field <c>mapping</c>, rule <c>account-mapped</c>, args <c>account</c>, <c>name</c>, <c>amount</c>, <c>column</c>.</summary>
     [Text("en", "Account {account} {name} has {amount:amount} in the {column} year but feeds no line.")]
-    [Text("et", "Kontol {account} {name} on {column} aastal {amount:amount}, kuid see ei lähe ühelegi reale.")]
+    [Text("et", "Kontol {account} {name} on {column} {amount:amount}, kuid see ei lähe ühelegi reale.")]
+    [ArgText("column", "current", "en", "current"), ArgText("column", "current", "et", "aruandeaastal")]
+    [ArgText("column", "prior", "en", "prior"), ArgText("column", "prior", "et", "eelmisel aastal")]
     [NextStep("en", "Map the account to a line.")]
     [NextStep("et", "Suuna konto reale.")]
     public const string AccountUnmapped = "annual-report.account-unmapped";
@@ -104,10 +111,26 @@ public static class AnnualReportErrors
 
     /// <summary>A definition check failed in a column. Field <c>statements</c>, rule the check's code, args <c>check</c>, <c>left</c>, <c>right</c>, <c>difference</c>, <c>column</c>.</summary>
     [Text("en", "Check {check} fails in the {column} year: {left:amount} and {right:amount} differ by {difference:amount}.")]
-    [Text("et", "Kontroll {check} ei klapi {column} aastal: {left:amount} ja {right:amount} erinevad {difference:amount} võrra.")]
+    [Text("et", "Kontroll {check} ei klapi {column}: {left:amount} ja {right:amount} erinevad {difference:amount} võrra.")]
+    [ArgText("column", "current", "en", "current"), ArgText("column", "current", "et", "aruandeaastal")]
+    [ArgText("column", "prior", "en", "prior"), ArgText("column", "prior", "et", "eelmisel aastal")]
     [NextStep("en", "Check the mapping and the entered comparatives.")]
     [NextStep("et", "Kontrolli vastavusi ja sisestatud võrdlusandmeid.")]
     public const string CheckFailed = "annual-report.check-failed";
+
+    /// <summary>Someone other than a person records a filing. No field, rule <c>file-by-person</c>, no args.</summary>
+    [Text("en", "Only a signed-in person can record that an annual report was filed.")]
+    [Text("et", "Majandusaasta aruande saab esitatuks märkida ainult sisse loginud inimene.")]
+    [NextStep("en", "Ask a person with the right to file annual reports to record it.")]
+    [NextStep("et", "Palu see märkida inimesel, kellel on majandusaasta aruannete esitamise õigus.")]
+    public const string PersonRequired = "annual-report.person-required";
+
+    /// <summary>The file differs from the one the person uploaded. Field <c>expectedHash</c>, rule <c>file-unchanged</c>, args <c>expected</c>, <c>actual</c>.</summary>
+    [Text("en", "The report's file has changed: its hash is {actual}, not {expected}.")]
+    [Text("et", "Aruande fail on muutunud: selle räsi on {actual}, mitte {expected}.")]
+    [NextStep("en", "Read the report again, and upload the new file before you record the filing.")]
+    [NextStep("et", "Ava aruanne uuesti ja laadi uus fail üles, enne kui esitamise märgid.")]
+    public const string FileChanged = "annual-report.file-changed";
 
     /// <summary>Warning: the fiscal year has not ended on the filing date. Field <c>on</c>, rule <c>year-ended</c>, args <c>end</c>, <c>on</c>.</summary>
     [Text("en", "The fiscal year ends on {end:date}; on {on:date} it has not ended yet.")]
@@ -166,6 +189,24 @@ public static class AnnualReportErrors
     [NextStep("en", "Report it to the maker of the localization that offers the format.")]
     [NextStep("et", "Teata sellest vormingut pakkuva lokaliseeringu tegijale.")]
     public const string FormatInvalid = "annual-report.format-invalid";
+
+    /// <summary>
+    /// A total of the definition has a formula the annual report does not have: division, <c>abs</c>, <c>divnz</c>, or
+    /// one that does not parse. Field <c>statements[i].lines[j].formula</c>, rule <c>formula-valid</c>, args
+    /// <c>definition</c>, <c>line</c>, <c>formula</c>.
+    /// </summary>
+    [Text("en", "Report form {definition}: line {line} has a formula the annual report cannot use: {formula}")]
+    [Text("et", "Aruande vormi {definition} real {line} on valem, mida majandusaasta aruanne ei toeta: {formula}")]
+    [NextStep("en", "Report it to the maker of the localization that offers the report form.")]
+    [NextStep("et", "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale.")]
+    public const string FormulaInvalid = "annual-report.formula-invalid";
+
+    /// <summary>Totals of the definition refer to each other in a circle. Field and args as <see cref="FormulaInvalid"/>, rule <c>formula-acyclic</c>.</summary>
+    [Text("en", "Report form {definition}: the totals refer to each other in a circle through line {line}.")]
+    [Text("et", "Aruande vormi {definition} kokkuvõtteread viitavad üksteisele ringiga läbi rea {line}.")]
+    [NextStep("en", "Report it to the maker of the localization that offers the report form.")]
+    [NextStep("et", "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale.")]
+    public const string FormulaCircular = "annual-report.formula-circular";
 }
 
 /// <summary>A read of the annual report was refused (definition unknown, year not found, no version, known-at too recent, a rule refused).</summary>
