@@ -33,6 +33,7 @@ public static class CountryTerms
         "Maksu- ja Tolliamet",
         "e-MTA",
         "European Central Bank", "eurofxref",
+        "et-gaap", "xbrl.eesti.ee", // the annual report taxonomy and its site (spec annual-report, EE29)
         "Peppol", // the EU-wide e-invoicing network and its BIS syntax live in Localization.EU (spec e-invoicing, open question 1)
     ];
 

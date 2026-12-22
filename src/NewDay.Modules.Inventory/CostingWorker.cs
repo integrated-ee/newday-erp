@@ -87,6 +87,13 @@ public sealed class CostingWorker
     private readonly TenantId _tenant;
     private readonly SortedSet<Guid> _companies = [];
 
+    /// <summary>
+    /// Per item and location, the command of the batch this worker committed last, when that batch left nothing to cost
+    /// (<see cref="LeftNothing"/>). Its own <c>cost.applied</c> then needs no read. A memory only: without it, after a
+    /// restart, the event is read for as any other. Guarded by <see cref="_companies"/>.
+    /// </summary>
+    private readonly Dictionary<(CompanyId Company, string Item, string Location), Guid> _caughtUp = [];
+
     /// <summary>Creates a worker for one tenant.</summary>
     /// <param name="kernel">The kernel it sends <c>cost.adjust</c> to.</param>
     /// <param name="reads">Committed reads of the same kernel.</param>
@@ -147,7 +154,11 @@ public sealed class CostingWorker
                 break;
 
             case CostApplied applied when CompanyOf(recorded.Stream) is { } company:
-                await RunAsync(company, applied.ItemNo, applied.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
+                if (!IsCaughtUp(company, applied, recorded.CommandId))
+                {
+                    await RunAsync(company, applied.ItemNo, applied.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
+                }
+
                 foreach (var dependant in applied.Dependants)
                 {
                     await RunAsync(company, dependant.ItemNo, dependant.LocationCode, null, attempts, cancellationToken).ConfigureAwait(false);
@@ -178,6 +189,45 @@ public sealed class CostingWorker
         }
 
         return attempts;
+    }
+
+    /// <summary>
+    /// Forgets that the items and locations <paramref name="committed"/> sent notices to were left caught up, and no
+    /// others, so the next event of each is read for. The worker does it for its own batches. A host that hands on events
+    /// in a fixed order calls it with what another worker just committed, when the very next event is to find the notice as
+    /// it would without the memory; a host that does not call it finds the notice when the event that carries it arrives.
+    /// </summary>
+    /// <param name="committed">A committed result; events that send no notice are ignored.</param>
+    public void ForgetCaughtUp(ExecutionResult committed)
+    {
+        ArgumentNullException.ThrowIfNull(committed);
+        lock (_companies)
+        {
+            foreach (var recorded in committed.Events)
+            {
+                if (recorded.Event is ICostDependants sender && CompanyOf(recorded.Stream) is { } company)
+                {
+                    foreach (var woken in sender.Dependants)
+                    {
+                        _caughtUp.Remove((company, woken.ItemNo, woken.LocationCode));
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="applied"/> is the batch that left its item and location caught up when this worker committed
+    /// it: then there is nothing to read. What came later (a movement, a notice, a period) has its own event, delivered
+    /// after that commit, and that event is read for.
+    /// </summary>
+    private bool IsCaughtUp(CompanyId company, CostApplied applied, Guid commandId)
+    {
+        lock (_companies)
+        {
+            var key = (company, applied.ItemNo, applied.LocationCode);
+            return _caughtUp.TryGetValue(key, out var last) && last == commandId && _caughtUp.Remove(key);
+        }
     }
 
     /// <summary>
@@ -269,7 +319,7 @@ public sealed class CostingWorker
         var context = Context(company);
         for (var round = 0; round < MaxRounds; round++)
         {
-            var work = await _reads.ReadCommittedAsync(context, reads => Work(company, item, location, reads), cancellationToken).ConfigureAwait(false);
+            var work = await _reads.ReadCommittedAsync(context, reads => Work(company, item, location, eventVersion, reads), cancellationToken).ConfigureAwait(false);
             var (position, newest) = (work.Position, work.Newest);
             if (eventVersion is { } version && version <= position && work.Forward is null && work.Notices is null)
             {
@@ -278,26 +328,29 @@ public sealed class CostingWorker
 
             eventVersion = null;
             CostBatchAttempt attempt;
+            ExecutionResult? rows = null;
             if (work.Forward is { } forward)
             {
                 // A layer with more than 1,000 takes: its next forwarding page goes first (part C).
                 var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.Cursor));
-                attempt = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false) with { Forwarding = true };
+                (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false);
+                attempt = attempt with { Forwarding = true };
             }
             else if (work.Notices is { } run && (newest <= position || work.NoticesFirst))
             {
                 var id = DerivedIds.For(_tenant, "inventory.cost-notices", Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice));
-                attempt = await SendAsync(context, new AdjustCost(id, item, location, Sources: run), position + 1, position, cancellationToken).ConfigureAwait(false) with { Notices = run };
+                (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location, Sources: run), position + 1, position, cancellationToken).ConfigureAwait(false);
+                attempt = attempt with { Notices = run };
                 if (attempt.Outcome == CostBatchOutcome.SourcePending && newest > position)
                 {
                     // The notice names a movement not costed yet: the movements go first.
                     attempts.Add(attempt);
-                    attempt = await RowsAsync(context, company, item, location, position, newest, cancellationToken).ConfigureAwait(false);
+                    (attempt, _) = await RowsAsync(context, company, item, location, position, newest, cancellationToken).ConfigureAwait(false);
                 }
             }
             else if (newest > position)
             {
-                attempt = await RowsAsync(context, company, item, location, position, newest, cancellationToken).ConfigureAwait(false);
+                (attempt, rows) = await RowsAsync(context, company, item, location, position, newest, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -309,23 +362,54 @@ public sealed class CostingWorker
             {
                 return;
             }
+
+            if (attempt.Outcome == CostBatchOutcome.Committed && rows is not null && work.Notices is null && LeftNothing(rows, item, location, position, newest))
+            {
+                // The read before the batch and the batch itself say there is nothing left; reading again would only see
+                // what committed in between, and each of those has its own event still to come. The exception: when that
+                // event is a sender's and is skipped because another of its dependants fails (CostingService), a notice this
+                // read would have found waits for the item's next movement or a period event; cost.pending shows it, so the
+                // period does not close over it.
+                lock (_companies)
+                {
+                    _caughtUp[(company, item, location)] = attempt.CommandId;
+                }
+
+                return;
+            }
         }
     }
 
-    private Task<CostBatchAttempt> RowsAsync(CommandContext context, CompanyId company, string item, string location, long position, long newest, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a committed batch of movements left its item and location with nothing to cost: it reached
+    /// <paramref name="newest"/>, which was the last movement there was (not the 500th on from the position, where the
+    /// search for it stops), it left no forwarding page, and it sent its own stream no notice.
+    /// </summary>
+    private static bool LeftNothing(ExecutionResult result, string item, string location, long position, long newest) =>
+        newest - position < MaxBatchMovements
+        && result.Events.Select(e => e.Event).OfType<CostApplied>().LastOrDefault(a => a.ItemNo == item && a.LocationCode == location) is { Forwarding.Count: 0 } applied
+        && applied.ToVersion >= newest
+        && !result.Events.Select(e => e.Event).OfType<ICostDependants>().Any(e => e.Dependants.Contains(new StockStreamRef(item, location)));
+
+    private Task<(CostBatchAttempt Attempt, ExecutionResult Result)> RowsAsync(CommandContext context, CompanyId company, string item, string location, long position, long newest, CancellationToken cancellationToken)
     {
         var from = position + 1;
         var id = BatchCommandId(_tenant, company, item, location, from, newest);
         return SendAsync(context, new AdjustCost(id, item, location, from, newest), from, newest, cancellationToken);
     }
 
-    private async Task<CostBatchAttempt> SendAsync(CommandContext context, AdjustCost command, long from, long to, CancellationToken cancellationToken)
+    private async Task<(CostBatchAttempt Attempt, ExecutionResult Result)> SendAsync(CommandContext context, AdjustCost command, long from, long to, CancellationToken cancellationToken)
     {
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
 
         // kernel.locks-exhausted is of the moment (period-close decision 18): not a Refused outcome, which would leave the
         // item pending until its next movement; thrown, as a conflict is, for the subscriber to deliver the event again.
         TransientResultException.ThrowIfTransient(result);
+        if (result.Committed)
+        {
+            ForgetCaughtUp(result); // Whoever the batch sent a notice to is not caught up any more.
+        }
+
         var error = result.Errors.Count > 0 ? result.Errors[0] : null;
         var outcome = result switch
         {
@@ -340,7 +424,7 @@ public sealed class CostingWorker
                 _ => CostBatchOutcome.Refused,
             },
         };
-        return new CostBatchAttempt(context.Company, command.ItemNo, command.LocationCode, from, to, command.CommandId, outcome, outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate ? null : error);
+        return (new CostBatchAttempt(context.Company, command.ItemNo, command.LocationCode, from, to, command.CommandId, outcome, outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate ? null : error), result);
     }
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
@@ -351,8 +435,21 @@ public sealed class CostingWorker
     /// What is left to cost for one item and location: the movement range (<see cref="Range"/>), a pending forwarding page,
     /// and the inbox's unapplied notices, which go first when dated before the next movement (rows before notices on a date).
     /// </summary>
-    private static Pending Work(CompanyId company, string item, string location, IReadContext reads)
+    /// <param name="company">The company.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="location">The location.</param>
+    /// <param name="eventVersion">The movement the event being handled posted, likely the next one to cost; a guess, to read ahead (ADR 0047).</param>
+    /// <param name="reads">The read context.</param>
+    private static Pending Work(CompanyId company, string item, string location, long? eventVersion, IReadContext reads)
     {
+        List<StreamId> soon = [InventoryStreams.Cost(company, item, location), InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location))];
+        if (eventVersion is { } version)
+        {
+            soon.Add(InventoryStreams.Movement(company, item, location, version));
+            soon.Add(InventoryStreams.Movement(company, item, location, version + 1));
+        }
+
+        reads.Prefetch(soon);
         var (position, newest) = Range(company, item, location, reads);
         var state = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));

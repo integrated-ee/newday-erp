@@ -45,6 +45,7 @@ public sealed class NavigationSectionsContractTests
         ("sales.credit-memo-list", "sales", 40, null),
         ("sales.order-list", "sales", 25, null), // operations-web.md (#504), decision 1
         ("sales.shipment-list", "sales", 27, null),
+        ("sales.invoice-draft-list", "sales", 28, null), // sales-invoice-drafts.md (#350): after shipments, before invoices
         ("sales.return-list", "sales", 45, null),
         ("vendor.list", "purchases", 10, null),
         ("purchase.invoice-list", "purchases", 20, null),

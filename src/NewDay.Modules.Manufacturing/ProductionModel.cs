@@ -192,9 +192,13 @@ public sealed record FixedOverheadHours(string RuleCode, decimal Hours, decimal 
 /// </param>
 public sealed record FixedOverheadHoursRow(string RuleCode, DateOnly Period, decimal Rate, IReadOnlyList<FixedOverheadReduction> Orders, IReadOnlyList<FixedOverheadCorrection>? Corrections = null);
 
-/// <summary>An order that may have pending cost (record <c>production-pending/{company}:{order}</c>): open, or with unprocessed rows or notices.</summary>
+/// <summary>
+/// An order that was ever released (record <c>production-pending/{company}:{order}</c>). Release, reopen, postings and notice
+/// writers still save it, but since #809 the close finds its orders through <see cref="ProductionCloseRows"/>; the record
+/// keeps a return to an earlier version possible (docs/adr/0046-production-close-rows.md).
+/// </summary>
 /// <param name="OrderNo">The order.</param>
-/// <param name="Open">False once the order is closed and caught up.</param>
+/// <param name="Open">Always true.</param>
 public sealed record ProductionPendingRow(string OrderNo, bool Open);
 
 /// <summary>The production cost log of an order (stream <c>manufacturing.production-cost-log</c>): how many batches it applied.</summary>
@@ -221,7 +225,10 @@ public static class ProductionStreamsM2
     /// <summary>The category of the orders' variance settlements.</summary>
     public const string VarianceCategory = "manufacturing.production-variance";
 
-    /// <summary>The category of the company's variance-pending directory.</summary>
+    /// <summary>
+    /// The category of the company's variance-pending directory, retired by #809 (docs/adr/0046-production-close-rows.md): it
+    /// kept every standard order ever costed. <see cref="ProductionCloseRows.UnsettledCategory"/> replaces it.
+    /// </summary>
     public const string VariancePendingDirectoryCategory = "manufacturing.production-variance-pending-directory";
 
     /// <summary>
@@ -236,9 +243,6 @@ public static class ProductionStreamsM2
 
     /// <summary>The category of the work centers' absorption rows per month.</summary>
     public const string AbsorptionCategory = "manufacturing.production-absorption";
-
-    /// <summary>The category of the company's pending orders row.</summary>
-    public const string PendingDirectoryCategory = "manufacturing.production-pending-directory";
 
     /// <summary>The category of the company's orders row.</summary>
     public const string OrderDirectoryCategory = "manufacturing.production-order-directory";
@@ -268,11 +272,6 @@ public static class ProductionStreamsM2
     /// <returns>The stream.</returns>
     public static StreamId Variance(CompanyId company, string orderNo) => StreamId.For(VarianceCategory, $"{company.Value:D}:{orderNo}");
 
-    /// <summary>The company's variance-pending directory.</summary>
-    /// <param name="company">The company.</param>
-    /// <returns>The stream.</returns>
-    public static StreamId VariancePendingDirectory(CompanyId company) => StreamId.For(VariancePendingDirectoryCategory, $"{company.Value:D}");
-
     /// <summary>The company's fixed overhead hours rows.</summary>
     /// <param name="company">The company.</param>
     /// <returns>The stream.</returns>
@@ -285,11 +284,6 @@ public static class ProductionStreamsM2
     /// <returns>The stream.</returns>
     public static StreamId Absorption(CompanyId company, DateOnly period, string workCenter) =>
         StreamId.For(AbsorptionCategory, $"{company.Value:D}:{period:yyyy-MM}:{workCenter}");
-
-    /// <summary>The company's pending orders row.</summary>
-    /// <param name="company">The company.</param>
-    /// <returns>The stream.</returns>
-    public static StreamId PendingDirectory(CompanyId company) => StreamId.For(PendingDirectoryCategory, $"{company.Value:D}");
 
     /// <summary>The company's orders row.</summary>
     /// <param name="company">The company.</param>
