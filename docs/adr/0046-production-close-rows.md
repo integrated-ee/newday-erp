@@ -79,4 +79,4 @@ ever released or costed. The close read five names for each of them, and a compa
   server stops first (`infra/live/release.sh --stop-old-server`).
 - The kernel folds an order's or a cost row's states while it checks a decision with one of the folded events
   (ADR 0045), and loads those events' projection rows one by one (#786). Postings are not among them; cost batches are.
-- The inventory blocker still reads three names per item and location ever stocked (#771).
+- The inventory blocker still reads three names per item and location ever stocked (#771; *ended by ADR 0064*).
