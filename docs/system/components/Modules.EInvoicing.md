@@ -380,6 +380,11 @@ row; a round follows at once.
 - A request whose events cannot be read, or that cannot be given its row, is logged (4921) and left for the next start; the
   others get theirs (ES29w8).
 - When the requests of a tenant cannot be listed, the server logs it (4922) and looks again a minute later, until it has.
+- The recovery waits for the log. While one event cannot be delivered, the log goes no further and the recovery does not
+  run; the rounds go on, and each failed delivery is logged (4902). An e-invoicing event is given up once its tries are used
+  up (`EInvoiceRetries`, ES29a), and the log goes on then. So this lasts only while an event cannot be delivered at all: the
+  log cannot be read (its schema is not current), the database cannot be reached, or the give-up cannot be recorded. No
+  later request is sent then either. If that event never goes through, the recovery never runs.
 
 The server does this for the tenants it serves (`TenancyGuard`, none while a production-like database holds more than one,
 #449), those it has worked for and those with waiting sends. An automatic send that waited as a posting and lost its row is not
