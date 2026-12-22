@@ -241,7 +241,7 @@ export interface VatReturnsClient {
   getTaxPeriod(returnCode: string, periodStart: string, companyId: string, signal?: AbortSignal): Promise<TaxPeriodDetail>;
 }
 
-/** A refused read: 400, 403 or 404 with the server's typed errors. */
+/** A refused read: 400, 403, 404 or 503 with the server's typed errors. */
 export class VatReturnsRequestError extends Error {
   constructor(
     message: string,

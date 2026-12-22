@@ -35,7 +35,7 @@ public static partial class NewDayDatabase
 
     /// <summary>
     /// Creates or upgrades the kernel's tables (<see cref="KernelSchema"/>), the identity
-    /// store's tables (schema <c>identity</c>), the e-invoicing poll leases (schema <c>e_invoicing</c>,
+    /// store's tables (schema <c>identity</c>), the e-invoicing tables (schema <c>e_invoicing</c>,
     /// <see cref="EInvoicePollLeaseSchema"/>) and the personal-data key store in the default key database
     /// <c>{owner database}_keys</c> on the owner's server (see <see cref="MigrateAsync(NpgsqlDataSource, DatabaseAppRole?, string?, CancellationToken)"/>).
     /// With <paramref name="appRole"/>, also creates that login role when it is missing, sets its password, and grants it
