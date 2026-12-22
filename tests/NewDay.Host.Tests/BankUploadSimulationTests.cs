@@ -107,6 +107,10 @@ public sealed class BankUploadSimulationTests(Postgres postgres) : IClassFixture
         var outcome = await OAuthFlow.AuthorizeAsync(new TestBrowser(client), request, DevTenant.Admin, consent: null);
         var token = (await OAuthFlow.RedeemCodeAsync(client, request, outcome.Code ?? throw new InvalidOperationException("No code: " + outcome))).RequireAccessToken();
         var bytes = Encoding.UTF8.GetBytes(Camt);
+
+        // The number series index writes in Demo after it was created, on a slow runner seconds later (#956): it has run before
+        // the first count, so the counts can only differ by what the simulated upload writes.
+        await NumberSeriesIndexWait.IndexedAsync(kernel, new TenantId(DevTenant.TenantId), Demo);
         var before = await WrittenAsync(database);
 
         using var content = new MultipartFormDataContent();
