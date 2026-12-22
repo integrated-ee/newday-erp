@@ -96,7 +96,8 @@ public sealed class HardCloseTests
     {
         var books = Closed();
 
-        var outcome = books.When(HardCloseYear());
+        // TestContexts.Default: the person without a sign-in time (the books' default person has one, #813).
+        var outcome = books.When(HardCloseYear(), TestContexts.Default);
 
         Assert.Contains(outcome.Errors, e => e.Code == KernelErrorCodes.RecentSignInRequired);
     }

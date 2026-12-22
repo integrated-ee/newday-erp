@@ -45,7 +45,7 @@ public sealed class ReviewRulingTests
         var before = Snapshot(kernel);
 
         var executed = Try(kernel, SetFirst(code, P(date)));
-        var simulated = kernel.Simulate(TestContexts.Default, CommandPlan.Of(SetFirst(code, P(date))));
+        var simulated = kernel.Simulate(DefaultContext, CommandPlan.Of(SetFirst(code, P(date))));
         var read = await Assert.ThrowsAsync<TaxReturnReadException>(() => ReaderAt(kernel, Dec4).FirstPeriodChangeAsync(code, P(date), Ct));
 
         foreach (var result in new[] { executed, simulated })
