@@ -202,6 +202,22 @@ public sealed class RangeReconciliationTests
     }
 
     [Fact]
+    public async Task Differences_that_cancel_over_the_range_still_do_not_reconcile()
+    {
+        // The report reconciles when every check of every period does: March's ledger is 5.00 over booked and April's 5.00
+        // under it, so the totals agree and neither month does.
+        var kernel = await KernelAsync(Sold(Day(3, 10), 100m), OutputEntry(Day(3, 20), 5m), Sold(Day(4, 10), 100m), OutputEntry(Day(4, 20), -5m));
+
+        var report = await ReadAsync(kernel, Monthly, March, Day(4, 30));
+
+        Assert.Equal(Rendered.Check(Out, 24m, null, 24m, 29m, 0m, 5m, 0.01m, false), Rendered.Of(Row(report, March, Out)));
+        Assert.Equal(Rendered.Check(Out, 24m, null, 24m, 19m, 0m, -5m, 0.01m, false), Rendered.Of(Row(report, April, Out)));
+        Assert.Equal(Rendered.Total(Out, 48m, 0m, 48m, 48m), Rendered.Of(TotalOf(report, Out)));
+        Assert.False(report.Reconciles);
+        Assert.Empty(report.Warnings);
+    }
+
+    [Fact]
     public async Task A_document_posted_after_the_filing_is_declared_and_booked_but_not_filed_until_the_amendment()
     {
         // The late sale is dated 28 March and posted on 8 April: March's tax by tax date, April's movement by posting date.
