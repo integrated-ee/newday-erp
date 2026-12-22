@@ -40,8 +40,8 @@ import type { FormRendererProps } from './rendererTypes';
 import { applyFieldHints } from './fieldHints';
 import { resolveLookupFilter } from './lookupFilter';
 import { lineColumns } from './lineColumns';
-import { landingAfterCommit, type CommitLanding } from '../shell/landing';
-import { validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
+import { landingAfterCommit, savedLanding, type CommitLanding } from '../shell/landing';
+import { DRAFT_ID, validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
 
 /** The options a line-number picker reads to show a prefilled line: the lookup's most (LookupDefinition.MaxLimit). */
 const EXACT_LOOKUP_LIMIT = 100;
@@ -112,6 +112,7 @@ interface Unlinked {
 export function FormRenderer({
   command: contractCommand,
   view,
+  draftCommand,
   client,
   companyId,
   currency,
@@ -141,12 +142,23 @@ export function FormRenderer({
   // Date shortcuts resolve against the company's today (#222); without a company time zone, the browser's.
   const today = companyToday(timeZone);
 
-  // A query preview's query is checked only when the catalog's queries are known (production-web.md mechanism 5).
-  const viewIssues = useMemo(
-    () => (view ? validateView(queries ? view : { ...view, queryPreview: undefined }, { version: '', commands: [contractCommand], queries: queries ? [...queries] : [] }) : []),
-    [view, contractCommand, queries],
-  );
+  // The view's draft command (docs/specs/sales-invoice-drafts.md, Web): only with its metadata, which the page gives when
+  // the session permits the command. Without it the form ignores `draft` before checking the view, as it ignores a query
+  // preview without the catalog's queries (production-web.md mechanism 5), so the designed form is still used.
+  const draftMeta = view?.draft !== undefined && draftCommand?.name === view.draft ? draftCommand : undefined;
+  const viewIssues = useMemo(() => {
+    if (!view) return [];
+    const checked: ViewDefinition = { ...view, ...(queries ? {} : { queryPreview: undefined }), ...(draftMeta ? {} : { draft: undefined }) };
+    return validateView(checked, { version: '', commands: draftMeta ? [contractCommand, draftMeta] : [contractCommand], queries: queries ? [...queries] : [] });
+  }, [view, contractCommand, queries, draftMeta]);
   const usableView = view && viewIssues.length === 0 ? view : undefined;
+  /** The command *Save draft* runs, when the form has the button. */
+  const saveDraftCommand = usableView ? draftMeta : undefined;
+  /**
+   * The draft the form was opened from (its prefilled `draftId`): an empty currency is not filled in, and amounts show no
+   * currency code (spec sales-invoice-drafts, Web, DR83); Save draft is off until something changes.
+   */
+  const openedDraft = draftIdOf(given);
   // A line-number picker's options per scope (entity, company, filters), fetched once and shared by every row of the
   // form (production-web.md mechanism 6, PW116); a failed fetch is forgotten so the next row asks again.
   const exactOptions = useRef(new Map<string, Promise<LookupOption[]>>());
@@ -201,7 +213,7 @@ export function FormRenderer({
   /** Post waits while a file uploads, while a failed or refused file is listed (FU43), and after a commit whose files are not linked (FU39). */
   const filesHold = takesFiles && (uploads.busy || uploads.blocked || unlinked !== null);
 
-  const startValues = () => withViewDefaults(command, usableView, withCurrencyDefault(command, initialValues(command, given), currency, given), given, today);
+  const startValues = () => withViewDefaults(command, usableView, withCurrencyDefault(command, initialValues(command, given), openedDraft ? undefined : currency, given), given, today);
   const [values, setValues] = useState<FormValues>(startValues);
   // What the form opened with (defaults and prefills included): a `nullClears` field is sent only when it
   // differs (review B1 of #255), and a form whose values differ from it is dirty (#237).
@@ -212,10 +224,20 @@ export function FormRenderer({
   const prefilledRows = useLazyRef(() => (prefilledFromRecord ? givenRows(command, opening.current) : undefined));
   const valuesRef = useRef(values);
   const ids = useRef<Record<string, string>>({});
+  // Save draft's own ids (DR74): never the posting's, kept for a retry after a refusal or a lost answer, as the posting's are.
+  const draftIds = useRef<Record<string, string>>({});
   const freshIds = useCallback(() => {
     ids.current = Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
-  }, [command]);
+    draftIds.current = Object.fromEntries((saveDraftCommand?.fields ?? []).filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
+  }, [command, saveDraftCommand]);
   if (Object.keys(ids.current).length === 0) freshIds();
+  /**
+   * The fields the view's `$today` filled when the form opened, and the fields the person has entered something in since
+   * (typed, picked or a date shortcut, also the same value). A draft is saved without a `$today` default nobody entered
+   * (spec sales-invoice-drafts, Web, DR70, DR73a): what counts is the entry, not whether the value differs.
+   */
+  const todayDefaulted = useLazyRef(() => todayDefaultsOf(command, usableView, given));
+  const entered = useRef(new Set<string>());
 
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [reason, setReason] = useState('');
@@ -371,30 +393,36 @@ export function FormRenderer({
     onCommit();
   };
 
+  /**
+   * Lets a focused number or date field finish parsing what was typed, and every picker take its typed code (a code typed
+   * faster than its search answered is taken, or marked, first: never send the old value). Then, when some input does not
+   * parse ("Enter a number": the form still holds the previous value), puts the cursor there and returns false: nothing
+   * is sent silently.
+   */
+  const inputSettled = async (): Promise<boolean> => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && containerRef.current?.contains(active)) active.blur();
+    while (resolving.current.size > 0) await Promise.all([...resolving.current]);
+    const firstInvalid = [...invalidInputs.current][0];
+    if (firstInvalid === undefined) return true;
+    // After the click has finished moving focus to the button.
+    setTimeout(() => {
+      // Safety net: an invalid line cell that is not rendered (a tertiary cell behind the toggle) is shown first.
+      const id = domId(command.name, firstInvalid);
+      const grid = /^([^[.]+)\[\d+\]\./.exec(firstInvalid)?.[1];
+      if (!document.getElementById(id) && grid) flushSync(() => setLineFieldsOpen((o) => ({ ...o, [grid]: true })));
+      document.getElementById(id)?.focus();
+    }, 0);
+    return false;
+  };
+
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (submittingRef.current || filesHold) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      // Let a focused number or date field finish parsing what was typed, and a picker take its typed code.
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && containerRef.current?.contains(active)) active.blur();
-      // A code typed faster than its search answered is taken (or marked) first: never post the old value.
-      while (resolving.current.size > 0) await Promise.all([...resolving.current]);
-      // Input that does not parse keeps the previous value in the form: never post that silently.
-      const firstInvalid = [...invalidInputs.current][0];
-      if (firstInvalid !== undefined) {
-        // After the click has finished moving focus to the button.
-        setTimeout(() => {
-          // Safety net: an invalid line cell that is not rendered (a tertiary cell behind the toggle) is shown first.
-          const id = domId(command.name, firstInvalid);
-          const grid = /^([^[.]+)\[\d+\]\./.exec(firstInvalid)?.[1];
-          if (!document.getElementById(id) && grid) flushSync(() => setLineFieldsOpen((o) => ({ ...o, [grid]: true })));
-          document.getElementById(id)?.focus();
-        }, 0);
-        return;
-      }
+      if (!(await inputSettled())) return;
       // An unbalanced journal, or a line with both a debit and a credit, is never sent from the form (Ctrl+Enter
       // included); the server still refuses an unbalanced one (month-end G5).
       if (postBlock(valuesRef.current) !== null) return;
@@ -457,6 +485,52 @@ export function FormRenderer({
     }
   };
 
+  /**
+   * What *Save draft* sends (spec sales-invoice-drafts, Web): each field of the draft command takes the form's value of the
+   * same name (`valuesFor`), blank lines and unchanged empty `nullClears` fields (its partial custom field slot) are left
+   * out as when posting, and a `$today` default nobody entered is not sent. Under the draft command's own ids.
+   */
+  const draftPayloadOf = (draft: CommandMeta, own: FormValues) => {
+    const entries = [...todayDefaulted.current].filter((name) => !entered.current.has(name)).map((name) => [name, ''] as const);
+    return buildPayload(draft, withoutBlankLines(draft, { ...own, ...Object.fromEntries(entries) }), draftIds.current, opening.current);
+  };
+
+  /**
+   * *Save draft* (spec sales-invoice-drafts, Web, DR70-DR77): input that does not parse stops it as it stops a posting;
+   * only the draft command's own required fields are marked, and while one is empty nothing is sent. A commit lands on the
+   * draft's record; one without events (nothing differed from what is stored, DR74a) on the draft the form was opened from.
+   */
+  const saveDraft = async () => {
+    const draft = saveDraftCommand;
+    if (!draft || submittingRef.current || filesHold) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      if (!(await inputSettled())) return;
+      const own = valuesFor(draft, command, valuesRef.current);
+      const missing = missingRequired(draft, own, t('form.valueRequired'), prefilledRows.current);
+      if (missing.length > 0) {
+        setErrors(missing);
+        return;
+      }
+      try {
+        const result = await client.execute(draft.name, draftPayloadOf(draft, own), companyId);
+        if (result.status === 'committed') {
+          clearExactOptions();
+          const entity = draft.fields.find((f) => f.name === DRAFT_ID)?.reference?.entity;
+          finishCommit(result, entity && openedDraft ? savedLanding(entity, openedDraft) : null);
+        } else {
+          setErrors(toFormLines(draft, own, result.errors));
+        }
+      } catch {
+        setErrors([{ code: 'client.request-failed', message: t('form.requestFailed') }]);
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   /** The posted record's number for the alert of FU39: the number drawn, else the record's id. */
   const postedNumber = (result: CommandResult) => result.numbers.find((n) => !n.preview)?.number ?? landingAfterCommit(result, records ?? [], companyId)?.id ?? '';
 
@@ -500,10 +574,13 @@ export function FormRenderer({
     return failures;
   };
 
-  /** The end of a commit: the result page, or the landing on the record (U50). */
-  const finishCommit = (result: CommandResult) => {
+  /**
+   * The end of a commit: the result page, or the landing on the record (U50). `otherwise`: where a commit none of whose
+   * events names a record lands (a draft saved unchanged lands on the draft, DR74a).
+   */
+  const finishCommit = (result: CommandResult, otherwise: CommitLanding | null = null) => {
     setErrors([]);
-    const landed = onLanding ? landingAfterCommit(result, records ?? [], companyId, landingOrigin) : null;
+    const landed = onLanding ? (landingAfterCommit(result, records ?? [], companyId, landingOrigin) ?? otherwise) : null;
     // The landing carries the warnings and the labels of the fields they name (spec command-warnings decision 14).
     setLanding(landed && result.warnings.length > 0 ? { ...landed, warnings: result.warnings, fieldLabels: warningFieldLabels(formCommand.fields, result.warnings) } : landed);
     setCommitted(result);
@@ -607,6 +684,7 @@ export function FormRenderer({
     opening.current = openingValues(command, fresh, given);
     prefilledRows.current = prefilledFromRecord ? givenRows(command, opening.current) : undefined;
     pendingFocus.current = 'first';
+    entered.current.clear();
     update(fresh);
     setReason('');
     setCommitted(null);
@@ -636,7 +714,7 @@ export function FormRenderer({
   const previewCurrency = () => {
     const name = currencyFieldOf(command);
     const value = name ? values[name] : undefined;
-    return typeof value === 'string' && value !== '' ? value : currency;
+    return typeof value === 'string' && value !== '' ? value : name && openedDraft !== undefined ? undefined : currency;
   };
   /** An empty date field shows the same-named date of the simulated event as its placeholder (F22). */
   const simulatedDate = (name: string): string | undefined => {
@@ -769,8 +847,8 @@ export function FormRenderer({
     const value = [fromLine, fromCommand].find((v) => typeof v === 'string' && v !== '');
     if (typeof value === 'string') return value;
     // An empty currency field the form does not fill in (a change command's optional currency: empty keeps the stored
-    // one) is not the company's currency: the amount shows no currency (spec ui-hints UH28).
-    return name && name !== requiredCurrencyFieldOf(command) ? undefined : currency;
+    // one; a draft's that has none, DR83) is not the company's currency: the amount shows no currency (spec ui-hints UH28).
+    return name && (name !== requiredCurrencyFieldOf(command) || openedDraft !== undefined) ? undefined : currency;
   };
 
   const enumSearch = (field: FieldMeta) => (query: string) => {
@@ -809,7 +887,10 @@ export function FormRenderer({
       errors: cell?.errors ?? errorMap.byPath[path],
       onSuggestion: suggestion,
       commandLabel,
-      onCommit,
+      onCommit: () => {
+        entered.current.add(path);
+        onCommit();
+      },
       labelHidden: cell !== undefined,
       help: cell ? undefined : field.help ? text(field.help) : undefined,
       onInputValidity: (valid: boolean) => {
@@ -1160,7 +1241,10 @@ export function FormRenderer({
     <div key={item.path} className="form-item" style={{ gridColumn: `span ${item.span}` }}>
       {item.widget === 'grid'
         ? renderLines(item)
-        : renderField(item.field, item.widget, text(item.label), item.path, values[item.path], (value) => setField(item.path, value))}
+        : renderField(item.field, item.widget, text(item.label), item.path, values[item.path], (value) => {
+            entered.current.add(item.path);
+            setField(item.path, value);
+          })}
     </div>
   );
 
@@ -1268,6 +1352,13 @@ export function FormRenderer({
               <span className="form-shortcut" aria-hidden="true">
                 {t('form.shortcut')}
               </span>
+              {saveDraftCommand && (
+                // Keeps what is typed without posting it (spec sales-invoice-drafts, Web); off on an opened draft until
+                // something changes (DR74).
+                <button type="button" className="button" disabled={submitting || filesHold || (openedDraft !== undefined && !dirty)} onClick={() => void saveDraft()}>
+                  {t('form.saveDraft')}
+                </button>
+              )}
               {submitting && <span className="form-status">{t('form.saving')}</span>}
               {takesFiles && uploads.blocked && (
                 <span id={domId(command.name, 'files-blocked')} className="form-status">
@@ -1366,6 +1457,43 @@ function ReasonField({
 const EDITABLE = 'input:not([readonly]):not([disabled]):not([type="hidden"]), textarea:not([readonly]):not([disabled]), select:not([disabled])';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const decimalsOf = (v: string) => (v.includes('.') ? v.length - v.indexOf('.') - 1 : 0);
+
+/** The id of the draft a form was opened from: its prefilled `draftId` (an id, or a reference `{ id, label }`), else undefined. */
+function draftIdOf(given: FormValues | undefined): string | undefined {
+  const value = given?.[DRAFT_ID];
+  const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : value;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
+/**
+ * The form's values as `target`'s, the command a view saves its drafts with (spec sales-invoice-drafts, Web): each of its
+ * fields takes the value of the same name; of a line, the cells `target`'s lines have and the lists a record's line
+ * carries (a line's dimensions), not the cells only `form`'s lines have (a sales line's person text).
+ */
+function valuesFor(target: CommandMeta, form: CommandMeta, values: FormValues): FormValues {
+  const out: FormValues = {};
+  for (const field of target.fields) {
+    if (!(field.name in values)) continue;
+    const value = values[field.name];
+    if (field.type !== 'lines' || !Array.isArray(value)) {
+      out[field.name] = value;
+      continue;
+    }
+    const own = new Set((field.fields ?? []).map((f) => f.name));
+    const formOnly = new Set((form.fields.find((f) => f.name === field.name)?.fields ?? []).map((f) => f.name).filter((name) => !own.has(name)));
+    out[field.name] = (value as FormValues[]).map((line) => Object.fromEntries(Object.entries(line).filter(([key]) => !formOnly.has(key))));
+  }
+  return out;
+}
+
+/** The top-level fields a view's `$today` default fills when the form opens: those the caller did not give (`withViewDefaults`). */
+function todayDefaultsOf(command: CommandMeta, view: ViewDefinition | undefined, given: FormValues | undefined): ReadonlySet<string> {
+  return new Set(
+    Object.entries(view?.defaults ?? {})
+      .filter(([name, value]) => value === '$today' && !(given && name in given) && command.fields.some((f) => f.name === name && f.type !== 'lines'))
+      .map(([name]) => name),
+  );
+}
 
 /** Form values compared for "dirty": UI-only row keys left out. */
 const snapshot = (values: FormValues) => JSON.stringify(values, (key, value: unknown) => (key === ROW_KEY ? undefined : value));

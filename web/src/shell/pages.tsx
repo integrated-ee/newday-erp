@@ -4,7 +4,7 @@ import type { Company, QueueItem } from '../api/client';
 import { isDocumentsClient, type DocumentsClient } from '../api/documents';
 import { isDownloadClient } from '../api/downloads';
 import { isKeyFiguresClient } from '../api/keyFigures';
-import type { LocalizedText, RecordAction, RecordData, SuggestedCommand, TypedError } from '../contracts/types';
+import type { CommandMeta, LocalizedText, RecordAction, RecordData, SuggestedCommand, TypedError } from '../contracts/types';
 import { companyToday, formatDateTime, isKnownTimeZone } from '../format/date';
 import { useAuth } from '../auth/AuthProvider';
 import { isPlanClient } from '../api/plans';
@@ -19,6 +19,7 @@ import { GridViewRenderer } from '../views/GridViewRenderer';
 import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
 import { listCreateAction } from '../views/listCreate';
 import { listActionPrefill, offeredListActions, readEveryRow } from '../views/listActions';
+import type { ViewDefinition } from '../views/viewDefinition';
 import { Tag } from '../widgets';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { GuardedFormRenderer } from './LeaveGuard';
@@ -133,6 +134,19 @@ function formDocuments(
   return isDocumentsClient(client) && may ? { documents: client } : {};
 }
 
+/**
+ * The metadata of a form view's draft command (docs/specs/sales-invoice-drafts.md, Web), only when the session permits
+ * it: the form then has *Save draft*. Otherwise the form ignores the view's `draft` and is still the designed form (DR79).
+ */
+function draftCommandOf(
+  view: ViewDefinition | undefined,
+  commands: readonly CommandMeta[],
+  permitted: ((command: string) => boolean) | undefined,
+): { draftCommand?: CommandMeta } {
+  const command = view?.draft !== undefined ? commands.find((c) => c.name === view.draft) : undefined;
+  return command && (!permitted || permitted(command.name)) ? { draftCommand: command } : {};
+}
+
 /** /commands/:name — the command's designed form view when there is one, else the generated form. */
 export function CommandPage() {
   const { name = '' } = useParams();
@@ -152,6 +166,7 @@ export function CommandPage() {
       key={prefill ? `${command.name}/${location.key}` : command.name}
       command={command}
       view={view}
+      {...draftCommandOf(view, catalog.commands, permitted)}
       client={client}
       companyId={company.id}
       currency={company.baseCurrency}
@@ -301,6 +316,7 @@ export function ViewPage() {
       key={view.id}
       command={command}
       view={view}
+      {...draftCommandOf(view, catalog.commands, permitted)}
       client={client}
       companyId={company.id}
       currency={company.baseCurrency}
@@ -470,6 +486,7 @@ export function RecordActionPage() {
         key={`${entity}/${id}/${command.name}`}
         command={command}
         view={view}
+        {...draftCommandOf(view, catalog.commands, permitted)}
         client={client}
         companyId={company.id}
         currency={company.baseCurrency}

@@ -17,8 +17,8 @@ export interface ViewDefinition {
   command?: string;
   /**
    * Form views: the command that saves the form's content as a draft (docs/specs/sales-invoice-drafts.md, #350), e.g.
-   * `sales.save-invoice-draft`. The form shows *Save draft* when the session permits it. Both commands have the members
-   * `draftId` and `draftVersion`.
+   * `sales.save-invoice-draft`. The form shows *Save draft* when the page gives it that command's metadata (only when the
+   * session permits it). Both commands have the members `draftId` and `draftVersion` (`DRAFT_MEMBERS`).
    */
   draft?: string;
   /** Grid views: the query whose rows are shown. */
@@ -241,6 +241,14 @@ export interface ViewIssue {
   path: string;
   message: string;
 }
+
+/**
+ * The members a form view's command and its `draft` command both have (docs/specs/sales-invoice-drafts.md, Web): the draft
+ * the form was opened from and the version it was read at. Hidden, prefilled from the draft's record, sent as they are.
+ */
+export const DRAFT_ID = 'draftId';
+export const DRAFT_VERSION = 'draftVersion';
+export const DRAFT_MEMBERS: readonly string[] = [DRAFT_ID, DRAFT_VERSION];
 
 /** The app pages a page view may name, with their address (spec reports-and-navigation-ui RN63, bank-web BW64, vat-returns-web, shop-floor-planning-board #154). */
 export const APP_PAGES: Readonly<Record<string, string>> = Object.freeze({
