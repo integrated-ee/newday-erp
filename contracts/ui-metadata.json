@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b3d599536e881778",
+  "version": "sha256:77efdc04d0223c44",
   "languages": [
     "en",
     "et"
@@ -64641,6 +64641,16 @@
                       "x-labels": {
                         "en": "Actual"
                       }
+                    },
+                    "share": {
+                      "title": "Share",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Share"
+                      }
                     }
                   },
                   "required": [
@@ -64653,6 +64663,16 @@
                   "default": null,
                   "x-labels": {
                     "en": "Follow"
+                  }
+                },
+                "share": {
+                  "title": "Share",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Share"
                   }
                 }
               },
