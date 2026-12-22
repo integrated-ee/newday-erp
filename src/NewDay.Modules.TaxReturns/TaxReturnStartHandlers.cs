@@ -70,26 +70,10 @@ internal static class TaxReturnStartHandlers
     /// </summary>
     public static (TaxReturnVersionSet? Set, IReadOnlyList<TypedError> Errors) Guards(string returnCode, DateOnly firstPeriod, IReadContext reads)
     {
-        var company = reads.Get<CompanyState>(FinanceStreams.Company(reads.Context.Company));
-        if (company is null)
-        {
-            return (null, [new TypedError(
-                FinanceErrors.CompanyNotFound,
-                "The company of this context has not been created.",
-                rule: "company-exists",
-                suggestion: new SuggestedCommand(TaxReturnHandlers.Name<CreateCompany>(), "Create the company first."))]);
-        }
-
-        var definitions = reads.Provide(TaxReturnSlots.Definitions, new TaxReturnDefinitionRequest(reads.Context.Company, company.Country));
-        var returns = TaxReturnVersions.Returns(definitions);
-        var set = returns.FirstOrDefault(r => string.Equals(r.Code, returnCode, StringComparison.Ordinal));
+        var (_, set, problems) = TaxReturnHandlers.ResolveReturn(returnCode, reads);
         if (set is null)
         {
-            return (null, [new TypedError(
-                TaxReturnErrors.ReturnUnknown,
-                $"No tax return '{returnCode}' is offered to a company in {company.Country}; returns offered: {string.Join(", ", returns.Select(r => r.Code))}.",
-                "returnCode",
-                "return-offered")]);
+            return (null, problems);
         }
 
         var version = TaxReturnVersions.At(set, firstPeriod);

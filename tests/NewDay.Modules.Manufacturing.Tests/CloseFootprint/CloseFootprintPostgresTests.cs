@@ -128,9 +128,11 @@ public sealed class CloseFootprintPostgresTests(ManufacturingPostgres postgres) 
                 await AssertBlockersEqualTheScanAsync(pg);
                 histories++;
             },
-            iter: 4,
+            iter: 8,
             threads: 1);
-        Assert.True(histories >= 4);
+
+        // Of 600 histories 373 end with a blocker: of four, none does in about one run of 50; of eight, in one of 2,400.
+        Assert.True(histories >= 8);
         Assert.True(blocked > 0, "At least one history ends with a blocker, so the comparison is not vacuous.");
     }
 

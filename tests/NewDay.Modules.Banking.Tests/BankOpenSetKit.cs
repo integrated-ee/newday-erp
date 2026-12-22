@@ -135,32 +135,45 @@ public static class BankOpenSetKit
         .Select(s => new { Key = s.Key.ToString(), s.Value.Version, s.Value.State })
         .ToArray());
 
-    /// <summary>(key, version) of every open-set row: what must not move when no entry enters or leaves the set (ADR 0045, no key without a change).</summary>
+    /// <summary>
+    /// (key, version) of every open-set row: what must not move when no entry enters or leaves the set. The key comes from
+    /// the entry's stream and the event (ADR 0017), and an event that cannot move an entry gives none. The one exception is
+    /// the void of a duplicate entry: the event does not say the entry was never open, so it keys the row without changing it.
+    /// </summary>
     public static string RowVersions(IReadOnlyDictionary<StreamId, StreamSnapshot> streams) => Json(streams
         .Where(s => s.Key.Category == BankOpenEntries.Category)
         .OrderBy(s => s.Key.ToString(), StringComparer.Ordinal)
         .Select(s => new { Key = s.Key.ToString(), s.Value.Version })
         .ToArray());
 
-    /// <summary>Every entry the open-set rows hold, as (entry, bank account, booking date), sorted; fails when an entry is held twice.</summary>
-    public static (Guid EntryId, string BankAccount, DateOnly BookingDate)[] OpenSet(IReadOnlyDictionary<StreamId, StreamSnapshot> streams)
+    /// <summary>
+    /// What the open-set row holds (#867): how many open entries each bank account has on each booking date, sorted; fails
+    /// when a bank account and date are held twice, or with a count below one (a count never goes negative, and a date
+    /// without open entries leaves the row).
+    /// </summary>
+    public static (string BankAccount, DateOnly BookingDate, int Count)[] OpenSet(IReadOnlyDictionary<StreamId, StreamSnapshot> streams)
     {
         var held = streams
             .Where(s => s.Key.Category == BankOpenEntries.Category && s.Value.State is not null)
-            .SelectMany(s => Assert.IsType<BankOpenEntriesRow>(s.Value.State).Entries)
-            .Select(e => (e.EntryId, e.BankAccount, e.BookingDate))
+            .SelectMany(s => Assert.IsType<BankOpenCountsRow>(s.Value.State).Counts)
+            .Select(c => (c.BankAccount, c.BookingDate, c.Count))
             .ToArray();
-        var twice = held.GroupBy(e => e.EntryId).Where(g => g.Count() > 1).Select(g => g.Key).ToArray();
-        Assert.True(twice.Length == 0, $"An entry is held by more than one open-set row: {string.Join(", ", twice)}");
+        var twice = held.GroupBy(c => (c.BankAccount, c.BookingDate)).Where(g => g.Count() > 1).Select(g => g.Key).ToArray();
+        Assert.True(twice.Length == 0, $"A bank account and booking date are held more than once: {string.Join(", ", twice)}");
+        var belowOne = held.Where(c => c.Count < 1).ToArray();
+        Assert.True(belowOne.Length == 0, $"The open-set row holds counts below one: {string.Join(", ", belowOne)}");
         return Sorted(held);
     }
 
-    /// <summary>The oracle's open entries in the same shape as <see cref="OpenSet"/>.</summary>
-    public static (Guid EntryId, string BankAccount, DateOnly BookingDate)[] OpenOf(IEnumerable<OracleEntry> entries) =>
-        Sorted(entries.Where(e => e.Status == BankEntryStatus.Open).Select(e => (e.EntryId, e.BankAccount, e.BookingDate)));
+    /// <summary>The oracle's open entries, counted in the same shape as <see cref="OpenSet"/>.</summary>
+    public static (string BankAccount, DateOnly BookingDate, int Count)[] OpenOf(IEnumerable<OracleEntry> entries) =>
+        Sorted(entries
+            .Where(e => e.Status == BankEntryStatus.Open)
+            .GroupBy(e => (e.BankAccount, e.BookingDate))
+            .Select(g => (g.Key.BankAccount, g.Key.BookingDate, g.Count())));
 
-    private static (Guid EntryId, string BankAccount, DateOnly BookingDate)[] Sorted(IEnumerable<(Guid EntryId, string BankAccount, DateOnly BookingDate)> entries) =>
-        [.. entries.OrderBy(e => e.EntryId)];
+    private static (string BankAccount, DateOnly BookingDate, int Count)[] Sorted(IEnumerable<(string BankAccount, DateOnly BookingDate, int Count)> counts) =>
+        [.. counts.OrderBy(c => c.BankAccount, StringComparer.Ordinal).ThenBy(c => c.BookingDate)];
 
     /// <summary>A statement of <paramref name="bankAccount"/> over 1 Oct - 31 Dec whose closing balance is opening + lines.</summary>
     public static ImportBankStatement QuarterStatement(string bankAccount, string iban, string statementId, decimal opening, params BankStatementLine[] lines) =>

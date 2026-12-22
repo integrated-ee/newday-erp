@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a73b895a5c003310",
+  "version": "sha256:d76977781d14fb60",
   "languages": [
     "en",
     "et"
@@ -145328,8 +145328,12 @@
       },
       "production.cost-up-to-date": {
         "message": {
-          "en": "The production cost is up to date.",
-          "et": "Tootmiskulu on ajakohane."
+          "en": "The production cost is up to date[ as far as the order's own postings go; its cost notices from {notice} on wait to be applied].",
+          "et": "Tootmiskulu on ajakohane[ tellimuse enda kannete osas; tellimuse kuluteated alates numbrist {notice} ootavad rakendamist]."
+        },
+        "nextStep": {
+          "en": "Apply the order's cost notices, starting with {notice}.",
+          "et": "Rakenda tellimuse kuluteated alates numbrist {notice}."
         }
       },
       "production.cycle-method": {
@@ -145486,6 +145490,16 @@
         "message": {
           "en": "A posting cannot be dated before the order's start date.",
           "et": "Kanne ei saa olla enne tellimuse alguskuupäeva."
+        }
+      },
+      "production.posting-not-costed": {
+        "message": {
+          "en": "Posting {posting} of order {order} is not costed yet, so cost notice {notice} cannot be applied.",
+          "et": "Tellimuse {order} kande {posting} kulu on veel töötlemata, seega ei saa kuluteadet {notice} rakendada."
+        },
+        "nextStep": {
+          "en": "First apply any waiting cost notices numbered below {notice}. Then cost the order's own postings: adjust the cost of order {order} with the notice run left empty.",
+          "et": "Rakenda kõigepealt ootel kuluteated, mille number on väiksem kui {notice}. Seejärel töötle tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks."
         }
       },
       "production.posting-not-found": {
@@ -148924,6 +148938,26 @@
           "et": "Kontrolli, et iga maksukategooria oleks õiges lahtris."
         }
       },
+      "vat.reconciliation-busy": {
+        "message": {
+          "en": "The server is already reading as many VAT reconciliations as it can at once.",
+          "et": "Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab."
+        },
+        "nextStep": {
+          "en": "Try again in a moment.",
+          "et": "Proovi hetke pärast uuesti."
+        }
+      },
+      "vat.reconciliation-filed-differs": {
+        "message": {
+          "en": "The {returnCode} return filed for the period from {periodStart:date} differs from what the books declare now.",
+          "et": "Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks."
+        },
+        "nextStep": {
+          "en": "Amend the return for this period.",
+          "et": "Esita selle perioodi kohta parandusdeklaratsioon."
+        }
+      },
       "vat.reconciliation-ledger-differs": {
         "message": {
           "en": "The ledger has {ledger:amount} on the {check} accounts for this period, but the documents booked {booked:amount} (difference {difference:amount}).",
@@ -148932,6 +148966,38 @@
         "nextStep": {
           "en": "Find the entries on these accounts that are not from documents.",
           "et": "Leia nendel kontodel kanded, mis ei ole dokumentidest."
+        }
+      },
+      "vat.reconciliation-no-checks": {
+        "message": {
+          "en": "This return has no checks against the tax accounts, so nothing was compared.",
+          "et": "Sellel deklaratsioonil pole kontrolle, mis võrdleksid seda maksukontodega, seega ei võrreldud midagi."
+        }
+      },
+      "vat.reconciliation-no-period": {
+        "message": {
+          "en": "No period of this return starts in the range, so nothing was compared.",
+          "et": "Ükski selle deklaratsiooni periood ei alga selles vahemikus, seega ei võrreldud midagi."
+        },
+        "nextStep": {
+          "en": "Choose a range that holds the first day of a period.",
+          "et": "Vali vahemik, millesse jääb mõne perioodi esimene päev."
+        }
+      },
+      "vat.reconciliation-range-invalid": {
+        "message": {
+          "en": "The range must not start before 1 January 1900 or end before it starts.",
+          "et": "Vahemik ei tohi alata enne 1. jaanuari 1900 ega lõppeda enne algust."
+        }
+      },
+      "vat.reconciliation-range-too-long": {
+        "message": {
+          "en": "The range has more than {max} periods.",
+          "et": "Vahemikus on rohkem kui {max} perioodi."
+        },
+        "nextStep": {
+          "en": "Read a shorter range.",
+          "et": "Vali lühem vahemik."
         }
       },
       "vat.reconciliation-unavailable": {

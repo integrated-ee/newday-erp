@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
@@ -114,17 +115,31 @@ public sealed partial class ProductionCostingWorker
         }
     }
 
-    /// <summary>Handles one committed event: sends production.adjust-cost for what it leaves unprocessed.</summary>
+    /// <summary>
+    /// Handles one committed event: sends production.adjust-cost for what it leaves unprocessed. When the event reaches
+    /// several orders, one that fails does not leave the others uncosted: its failure is thrown when all have had their turn
+    /// (<see cref="Failures"/>).
+    /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>The commands sent and how they ended.</returns>
     public async Task<IReadOnlyList<ProductionCostBatchAttempt>> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(recorded);
         var attempts = new List<ProductionCostBatchAttempt>();
+        await HandleAsync(recorded, attempts, cancellationToken).ConfigureAwait(false);
+        return attempts;
+    }
+
+    /// <summary>As <see cref="HandleAsync(RecordedEvent, CancellationToken)"/>, for a host that logs what was sent.</summary>
+    /// <param name="recorded">The event.</param>
+    /// <param name="attempts">Gets every command sent and how it ended, in order, also when the call ends in a failure.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    internal async Task HandleAsync(RecordedEvent recorded, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
         if (ProductionStreamsM2.CompanyOf(recorded.Stream) is not { } company)
         {
-            return attempts;
+            return;
         }
 
         lock (_companies)
@@ -132,6 +147,7 @@ public sealed partial class ProductionCostingWorker
             _companies.Add(company.Value);
         }
 
+        var failures = new Failures(DatabaseAnswersAsync, cancellationToken);
         switch (recorded.Event)
         {
             case ProductionSubcontractInvoiced invoiced when recorded.Stream.Category == ProductionStreams.OrderCategory:
@@ -156,7 +172,8 @@ public sealed partial class ProductionCostingWorker
             case CostApplied applied:
                 foreach (var target in applied.Notified.Where(t => t.StartsWith("production:", StringComparison.Ordinal)))
                 {
-                    await LoopAsync(company, target["production:".Length..], attempts, cancellationToken).ConfigureAwait(false);
+                    var notified = target["production:".Length..];
+                    await failures.KeepAsync(notified, () => LoopAsync(company, notified, attempts, cancellationToken)).ConfigureAwait(false);
                 }
 
                 break;
@@ -168,7 +185,7 @@ public sealed partial class ProductionCostingWorker
                     cancellationToken).ConfigureAwait(false);
                 foreach (var order in orders.Concat(settled.Reductions.Select(r => r.OrderNo)).Concat(settled.Returns?.Select(r => r.OrderNo) ?? []).Distinct(StringComparer.Ordinal))
                 {
-                    await LoopAsync(company, order, attempts, cancellationToken).ConfigureAwait(false);
+                    await failures.KeepAsync(order, () => LoopAsync(company, order, attempts, cancellationToken)).ConfigureAwait(false);
                 }
 
                 break;
@@ -187,7 +204,7 @@ public sealed partial class ProductionCostingWorker
                     cancellationToken).ConfigureAwait(false);
                 foreach (var order in cycleOrders)
                 {
-                    await LoopAsync(company, order, attempts, cancellationToken).ConfigureAwait(false);
+                    await failures.KeepAsync(order, () => LoopAsync(company, order, attempts, cancellationToken)).ConfigureAwait(false);
                 }
 
                 break;
@@ -204,7 +221,7 @@ public sealed partial class ProductionCostingWorker
                     cancellationToken).ConfigureAwait(false);
                 foreach (var order in pending)
                 {
-                    await LoopAsync(company, order, attempts, cancellationToken).ConfigureAwait(false);
+                    await failures.KeepAsync(order, () => LoopAsync(company, order, attempts, cancellationToken)).ConfigureAwait(false);
                 }
 
                 // A closed order's settlement refused period.not-open may run now too (#598, decision 93, MF297).
@@ -214,10 +231,10 @@ public sealed partial class ProductionCostingWorker
                     cancellationToken).ConfigureAwait(false);
                 foreach (var order in unsettled.Except(pending, StringComparer.Ordinal))
                 {
-                    await SettleVariancesAsync(company, order, DateOnly.MaxValue, attempts, cancellationToken, closedOnly: true).ConfigureAwait(false);
+                    await failures.KeepAsync(order, () => SettleVariancesAsync(company, order, DateOnly.MaxValue, attempts, cancellationToken, closedOnly: true)).ConfigureAwait(false);
                 }
 
-                await ResettleAfterAsync(recorded, company, attempts, cancellationToken).ConfigureAwait(false);
+                await failures.KeepAsync("fixed overhead", () => ResettleAfterAsync(recorded, company, attempts, cancellationToken)).ConfigureAwait(false);
                 break;
 
             default:
@@ -225,19 +242,75 @@ public sealed partial class ProductionCostingWorker
                 break;
         }
 
-        return attempts;
+        failures.ThrowIfAny();
+    }
+
+    /// <summary>
+    /// The failures of work that reaches several orders (#879): one order that throws, a bug or a conflict, does not leave the
+    /// others uncosted, and none is lost: they are thrown together when the work is done, so the host logs them and delivers
+    /// again what may pass. Only a database that cannot be reached ends the work at once, as a cancellation does: every other
+    /// order would meet that too. A command or a lock that timed out is that order's own failure, but the database's client
+    /// calls it transient all the same, as it calls a lost connection. So after a transient error the database is asked:
+    /// while it answers, the work goes on.
+    /// </summary>
+    private sealed class Failures(Func<CancellationToken, Task<bool>> databaseAnswers, CancellationToken cancellationToken)
+    {
+        private readonly List<Exception> _failures = [];
+        private bool _away;
+
+        /// <summary>Does the work on one order (or rule, or company) and keeps its failure, naming it.</summary>
+        public async Task KeepAsync(string subject, Func<Task> work)
+        {
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested && !_away)
+            {
+                if (e is DbException { IsTransient: true } && !await databaseAnswers(cancellationToken).ConfigureAwait(false))
+                {
+                    _away = true;
+                    throw;
+                }
+
+                _failures.Add(new InvalidOperationException($"Production costing of {subject} failed: {e.Message}", e));
+            }
+        }
+
+        /// <summary>Throws what was kept.</summary>
+        public void ThrowIfAny()
+        {
+            if (_failures.Count > 0)
+            {
+                throw _failures.Count == 1 ? _failures[0] : new AggregateException("Production costing failed for more than one order; the others had their turn.", _failures);
+            }
+        }
+    }
+
+    /// <summary>Whether the database can be reached: asked for nothing, it answers.</summary>
+    private async Task<bool> DatabaseAnswersAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Reads.ReadCommittedAsync(new CommandContext(Tenant, default, Actor), _ => true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
     /// After a command outside manufacturing, re-reads the actual fixed overhead of the settled months it touched (decision 83,
-    /// erratum E86): the months of the lines it posted to a fixed rule's expense account.
+    /// erratum E86): the months of the lines it posted to a fixed rule's expense account. Once per command, at its first event;
+    /// a command counts as checked only when that succeeded, so an event delivered again after a failure checks it again.
     /// </summary>
     private async Task ResettleAfterAsync(RecordedEvent recorded, CompanyId company, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         if (Explain is not null && recorded.CommandId != _lastChecked && !recorded.Stream.Category.StartsWith("manufacturing.", StringComparison.Ordinal))
         {
-            _lastChecked = recorded.CommandId;
             await ResettleTouchedAsync(company, Explain, recorded.CommandId, full: recorded.Event is PeriodOpened or PeriodSoftClosed or PeriodReopened, attempts, cancellationToken).ConfigureAwait(false);
+            _lastChecked = recorded.CommandId;
         }
     }
 
@@ -258,12 +331,17 @@ public sealed partial class ProductionCostingWorker
     /// oldest first, it sends <c>production.settle-variances</c>, released and closed orders alike, but only once the
     /// order is not cost-pending for that month (the <c>production.cost-pending</c> rule). The ids are the close path's,
     /// so a repeated pass is a duplicate or sends nothing. Workers have no clock: the host calls it on its schedule.
+    /// An order that is refused or fails does not stop the pass; failures are thrown at its end (<see cref="Failures"/>).
     /// </summary>
     /// <param name="today">The host's day.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
     /// <returns>Every settlement sent, in order.</returns>
-    public Task<IReadOnlyList<ProductionCostBatchAttempt>> SettleEndedPeriodsAsync(DateOnly today, CancellationToken cancellationToken = default) =>
-        SettleEndedPeriodsAsync((_, _) => today, [], cancellationToken);
+    public async Task<IReadOnlyList<ProductionCostBatchAttempt>> SettleEndedPeriodsAsync(DateOnly today, CancellationToken cancellationToken = default)
+    {
+        var attempts = new List<ProductionCostBatchAttempt>();
+        await SettleEndedPeriodsAsync((_, _) => today, [], attempts, cancellationToken).ConfigureAwait(false);
+        return attempts;
+    }
 
     /// <summary>
     /// The hosted period-end pass: as <see cref="SettleEndedPeriodsAsync(DateOnly, CancellationToken)"/>, with each
@@ -272,14 +350,16 @@ public sealed partial class ProductionCostingWorker
     /// </summary>
     /// <param name="now">The host's clock.</param>
     /// <param name="companies">More companies.</param>
+    /// <param name="attempts">Gets every settlement sent, in order, also when the pass ends in a failure.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
-    internal Task<IReadOnlyList<ProductionCostBatchAttempt>> SettleEndedPeriodsAsync(DateTimeOffset now, IReadOnlyCollection<CompanyId> companies, CancellationToken cancellationToken) =>
+    internal Task SettleEndedPeriodsAsync(DateTimeOffset now, IReadOnlyCollection<CompanyId> companies, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken) =>
         SettleEndedPeriodsAsync(
             (company, reads) => CompanyTime.Today(now, reads.Provide(CompanyTime.Zone, new CompanyTimeZoneRequest(company))),
             companies,
+            attempts,
             cancellationToken);
 
-    private async Task<IReadOnlyList<ProductionCostBatchAttempt>> SettleEndedPeriodsAsync(Func<CompanyId, IReadContext, DateOnly> todayOf, IReadOnlyCollection<CompanyId> more, CancellationToken cancellationToken)
+    private async Task SettleEndedPeriodsAsync(Func<CompanyId, IReadContext, DateOnly> todayOf, IReadOnlyCollection<CompanyId> more, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         SortedSet<Guid> companies;
         lock (_companies)
@@ -288,55 +368,62 @@ public sealed partial class ProductionCostingWorker
         }
 
         companies.UnionWith(more.Select(c => c.Value));
-        var attempts = new List<ProductionCostBatchAttempt>();
-        foreach (var id in companies)
+        var failures = new Failures(DatabaseAnswersAsync, cancellationToken);
+        foreach (var company in companies.Select(id => new CompanyId(id)))
         {
-            var company = new CompanyId(id);
-            var store = State ?? Reads as IStateStore;
-            var (archived, today, orders) = await Reads.ReadCommittedAsync(
-                new CommandContext(Tenant, company, Actor),
-                reads =>
-                {
-                    // The pass starts on its own, so it leaves an archived company out (spec company-archive CA43);
-                    // production costing that follows an event is not stopped.
-                    if (CompanyArchive.IsArchived(reads, company))
-                    {
-                        return (true, default(DateOnly), (string[]?)null);
-                    }
-
-                    var day = todayOf(company, reads);
-                    if (store is not null)
-                    {
-                        return (false, day, (string[]?)null);
-                    }
-
-                    // No state store: the kernel's rows that name the pending orders (#809).
-                    return (false, day, ProductionCloseRows.Unsettled(company, reads).ToArray());
-                },
-                cancellationToken).ConfigureAwait(false);
-            if (archived)
-            {
-                continue;
-            }
-
-            // Today and the pending list are read separately on purpose (the list is paged outside the read context's
-            // snapshot). That is safe: every settlement below rereads the order's committed state, and its id is derived
-            // from (order, period, fingerprint), so a row that changed in between is settled on its current state or not at all.
-            orders ??= await PendingOrdersAsync(store!, company, cancellationToken).ConfigureAwait(false);
-
-            // Every month whose last day is before today: up to the month before today's.
-            var last = FixedOverhead.Month(today).AddMonths(-1);
-
-            // Fixed overhead first (#601, decision 95): its reductions change the orders' costs, which the variance
-            // settlements below then include.
-            await SettleFixedOverheadAsync(company, last, attempts, cancellationToken).ConfigureAwait(false);
-            foreach (var order in orders)
-            {
-                await SettleVariancesAsync(company, order, last, attempts, cancellationToken, requireCaughtUp: true).ConfigureAwait(false);
-            }
+            await failures.KeepAsync(
+                $"company {company.Value:D}",
+                () => SettleEndedPeriodsAsync(company, todayOf, attempts, failures, cancellationToken)).ConfigureAwait(false);
         }
 
-        return attempts;
+        failures.ThrowIfAny();
+    }
+
+    /// <summary>The period-end pass of one company.</summary>
+    private async Task SettleEndedPeriodsAsync(CompanyId company, Func<CompanyId, IReadContext, DateOnly> todayOf, List<ProductionCostBatchAttempt> attempts, Failures failures, CancellationToken cancellationToken)
+    {
+        var store = State ?? Reads as IStateStore;
+        var (archived, today, orders) = await Reads.ReadCommittedAsync(
+            new CommandContext(Tenant, company, Actor),
+            reads =>
+            {
+                // The pass starts on its own, so it leaves an archived company out (spec company-archive CA43);
+                // production costing that follows an event is not stopped.
+                if (CompanyArchive.IsArchived(reads, company))
+                {
+                    return (true, default(DateOnly), (string[]?)null);
+                }
+
+                var day = todayOf(company, reads);
+                if (store is not null)
+                {
+                    return (false, day, (string[]?)null);
+                }
+
+                // No state store: the kernel's rows that name the pending orders (#809).
+                return (false, day, ProductionCloseRows.Unsettled(company, reads).ToArray());
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (archived)
+        {
+            return;
+        }
+
+        // Today and the pending list are read separately on purpose (the list is paged outside the read context's
+        // snapshot). That is safe: every settlement below rereads the order's committed state, and its id is derived
+        // from (order, period, fingerprint), so a row that changed in between is settled on its current state or not at all.
+        orders ??= await PendingOrdersAsync(store!, company, cancellationToken).ConfigureAwait(false);
+
+        // Every month whose last day is before today: up to the month before today's.
+        var last = FixedOverhead.Month(today).AddMonths(-1);
+
+        // Fixed overhead first (#601, decision 95): its reductions change the orders' costs, which the variance
+        // settlements below then include.
+        await failures.KeepAsync("fixed overhead", () => SettleFixedOverheadAsync(company, last, attempts, failures, cancellationToken)).ConfigureAwait(false);
+        foreach (var order in orders)
+        {
+            await failures.KeepAsync(order, () => SettleVariancesAsync(company, order, last, attempts, cancellationToken, requireCaughtUp: true)).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -403,9 +490,11 @@ public sealed partial class ProductionCostingWorker
     /// <summary>
     /// The period-end pass's fixed overhead part (#601, decision 95): every ended month up to <paramref name="last"/>
     /// that <c>production.overhead-unsettled</c> would list (a fixed rule with hours and no settlement on them), oldest
-    /// month first, then rule; hard-closed months are skipped. Each committed settlement's orders are costed at once.
+    /// month first, then rule; hard-closed months are skipped. Each committed settlement's orders are costed at once. Before
+    /// them go the orders that an earlier settlement left uncosted: the month has its settlement then, so nothing else would
+    /// bring the pass back to them.
     /// </summary>
-    private async Task SettleFixedOverheadAsync(CompanyId company, DateOnly last, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
+    private async Task SettleFixedOverheadAsync(CompanyId company, DateOnly last, List<ProductionCostBatchAttempt> attempts, Failures failures, CancellationToken cancellationToken)
     {
         if (Explain is not { } explain)
         {
@@ -413,78 +502,97 @@ public sealed partial class ProductionCostingWorker
         }
 
         var context = new CommandContext(Tenant, company, Actor);
-        var candidates = await Reads.ReadCommittedAsync(
+        var (ordersLeft, candidates) = await Reads.ReadCommittedAsync(
             context,
-            reads => (reads.Get<RecordKeys>(ProductionStreamsM2.FixedOverheadHoursDirectory(company))?.Keys ?? [])
-                .Select(key => reads.Get<FixedOverheadHoursRow>(StreamId.For(ProductionStreamsM2.FixedOverheadHoursCategory, key)))
-                .Where(row => row is not null && row.Period <= last)
-                .Select(row => (row!.RuleCode, row.Period))
-                .Distinct()
-                .Where(c => FixedOverhead.UnsettledMonth(company, c.RuleCode, c.Period, reads)
-                    && ManufacturingRules.CheckPeriod(company, ProductionVariances.End(c.Period), ManufacturingRules.Name<SettleFixedOverhead>(), reads)?.Code != PeriodErrorCodes.Closed)
-                .OrderBy(c => c.Period)
-                .ThenBy(c => c.RuleCode, StringComparer.Ordinal)
-                .ToArray(),
+            reads =>
+            {
+                var keys = reads.Get<RecordKeys>(ProductionStreamsM2.FixedOverheadHoursDirectory(company))?.Keys ?? [];
+                var unsettled = keys
+                    .Select(key => reads.Get<FixedOverheadHoursRow>(StreamId.For(ProductionStreamsM2.FixedOverheadHoursCategory, key)))
+                    .Where(row => row is not null && row.Period <= last)
+                    .Select(row => (row!.RuleCode, row.Period))
+                    .Distinct()
+                    .Where(c => FixedOverhead.UnsettledMonth(company, c.RuleCode, c.Period, reads)
+                        && ManufacturingRules.CheckPeriod(company, ProductionVariances.End(c.Period), ManufacturingRules.Name<SettleFixedOverhead>(), reads)?.Code != PeriodErrorCodes.Closed)
+                    .OrderBy(c => c.Period)
+                    .ThenBy(c => c.RuleCode, StringComparer.Ordinal)
+                    .ToArray();
+                return (keys.Count == 0 ? [] : FixedOverhead.OrdersLeft(company, reads), unsettled);
+            },
             cancellationToken).ConfigureAwait(false);
+        foreach (var order in ordersLeft)
+        {
+            await failures.KeepAsync(order, () => LoopAsync(company, order, attempts, cancellationToken)).ConfigureAwait(false);
+        }
+
         foreach (var (rule, month) in candidates)
         {
-            var inputs = await Reads.ReadCommittedAsync(
-                context,
-                reads =>
+            await failures.KeepAsync(
+                $"overhead rule {rule} for {FixedOverhead.Text(month)}",
+                () => SettleFixedOverheadAsync(company, explain, rule, month, attempts, failures, cancellationToken)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Settles one ended month of a fixed overhead rule, then costs the orders the settlement notified.</summary>
+    private async Task SettleFixedOverheadAsync(CompanyId company, IExplainService explain, string rule, DateOnly month, List<ProductionCostBatchAttempt> attempts, Failures failures, CancellationToken cancellationToken)
+    {
+        var context = new CommandContext(Tenant, company, Actor);
+        var inputs = await Reads.ReadCommittedAsync(
+            context,
+            reads =>
+            {
+                if (!FixedOverhead.UnsettledMonth(company, rule, month, reads))
                 {
-                    if (!FixedOverhead.UnsettledMonth(company, rule, month, reads))
-                    {
-                        return ((OverheadRuleVersion?, decimal, int, string[])?)null;
-                    }
-
-                    // A month whose version is not fixed is settled for its returns only (#623): H 0, F_actual 0.
-                    var version = FixedOverhead.Version(reads.Get<OverheadRuleState>(ManufacturingStreams.OverheadRule(company, rule)), month) is { Behaviour: OverheadBehaviour.Fixed } v ? v : null;
-                    var row = reads.Get<FixedOverheadHoursRow>(ProductionStreamsM2.FixedOverheadHours(company, rule, month));
-                    var hours = version is null ? 0m : FixedOverhead.Hours(row).Hours;
-                    var count = reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, rule, month))?.Count ?? 0;
-                    return (version, hours, count, FixedOverhead.AffectedOrders(row));
-                },
-                cancellationToken).ConfigureAwait(false);
-            if (inputs is not { } found)
-            {
-                continue;
-            }
-
-            var (ruleVersion, h, n, affected) = found;
-            var actual = ruleVersion is null ? 0m : (await ProductionReads.ActualAsync(
-                explain,
-                context,
-                (id, token) => Reads.ReadCommittedAsync(context, reads => reads.Get<DimensionSetState>(FinanceStreams.DimensionSet(company, id)), token),
-                ruleVersion,
-                month,
-                cancellationToken).ConfigureAwait(false)).Sum(a => a.Amount);
-            var commandId = SettlementCommandId(Tenant, company, rule, month, h, actual, n);
-            var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleFixedOverhead(commandId, rule, month, actual)), cancellationToken).ConfigureAwait(false);
-            TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
-            var error = result.Errors.Count > 0 ? result.Errors[0] : null;
-            var outcome = result switch
-            {
-                { Duplicate: true } => CostBatchOutcome.Duplicate,
-                { Committed: true } => CostBatchOutcome.Committed,
-                _ when error?.Code is PeriodErrorCodes.NotOpen or PeriodErrorCodes.SoftClosed or PeriodErrorCodes.Closed => CostBatchOutcome.PeriodNotOpen,
-                _ when error?.Code == ProductionErrors.CostUpToDate => CostBatchOutcome.UpToDate,
-                _ => CostBatchOutcome.Refused,
-            };
-            attempts.Add(new ProductionCostBatchAttempt(company, rule, 0, 0, null, null, commandId, outcome, outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate ? null : error));
-            if (outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate && ruleVersion is not null)
-            {
-                // A posting on the expense accounts that committed between the read of F_actual and the settlement found no
-                // settlement to redo (decision 83 settles only settled months). Read F_actual once more; the subscriber
-                // handles any posting after this read, because the settlement now exists (#601 review).
-                await ResettleIfActualChangedAsync(company, explain, context, rule, month, ruleVersion, attempts, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (outcome == CostBatchOutcome.Committed)
-            {
-                foreach (var order in affected)
-                {
-                    await LoopAsync(company, order, attempts, cancellationToken).ConfigureAwait(false);
+                    return ((OverheadRuleVersion?, decimal, int, string[])?)null;
                 }
+
+                // A month whose version is not fixed is settled for its returns only (#623): H 0, F_actual 0.
+                var version = FixedOverhead.Version(reads.Get<OverheadRuleState>(ManufacturingStreams.OverheadRule(company, rule)), month) is { Behaviour: OverheadBehaviour.Fixed } v ? v : null;
+                var row = reads.Get<FixedOverheadHoursRow>(ProductionStreamsM2.FixedOverheadHours(company, rule, month));
+                var hours = version is null ? 0m : FixedOverhead.Hours(row).Hours;
+                var count = reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, rule, month))?.Count ?? 0;
+                return (version, hours, count, FixedOverhead.AffectedOrders(row));
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (inputs is not { } found)
+        {
+            return;
+        }
+
+        var (ruleVersion, h, n, affected) = found;
+        var actual = ruleVersion is null ? 0m : (await ProductionReads.ActualAsync(
+            explain,
+            context,
+            (id, token) => Reads.ReadCommittedAsync(context, reads => reads.Get<DimensionSetState>(FinanceStreams.DimensionSet(company, id)), token),
+            ruleVersion,
+            month,
+            cancellationToken).ConfigureAwait(false)).Sum(a => a.Amount);
+        var commandId = SettlementCommandId(Tenant, company, rule, month, h, actual, n);
+        var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleFixedOverhead(commandId, rule, month, actual)), cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+        var error = result.Errors.Count > 0 ? result.Errors[0] : null;
+        var outcome = result switch
+        {
+            { Duplicate: true } => CostBatchOutcome.Duplicate,
+            { Committed: true } => CostBatchOutcome.Committed,
+            _ when error?.Code is PeriodErrorCodes.NotOpen or PeriodErrorCodes.SoftClosed or PeriodErrorCodes.Closed => CostBatchOutcome.PeriodNotOpen,
+            _ when error?.Code == ProductionErrors.CostUpToDate => CostBatchOutcome.UpToDate,
+            _ => CostBatchOutcome.Refused,
+        };
+        attempts.Add(new ProductionCostBatchAttempt(company, rule, 0, 0, null, null, commandId, outcome, outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate ? null : error));
+        if (outcome is CostBatchOutcome.Committed or CostBatchOutcome.Duplicate && ruleVersion is not null)
+        {
+            // A posting on the expense accounts that committed between the read of F_actual and the settlement found no
+            // settlement to redo (decision 83 settles only settled months). Read F_actual once more; the subscriber
+            // handles any posting after this read, because the settlement now exists (#601 review).
+            await ResettleIfActualChangedAsync(company, explain, context, rule, month, ruleVersion, attempts, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (outcome == CostBatchOutcome.Committed)
+        {
+            foreach (var order in affected)
+            {
+                await failures.KeepAsync(order, () => LoopAsync(company, order, attempts, cancellationToken)).ConfigureAwait(false);
             }
         }
     }
@@ -837,38 +945,29 @@ public sealed partial class ProductionCostingWorker
         NextBatch(Tenant, company, order, reads);
 
     /// <summary>
-    /// The next batch of an order: its notices first when they are dated on or before the next row, else its rows of one
-    /// date; null when nothing is pending. The worker runs it, and the production-order record's <i>Update cost</i>
-    /// prefills it (docs/specs/production-web.md).
+    /// The next batch of an order: its notices first while one of them is dated before the next row, else its rows of one date
+    /// (<see cref="ProductionCostSequence"/>, which the command asks too, so it accepts what is offered here); null when nothing
+    /// is pending. The worker runs it, and the production-order record's <i>Update cost</i> prefills it
+    /// (docs/specs/production-web.md).
     /// </summary>
     internal static (AdjustProductionCost Command, long From, long To, long? FromNotice, long? ToNotice)? NextBatch(TenantId tenant, CompanyId company, string order, IReadContext reads)
     {
         var state = ProductionCostRows.Get(reads, company, order);
         var position = state?.Position ?? 0;
-        var row = reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, order, position + 1));
-        var (inbox, notices) = CostNotices.Unapplied(company, InventoryM2Streams.ProductionTarget(order), reads);
-
-        // Decide as the handler does (and Inventory's CostingWorker): notices go first while the inbox's earliest pending
-        // date is before the next row. Notices are numbered in send order, not date order, so the first run's date alone
-        // could send rows the handler refuses (production.source-pending) and stall the order (review M1).
-        if (notices.Count > 0 && (row is null || (inbox?.PendingMinDate is { } pending && pending < row.PostingDate)))
+        var sequence = new ProductionCostSequence(company, order, state, reads);
+        if (reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, order, position + 1)) is { } first
+            && sequence.Rows(first).Rows is { Count: > 0 } rows)
         {
-            var from = notices[0].N;
-            var to = notices[^1].N;
+            var last = rows[^1].Version;
+            return (new AdjustProductionCost(BatchCommandId(tenant, company, order, position + 1, last), order, position + 1, last), position + 1, last, null, null);
+        }
+
+        if (sequence.Notices() is { Count: > 0 } notices)
+        {
+            var (from, to) = (notices[0].N, notices[^1].N);
             return (new AdjustProductionCost(NoticeCommandId(tenant, company, order, from, to), order, Sources: new CostNoticeRun(from, to)), position + 1, position, from, to);
         }
 
-        if (row is null)
-        {
-            return null;
-        }
-
-        var last = position + 1;
-        while (last - position < 1000 && reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, order, last + 1)) is { } more && more.PostingDate == row.PostingDate)
-        {
-            last++;
-        }
-
-        return (new AdjustProductionCost(BatchCommandId(tenant, company, order, position + 1, last), order, position + 1, last), position + 1, last, null, null);
+        return null;
     }
 }

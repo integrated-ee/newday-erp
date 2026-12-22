@@ -54,7 +54,7 @@ public static class ManufacturingServer
 /// version and notice number. The worker gets the kernel's explain service, so a changed actual fixed overhead settles again.
 /// While it holds the lease it also runs the period-end variance pass (#597) at startup and every
 /// <see cref="ManufacturingServer.PeriodEndPassIntervalKey"/>: for every tenant it serves and every company with a
-/// <c>production-variance-pending</c> entry, <see cref="ProductionCostingWorker.SettleEndedPeriodsAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, CancellationToken)"/>
+/// <c>production-variance-pending</c> entry, <see cref="ProductionCostingWorker.SettleEndedPeriodsAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, List{ProductionCostBatchAttempt}, CancellationToken)"/>
 /// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
 /// </summary>
 internal sealed partial class ProductionCostingService(IServiceProvider services, ILogger<ProductionCostingService> logger) : BackgroundService
@@ -160,17 +160,17 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         foreach (var tenant in tenants)
         {
             var worker = _workers.GetOrAdd(tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain });
-            IReadOnlyList<ProductionCostBatchAttempt> attempts;
+            var attempts = new List<ProductionCostBatchAttempt>();
             try
             {
                 var companies = await VarianceCompaniesAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
-                attempts = await worker.SettleEndedPeriodsAsync(now, companies, cancellationToken).ConfigureAwait(false);
+                await worker.SettleEndedPeriodsAsync(now, companies, attempts, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                // One tenant's failure must not hold the others until the next tick; its settlements' ids are derived.
+                // One tenant's failure must not hold the others until the next tick; its settlements' ids are derived. Within a
+                // tenant one order's failure does not hold the others either (#879): what they did is in the attempts.
                 LogPeriodEndFailed(logger, e);
-                continue;
             }
 
             foreach (var attempt in attempts)
@@ -237,10 +237,10 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
 
         var worker = _workers.GetOrAdd(audit[0].Tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain });
-        IReadOnlyList<ProductionCostBatchAttempt> attempts;
+        var attempts = new List<ProductionCostBatchAttempt>();
         try
         {
-            attempts = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
+            await worker.HandleAsync(recorded, attempts, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
@@ -255,26 +255,29 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
             LogSkipped(logger, recorded.ContractName, recorded.Position, failures, e);
-            return;
         }
-
-        foreach (var attempt in attempts)
+        finally
         {
-            if (attempt.Outcome == CostBatchOutcome.Refused)
+            // Also when an order failed: the others had their turn, and nothing else tells which of them was refused (#879).
+            foreach (var attempt in attempts)
             {
-                LogRefused(logger, attempt.OrderNo, attempt.Error?.Code ?? "?", attempt.Error?.Message ?? "");
-            }
-            else
-            {
-                LogOutcome(logger, attempt.Outcome, attempt.OrderNo, attempt.FromVersion, attempt.ToVersion);
+                if (attempt.Outcome == CostBatchOutcome.Refused)
+                {
+                    LogRefused(logger, attempt.OrderNo, attempt.Error?.Code ?? "?", attempt.Error?.Message ?? "");
+                }
+                else
+                {
+                    LogOutcome(logger, attempt.Outcome, attempt.OrderNo, attempt.FromVersion, attempt.ToVersion);
+                }
             }
         }
     }
 
-    /// <summary>A kernel conflict or a database error, also when wrapped: it may pass on the next delivery.</summary>
-    private static bool IsTransient(Exception exception) => exception switch
+    /// <summary>A kernel conflict or a database error, also when wrapped or one of several: it may pass on the next delivery.</summary>
+    internal static bool IsTransient(Exception exception) => exception switch
     {
         KernelConflictException or TransientResultException or NpgsqlException => true,
+        AggregateException several => several.InnerExceptions.Any(IsTransient),
         { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
         _ => false,
     };
