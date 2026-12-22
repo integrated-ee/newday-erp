@@ -107,8 +107,8 @@ public sealed record RouteOperation(string Name);
 /// Decides whether a caller may read the books and record histories of its company through
 /// <c>POST /explain</c> and <c>GET /history/…</c>. Commands are authorized per command by
 /// <see cref="ICommandAccessPolicy"/>; reads have no command, so this seam says whether the caller
-/// belongs to the company it names. Identity implements it; <see cref="AllowAllReadAccess"/> serves
-/// local runs.
+/// belongs to the company it names, and which records only some of its members may read. Identity
+/// implements it; <see cref="AllowAllReadAccess"/> serves local runs.
 /// </summary>
 public interface IReadAccessPolicy
 {
@@ -124,6 +124,18 @@ public interface IReadAccessPolicy
     /// <param name="record">The record whose history is asked for.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     ValueTask<TypedError?> CheckHistoryAsync(Caller caller, StreamId record, CancellationToken cancellationToken) => ValueTask.FromResult<TypedError?>(null);
+
+    /// <summary>
+    /// Returns null when the caller may see what was read of <paramref name="record"/>, otherwise the refusal (answered as
+    /// not found, so whether the record exists is not given away). For records whose contents decide who may read them:
+    /// it is asked with what is about to be answered, so it needs no read of its own.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="record">The record that was read.</param>
+    /// <param name="states">
+    /// What the answer would show: every state of its history, or its state or view now; empty when there is no such record.
+    /// </param>
+    TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) => null;
 }
 
 /// <summary>
