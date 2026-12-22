@@ -16,6 +16,7 @@ using NewDay.Modules.Finance;
 using Npgsql;
 using static NewDay.Host.Tests.Identity.ReadSurface;
 using static NewDay.Host.Tests.McpAgentSession;
+using static NewDay.Host.Tests.SearchHostTests;
 using ActivitySource = System.Diagnostics.ActivitySource;
 using NewCustomer = NewDay.Modules.Sales.CreateCustomer;
 
@@ -24,7 +25,8 @@ namespace NewDay.Host.Tests;
 /// <summary>
 /// docs/specs/global-search.md (#122), increment A, on the real host with identity and the PostgreSQL kernel (needs Docker;
 /// each test its own database): companies and refusals (GS30, GS31), the agent beside the person (GS37), an archived
-/// company (GS38), a paused agent and a revoked membership (GS39), and the search text in logs, traces and tables (GS46).
+/// company (GS38), a paused agent and a revoked membership (GS39), and the search text in logs and tables (GS46; the trace is in
+/// <see cref="SearchTraceTests"/>).
 /// Company A is the dev tenant's demo company, where the accountant has a role; B is another company of the tenant, which
 /// only the administrator may read.
 /// </summary>
@@ -35,7 +37,7 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
     private const string Pohja = "/search?q=pohja";
 
     /// <summary>The registration number of the natural person C3, typed in the search box (GS46).</summary>
-    private const string PersonalNumber = "48001010007";
+    internal const string PersonalNumber = "48001010007";
 
     private static readonly Guid A = Demo;
 
@@ -45,7 +47,7 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
 
     private static readonly Guid C1 = new("00000000-0000-4000-8000-000000122001");
     private static readonly Guid C2 = new("00000000-0000-4000-8000-000000122002");
-    private static readonly Guid C3 = new("00000000-0000-4000-8000-000000122003");
+    internal static readonly Guid C3 = new("00000000-0000-4000-8000-000000122003");
     private static readonly Guid CustomerOfB = new("00000000-0000-4000-8000-000000122201");
 
     /// <summary>The answer in A: both start with the text, "Pohja" before "Põhja" in the company's collation (GS12).</summary>
@@ -59,9 +61,12 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
     private static NewCustomer Party(Guid id, string name, string? registration = null, string? email = null, bool natural = false) => new(
         Guid.NewGuid(), id, name, EstonianPostingGroups.Domestic, 14, registration, null, null, PartyVatTreatment.Domestic, email, NaturalPerson: natural);
 
-    private async Task<IdentityTestHost> StartAsync(string? database = null, IReadOnlyList<string>? settings = null, Action<IServiceCollection>? services = null)
+    private async Task<IdentityTestHost> StartAsync(string? database = null, IReadOnlyList<string>? settings = null, Action<IServiceCollection>? services = null) =>
+        await StartOnAsync(database ?? await postgres.CreateDatabaseAsync(), settings, services);
+
+    internal static async Task<IdentityTestHost> StartOnAsync(string database, IReadOnlyList<string>? settings = null, Action<IServiceCollection>? services = null)
     {
-        var host = await IdentityTestHost.StartOnDatabaseAsync(database ?? await postgres.CreateDatabaseAsync(), modules: [.. SalesModules(), new CompanyArchiveModule()], settings: settings, services: services);
+        var host = await IdentityTestHost.StartOnDatabaseAsync(database, modules: [.. SalesModules(), new CompanyArchiveModule()], settings: settings, services: services);
         try
         {
             var kernel = KernelOf(host);
@@ -83,13 +88,13 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
         }
     }
 
-    private static async Task<string> WebAsync(IdentityTestHost host, string user, string scopes) =>
+    internal static async Task<string> WebAsync(IdentityTestHost host, string user, string scopes) =>
         (await host.SignInWebAsync(user, scopes)).RequireAccessToken();
 
     private static void AssertAnswer(JsonNode expected, JsonNode actual) =>
         Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected.ToJsonString()}\nGot      {actual.ToJsonString()}");
 
-    private static string[] HitIds(JsonNode answer) =>
+    internal static string[] HitIds(JsonNode answer) =>
         [.. Arr(answer["groups"]).SelectMany(g => Arr(Obj(g)["hits"])).Select(h => Str(Obj(h)["id"])!)];
 
     // ---- GS30, GS31 -----------------------------------------------------------------------------------------------------
@@ -262,55 +267,6 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
         Assert.True(leaks.Length == 0, "Log messages with the search text:\n" + string.Join("\n", leaks));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GS46_the_trace_s_url_query_holds_no_search_text_whatever_the_instrumentation_s_own_default(bool instrumentationRedactionOff)
-    {
-        // [SCENARIO] GS46, the trace. The second case switches the instrumentation's own redaction of query values off, so
-        // only the redaction of NewDay.ServiceDefaults is left. q comes first in the URL: the tag may hold the query without
-        // its question mark, and then nothing stands before q.
-        await using var host = await StartAsync(
-            settings: instrumentationRedactionOff ? ["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_DISABLE_URL_QUERY_REDACTION=true"] : null);
-        var accountant = await WebAsync(host, DevTenant.Accountant, AccountantScopes);
-        var source = host.App.Services.GetRequiredService<ActivitySource>();
-        var stopped = new ConcurrentQueue<Activity>();
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = s => ReferenceEquals(s, source),
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStopped = stopped.Enqueue,
-        };
-        ActivitySource.AddActivityListener(listener);
-
-        var found = await OkAsync(host, "/search?q=" + PersonalNumber + "&limit=7", accountant, DemoId);
-
-        Assert.Equal([C3.ToString("D")], HitIds(found));
-
-        // The activity stops after the response is sent, so wait for it; other hosts of this process share the source.
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        Activity? search;
-        while ((search = stopped.FirstOrDefault(a => Equals(a.GetTagItem("url.path"), "/search"))) is null && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(20, Ct);
-        }
-
-        Assert.True(search is not null, "The request to /search left no trace.");
-        var texts = search.TagObjects.Select(t => $"{t.Key}={t.Value}")
-            .Concat(search.Events.SelectMany(e => e.Tags.Select(t => $"{e.Name} {t.Key}={t.Value}")))
-            .Append(search.DisplayName);
-
-        Assert.DoesNotContain(texts, t => t.Contains(PersonalNumber, StringComparison.Ordinal));
-
-        // With the instrumentation's redaction off the tag must be there and hold our mask, or the line above proves nothing.
-        if (instrumentationRedactionOff)
-        {
-            var query = Assert.IsType<string>(search.GetTagItem("url.query"));
-            Assert.Contains("q=***", query, StringComparison.Ordinal);
-            Assert.Contains("limit=7", query, StringComparison.Ordinal);
-        }
-    }
-
     [Fact]
     public async Task GS46_a_search_stores_nothing()
     {
@@ -365,5 +321,67 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
         }
 
         return holding;
+    }
+}
+
+/// <summary>
+/// The tests that listen to the process's request traces: they run alone, after the parallel tests, because every host of
+/// this process shares ASP.NET Core's activity source and its instrumentation, and another host's requests would be seen too.
+/// </summary>
+[CollectionDefinition(nameof(RequestTraceGroup), DisableParallelization = true)]
+public sealed class RequestTraceGroup;
+
+/// <summary>docs/specs/global-search.md (#122) GS46, the search text in the trace of the request; on the host of <see cref="SearchHostTests"/> (needs Docker).</summary>
+[Collection(nameof(RequestTraceGroup))]
+public sealed class SearchTraceTests(Postgres postgres) : IClassFixture<Postgres>
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GS46_the_trace_s_url_query_holds_no_search_text_whatever_the_instrumentation_s_own_default(bool instrumentationRedactionOff)
+    {
+        // [SCENARIO] GS46, the trace. The second case switches the instrumentation's own redaction of query values off, so
+        // only the redaction of NewDay.ServiceDefaults is left. q comes first in the URL: the tag may hold the query without
+        // its question mark, and then nothing stands before q.
+        await using var host = await StartOnAsync(
+            await postgres.CreateDatabaseAsync(),
+            settings: instrumentationRedactionOff ? ["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_DISABLE_URL_QUERY_REDACTION=true"] : null);
+        var accountant = await WebAsync(host, DevTenant.Accountant, AccountantScopes);
+        var source = host.App.Services.GetRequiredService<ActivitySource>();
+        var stopped = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => ReferenceEquals(s, source),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = stopped.Enqueue,
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var found = await OkAsync(host, "/search?q=" + PersonalNumber + "&limit=7", accountant, DemoId);
+
+        Assert.Equal([C3.ToString("D")], HitIds(found));
+
+        // The activity stops after the response is sent, so wait for it; other hosts of this process share the source.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        Activity? search;
+        while ((search = stopped.FirstOrDefault(a => Equals(a.GetTagItem("url.path"), "/search"))) is null && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        Assert.True(search is not null, "The request to /search left no trace.");
+        var texts = search.TagObjects.Select(t => $"{t.Key}={t.Value}")
+            .Concat(search.Events.SelectMany(e => e.Tags.Select(t => $"{e.Name} {t.Key}={t.Value}")))
+            .Append(search.DisplayName);
+
+        Assert.DoesNotContain(texts, t => t.Contains(PersonalNumber, StringComparison.Ordinal));
+
+        // With the instrumentation's redaction off the tag must be there and hold our mask, or the line above proves nothing.
+        if (instrumentationRedactionOff)
+        {
+            var query = Assert.IsType<string>(search.GetTagItem("url.query"));
+            Assert.Contains("q=***", query, StringComparison.Ordinal);
+            Assert.Contains("limit=7", query, StringComparison.Ordinal);
+        }
     }
 }

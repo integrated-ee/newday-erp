@@ -545,7 +545,7 @@ the parameter's name or the whole URL is percent-encoded, and when `q` comes fir
 question mark (`url.query`). `LogRedaction` applies it to every log message, structured value,
 scope and exception text; `AddServiceDefaults` applies it to every text tag of a request's activity (`url.query`), whatever
 the instrumentation's own redaction is set to. It covers every route that takes a `q`, lists and lookups included. A search
-is not stored: no history, no audit record. Proved by `SearchHostTests` (GS46) and `SearchTextRedactionTests`.
+is not stored: no history, no audit record. Proved by `SearchHostTests` and `SearchTraceTests` (GS46) and by `SearchTextRedactionTests`.
 
 Not covered: the arguments of an MCP `search` call in the MCP library's own trace-level message log, and PostgreSQL's
 statement log if an operator turns it on.
