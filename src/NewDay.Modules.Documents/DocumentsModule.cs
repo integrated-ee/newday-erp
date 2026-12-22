@@ -117,7 +117,7 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
           "title": { "en": "Company logo", "et": "Ettevõtte logo" },
           "page": "company-logo",
           "section": { "id": "setup", "title": { "en": "Setup", "et": "Seadistus" }, "order": 90 },
-          "navOrder": 110,
+          "navOrder": 85,
           "scope": "documents.admin",
           "keywords": {
             "en": ["logo", "image", "picture", "invoice", "brand"],

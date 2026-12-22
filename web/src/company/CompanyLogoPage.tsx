@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { isCompanyLogoClient, type CompanyLogoClient, type CompanyLogoRead } from '../api/companyLogo';
 import type { TypedError } from '../contracts/types';
 import { useI18n, type MessageKey } from '../i18n';
@@ -203,7 +203,8 @@ function currentOf(read: CompanyLogoRead): Current {
 /** A picture from memory. As an `img`, whatever the file is, nothing in it can run. */
 function Picture({ picture, alt, onLoad, onError }: { picture: Blob; alt: string; onLoad?: () => void; onError?: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
+  // Before the browser paints, so the page never stands without the picture it has.
+  useLayoutEffect(() => {
     const made = URL.createObjectURL(picture);
     setUrl(made);
     return () => URL.revokeObjectURL(made);

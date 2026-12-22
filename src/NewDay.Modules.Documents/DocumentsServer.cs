@@ -221,7 +221,9 @@ public static class DocumentsServer
             return NotPosted(documentType, documentNo);
         }
 
-        // The logo is a file from outside: an agent's HTML goes without its bytes, as text the agent would read; its PDF has it.
+        // The logo is a file from outside, refused to an agent as a file: so an agent's HTML goes without its bytes, which the
+        // agent would read as text. Its PDF has the logo: it is the document the customer gets.
+        var includeLogo = format == PreviewFormat.Pdf || ContractEndpoints.UntrustedContentRefusal(http, caller, "upload") is null;
         var worker = new DocumentRenderWorker(
             kernel,
             state,
@@ -233,7 +235,7 @@ public static class DocumentsServer
             caller.Context.Company,
             documentType,
             documentNo,
-            new PreviewRequest(format.Value, body?.TemplateCode, body?.Language, body?.RenderTime, IncludeLogo: format == PreviewFormat.Pdf || caller.SeesUntrustedText),
+            new PreviewRequest(format.Value, body?.TemplateCode, body?.Language, body?.RenderTime, includeLogo),
             http.RequestAborted).ConfigureAwait(false);
         if (preview.Errors.Count > 0)
         {
