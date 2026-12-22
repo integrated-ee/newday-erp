@@ -415,6 +415,8 @@ module registers an async reactor. So the worker follows `TaxFilingService` and 
 - `CostingService` reads the event log through an `EventSubscriber` named `inventory.costing`, which keeps its
   position.
 - One instance runs at a time, under a `SubscriberLease`. Delivery is at least once.
+  When the lease is lost: [every worker's lease](e-invoice-channel-seams.md#erratum-22-dec-2026-every-workers-lease-906)
+  (WL1 to WL16, #906).
 - It polls on a configurable interval (default 100 ms, as in the spike) and hands each event to `CostingWorker`.
   `CostingWorker` is a plain class that takes the event, committed reads and `IKernel`. Tests drive it directly
   against the in-memory kernel ("runs it to quiescence").
@@ -426,7 +428,10 @@ The worker handles these events:
 - `cost.applied`, to continue that item and location, and to wake its `dependants` (*the erratum of 22 Dec 2026 below:
   not read for again when the worker's own batch left nothing*);
 - `period.opened`, `period.soft-closed` and `period.reopened` (M7). On these it walks the directory
-  (`stock.directory/{company}`) and retries every item and location with cost pending.
+  (`stock.directory/{company}`) and retries every item and location with cost pending (*since #771 it finds them in the
+  close rows of ADR 0064; one that fails does not keep the others from their turn, erratum of 22 Dec 2026, #927*).
+
+It also tries the pending items without an event, at the start and regularly (*Pending items are tried again*, #924).
 
 It reads committed state outside a command, so it takes no locks. It sends commands as
 `new Actor("inventory.costing", ActorKind.System)`, the precedent being the bank inbox worker
@@ -450,7 +455,7 @@ It reads committed state outside a command, so it takes no locks. It sends comma
 | `cost.up-to-date` | Stop |
 | `cost.source-pending` | Stop. The source's `cost.applied` (its `dependants`) wakes it |
 | `period.not-open` | Stop. A period event wakes it |
-| Any other refusal | Stop and log the typed error. The item and location stays pending, so the close shows it, and the next movement or period event retries it |
+| Any other refusal | Stop and log the typed error. The item and location stays pending, so the close shows it, and the next movement, period event or pass (#924) retries it |
 
 So COST73 holds: redelivery, a second worker, or a crash between steps end only in skips, duplicates or stale
 refusals (spike Q3: "two
@@ -470,9 +475,9 @@ after most batches there is nothing to find. So the worker may leave out two rea
    The subscriber delivers that event too, and it is read for. What the worker remembers is one command id per item and
    location, in the process only; after a restart, or in another worker, everything is read as before.
 4. *Results are identical:* the position, the rows, the derived ids and every amount are the same. Only when an event is
-   skipped after a failure is there a difference in time: its remaining `dependants` are not handled, and one whose own
-   re-read was left out finds the notice at its next movement or a period event instead of at that re-read. It stays cost
-   pending until then, so `cost.pending` blocks the close.
+   skipped after a failure is there a difference in time: one whose own re-read was left out finds the notice at its next
+   movement, a period event or the next pass instead of at that re-read. It stays cost pending until then, so
+   `cost.pending` blocks the close. (*Before #927 the event's remaining `dependants` were not handled either.*)
 
 **Erratum, 22 Dec 2026 (#889, decided by the orchestrator; the rule of #879 for production orders): a notice that waits for
 its movement.** An item and location's cost notices (`manufacturing.md`, *Costing part C*) are applied in the order they were
@@ -518,9 +523,9 @@ the close. Now:
    - *Average items.* Decided since by #923 (erratum above): 9.00 is left in stock, whether costing was behind or not. Before, a notice
      went into the average pool and was not shared with units already issued: 2 units at 8.00 come to SHOP on 28 Nov, 1 is
      issued on 5 Dec, and freight dated 30 Nov adds 2.00 to the two; 10.00 was left when costing kept up.
-7. **Items stuck before this release** do not continue by themselves, since the worker acts on new events only (#924). One
-   `cost.adjust` with the item and location starts such an item, and so does any period event, or a new movement or notice of
-   the item there.
+7. **Items stuck before this release** continue by themselves when the server starts (*#924, COST121; before it, the worker
+   acted on new events only, and such an item needed a period event, a new movement or notice, or one `cost.adjust` with
+   the item and location*).
 
 Given **G-N**: `manufacturing.md`'s G-STOCK; MO-1 and MO-2, KIT 10 each, released 20 Nov. On 28 Nov MO-1 consumes SCREW 40
 (4.00) and outputs KIT 4 (v1, 1.60). All of this is costed; then item costing is stopped, and production costing runs on.
@@ -537,6 +542,62 @@ Given **G-N**: `manufacturing.md`'s G-STOCK; MO-1 and MO-2, KIT 10 each, release
 
 COST76 and COST78–COST82 hold on both kernels, and COST78 also with two workers at once. After each, delivering every event
 again to new workers changes nothing. A property over random histories proves point 6.
+
+**Erratum, 22 Dec 2026 (#924, #927, decided by the orchestrator): pending items are tried again.** The worker acted on events
+only. An item whose event had passed waited for its next one: after a failure, or when an earlier version had left it stuck
+(#889). And the first item that threw ended the loop over a period event's items or an event's `dependants`, so those after it
+were not tried. Now:
+
+1. **The pass.** `CostingWorker.CostPendingAsync` tries every item and location of the given companies that the close rows
+   list as pending (ADR 0064), whatever its date, by *the loop for one item and location*, until nothing of it is left or it
+   stops. An archived company's items are tried too: costing what was posted before the archive is not stopped
+   (`company-archive.md`, CA46).
+2. **When.** `CostingService` runs it when it has the lease, at the start, and then every **`Costing:PendingPassInterval`** (a
+   `TimeSpan`; default 15 minutes, as the production period-end pass; zero: no pass at all, also not at the start). It does so
+   for every tenant it serves and every company with something listed, read from the store, so a restart forgets none.
+   The interval is zero or from 100 ms to one day, and so is `Costing:CyclePassInterval` (the cycle settlement pass). With any
+   other value the server does not start, and the failure names the setting. A number alone counts days: `60` is 60 days.
+3. **An item that waits** for something that has not come (`period.not-open`, `cost.source-pending`) costs one look: at most one
+   read and one `cost.adjust`, whose refusal is not stored. It is no failure, and the log has no warning or error of it.
+4. **An item that throws does not hold the others.** The pass, the period events and the loop over an event's own item and
+   `dependants` give each its turn. What failed is thrown after the loop: one as its `CostingFailedException`, several as an
+   `AggregateException` of these. The service logs each with its item, location and company. An attempt that is refused for
+   another reason is logged as before (COST74), now with the company too.
+5. **Three things end a loop at once:** a database that cannot be reached, a server that stops, and a lease that is lost
+   (#906). A command or a lock that timed out is that item's own failure, although the database's client calls it transient
+   too: the worker then asks whether the database answers, and goes on when it does (the rule of `manufacturing.md`, *One
+   order does not hold the others*). An item that fails as the server stops, or as the lease is lost, does not make the
+   service skip its event: the others had no turn, so the event counts as not delivered, and the next server gets it again.
+6. **The retry rule is unchanged.** An event that failed is delivered again, at most 3 times, when any of its failures is
+   transient; otherwise it is skipped at once. A failed pass is not repeated before the next.
+7. **Reads.** The list is one read for a company, also when it is empty. Each listed item costs one more, and one more after
+   each batch that may have left something (erratum of #786).
+8. **Nothing is costed twice.** Only the server with the lease runs the pass, and another begins with a pass when it takes the
+   lease over. A server that stops gives the lease back when its last event and its last pass have ended. Before each
+   `cost.adjust` the pass asks whether its server still has the lease, and it ends when the lease is lost (#906,
+   [every worker's lease](e-invoice-channel-seams.md#erratum-22-dec-2026-every-workers-lease-906)). A batch that is under way
+   then can meet the same one of the next server. The derived ids and the version check hold, as for events (COST37): each
+   movement is costed once.
+9. **Amounts** do not depend on whether an event or a pass costed an item. The exceptions are those of the erratum of #889,
+   point 6.
+
+Given **G-3**: FILTER at MAIN, SHOP and STORE, at each 10 × 2.00 (2 Nov) and 10 × 3.00 (3 Nov); 15 go out on 4 Nov for 37.50 and
+cost 35.00, so a location's costing posts 2.50 to its stock. "Missed" means that no event comes for it.
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST110 | B | G-3, all missed; also an issue at SHOP missed in a company that is then archived | A pass | Nine batches with the derived ids; 2.50 at each location on 4 Nov; nothing pending. A second pass, and every event after all, add nothing. The archived company's issue is costed |
+| COST111 | B | G-3 with the issues on 30 Nov, missed; no period after November; MAIN throws, or STORE, or both | `period.opened` (December), `period.soft-closed` or `period.reopened` (November) | The healthy locations are costed, dated 1 Dec after `period.opened`, else 30 Nov. What failed is thrown, each naming its location, and the caller has what was sent |
+| COST112 | B | MAIN costed; on 4 Nov 5 move to SHOP and 5 to STORE; on 5 Nov 1 goes out of MAIN. A person costs the transfers, so `dependants` are SHOP and STORE | That event, with MAIN, SHOP or STORE throwing | The other two are costed |
+| COST113 | B | COST110, MAIN and STORE throwing; also two companies, one of which throws, in both orders | Two passes; then a third without the fault | SHOP is costed by the first, which reports MAIN and STORE together. The second tries those two once each and reports them again. The third costs them. The other company is costed |
+| COST114 | B | 15 move from MAIN to SHOP on 30 Nov; November soft-closed without `cost.adjust`, no period after | Three passes; later December opens, that event missed, and one more pass | MAIN waits for a period and SHOP for MAIN: at most 3 reads and one `cost.adjust` each a pass, nothing written, thrown or logged. Then both are costed on 1 Dec, MAIN +2.50 and SHOP −2.50 |
+| COST115 | B | Nothing pending; then 150 items missed, 3 of them throwing | A pass | One read and no command; then 147 costed, 3 reported, and at most 151 reads |
+| COST116 | B | COST110; for the stop also a `period.soft-closed` event without a pass, whose first item throws as the server stops | The database goes away after the first read; a command of MAIN times out; the server stops during the first item | The pass ends after at most one more call; SHOP and STORE are costed and MAIN is reported; the pass ends and sends no more. The event comes again to the next server, which costs all three |
+| COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws | At most three passes (a property) | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
+| COST118 | B | PostgreSQL, the hosted service. A server whose costing of FILTER threw has skipped G-3's events | A new server without the pass; one with it; one with it on which MAIN still throws at first | Without it all three stay pending. With it they are costed after the start and November closes. MAIN's failure is logged, and a regular pass costs it once the fault is gone |
+| COST119 | B | The same, no pass. One location throws on a bug; another loses its connection twice; in both orders | `period.soft-closed` | The event is delivered three times and the second location is costed; the first stays pending |
+| COST120 | B | COST118 with two servers; and two passes at the same time over 40 items and locations, transfers among them | The first holds the lease, then stops; both passes run | The second sends nothing until it has the lease, then its pass costs all. No pass throws, and every movement is costed once, with the costs of one worker |
+| COST121 | C | A database that the version before #889 wrote: COST76's history, stuck, every event delivered | The server starts with this version | KIT/PLANT is costed with COST76's amounts though nobody sends or posts anything; nothing is pending; November and December close |
 
 **It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
 - writes only its cost stream, its cost movement rows, the journal, the `CA` series and, since #771 (ADR 0064), the close
@@ -682,7 +743,7 @@ Given **G10**: SHOP: ST-1 2 Nov F 10 × 2.00 (20.00); ST-2 3 Nov F 10 × 3.00 (3
 | COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series (since #771 the kernel also folds the close row `inventory.cost-reached` from it, ADR 0064). It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads for inventory the directory, the close rows of ADR 0064 (#771) and, of the items and locations these list, `cost/…`, `stock-movement/…` and the cost inbox. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
 | COST72 | B | **Load scenario** (run on demand with the load tests, not in CI). PostgreSQL: F at SHOP, 100 issues/s for 60 s with receipts in between, and the worker running | Inspect every rerun | No rerun's changed read is a `cost/…`, `cost-movement/…` or `CA` key: postings rerun only because of other postings on the same stock stream. Cost pending clears within 5 s of the load stopping |
 | COST73 | B | Any committed history | Redeliver every `stock.movement-posted`, `cost.applied` and period event to the worker | Only skipped events (version at or below the position), duplicates, `cost.stale-batch` and `cost.up-to-date`; no `cost.adjust` with `fromVersion` > `toVersion` is ever sent. The business fingerprint (as COST37) does not change |
-| COST74 | B | A `cost.adjust` refused for a reason the loop does not handle (injected) | The worker | It stops for that item and location and logs the typed error. The item and location stays pending, and `cost.pending` and the close blocker list it. The next movement or period event retries it |
+| COST74 | B | A `cost.adjust` refused for a reason the loop does not handle (injected) | The worker | It stops for that item and location and logs the typed error. The item and location stays pending, and `cost.pending` and the close blocker list it. The next movement, period event or pass (COST113) retries it |
 | COST75 | B | **Host test** (PostgreSQL, `NewDay.Server` started as in the e2e and hosting tests, `CostingService` registered) | Post COST10's documents through REST; wait; then stop the host after one batch, restart it, and start a second host process | Without anyone sending `cost.adjust`, CA-1 is posted and `cost.pending` is empty within 5 s. After the restart, the `inventory.costing` subscriber resumes from its stored position, and nothing is costed twice (business fingerprint as COST37). With two hosts, one holds the lease and the other's `CostingService` waits. This proves the worker runs in the host, not only in tests |
 
 ## Invariants (property-tested)

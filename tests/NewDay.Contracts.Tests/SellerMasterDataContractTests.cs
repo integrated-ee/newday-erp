@@ -6,7 +6,7 @@ namespace NewDay.Contracts.Tests;
 /// <summary>
 /// Spec docs/specs/slice-4/seller-master-data.md SM21 and SM60: the company details commands are generated contracts
 /// with English and Estonian labels, the document profile command has only the default language, and the
-/// <c>documents.document-issued</c> snapshot keeps exactly its shape (design rule 5: generated from the C# records).
+/// <c>documents.document-issued</c> snapshot keeps exactly its shape, with the logo of #503 (design rule 5: generated from the C# records).
 /// </summary>
 public sealed class SellerMasterDataContractTests
 {
@@ -70,7 +70,7 @@ public sealed class SellerMasterDataContractTests
         var schema = Obj(Obj(Arr(Shipped().ToUiMetadata()["events"]).Select(Obj).Single(e => Str(e["name"]) == "documents.document-issued"))["schema"]);
         var seller = Obj(Obj(schema["properties"])["seller"]);
 
-        Assert.Equal(new[] { "documentNo", "documentType", "seller", "taxCategories" }, Keys(schema["properties"]));
+        Assert.Equal(new[] { "documentNo", "documentType", "logo", "seller", "taxCategories" }, Keys(schema["properties"]));
         Assert.Equal(
             new[] { "address", "bankAccounts", "companyVersion", "email", "name", "phone", "profileVersion", "registrationNumber", "vatNumber", "website" },
             Keys(seller["properties"]));

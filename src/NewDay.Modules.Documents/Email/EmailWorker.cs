@@ -84,6 +84,13 @@ public sealed class DocumentEmailWorker
     /// <summary>The worker's clock: the UTC day of the daily sending limit (spec E47).</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
+    /// <summary>
+    /// Asked before a message is handed to the transport and before a failure is recorded that is no answer of the transport,
+    /// once what the step needs was read; what it throws ends the work as it is. Never asked between an answer and its
+    /// record. A host that runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The id of the <see cref="RecordEmailSent"/> for a triggering event.</summary>
     /// <param name="trigger">The <c>email.requested</c> event.</param>
     public static Guid SentCommandId(RecordedEvent trigger) => Derive(trigger, "sent");
@@ -149,20 +156,22 @@ public sealed class DocumentEmailWorker
         }
 
         // The request names its PDF: a version rendered later does not change what is sent.
-        byte[]? pdf;
+        byte[]? pdf = null;
+        var missing = $"The PDF {request.Attachment.FileName} ({request.Attachment.Sha256}) is not in the content store.";
         try
         {
             pdf = await _content.ReadAsync(_tenant, company, request.Attachment.Sha256, cancellationToken).ConfigureAwait(false);
         }
         catch (ContentIntegrityException e)
         {
-            return await RecordFailureAsync(company, recorded, EmailErrors.AttachmentMissing, "The stored PDF is damaged: " + e.Message, cancellationToken).ConfigureAwait(false);
+            missing = "The stored PDF is damaged: " + e.Message;
         }
 
+        // Everything is read. What follows is one message and the record of its answer, or one failure recorded without a message.
+        await AskAsync(cancellationToken).ConfigureAwait(false);
         if (pdf is null)
         {
-            return await RecordFailureAsync(
-                company, recorded, EmailErrors.AttachmentMissing, $"The PDF {request.Attachment.FileName} ({request.Attachment.Sha256}) is not in the content store.", cancellationToken).ConfigureAwait(false);
+            return await RecordFailureAsync(company, recorded, EmailErrors.AttachmentMissing, missing, cancellationToken).ConfigureAwait(false);
         }
 
         var email = new OutgoingEmail(
@@ -220,13 +229,13 @@ public sealed class DocumentEmailWorker
     /// The transport answered the message already and only recording that answer failed: such a message is never
     /// recorded as failed; the recording is retried instead (spec E58).
     /// </exception>
-    public Task<EmailOutcome> GiveUpAsync(RecordedEvent recorded, Exception error, CancellationToken cancellationToken = default)
+    public async Task<EmailOutcome> GiveUpAsync(RecordedEvent recorded, Exception error, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recorded);
         ArgumentNullException.ThrowIfNull(error);
         if (Trigger(recorded) is not var (company, request))
         {
-            return Task.FromResult(new EmailOutcome(EmailOutcomeKind.Ignored));
+            return new EmailOutcome(EmailOutcomeKind.Ignored);
         }
 
         if (_unrecorded.ContainsKey(request.MessageId))
@@ -236,8 +245,15 @@ public sealed class DocumentEmailWorker
                 error);
         }
 
-        return RecordFailureAsync(company, recorded, EmailErrors.SendFailed, "The email could not be sent: " + error.Message, cancellationToken);
+        if (error is not EmailTransportException)
+        {
+            await AskAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await RecordFailureAsync(company, recorded, EmailErrors.SendFailed, "The email could not be sent: " + error.Message, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task AskAsync(CancellationToken cancellationToken) => BeforeStep?.Invoke(cancellationToken) ?? Task.CompletedTask;
 
     private async Task<EmailOutcome> RecordFailureAsync(CompanyId company, RecordedEvent recorded, string code, string message, CancellationToken cancellationToken)
     {

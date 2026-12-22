@@ -21,7 +21,8 @@ namespace NewDay.Modules.Documents;
 /// selects the template (<see cref="TemplateSelector"/>), renders HTML (<see cref="DocumentTemplateEngine"/>) with the
 /// triggering event's commit time as render time, converts it (<see cref="IPdfRenderer"/>), stores the bytes
 /// (<see cref="ContentStore"/>) and executes <see cref="RecordDocumentRendering"/> with <see cref="RenderingCommandId"/>.
-/// A template error is recorded with <see cref="RecordDocumentRenderFailure"/> (<see cref="FailureCommandId"/>). A
+/// The logo in the snapshot is loaded from the content store by its hash; without its bytes the document is not rendered.
+/// A template error or an unreadable logo is recorded with <see cref="RecordDocumentRenderFailure"/> (<see cref="FailureCommandId"/>). A
 /// renderer failure throws, so the event is delivered again. Commands run as <see cref="Actor"/> in the document's
 /// company (from the stream key), with the triggering event as provenance.
 /// </para>
@@ -55,6 +56,13 @@ public sealed class DocumentRenderWorker
     /// <summary>The system actor the worker's commands run as: id <c>documents.render</c>.</summary>
     public static Actor Actor { get; } = new("documents.render", ActorKind.System);
 
+    /// <summary>
+    /// Asked before a PDF is made and before a failure is recorded for which none was asked, once what the step needs was
+    /// read; what it throws ends the work as it is. Never asked between a PDF, or the renderer's refusal, and its record. A
+    /// host that runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The id of the <see cref="RecordDocumentRendering"/> for a triggering event: a name-based GUID of its stream and version.</summary>
     /// <param name="trigger">The triggering event.</param>
     public static Guid RenderingCommandId(RecordedEvent trigger) => Derive(trigger, "rendering");
@@ -84,13 +92,15 @@ public sealed class DocumentRenderWorker
             return new RenderOutcome(RenderOutcomeKind.AlreadyRendered, documentType, documentNo);
         }
 
-        var prepared = await PrepareAsync(company, documentType, documentNo, null, null, cancellationToken).ConfigureAwait(false);
+        var prepared = await PrepareAsync(company, documentType, documentNo, null, null, includeLogo: true, cancellationToken).ConfigureAwait(false);
         if (prepared.Model is null)
         {
             // The trigger names a document that is not posted; the kernel's own events never do.
             return new RenderOutcome(RenderOutcomeKind.Ignored, documentType, documentNo);
         }
 
+        // Everything is read. What follows is one PDF and its record, or one failure recorded without a PDF.
+        await AskAsync(cancellationToken).ConfigureAwait(false);
         var context = Context(company, recorded);
         if (prepared.Template is null || prepared.Errors.Count > 0)
         {
@@ -161,7 +171,7 @@ public sealed class DocumentRenderWorker
             return Failed(new TypedError(DocumentErrors.TemplateLanguageUnsupported, $"Language '{request.Language}' is not supported.", "language", "supported-language"));
         }
 
-        var prepared = await PrepareAsync(company, documentType, documentNo, request.Language, request.TemplateCode, cancellationToken).ConfigureAwait(false);
+        var prepared = await PrepareAsync(company, documentType, documentNo, request.Language, request.TemplateCode, request.IncludeLogo, cancellationToken).ConfigureAwait(false);
         if (prepared.Errors.Count > 0 || prepared.Model is null)
         {
             return new PreviewResult(null, null, prepared.Template?.Template, prepared.Errors);
@@ -248,8 +258,15 @@ public sealed class DocumentRenderWorker
         var error = reason is PdfRendererUnavailableException
             ? new TypedError(DocumentErrors.RendererRejected, "The PDF renderer did not make the PDF: " + reason.Message, null, "renderer-accepts")
             : new TypedError(DocumentErrors.RenderError, "The document could not be rendered: " + reason.Message, null, "render-completes");
+        if (reason is not PdfRendererUnavailableException)
+        {
+            await AskAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return await RecordFailureAsync(Context(company, recorded), recorded, documentType, documentNo, null, error, !isRequest, cancellationToken).ConfigureAwait(false);
     }
+
+    private Task AskAsync(CancellationToken cancellationToken) => BeforeStep?.Invoke(cancellationToken) ?? Task.CompletedTask;
 
     private async Task<RenderOutcome> RecordFailureAsync(
         CommandContext context, RecordedEvent recorded, string documentType, string documentNo, TemplateRef? template, TypedError error, bool fromPosting, CancellationToken cancellationToken)
@@ -292,7 +309,7 @@ public sealed class DocumentRenderWorker
     /// The default render time of a preview: version 1's, else the start of the document date in the company's zone
     /// (<see cref="StartOf"/>), so its date filter prints the document's date (spec company-time-zone Z37).
     /// </param>
-    /// <param name="Errors">Errors (unknown document, unknown template).</param>
+    /// <param name="Errors">Errors (unknown document, unknown template, a logo that cannot be read).</param>
     /// <param name="TimeZone">The company's IANA time zone now (<see cref="CompanyState.TimeZone"/>), or null: a new render's zone.</param>
     /// <param name="RenderTimeZone">
     /// The zone of <paramref name="RenderTime"/>: the zone version 1 recorded, so a later zone change does not change what
@@ -301,13 +318,13 @@ public sealed class DocumentRenderWorker
     private sealed record Prepared(
         IDocumentModel? Model, SelectedTemplate? Template, DateTimeOffset RenderTime, IReadOnlyList<TypedError> Errors, string? TimeZone = null, string? RenderTimeZone = null);
 
-    private async Task<Prepared> PrepareAsync(CompanyId company, string documentType, string documentNo, string? language, string? templateCode, CancellationToken cancellationToken)
+    private async Task<Prepared> PrepareAsync(CompanyId company, string documentType, string documentNo, string? language, string? templateCode, bool includeLogo, CancellationToken cancellationToken)
     {
         var companyState = await GetAsync<CompanyState>(FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false);
         var profile = await GetAsync<CompanyDocumentProfile>(DocumentStreams.CompanyProfile(company), cancellationToken).ConfigureAwait(false);
-        var (model, customerId) = companyState is null || string.IsNullOrWhiteSpace(documentNo)
-            ? (null, Guid.Empty)
-            : await ModelAsync(company, companyState, documentType, documentNo, cancellationToken).ConfigureAwait(false);
+        var (model, customerId, logoError) = companyState is null || string.IsNullOrWhiteSpace(documentNo)
+            ? (null, Guid.Empty, null)
+            : await ModelAsync(company, companyState, documentType, documentNo, includeLogo, cancellationToken).ConfigureAwait(false);
         if (model is null)
         {
             return new Prepared(null, null, default, [new TypedError(DocumentErrors.UnknownDocument, $"No {documentType} numbered '{documentNo}' is posted.", "documentNo", "document-posted")]);
@@ -318,6 +335,7 @@ public sealed class DocumentRenderWorker
         var zone = companyState?.TimeZone;
         var renderTimeZone = stored is null ? zone : stored.TimeZone ?? CompanyTime.FallbackTimeZone;
         var renderTime = stored?.RenderedAt ?? StartOf(DocumentDateOf(model), zone);
+        IReadOnlyList<TypedError> errors = logoError is null ? [] : [logoError];
         if (templateCode is not null)
         {
             var template = await GetAsync<DocumentTemplateState>(DocumentStreams.Template(company, templateCode), cancellationToken).ConfigureAwait(false);
@@ -332,7 +350,7 @@ public sealed class DocumentRenderWorker
             }
 
             var current = new TemplateRef(TemplateSource.Company, template.Code, template.Version, template.Language);
-            return new Prepared(model, new SelectedTemplate(current, template.Content, template.ContractVersion), renderTime, [], zone, renderTimeZone);
+            return new Prepared(model, new SelectedTemplate(current, template.Content, template.ContractVersion), renderTime, errors, zone, renderTimeZone);
         }
 
         var party = await GetAsync<PartyTemplateState>(DocumentStreams.PartyTemplate(company, customerId, documentType), cancellationToken).ConfigureAwait(false);
@@ -352,11 +370,11 @@ public sealed class DocumentRenderWorker
         }
 
         var selected = TemplateSelector.Select(documentType, companyState!.Country, profile, party, selections, _systemTemplates);
-        return new Prepared(model, selected, renderTime, [], zone, renderTimeZone);
+        return new Prepared(model, selected, renderTime, errors, zone, renderTimeZone);
     }
 
-    private async Task<(IDocumentModel? Model, Guid CustomerId)> ModelAsync(
-        CompanyId company, CompanyState companyState, string documentType, string documentNo, CancellationToken cancellationToken)
+    private async Task<(IDocumentModel? Model, Guid CustomerId, TypedError? LogoError)> ModelAsync(
+        CompanyId company, CompanyState companyState, string documentType, string documentNo, bool includeLogo, CancellationToken cancellationToken)
     {
         if (documentType == DocumentTypes.SalesInvoice
             && await GetAsync<SalesInvoiceState>(SalesStreams.Invoice(company, documentNo), cancellationToken).ConfigureAwait(false) is { } invoice)
@@ -365,12 +383,13 @@ public sealed class DocumentRenderWorker
             var decimals = await CurrencyDecimalsAsync(company, companyState, invoice.Invoice.Currency, cancellationToken).ConfigureAwait(false);
             if (await IssuedAsync(company, documentType, documentNo, cancellationToken).ConfigureAwait(false) is { } issued)
             {
-                return (SalesDocumentModels.Invoice(invoice.Invoice, issued, companyState, reference, decimals), invoice.Invoice.CustomerId);
+                var (logo, logoError) = await LogoAsync(company, issued, includeLogo, cancellationToken).ConfigureAwait(false);
+                return (SalesDocumentModels.Invoice(invoice.Invoice, issued, companyState, reference, decimals, logo), invoice.Invoice.CustomerId, logoError);
             }
 
             var taxes = await TaxCategoriesAsync(company, invoice.Invoice.TaxLines, cancellationToken).ConfigureAwait(false);
             var (seller, sellerData) = await CurrentSellerAsync(company, companyState, cancellationToken).ConfigureAwait(false);
-            return (SalesDocumentModels.Invoice(invoice.Invoice, seller, sellerData, reference, taxes, decimals), invoice.Invoice.CustomerId);
+            return (SalesDocumentModels.Invoice(invoice.Invoice, seller, sellerData, reference, taxes, decimals), invoice.Invoice.CustomerId, null);
         }
 
         if (documentType == DocumentTypes.SalesCreditMemo
@@ -382,15 +401,43 @@ public sealed class DocumentRenderWorker
             var decimals = await CurrencyDecimalsAsync(company, companyState, memo.CreditMemo.Currency, cancellationToken).ConfigureAwait(false);
             if (await IssuedAsync(company, documentType, documentNo, cancellationToken).ConfigureAwait(false) is { } issued)
             {
-                return (SalesDocumentModels.CreditMemo(memo.CreditMemo, credited?.Invoice, issued, companyState, decimals), memo.CreditMemo.CustomerId);
+                var (logo, logoError) = await LogoAsync(company, issued, includeLogo, cancellationToken).ConfigureAwait(false);
+                return (SalesDocumentModels.CreditMemo(memo.CreditMemo, credited?.Invoice, issued, companyState, decimals, logo), memo.CreditMemo.CustomerId, logoError);
             }
 
             var taxes = await TaxCategoriesAsync(company, memo.CreditMemo.TaxLines, cancellationToken).ConfigureAwait(false);
             var (seller, sellerData) = await CurrentSellerAsync(company, companyState, cancellationToken).ConfigureAwait(false);
-            return (SalesDocumentModels.CreditMemo(memo.CreditMemo, credited?.Invoice, seller, sellerData, taxes, decimals), memo.CreditMemo.CustomerId);
+            return (SalesDocumentModels.CreditMemo(memo.CreditMemo, credited?.Invoice, seller, sellerData, taxes, decimals), memo.CreditMemo.CustomerId, null);
         }
 
-        return (null, Guid.Empty);
+        return (null, Guid.Empty, null);
+    }
+
+    /// <summary>
+    /// The logo the document was issued with, as the <c>data:</c> URI the template prints; null when it was issued without
+    /// one or the caller leaves it out. Bytes that are missing or damaged are an error, so a document never quietly loses its
+    /// logo (spec invoice-logo-and-address B9); any other failure of the store goes up and the event is tried again.
+    /// </summary>
+    private async Task<(string? DataUri, TypedError? Error)> LogoAsync(CompanyId company, DocumentIssued issued, bool include, CancellationToken cancellationToken)
+    {
+        if (issued.Logo is not { } logo || !include)
+        {
+            return (null, null);
+        }
+
+        byte[]? bytes;
+        try
+        {
+            bytes = await _content.ReadAsync(_tenant, company, logo.Sha256, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ContentIntegrityException)
+        {
+            bytes = null;
+        }
+
+        return bytes is null
+            ? (null, new TypedError(DocumentErrors.LogoUnavailable, "The logo this document was issued with is missing from the content store or damaged there.", null, "logo-readable"))
+            : (CompanyLogoImages.DataUri(logo.MediaType, bytes), null);
     }
 
     /// <summary>

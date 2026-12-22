@@ -54,10 +54,17 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // Re-pinned again for #911 (a late cost reads old movements on only once): the first cost.applied of each average item and location
         // gains backListedFrom 1, 15 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
         // Was 073bc209a2e642e8a6a6ddf03b2ca387e416af88187dc83de6406cefb315342f.
+        // Re-pinned for #503 increment B (the logo): the issue snapshot of a posted document gains logo, null here. Plan and
+        // ledger unchanged; with only that null member left out of the JSON, the old value comes back exactly.
+        // Was b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11.
+        // Re-pinned for #910 (the reversal difference): the production cost and movement records and production.cost-applied gain
+        // members that are 0, null or empty here, because the demo reverses no output. Plan and ledger unchanged; with only these
+        // members left out of the JSON, #910 gives the old value exactly.
+        // Was accc07558d0d341b438436b0cfb818be9d03af754e0b1c3c3f1acf647baacec1.
         // Re-pinned for #923 (late costs of average items): each line of an average item in cost.applied gains onHand, the quantity on hand
         // after it: 259 lines in 177 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
-        // Was b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11.
-        State: "a01be54c1c5ea9f30fa0bb870a67fb91c60f2b0c2754920832b7a9c5d9530d9c");
+        // Was 9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c.
+        State: "TO-BE-MEASURED");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

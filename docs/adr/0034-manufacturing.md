@@ -50,7 +50,9 @@ from the re-review and verification review of PR #490); these are the ones that 
    outputs, which are fixed at posting like by-products (orchestrator);** an average item can change to
    FIFO once with a reason (`item.change-costing-method`, reversible; a FIFO restatement only on the first day of a financial year,
    reversed with it; material effects on comparatives are restated outside New Day from the effect query). A reversed output is frozen at its posted
-   provisional with R retracted. Costs may arrive after close and go straight to the units; `production.cost-pending`
+   provisional with R retracted. What the units its reversal took cost beyond that is the order's *reversal difference*:
+   its outputs never share it, for that sent one cost round between the two costing workers without end. It is booked to
+   the cost difference account when the order is closed (#910, the decision lead, 22 Dec 2026). Costs may arrive after close and go straight to the units; `production.cost-pending`
    holds the close until the workers have caught up.
 8. **Cycles are allowed and settled** (Villem). The strongly connected components of the graph of non-standard items
    (Tarjan over sorted keys) are cycles; members are `average`; standard items and by-products cut them. Cycle outputs

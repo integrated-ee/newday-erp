@@ -43,4 +43,14 @@
     <None Include="AverageLateCost\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- #924 COST121: books a version before #889 left stuck (ItemNotice/StuckItemUpgradePostgresTests). -->
+  <ItemGroup>
+    <None Include="ItemNotice\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- #910 MF363: a database written before the fix (ReversedOutput/ReversedOutputPostgresTests). -->
+  <ItemGroup>
+    <None Include="ReversedOutput\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

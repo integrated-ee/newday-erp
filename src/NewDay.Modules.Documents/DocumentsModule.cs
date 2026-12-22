@@ -13,7 +13,8 @@ namespace NewDay.Modules.Documents;
 /// <para>
 /// Registers: the commands of <see cref="DefineDocumentTemplate"/>, <see cref="ActivateTemplateVersion"/>,
 /// <see cref="SetTemplateForParty"/>, <see cref="SetCompanyDocumentProfile"/>, <see cref="RequestDocumentRender"/>,
-/// <see cref="RecordDocumentRendering"/>, <see cref="RecordDocumentRenderFailure"/>, <see cref="AddAttachment"/>
+/// <see cref="RecordDocumentRendering"/>, <see cref="RecordDocumentRenderFailure"/>, <see cref="SetCompanyLogo"/>
+/// (run by the route <c>POST /documents/logo</c>), <see cref="ClearCompanyLogo"/>, <see cref="AddAttachment"/>
 /// and <see cref="RemoveAttachment"/>; the records and projections of <see cref="DocumentStreams"/>; the read
 /// model <see cref="DocumentReadNames.AttachmentsModel"/> and the query <see cref="DocumentReadNames.AttachmentsQuery"/>;
 /// contributors to <c>sales.post-invoice</c> and <c>sales.post-credit-memo</c> that add the document's issue
@@ -51,6 +52,7 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
             .Record<TemplateSelectionState>(DocumentStreams.TemplateSelectionCategory)
             .Record<PartyTemplateState>(DocumentStreams.PartyTemplateCategory)
             .Record<CompanyDocumentProfile>(DocumentStreams.CompanyProfileCategory)
+            .Record<CompanyLogoState>(DocumentStreams.CompanyLogoCategory)
             .Projection<DocumentRenderState>(DocumentStreams.DocumentCategory, FoldRender)
             .Projection<RecordAttachmentsState>(DocumentStreams.AttachmentsCategory, AttachmentHandlers.Fold)
             .Projection<DocumentIssued>(DocumentStreams.IssuedCategory, DocumentIssues.Fold)
@@ -58,6 +60,8 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
             .Handle<ActivateTemplateVersion>(DocumentHandlers.ActivateVersion)
             .Handle<SetTemplateForParty>(DocumentHandlers.SetForParty)
             .Handle<SetCompanyDocumentProfile>(DocumentHandlers.SetProfile)
+            .Handle<SetCompanyLogo>(CompanyLogoHandlers.Set)
+            .Handle<ClearCompanyLogo>(CompanyLogoHandlers.Clear)
             .Handle<RequestDocumentRender>(DocumentHandlers.RequestRender)
             .Handle<RecordDocumentRendering>(DocumentHandlers.RecordRendering)
             .Handle<RecordDocumentRenderFailure>(DocumentHandlers.RecordFailure)
@@ -76,6 +80,11 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
 
         // The attachment upload, declared once (spec mcp-parity decision 5): the MCP tool upload_attachment_content.
         builder.Endpoint(DocumentRoutes.AttachmentContentUpload);
+
+        // Setup → Company logo (spec docs/specs/invoice-logo-and-address.md increment B, #503).
+        builder.Endpoint(DocumentRoutes.LogoUpload);
+        builder.Endpoint(DocumentRoutes.Logo);
+        builder.View(CompanyLogoView);
 
         // Email (spec docs/specs/slice-4/email.md).
         builder
@@ -98,6 +107,24 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
             .ReadModel<EmailOpenDocument>(EmailReadNames.OpenModel, 2, EmailOpenProblems.Apply)
             .Query(QueryDefinition.For<EmailMessageRow>(EmailReadNames.MessagesQuery, EmailReadNames.MessageEntity, EmailHandlers.MessagesAsync));
     }
+
+    /// <summary>The Setup page that shows, replaces and removes the company's logo.</summary>
+    internal const string CompanyLogoView = """
+        {
+          "id": "documents.company-logo",
+          "version": 1,
+          "kind": "page",
+          "title": { "en": "Company logo", "et": "Ettevõtte logo" },
+          "page": "company-logo",
+          "section": { "id": "setup", "title": { "en": "Setup", "et": "Seadistus" }, "order": 90 },
+          "navOrder": 85,
+          "scope": "documents.admin",
+          "keywords": {
+            "en": ["logo", "image", "picture", "invoice", "brand"],
+            "et": ["logo", "pilt", "kujutis", "arve", "bränd"]
+          }
+        }
+        """;
 
     private static readonly SellerDetailsUpgradeHost.IssueGuard IssueGuard = new();
 
