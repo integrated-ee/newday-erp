@@ -12,6 +12,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
+using NewDay.Modules.Banking;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Documents.Inbox;
 using NewDay.Modules.EInvoicing;
@@ -79,6 +80,8 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
     /// <summary>Sets the company up as <c>EInvoiceStatusRefreshHostTests</c> does: receiving e-invoices, SI-1 sent (msg-{index}).</summary>
     private static async Task ReceivingCompanyAsync(PostgresKernel kernel, CompanyId company, int index)
     {
+        // The account e-arve pays to: without one e-invoice.send is refused (e-invoice-channel-seams decision 30, E-ARVE-02).
+        const string iban = "EE382200221020145685";
         var person = PersonIn(Tenant, company, "Test setup");
         var system = new CommandContext(Tenant, company, EInvoiceOutboundWorker.Actor);
         var customer = Guid.NewGuid();
@@ -88,7 +91,8 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
             (person, new CreateCompany(Guid.NewGuid(), company.Value, "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EUR", "EE", new DateOnly(2026, 1, 1))),
             (person, new ApplyCountryPack(Guid.NewGuid(), EstonianLocalizationModule.PackCode)),
             (person, new SetCompanyDocumentProfile(Guid.NewGuid(), DocumentLanguages.Et)),
-            (person with { SignedInAt = DateTimeOffset.UtcNow }, new SetCompanyDetails(Guid.NewGuid(), "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), "arved@demo.ee", "+372 600 0000", "demo.ee")),
+            (person with { SignedInAt = DateTimeOffset.UtcNow }, new CreateBankAccount(Guid.NewGuid(), "LHV", "LHV Pank", iban, EstonianAccounts.Bank, null, "LHVBEE22")),
+            (person with { SignedInAt = DateTimeOffset.UtcNow }, new SetCompanyDetails(Guid.NewGuid(), "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), "arved@demo.ee", "+372 600 0000", "demo.ee", [iban])),
             (person, new CreateCustomer(Guid.NewGuid(), customer, "Acme OÜ", EstonianPostingGroups.Domestic, 14, "10000001", "EE100000001", "Tartu mnt 1, Tallinn", VatTreatment: PartyVatTreatment.Domestic)),
             (person, new SetUpEInvoicing(Guid.NewGuid(), EstonianOperator.ChannelCode, EArveFormat.FormatCode, AutoSend: false, Receive: true)),
             (person, new PostSalesInvoice(Guid.NewGuid(), customer, new DateOnly(2026, 11, 5), [new SalesLine("Consulting", 3m, 100.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard)])),
