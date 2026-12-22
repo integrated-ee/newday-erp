@@ -18,7 +18,8 @@
 # the number of cores) it warns and waits for the load to fall, reading it every MAIN_CI_LOAD_POLL seconds (default
 # 30), up to MAIN_CI_LOAD_WAIT seconds (default 1800, half an hour). Then the runs start whatever the load: it never
 # skips a run and never changes their 10-minute limits. The load goes in the standard run's log and summary, and each
-# timed test prints the load during its own run. A system that gives no load average starts them at once.
+# timed test prints the load during its own run. A system that gives no load average starts them at once. The duration
+# in main-green.txt leaves the wait out.
 #
 # Usage: tools/main-ci.sh [--no-status]
 set -euo pipefail
@@ -33,19 +34,20 @@ case "$cores" in ""|*[!0-9]*) cores=1 ;; esac
 max_load=${MAIN_CI_MAX_LOAD:-$cores}
 load_wait=${MAIN_CI_LOAD_WAIT:-1800}
 load_poll=${MAIN_CI_LOAD_POLL:-30}
+# At most 6 digits of seconds (11 days) and 10 characters of load, so that no setting overflows bash's arithmetic.
 case "$max_load" in
-  ""|.|*[!0-9.]*|*.*.*) echo "main-ci: MAIN_CI_MAX_LOAD must be a number such as 10 or 7.5, not '$max_load'" >&2; exit 2 ;;
+  ""|.|*[!0-9.]*|*.*.*|???????????*) echo "main-ci: MAIN_CI_MAX_LOAD must be a number such as 10 or 7.5, at most 10 characters, not '$max_load'" >&2; exit 2 ;;
 esac
 case "$load_wait" in
-  ""|*[!0-9]*) echo "main-ci: MAIN_CI_LOAD_WAIT must be a whole number of seconds, not '$load_wait'" >&2; exit 2 ;;
+  ""|*[!0-9]*|???????*) echo "main-ci: MAIN_CI_LOAD_WAIT must be a whole number of seconds, at most 999999, not '$load_wait'" >&2; exit 2 ;;
 esac
 case "$load_poll" in
-  ""|*[!0-9]*) echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds above 0, not '$load_poll'" >&2; exit 2 ;;
+  ""|*[!0-9]*|???????*) echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds from 1 to 999999, not '$load_poll'" >&2; exit 2 ;;
 esac
 load_wait=$((10#$load_wait))
 load_poll=$((10#$load_poll))
 if [ "$load_poll" -eq 0 ]; then
-  echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds above 0, not '${MAIN_CI_LOAD_POLL:-}'" >&2
+  echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds from 1 to 999999, not '${MAIN_CI_LOAD_POLL:-}'" >&2
   exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -77,16 +79,17 @@ esac
 # The demo data standard run (DD40-DD60), after the full run so that only one heavy run uses the machine at a time.
 standard_log="$home_dir/$sha-standard-run.log"
 : > "$standard_log"
-say() { echo "main-ci: $*"; echo "main-ci: $*" >> "$standard_log"; }
-warn() { echo "main-ci: warning: $*" >&2; echo "main-ci: warning: $*" >> "$standard_log"; }
+say() { echo "main-ci: $*"; echo "main-ci: $*" >> "$standard_log" || true; }
+warn() { echo "main-ci: warning: $*" >&2; echo "main-ci: warning: $*" >> "$standard_log" || true; }
 
-# The 1-minute load average now (sysctl on macOS, /proc/loadavg on Linux); nothing where the system gives none.
+# The 1-minute load average now (sysctl on macOS, /proc/loadavg on Linux); nothing where the system gives none or it
+# cannot be read. In the C locale: in an Estonian or German one, macOS's sysctl writes a decimal comma.
 load_now() {
   local out
-  if out=$(sysctl -n vm.loadavg 2>/dev/null); then
-    out=$(echo "$out" | tr -d '{}' | awk '{ print $1 }')
+  if out=$(LC_ALL=C sysctl -n vm.loadavg 2>/dev/null); then
+    out=$(echo "$out" | tr -d '{}' | LC_ALL=C awk '{ print $1 }') || out=""
   elif [ -r /proc/loadavg ]; then
-    out=$(awk '{ print $1 }' /proc/loadavg)
+    out=$(LC_ALL=C awk '{ print $1 }' /proc/loadavg 2>/dev/null) || out=""
   else
     out=""
   fi
@@ -95,7 +98,7 @@ load_now() {
     *) echo "$out" ;;
   esac
 }
-above() { awk -v load="$1" -v most="$max_load" 'BEGIN { exit !(load + 0 > most + 0) }'; }
+above() { LC_ALL=C awk -v load="$1" -v most="$max_load" 'BEGIN { exit !(load + 0 > most + 0) }'; }
 
 # Waits up to load_wait seconds for the load to be at most max_load; never fails, never skips. Sets load_note.
 wait_for_quiet() {
@@ -117,7 +120,11 @@ wait_for_quiet() {
     if [ "$step" -gt $((load_wait - waited)) ]; then
       step=$((load_wait - waited))
     fi
-    sleep "$step"
+    if ! sleep "$step"; then
+      warn "the wait for a quiet machine stopped after ${waited}s: sleep failed. The timed runs start, their limits unchanged"
+      load_note="started at load $load on $cores cores, above $max_load, after a wait cut short at ${waited}s"
+      return 0
+    fi
     waited=$((waited + step))
     load=$(load_now)
     if [ -z "$load" ]; then
@@ -135,7 +142,9 @@ wait_for_quiet() {
   load_note="started at load $load on $cores cores, above $max_load after waiting ${waited}s"
 }
 load_note=""
+waiting_since=$(date +%s)
 wait_for_quiet
+load_waited=$(($(date +%s) - waiting_since))
 
 standard_dir=$(mktemp -d "${TMPDIR:-/tmp}/main-ci-standard.XXXXXX")
 trap 'rm -f "$script"; git -C "$here" worktree remove --force "$standard_dir" >/dev/null 2>&1 || true; rm -rf "$standard_dir"' EXIT
@@ -148,7 +157,8 @@ else
   echo "main-ci: demo data standard run FAILED ($load_note; log $standard_log)" >&2
   result=FAILED
 fi
-took=$(($(date +%s) - start))
+# The duration leaves out the wait for a quiet machine, so it stays the time the runs took.
+took=$(($(date +%s) - start - load_waited))
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $result $sha $took $home_dir/$sha.log" >> "$home_dir/main-green.txt"
 echo "main-ci: $result $sha (${took}s, log $home_dir/$sha.log)"
 [ "$result" = PASSED ]

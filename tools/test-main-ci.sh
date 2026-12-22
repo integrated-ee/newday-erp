@@ -49,7 +49,8 @@ case "${1:-}" in
   *) echo "fake dotnet: not expected: $*" >&2; exit 3 ;;
 esac
 EOF
-# The loads of FAKE_LOADS, one per reading, the last one again and again; "none": no load average (as on Windows).
+# The loads of FAKE_LOADS, one per reading, the last one again and again; "none": no load average. With FAKE_COMMA it
+# writes a decimal comma unless LC_ALL is C, as macOS's sysctl does in an Estonian or German locale.
 cat > "$tmp/bin/sysctl" <<'EOF'
 #!/usr/bin/env bash
 [ "$*" = "-n vm.loadavg" ] || { echo "fake sysctl: unknown oid $*" >&2; exit 1; }
@@ -60,11 +61,18 @@ if [ "$n" -ge "$#" ]; then n=$(($# - 1)); fi
 shift "$n"
 echo "load $1" >> "$FAKE_RECORD/order"
 [ "$1" != none ] || exit 1
-echo "{ $1 1.00 1.00 }"
+if [ -n "${FAKE_COMMA:-}" ] && [ "${LC_ALL:-}" != C ]; then
+  echo "{ ${1/./,} 1,00 1,00 }"
+else
+  echo "{ $1 1.00 1.00 }"
+fi
 EOF
+# Records the wait; with FAKE_SLEEP_FAILS it fails, with FAKE_SLEEP_REAL it waits for real.
 cat > "$tmp/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "sleep $*" >> "$FAKE_RECORD/order"
+[ -z "${FAKE_SLEEP_FAILS:-}" ] || exit 1
+[ -z "${FAKE_SLEEP_REAL:-}" ] || /bin/sleep "$@"
 EOF
 chmod +x "$tmp/bin/dotnet" "$tmp/bin/sysctl" "$tmp/bin/sleep"
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 1)
@@ -173,8 +181,10 @@ says "main-ci: FAILED $sha"
 recorded FAILED
 ok "$before"
 
-# 6. A wrong setting stops it before the full run, with exit 2; a number with a leading zero is a number.
-for setting in MAIN_CI_LOAD_WAIT=abc MAIN_CI_LOAD_WAIT=-5 MAIN_CI_LOAD_POLL=0 MAIN_CI_LOAD_POLL=00 MAIN_CI_MAX_LOAD=1.2.3 MAIN_CI_MAX_LOAD=ten MAIN_CI_MAX_LOAD=.; do
+# 6. A wrong setting stops it before the full run, with exit 2; a number with a leading zero is a number. A setting too
+# long for bash's arithmetic (19 digits overflow it) is wrong too.
+for setting in MAIN_CI_LOAD_WAIT=abc MAIN_CI_LOAD_WAIT=-5 MAIN_CI_LOAD_POLL=0 MAIN_CI_LOAD_POLL=00 MAIN_CI_MAX_LOAD=1.2.3 MAIN_CI_MAX_LOAD=ten MAIN_CI_MAX_LOAD=. \
+  MAIN_CI_LOAD_WAIT=9999999999999999999 MAIN_CI_LOAD_WAIT=1000000 MAIN_CI_LOAD_POLL=1000000 MAIN_CI_MAX_LOAD=12345678901; do
   before=$failures
   main_ci "setting-$setting" "$setting"
   [ "$code" = 2 ] || fail "exit $code, not 2"
@@ -187,6 +197,41 @@ before=$failures
 main_ci leading-zero MAIN_CI_LOAD_POLL=08 MAIN_CI_LOAD_WAIT=09 MAIN_CI_MAX_LOAD=7.5 FAKE_LOADS="8 7"
 [ "$code" = 0 ] || fail "exit $code"
 expect_order "local-ci $sha --no-status" "load 8" "sleep 8" "load 7" "$run_tests"
+ok "$before"
+before=$failures
+main_ci longest-settings MAIN_CI_LOAD_POLL=999999 MAIN_CI_LOAD_WAIT=999999 MAIN_CI_MAX_LOAD=1234567.89 FAKE_LOADS=1
+[ "$code" = 0 ] || fail "exit $code"
+expect_order "local-ci $sha --no-status" "load 1" "$run_tests"
+ok "$before"
+
+# 8. In an Estonian or German locale macOS's sysctl writes "12,5": the load is read in the C locale, and compared there.
+before=$failures
+main_ci comma-locale LC_ALL= FAKE_COMMA=1 MAIN_CI_MAX_LOAD=10 MAIN_CI_LOAD_POLL=30 FAKE_LOADS="12.5 7.5"
+[ "$code" = 0 ] || fail "exit $code"
+expect_order "local-ci $sha --no-status" "load 12.5" "sleep 30" "load 7.5" "$run_tests"
+says "main-ci: warning: machine load 12.5 (1-minute average) on $cores cores is above 10;"
+says "main-ci: machine load 7.5 after 30s, at most 10; the timed runs start"
+ok "$before"
+
+# 9. A sleep that fails ends the wait, and the runs start; the result is recorded.
+before=$failures
+main_ci sleep-fails FAKE_SLEEP_FAILS=1 MAIN_CI_MAX_LOAD=10 MAIN_CI_LOAD_POLL=30 MAIN_CI_LOAD_WAIT=100 FAKE_LOADS=40
+[ "$code" = 0 ] || fail "exit $code"
+expect_order "local-ci $sha --no-status" "load 40" "sleep 30" "$run_tests"
+says "main-ci: warning: the wait for a quiet machine stopped after 0s: sleep failed. The timed runs start, their limits unchanged"
+says "started at load 40 on $cores cores, above 10, after a wait cut short at 0s; log"
+recorded PASSED
+ok "$before"
+
+# 10. The duration recorded in main-green.txt leaves the wait out: five seconds of real waiting are not in it.
+before=$failures
+main_ci duration FAKE_SLEEP_REAL=1 MAIN_CI_MAX_LOAD=10 MAIN_CI_LOAD_POLL=1 MAIN_CI_LOAD_WAIT=5 FAKE_LOADS=40
+[ "$code" = 0 ] || fail "exit $code"
+expect_order "local-ci $sha --no-status" "load 40" "sleep 1" "load 40" "sleep 1" "load 40" "sleep 1" "load 40" "sleep 1" "load 40" "sleep 1" "load 40" "$run_tests"
+recorded PASSED
+took=$(awk '{ print $4 }' "$rec/home/.newday-ci/main-green.txt")
+[ "${took:-5}" -lt 5 ] || fail "the recorded duration ${took}s holds the 5 s wait"
+says "main-ci: PASSED $sha (${took}s, log"
 ok "$before"
 
 # 7. A system without a load average: the runs start at once; a load that can no longer be read ends the wait. Where
