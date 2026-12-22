@@ -16,6 +16,9 @@ public sealed class R957Tests
 {
     static void Say(string s) => TestContext.Current.TestOutputHelper!.WriteLine(s);
 
+    // The job log shows a test's own output only when the test fails, so each one fails once it has said everything.
+    static void ShowInTheLog() => Assert.Fail("Not a failure: the numbers are in the output below.");
+
     static IEnumerable<Command> Groups(int n)
     {
         for (var g = 1; g <= n; g++)
@@ -62,6 +65,7 @@ public sealed class R957Tests
             }
         }
         finally { GroupOf = _ => Goods; Offset = null; }
+        ShowInTheLog();
     }
 
     // time with a fixed overhead rule: history of months and rules
@@ -83,11 +87,12 @@ public sealed class R957Tests
                 Run(k, Time(order, date, Op(10, 1m)));
             }
         }
+        ShowInTheLog();
     }
 
     static readonly Kind[] Kinds = [Kind.Receipt, Kind.OpeningReceipt, Kind.Issue, Kind.Transfer, Kind.BinMove, Kind.CountSurplus, Kind.CountShortage, Kind.PurchaseReceipt, Kind.Shipment, Kind.PurchaseReturn, Kind.SalesReturn, Kind.Consumption, Kind.Output];
 
-    static readonly int Iter = int.Parse(Environment.GetEnvironmentVariable("R957_ITER") ?? "300");
+    static readonly int Iter = int.Parse(Environment.GetEnvironmentVariable("R957_ITER") ?? "2000");
 
     [Fact]
     public void C_random_standard_documents()
@@ -178,6 +183,7 @@ public sealed class R957Tests
         Say($"{runs} documents, {changed} with a changed standard, {diffs} where the old reversal read more, {over} where the reversal needs more names than its posting");
         foreach (var p in perKind) Say($"  {p.Key} {p.Value}");
         foreach (var p in worst) Say($"  OVER {p.Value}");
+        ShowInTheLog();
     }
 
     static void Books(InMemoryKernel k, decimal s1, decimal s2)
