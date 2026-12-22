@@ -80,11 +80,14 @@ public sealed class PartCTests
         var before = StockBalance(h.Kernel, FinishedGoods, K, Plant);
         var after = LastSequence(h.Kernel);
 
+        // The follower's layer already has the share that was there when the shipment was costed (costing.md, #911, point 4).
+        var revaluation = Layer(h.Kernel, K, Plant, follower)!.Revaluation;
+
         Revalue(run, Nov(10));
 
         Assert.Empty(CaNetSince(h.Kernel, after, Cogs));
         Assert.Contains(CaEntries(h.Kernel).Where(e => e.Sequence > after).SelectMany(e => e.Entry.Lines), l => l.Account == Cogs && l.Amount.Amount == 0.40m);
-        Assert.Equal(0.40m, Layer(h.Kernel, K, Plant, follower)!.Revaluation);
+        Assert.Equal(0.40m, Layer(h.Kernel, K, Plant, follower)!.Revaluation - revaluation);
         Assert.Equal(1.00m, StockBalance(h.Kernel, FinishedGoods, K, Plant) - before);
         Assert.Equal(0m, Balance(h.Kernel, Cogs, Customer(C1)));
     }
@@ -100,11 +103,14 @@ public sealed class PartCTests
         var returned = StockVersion(h.Kernel, K, Plant);
         var after = LastSequence(h.Kernel);
 
+        // The return's layer already has its part of the share the shipment was costed with (costing.md, #911, point 4).
+        var revaluation = Layer(h.Kernel, K, Plant, returned)!.Revaluation;
+
         Revalue(run, Nov(10));
 
         Assert.Equal(Sorted([L(Cogs, 0.30m, party: Customer(C1))]), CaNetSince(h.Kernel, after, Cogs));
         var returnLayer = Layer(h.Kernel, K, Plant, returned)!;
-        Assert.Equal(0.10m, returnLayer.Revaluation);
+        Assert.Equal(0.10m, returnLayer.Revaluation - revaluation);
         var lines = CaEntries(h.Kernel).Where(e => e.Sequence > after).SelectMany(e => e.Entry.Lines).Where(l => l.Ledger is null && l.Account == FinishedGoods).Select(l => l.Amount.Amount).ToArray();
         Assert.Contains(-0.40m, lines);
         Assert.Contains(0.10m, lines);
