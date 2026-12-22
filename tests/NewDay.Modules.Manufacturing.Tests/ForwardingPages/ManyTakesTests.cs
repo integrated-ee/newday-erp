@@ -295,7 +295,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         }
     }
 
-    /// <summary>Nothing is left to cost: services started again post nothing, <c>cost.adjust</c> finds nothing and no cost keeps November open.</summary>
+    /// <summary>Nothing is left to cost: services started again post nothing, <c>cost.adjust</c> finds nothing and November closes.</summary>
     private static async Task AssertDoneAsync(World world, string item = Long)
     {
         var (events, entries) = ((await world.Log()).Count, (await world.Journal()).Length);
@@ -308,7 +308,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         }
 
         var closed = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new ClosePeriod(Id(), Nov(1))), Ct);
-        Assert.DoesNotContain(closed.Errors, e => e.Code == InventoryErrors.CostPending);
+        Assert.True(closed.Committed, Json(closed.Errors));
     }
 
     private static Task<decimal> OnHandAsync(World world, string location) => BalanceAsync(world, InventoryAccount, new StockRef(Long, location));
