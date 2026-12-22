@@ -405,8 +405,10 @@ inbox hand-on, e-invoicing, tax filing.
 holds it; the e-invoicing module's register sync uses it.
 
 A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
-means that the lease is still held; no answer within 5 seconds counts as lost, throws `OperationCanceledException` and
-cancels `Lost`. `RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
+means that the lease is still held; no answer counts as lost, throws `OperationCanceledException` and cancels `Lost`. The
+database has 5 seconds, but then the driver tries to cancel the question and waits for that too: with a frozen database it
+took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer.
+`RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
 lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
 again, at least once a minute. A failure of the work itself is thrown on. The e-invoicing send worker uses both; the other
 workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the

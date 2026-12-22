@@ -179,7 +179,8 @@ What a channel can say about itself, all with a default, so a channel written be
 
 A channel throws `EInvoiceChannelUnavailableException` when it cannot be reached (nothing is recorded, the call is
 repeated) and `EInvoiceChannelRefusedException` with the operator's code and text when the operator answered no. Their
-messages are kept, shown and logged, so they hold no credentials, headers or addresses with a query.
+messages are kept, shown and logged, so they hold no credentials, headers or addresses with a query. That of an
+`EInvoiceChannelUnavailableException` holds nothing of the invoice either, because its first line is logged.
 
 **What a channel owes.** When the worker does not know what became of a message, it sends the same one again under the same
 key. So that the buyer gets it once,
