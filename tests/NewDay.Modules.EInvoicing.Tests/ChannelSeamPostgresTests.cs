@@ -193,6 +193,20 @@ public static class WaitStoreChecks
         Assert.Equal([early, middle, late, test with { Failures = 2 }], await store.ListAsync(Tenant, Ct));
         await store.RemoveAsync(Tenant, test.Stream, test.Version, Ct);
 
+        // That the channel has answered (ES29p2) is learned when the row is added again or saved, and never forgotten.
+        var asked = Row(Tenant, "SI-8") with { NextAt = Start.AddHours(4) };
+        foreach (var learn in new Func<EInvoiceWaiting, CancellationToken, Task>[] { store.AddAsync, store.SaveAsync })
+        {
+            await store.AddAsync(asked, Ct);
+            Assert.Equal([early, middle, late, asked], await store.ListAsync(Tenant, Ct));
+            await learn(asked with { Answered = true }, Ct);
+            Assert.Equal([early, middle, late, asked with { Answered = true }], await store.ListAsync(Tenant, Ct));
+            await store.AddAsync(asked, Ct);
+            await store.SaveAsync(asked with { Failures = 2 }, Ct);
+            Assert.Equal([early, middle, late, asked with { Answered = true, Failures = 2 }], await store.ListAsync(Tenant, Ct));
+            await store.RemoveAsync(Tenant, asked.Stream, asked.Version, Ct);
+        }
+
         // Saved again, a row changes in place and keeps its first failure.
         await store.SaveAsync(late with { FirstFailureAt = Start.AddHours(5), NextAt = Start.AddMinutes(2), Failures = 6, LastError = "again" }, Ct);
         var changed = late with { NextAt = Start.AddMinutes(2), Failures = 6, LastError = "again" };
