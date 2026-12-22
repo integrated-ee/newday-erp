@@ -124,15 +124,7 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
     public async Task On_PostgreSQL_a_batch_by_hand_that_leaves_a_page_of_its_own_keeps_the_one_that_waits(ByHand what)
     {
         // [SCENARIO] #976 on PostgreSQL. The costing service passes on the rest.
-        await using var kernel = await PostgresKernel.CreateAsync(
-            await postgres.CreateDatabaseAsync(), TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
-        foreach (var command in (Command[])[.. Givens(), .. GStockM2(), .. TwoLongLayers(what)])
-        {
-            var result = await kernel.ExecuteAsync(Ctx, CommandPlan.Of(command), Ct);
-            Assert.True(result.Committed && result.Succeeded, Json(result.Errors));
-        }
-
-        await CostAsync(kernel);
+        await using var kernel = await CostedAsync(TwoLongLayers(what));
         var world = Of(kernel);
         var issued = await TwoPagesAsync(what, world);
         await CostAsync(kernel);
@@ -167,6 +159,54 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         Assert.Equal(expected, h.Kernel.Journal.Skip(before)
             .SelectMany(e => e.Entry.Lines.Where(l => l.Ledger is null && l.Account == Adjustment).Select(l => (Date: e.Entry.PostingDate, l.Amount.Amount)))
             .GroupBy(l => l.Date).OrderBy(g => g.Key).Select(g => (g.Key, g.Sum(l => l.Amount))).ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_layer_that_waits_again_where_it_waited_before_is_passed_on_by_the_service(bool postgreSql)
+    {
+        // [SCENARIO] #976. 1,200 came back and were issued one by one; 200 of them wait for F-1 when a batch given by hand brings F-2 to
+        // the layer they were taken from. The service's next page gives the 200 their F-1, and then the 1,200 their F-2 from that
+        // layer, so 200 wait at the same take as before. The page after it is another one, not the one before given twice.
+        if (postgreSql)
+        {
+            await using var kernel = await CostedAsync(GoodsThatCameBack());
+            await CameBackAsync(Of(kernel), async () => await ServeAsync(kernel, await kernel.ReadLogAsync(Ct)));
+            return;
+        }
+
+        var h = NewHarness(GoodsThatCameBack());
+        h.StopCosting();
+        await CameBackAsync(Of(h), () => ServeAsync(h.Kernel, [.. h.Kernel.Log]));
+        ReplayAssert.RebuildsIdenticalState(h.Kernel);
+    }
+
+    [Fact]
+    public async Task Goods_that_come_back_while_their_take_waits_get_their_part_with_the_page()
+    {
+        // [SCENARIO] #976 in memory. The last 400 come back while 200 of them wait for their 0.01, and a batch given by hand costs that.
+        // The 200 that had theirs are worth 2.01 at once, the others when the page comes.
+        var h = NewHarness(Goods(ByHand.Issue));
+        h.StopCosting();
+        var world = Of(h);
+        var issued = await BalanceAsync(world, Adjustment);
+        await RunAsync(world, Freight("F-1", Nov(10), 1, 12.00m));
+        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        await RunAsync(world, new ReverseStockDocument(Id(), "ST-5", Nov(12)));
+        await RunAsync(world, await NewestAsync(world));
+        Assert.Equal((200, 200), (Back(2.00m), Back(2.01m)));
+
+        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        Assert.Equal((0, 400), (Back(2.00m), Back(2.01m)));
+
+        // 800 are out and 400 back at 2.01 each; 10 of the other layer never moved.
+        Assert.Equal((-792.00m, 824.00m), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, Plant))));
+        Assert.Equal(InventoryErrors.CostUpToDate, Assert.Single((await world.Execute(new AdjustCost(Id(), Long, Plant))).Errors).Code);
+        ReplayAssert.RebuildsIdenticalState(h.Kernel);
+
+        int Back(decimal cost) => h.Kernel.Streams().Values.Select(s => s.State).OfType<CostLayerState>()
+            .Count(l => l.ItemNo == Long && l.QuantityLeft == 1m && l.BaseLeft + l.RevaluationLeft == cost);
     }
 
     private static bool Moved(ByHand what) => what is ByHand.IssueAfterTransfer or ByHand.Notice;
@@ -288,7 +328,7 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
             await RunAsync(world, new AdjustCost(Id(), Long, Shop));
         }
 
-        await AssertLayersAsync(world, location, (1000, Nov(10)), (0, null));
+        await AssertLayersAsync(world, location, (10.00m, Nov(10)), (0m, null));
         await RunAsync(world, Freight("F-2", Nov(12), 2, 12.00m));
         AdjustCost byHand;
         if (Moved(what))
@@ -299,20 +339,22 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         }
         else
         {
-            var version = (await world.Streams())[InventoryStreams.Stock(Company, Long, location)].Version;
-            byHand = new AdjustCost(Id(), Long, location, version, version);
+            byHand = await NewestAsync(world);
         }
 
         await RunAsync(world, byHand);
-        await AssertLayersAsync(world, location, (1000, Nov(10)), (1000, Nov(12)));
+        await AssertLayersAsync(world, location, (10.00m, Nov(10)), (10.00m, Nov(12)));
 
-        // Twice changes nothing: both wait on.
+        // Given twice, with the same id or with another, it changes nothing: both wait on. November does not close until they have gone.
         var entries = (await world.Journal()).Length;
+        Assert.True((await world.Execute(byHand)).Duplicate, "The same command is not a duplicate.");
         var again = await world.Execute(byHand with { CommandId = Id() });
         Assert.False(again.Committed, "The batch given by hand was applied twice.");
         Assert.Equal(InventoryErrors.CostStaleBatch, Assert.Single(again.Errors).Code);
+        var pending = Assert.Single((await world.Execute(new ClosePeriod(Id(), Nov(1)))).Errors, e => e.Code == InventoryErrors.CostPending);
+        Assert.Equal((Long, location, "2026-11-10"), (Arg(pending, "item"), Arg(pending, "location"), Arg(pending, "date")));
         Assert.Equal(entries, (await world.Journal()).Length);
-        await AssertLayersAsync(world, location, (1000, Nov(10)), (1000, Nov(12)));
+        await AssertLayersAsync(world, location, (10.00m, Nov(10)), (10.00m, Nov(12)));
         return issued;
     }
 
@@ -320,19 +362,89 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
     private static async Task AssertPassedOnAsync(ByHand what, World world, decimal issued)
     {
         var location = Moved(what) ? Shop : Plant;
-        await AssertLayersAsync(world, location, (Takes, null), (Takes, null));
+        await AssertLayersAsync(world, location, (12.00m, null), (12.00m, null));
         await AssertStockAsync(world);
         Assert.Equal((24.00m, 0m), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, location))));
         Assert.Equal(InventoryErrors.CostUpToDate, Assert.Single((await world.Execute(new AdjustCost(Id(), Long, location))).Errors).Code);
     }
 
-    /// <summary>The layers of LONG, oldest first: how many of the takes have their 0.01, and the date of the late cost the rest waits for.</summary>
-    private static async Task AssertLayersAsync(World world, string location, params (int Shared, DateOnly? Waits)[] expected)
+    /// <summary>
+    /// GR-5 brings 2,200 at 2.00. 1,000 are issued on lines of 1 and the other 1,200 on one line, the layer's take 1,001. That issue is
+    /// reversed, so the 1,200 are a layer of their own, and they are issued on lines of 1 too. All of it is costed.
+    /// </summary>
+    private static Command[] GoodsThatCameBack() =>
+    [
+        CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many takes", "PCS", ManufacturingTestData.Goods, CostingMethod.Fifo),
+        Po(V1, Nov(2), Plant, PoLine(Long, 2200m, 2.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 2200m)),
+        .. Enumerable.Range(0, 2).Select(_ => StockOut(Nov(5), Plant, [.. Enumerable.Repeat(ILine(Long, 1m), 500)])),
+        StockOut(Nov(5), Plant, ILine(Long, Takes)), new ReverseStockDocument(Id(), "ST-5", Nov(6)),
+        .. Enumerable.Range(0, 3).Select(_ => StockOut(Nov(7), Plant, [.. Enumerable.Repeat(ILine(Long, 1m), Takes / 3)])),
+    ];
+
+    /// <summary>Freight of 22.00 twice, 0.01 for each of the 2,200: two pages of the first, then the second by hand, then the service.</summary>
+    private static async Task CameBackAsync(World world, Func<Task> service)
+    {
+        var issued = await BalanceAsync(world, Adjustment);
+        await RunAsync(world, Freight("F-1", Nov(10), 1, 22.00m));
+        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        await AssertLayersAsync(world, Plant, (10.00m, Nov(10)), (0m, null));
+        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        await AssertLayersAsync(world, Plant, (22.00m, null), (10.00m, Nov(10)));
+        await RunAsync(world, Freight("F-2", Nov(12), 1, 22.00m));
+        await RunAsync(world, await NewestAsync(world));
+        await AssertLayersAsync(world, Plant, (32.00m, Nov(12)), (10.00m, Nov(10)));
+
+        await service();
+        await AssertLayersAsync(world, Plant, (44.00m, null), (24.00m, null));
+        await AssertStockAsync(world);
+        Assert.Equal((44.00m, 0m), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, Plant))));
+        Assert.Equal(InventoryErrors.CostUpToDate, Assert.Single((await world.Execute(new AdjustCost(Id(), Long, Plant))).Errors).Code);
+    }
+
+    /// <summary>A costing service that starts now and reads every event. It gives up after 20 commands; two are enough.</summary>
+    private static async Task ServeAsync<TKernel>(TKernel kernel, IReadOnlyList<RecordedEvent> log)
+        where TKernel : IKernel, ICommittedReads
+    {
+        var sent = 0;
+        var service = new CostingWorker(kernel, kernel, Ctx.Tenant)
+        {
+            BeforeStep = _ => ++sent <= 20 ? Task.CompletedTask : throw new InvalidOperationException("The costing service does not end."),
+        };
+        foreach (var recorded in log)
+        {
+            await service.HandleAsync(recorded, Ct);
+        }
+    }
+
+    /// <summary>The batch of LONG's newest movement at PLANT, as it is given by hand.</summary>
+    private static async Task<AdjustCost> NewestAsync(World world)
+    {
+        var version = (await world.Streams())[InventoryStreams.Stock(Company, Long, Plant)].Version;
+        return new AdjustCost(Id(), Long, Plant, version, version);
+    }
+
+    /// <summary>A company on PostgreSQL that has run the commands and costed them.</summary>
+    private async Task<PostgresKernel> CostedAsync(Command[] goods)
+    {
+        var kernel = await PostgresKernel.CreateAsync(
+            await postgres.CreateDatabaseAsync(), TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
+        foreach (var command in (Command[])[.. Givens(), .. GStockM2(), .. goods])
+        {
+            var result = await kernel.ExecuteAsync(Ctx, CommandPlan.Of(command), Ct);
+            Assert.True(result.Committed && result.Succeeded, Json(result.Errors));
+        }
+
+        await CostAsync(kernel);
+        return kernel;
+    }
+
+    /// <summary>The layers of LONG, oldest first: what their takes have of the late costs, and the date of the one the rest waits for.</summary>
+    private static async Task AssertLayersAsync(World world, string location, params (decimal Shared, DateOnly? Waits)[] expected)
     {
         var waits = (await StateAsync<CostState>(world, InventoryStreams.Cost(Company, Long, location))).Forwarding.ToDictionary(f => (f.Version, f.Line), f => (DateOnly?)f.Date);
         var layers = (await world.Streams()).Values.Select(s => s.State).OfType<CostTakeState>().Where(t => t.ItemNo == Long && t.LocationCode == location)
             .GroupBy(t => (t.LayerVersion, t.LayerLine)).OrderBy(g => g.Key);
-        Assert.Equal(expected, layers.Select(g => (g.Count(t => t.ShareForwarded == 0.01m), waits.GetValueOrDefault(g.Key))).ToArray());
+        Assert.Equal(expected, layers.Select(g => (g.Sum(t => t.ShareForwarded), waits.GetValueOrDefault(g.Key))).ToArray());
     }
 
     private static World Of(ManufacturingHarness h) => new(
