@@ -25,6 +25,12 @@ public sealed class PartySnapshotContractTests
     /// </summary>
     private static readonly string[] NaturalPersonFields = ["naturalPerson"];
 
+    /// <summary>
+    /// Amended by docs/specs/invoice-logo-and-address.md increment A (#503): the snapshot gains the buyer's second address
+    /// line, region and the address line as printed, optional (text or null), so an event stored before them stays valid.
+    /// </summary>
+    private static readonly string[] BuyerAddressFields = ["printedAddress", "region", "street2"];
+
     private static ContractSet Shipped() => ContractSet.Generate(ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()));
 
     [Theory]
@@ -41,7 +47,7 @@ public sealed class PartySnapshotContractTests
         Assert.DoesNotContain(member, Strings(schema["required"]));
         var snapshot = Obj(Obj(schema["properties"])[member]);
         Assert.Equal(new[] { "null", "object" }, Strings(snapshot["type"]).Order(StringComparer.Ordinal).ToArray());
-        Assert.Equal(SnapshotFields.Concat(AddressFields).Concat(NaturalPersonFields).Order(StringComparer.Ordinal), Keys(snapshot["properties"]));
+        Assert.Equal(SnapshotFields.Concat(AddressFields).Concat(NaturalPersonFields).Concat(BuyerAddressFields).Order(StringComparer.Ordinal), Keys(snapshot["properties"]));
         Assert.Equal(SnapshotFields, Strings(snapshot["required"]).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal("integer", TypeOf(Obj(snapshot["properties"])["version"]));
         Assert.Equal("string", TypeOf(Obj(snapshot["properties"])["name"]));

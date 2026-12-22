@@ -165,6 +165,7 @@ internal static partial class InvoiceHandlers
         }
 
         var accounting = AccountingCurrency(company, reads);
+        var buyer = Snapshot(company, customer, reads);
         var series = reads.SeriesFor(new NumberSeriesRequest(
             company,
             SalesNumberSeries.CreditMemoKind,
@@ -201,7 +202,7 @@ internal static partial class InvoiceHandlers
                     receivables.Account!,
                     lines.Select(l => l.Line).ToArray(),
                     posting.TaxLines,
-                    Snapshot(customer),
+                    buyer,
                     customer.PostingGroup,
                     reason,
                     IssuedNo: issuedNo,

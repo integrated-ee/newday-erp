@@ -36,6 +36,9 @@ public sealed class PersonalDataInventoryTests
         // parties of #93 and #112. "To" is matched as a whole name (see ExactNames), not as an ending: LinkTo or UpTo are
         // not addresses.
         "ContactName", "City", "PostalCode", "Recipient", "Recipients", "Sender", "ReplyTo",
+
+        // Added by docs/specs/invoice-logo-and-address.md (#503): the rest of a customer's address.
+        "Street2", "Region",
     ];
 
     /// <summary>Member names that hold personal data only as the whole name (PD75): an e-mail's <c>To</c>.</summary>
@@ -102,6 +105,8 @@ public sealed class PersonalDataInventoryTests
         }
 
         Assert.Contains("CustomerState.Address", seen);
+        Assert.Contains("CustomerState.Street2", seen);
+        Assert.Contains("CustomerState.Region", seen);
         Assert.Contains("CustomerState.Name", seen);
         Assert.Contains("ContactState.Email", seen);
         Assert.Contains("PartySnapshot.Name", seen);
