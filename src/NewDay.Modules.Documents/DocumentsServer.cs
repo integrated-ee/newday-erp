@@ -409,7 +409,8 @@ public static class DocumentsServer
 /// <c>sales.invoice-posted</c>, <c>sales.credit-memo-posted</c> and <c>documents.render-requested</c> to a
 /// <see cref="DocumentRenderWorker"/> of the tenant whose command committed the event (from its audit record), so
 /// PDFs are stored in that tenant's container. A failure (Gotenberg down) is logged and the event is delivered again
-/// on the next poll. Without a renderer configured it does not run; documents stay pending.
+/// on the next poll. Without a renderer configured it does not run; documents stay pending. One instance renders at a time,
+/// under a lease; when that is lost it makes no further PDF until it holds the lease again (#906).
 /// </summary>
 internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger<DocumentsWorker> logger) : BackgroundService
 {
@@ -421,11 +422,16 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
 
     private readonly ConcurrentDictionary<TenantId, DocumentRenderWorker> _workers = new();
 
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
+
     /// <summary>
     /// Runs the one-time copy of legacy seller data into the finance company details (spec seller-master-data decisions 8
     /// and 13) as a start-up step: hosted services start before the server accepts requests, so no document is issued
     /// from a company that is still being copied. A failure is logged as an error and never stops the server; the
-    /// company's postings then wait for its details (<c>documents.seller-details-required</c>).
+    /// company's postings then wait for its details (<c>documents.seller-details-required</c>). It takes no lease: servers
+    /// that start together save one version (SM73), because the command's id comes from the tenant and the company, and it
+    /// is refused once the company has details.
     /// </summary>
     /// <param name="cancellationToken">Stops the start.</param>
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -454,38 +460,30 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var retries = new RenderRetries(
             configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts,
             e => e is KernelConflictException or TransientResultException);
-        try
-        {
-            // One instance renders at a time: a second server waits on the lock, so two never render the same event.
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+
+        // One instance renders at a time: a second server waits on the lock, so two do not render the same event.
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, pdf, retries, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                _lease = lease;
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, pdf, retries, recorded, ct), interval, Failed, held);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(logger, failures, e);
+            return RenderRetries.Backoff(interval, failures);
         }
     }
+
+    /// <summary>Throws when another instance may be rendering by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The render worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
 
     private async Task HandleAsync(PostgresKernel kernel, IPdfRenderer pdf, RenderRetries retries, RecordedEvent recorded, CancellationToken cancellationToken)
     {
@@ -509,7 +507,8 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
             pdf,
             services.GetRequiredService<ContentStore>(),
             services.GetRequiredService<InstalledSystemTemplates>().Templates,
-            t));
+            t)
+        { BeforeStep = EnsureLeaseAsync });
         var outcome = await retries.HandleAsync(worker, recorded, cancellationToken).ConfigureAwait(false);
         LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
     }
