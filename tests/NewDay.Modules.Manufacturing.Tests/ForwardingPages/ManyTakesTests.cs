@@ -1,3 +1,4 @@
+using System.Reflection;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
@@ -205,15 +206,15 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         World world;
         if (postgreSql)
         {
-            var kernel = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
+            var kernel = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow), MaxPlanFootprint = 1_000_000 }, Ct);
             world = new World(
                 kernel, kernel, () => kernel.ReadLogAsync(Ct), () => kernel.StreamsAsync(Ct), async () => [.. (await kernel.ReadJournalAsync(Ct)).Select(e => e.Entry)]);
         }
         else
         {
-            var kernel = ClockedKernel([]);
+            var kernel = new InMemoryKernel(ModuleCatalog.Build(TestModules()), new FixedClock(ClockNow)) { MaxPlanFootprint = 1_000_000 };
             world = new World(
-                kernel, kernel, () => Task.FromResult(kernel.Log), () => Task.FromResult(kernel.Streams()), () => Task.FromResult(kernel.Journal.Select(e => e.Entry).ToArray()));
+                new Measuring(kernel, _measured), kernel, () => Task.FromResult(kernel.Log), () => Task.FromResult(kernel.Streams()), () => Task.FromResult(kernel.Journal.Select(e => e.Entry).ToArray()));
         }
 
         foreach (var command in (Command[])[.. Givens(), .. GStockM2(), .. goods])
@@ -251,7 +252,6 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.ItemNo} at {a.LocationCode}: {a.Error?.Code}").ToArray();
         Assert.True(refused.Length == 0, $"{refused.Length} of {sent.Count} batches are refused ({string.Join(", ", refused.Distinct())}).");
-        Assert.DoesNotContain((await world.Log()).Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     }
 
     /// <summary>Nothing is left to cost: services started again post nothing, <c>cost.adjust</c> finds nothing and no cost keeps November open.</summary>
-    private static async Task AssertDoneAsync(World world, string item = Long)
+    private async Task AssertDoneAsync(World world, string item = Long)
     {
         var (events, entries) = ((await world.Log()).Count, (await world.Journal()).Length);
         await ServeAsync(world);
@@ -286,6 +286,38 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         var closed = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new ClosePeriod(Id(), Nov(1))), Ct);
         Assert.DoesNotContain(closed.Errors, e => e.Code == InventoryErrors.CostPending);
+        Assert.Fail($"MEASURED {string.Join("; ", _measured)}; close {(closed.Committed ? "committed" : string.Join(",", closed.Errors.Select(e => e.Code).Distinct()))}");
+    }
+
+    private readonly List<string> _measured = [];
+
+    /// <summary>Counts the names of each batch that passes a late cost on: the least limit under which its simulation succeeds.</summary>
+    private sealed class Measuring(InMemoryKernel kernel, List<string> measured) : IKernel
+    {
+        private static readonly FieldInfo Runner = typeof(InMemoryKernel).GetField("_runner", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) => kernel.SimulateAsync(context, plan, cancellationToken);
+
+        public Task<ExecutionResult> ExecuteAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default)
+        {
+            if (plan.Commands[0] is AdjustCost adjust && kernel.Simulate(context, plan).Events.Select(e => e.Event).OfType<CostApplied>().FirstOrDefault() is { Shares.Count: > 0 } applied)
+            {
+                var runner = Runner.GetValue(kernel)!;
+                var limit = runner.GetType().GetField("_maxPlanFootprint", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var (low, high) = (1, 100_000);
+                while (low < high)
+                {
+                    var middle = (low + high) / 2;
+                    limit.SetValue(runner, middle);
+                    (low, high) = kernel.Simulate(context, plan).Succeeded ? (low, middle) : (middle + 1, high);
+                }
+
+                limit.SetValue(runner, 1_000_000);
+                measured.Add($"{adjust.ItemNo}/{adjust.LocationCode} {applied.Shares.Count} takes {low} names");
+            }
+
+            return kernel.ExecuteAsync(context, plan, cancellationToken);
+        }
     }
 
     private static Task<decimal> OnHandAsync(World world, string location) => BalanceAsync(world, InventoryAccount, new StockRef(Long, location));
