@@ -33,6 +33,7 @@ internal static class Benchmark
         var customers = Number(args, "--customers", 70_000);
         var vendors = Number(args, "--vendors", 20_000);
         var runs = Number(args, "--runs", 1_000);
+        var namesOnly = Option(args, "--only") == "names";
         var memory = Option(args, "--memory") ?? "1g";
         var cpus = Option(args, "--cpus") ?? "1";
         var image = Option(args, "--image") ?? "mcr.microsoft.com/dotnet/sdk:10.0";
@@ -68,8 +69,12 @@ internal static class Benchmark
         var size = await ScalarAsync("SELECT coalesce(sum(pg_column_size(e.*)), 0)::bigint FROM list_index_entry e WHERE index_name LIKE 'search.%'");
         Console.WriteLine($"{parties.Count} parties, {entries} search entries ({(double)entries / parties.Count:F1} per party, {size / 1024 / 1024} MB of rows)");
 
-        await MeasureStartAsync("this machine", "dotnet", [Path.Combine(AppContext.BaseDirectory, "NewDay.SearchBench.dll"), "start", database]);
-        if (memory != "none")
+        if (!namesOnly)
+        {
+            await MeasureStartAsync("this machine", "dotnet", [Path.Combine(AppContext.BaseDirectory, "NewDay.SearchBench.dll"), "start", database]);
+        }
+
+        if (!namesOnly && memory != "none")
         {
             var inside = new NpgsqlConnectionStringBuilder(database) { Host = "127.0.0.1", Port = 5432 }.ConnectionString;
             await MeasureStartAsync($"container, {memory} memory, {cpus} CPU", "docker",
@@ -185,15 +190,18 @@ internal static class Benchmark
             Console.WriteLine("| kind | p50 ms | p95 ms | longest ms | found the record | an empty group with more |");
             Console.WriteLine("| --- | --- | --- | --- | --- | --- |");
             await KindAsync("(warm-up)", parties, p => Task.FromResult(p.Name));
-            await KindAsync("a party number", parties, NumberAsync);
-            await KindAsync("a party number prefix", parties, async p => (await NumberAsync(p))[..^2]);
-            await KindAsync("a registration number, legal person", companies, p => Task.FromResult(p.Registration));
             await KindAsync("a three-character party name", parties, p => Task.FromResult(p.Name[..3]));
             await KindAsync("a whole party name", parties, p => Task.FromResult(p.Name));
             await KindAsync("a whole party name in the largest group", largest, p => Task.FromResult(p.Name));
             await KindAsync("the second word of a name", parties, p => Task.FromResult(p.Name.Split(' ')[1]));
-            await KindAsync("an e-mail address", mailed, p => Task.FromResult(p.Email!));
             await KindAsync("a name nobody has in the largest group", largest, p => Task.FromResult(p.Name[..3] + "zz"));
+            if (!namesOnly)
+            {
+                await KindAsync("a party number", parties, NumberAsync);
+                await KindAsync("a party number prefix", parties, async p => (await NumberAsync(p))[..^2]);
+                await KindAsync("a registration number, legal person", companies, p => Task.FromResult(p.Registration));
+                await KindAsync("an e-mail address", mailed, p => Task.FromResult(p.Email!));
+            }
 
             async Task KindAsync(string kind, IReadOnlyList<Party> from, Func<Party, Task<string>> text)
             {

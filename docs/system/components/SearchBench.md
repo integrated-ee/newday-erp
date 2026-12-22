@@ -4,7 +4,7 @@
 > references `NewDay.Server` (for the shipped modules) and Testcontainers. A tool, never shipped.
 
 ```
-dotnet run -c Release --project tools/NewDay.SearchBench -- [--customers 70000] [--vendors 20000] [--runs 1000] [--memory 1g] [--cpus 1] [--image mcr.microsoft.com/dotnet/sdk:10.0]
+dotnet run -c Release --project tools/NewDay.SearchBench -- [--customers 70000] [--vendors 20000] [--runs 1000] [--only names] [--memory 1g] [--cpus 1] [--image mcr.microsoft.com/dotnet/sdk:10.0]
 ```
 
 It starts a throwaway PostgreSQL 17 in Docker and creates the parties by `customer.create` and `vendor.create` (about four
@@ -17,4 +17,4 @@ larger than others, as in a real register. Then it measures:
   and in a Linux container limited to `--memory` without swap and to `--cpus`, like a small server (`--memory none` leaves
   this out). Exit code 137 means the container was killed for memory.
 - **Searches**, `--runs` of each kind over all types: p50, p95 and the slowest, how many found the record looked for, and how
-  many answers held an empty group with `more`. Times are of `GlobalSearch` over PostgreSQL, without HTTP.
+  many answers held an empty group with `more`. `--only names` runs the searches for names only and leaves out the first start. Times are of `GlobalSearch` over PostgreSQL, without HTTP.
