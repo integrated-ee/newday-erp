@@ -134,7 +134,7 @@ internal static class TaxPeriodRoutes
         "/vat/reconciliation/{returnCode}",
         "get_vat_reconciliation",
         "VAT reconciliation",
-        "Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. When the accounts have too many journal lines, the figures that need them are null and a warning says so.",
+        "Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null.",
         null,
         typeof(VatReconciliationReport),
         "The reconciliation.",
@@ -145,7 +145,7 @@ internal static class TaxPeriodRoutes
             new EndpointRefusal(403, $"The caller may not read reports ({AccessErrorCodes.MissingScope}, {AccessErrorCodes.NotPermitted})."),
             new EndpointRefusal(404, $"The return is not offered to the company, or the company does not exist ({TaxReturnErrors.ReturnUnknown}, {FinanceErrors.CompanyNotFound})."),
             new EndpointRefusal(500, $"The read would exceed the row cap ({ContractErrorCodes.ReadTooManyRows})."),
-            new EndpointRefusal(503, $"No kernel is configured on this server ({ContractErrorCodes.ReadUnavailable})."),
+            new EndpointRefusal(503, $"No kernel is configured on this server ({ContractErrorCodes.ReadUnavailable}), or the server stayed busy with other reconciliations ({TaxReturnErrors.ReconciliationBusy}, with Retry-After)."),
         ])
     {
         Query = typeof(VatReconciliationQuery),
@@ -203,7 +203,7 @@ internal static class TaxPeriodRoutes
 
     /// <summary>
     /// Authenticates the caller and checks its read access, then answers with <paramref name="read"/>; a refused read
-    /// becomes 404 or 400. The scope <c>reporting.read</c> is the routes' declared operation, which <c>MapContract</c>
+    /// becomes 404 or 400, or 503 when the server is busy with other reconciliations. The scope <c>reporting.read</c> is the routes' declared operation, which <c>MapContract</c>
     /// checks before this runs.
     /// </summary>
     private static async Task<IResult> ReadAsync(HttpContext http, Func<TaxReturnReader, Task<IResult>> read)
@@ -223,7 +223,16 @@ internal static class TaxPeriodRoutes
         try
         {
             var services = http.RequestServices;
-            return await read(new TaxReturnReader(services.GetRequiredService<ModuleCatalog>(), scope, services.GetRequiredService<TaxReturnReadOptions>())).ConfigureAwait(false);
+            var reader = new TaxReturnReader(services.GetRequiredService<ModuleCatalog>(), scope, services.GetRequiredService<TaxReturnReadOptions>())
+            {
+                Slots = services.GetRequiredService<VatReconciliationSlots>(),
+            };
+            return await read(reader).ConfigureAwait(false);
+        }
+        catch (TaxReturnReadException e) when (e.Error.Code == TaxReturnErrors.ReconciliationBusy)
+        {
+            http.Response.Headers.RetryAfter = VatReconciliationSlots.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return ContractEndpoints.Refusal(StatusCodes.Status503ServiceUnavailable, e.Error);
         }
         catch (TaxReturnReadException e)
         {

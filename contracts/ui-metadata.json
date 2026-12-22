@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a07ec42983e862ec",
+  "version": "sha256:4904b626314ff976",
   "languages": [
     "en",
     "et"
@@ -147802,6 +147802,26 @@
           "et": "Kontrolli, et iga maksukategooria oleks õiges lahtris."
         }
       },
+      "vat.reconciliation-busy": {
+        "message": {
+          "en": "The server is already reading as many VAT reconciliations as it can at once.",
+          "et": "Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab."
+        },
+        "nextStep": {
+          "en": "Try again in a moment.",
+          "et": "Proovi hetke pärast uuesti."
+        }
+      },
+      "vat.reconciliation-filed-differs": {
+        "message": {
+          "en": "The {returnCode} return filed for the period from {periodStart:date} differs from what the books declare now.",
+          "et": "Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks."
+        },
+        "nextStep": {
+          "en": "Amend the return for this period.",
+          "et": "Esita selle perioodi kohta parandusdeklaratsioon."
+        }
+      },
       "vat.reconciliation-ledger-differs": {
         "message": {
           "en": "The ledger has {ledger:amount} on the {check} accounts for this period, but the documents booked {booked:amount} (difference {difference:amount}).",
@@ -147810,6 +147830,22 @@
         "nextStep": {
           "en": "Find the entries on these accounts that are not from documents.",
           "et": "Leia nendel kontodel kanded, mis ei ole dokumentidest."
+        }
+      },
+      "vat.reconciliation-no-checks": {
+        "message": {
+          "en": "This return has no checks against the tax accounts, so nothing was compared.",
+          "et": "Sellel deklaratsioonil pole kontrolle, mis võrdleksid seda maksukontodega, seega ei võrreldud midagi."
+        }
+      },
+      "vat.reconciliation-no-period": {
+        "message": {
+          "en": "No period of this return starts in the range, so nothing was compared.",
+          "et": "Ükski selle deklaratsiooni periood ei alga selles vahemikus, seega ei võrreldud midagi."
+        },
+        "nextStep": {
+          "en": "Choose a range that holds the first day of a period.",
+          "et": "Vali vahemik, millesse jääb mõne perioodi esimene päev."
         }
       },
       "vat.reconciliation-range-invalid": {

@@ -195,7 +195,8 @@ public static partial class TaxReturnErrors
     /// <summary>
     /// Close warning (spec period-close PC42): a filed tax period ending in the accounting period lists late documents.
     /// Field <c>start</c>, rule <c>tax-return-amended</c>. Args: <c>returnCode</c>, <c>periodStart</c>, <c>count</c>. Suggests
-    /// <c>vat.amend-return</c>.
+    /// <c>vat.amend-return</c>. Also a warning of the VAT reconciliation over a range (spec standard-reports SRE9), with the
+    /// field <c>periods[i]</c>.
     /// </summary>
     [Text("en", "{count} document(s) posted after the {returnCode} return for the period from {periodStart:date} was filed are not in an amendment yet.")]
     [Text("et", "{count} dokumenti, mis kirjendati pärast deklaratsiooni {returnCode} esitamist perioodi kohta alates {periodStart:date}, ei ole veel parandusdeklaratsioonis.")]
@@ -370,6 +371,45 @@ public static partial class TaxReturnErrors
     [NextStep("en", "Read a shorter range.")]
     [NextStep("et", "Vali lühem vahemik.")]
     public const string ReconciliationRangeTooLong = "vat.reconciliation-range-too-long";
+
+    /// <summary>
+    /// Warning of the VAT reconciliation over a range (spec standard-reports SRE9): no period of the return starts in it, so
+    /// the report does not reconcile. Field <c>periods</c>, rule <c>range-has-period</c>.
+    /// </summary>
+    [Text("en", "No period of this return starts in the range, so nothing was compared.")]
+    [Text("et", "Ükski selle deklaratsiooni periood ei alga selles vahemikus, seega ei võrreldud midagi.")]
+    [NextStep("en", "Choose a range that holds the first day of a period.")]
+    [NextStep("et", "Vali vahemik, millesse jääb mõne perioodi esimene päev.")]
+    public const string ReconciliationNoPeriod = "vat.reconciliation-no-period";
+
+    /// <summary>
+    /// Warning of the VAT reconciliation over a range (spec standard-reports SRE9): the return has no settlement setup, or one
+    /// without checks, so the report does not reconcile. Field <c>reconciliation</c>, rule <c>return-has-checks</c>.
+    /// </summary>
+    [Text("en", "This return has no checks against the tax accounts, so nothing was compared.")]
+    [Text("et", "Sellel deklaratsioonil pole kontrolle, mis võrdleksid seda maksukontodega, seega ei võrreldud midagi.")]
+    public const string ReconciliationNoChecks = "vat.reconciliation-no-checks";
+
+    /// <summary>
+    /// Warning of the VAT reconciliation over a range (spec standard-reports SRE9): a filed period without a late document
+    /// would be filed otherwise now. Field <c>periods[i]</c>, rule <c>filed-equals-declared</c>. Args: <c>returnCode</c>,
+    /// <c>periodStart</c>. Suggests <c>vat.amend-return</c>.
+    /// </summary>
+    [Text("en", "The {returnCode} return filed for the period from {periodStart:date} differs from what the books declare now.")]
+    [Text("et", "Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks.")]
+    [NextStep("en", "Amend the return for this period.")]
+    [NextStep("et", "Esita selle perioodi kohta parandusdeklaratsioon.")]
+    public const string ReconciliationFiledDiffers = "vat.reconciliation-filed-differs";
+
+    /// <summary>
+    /// A VAT reconciliation over a range got no slot in time (<see cref="TaxReturnReadOptions.MaxConcurrentReconciliations"/>):
+    /// HTTP 503 with Retry-After. Rule <c>reconciliation-slots</c>.
+    /// </summary>
+    [Text("en", "The server is already reading as many VAT reconciliations as it can at once.")]
+    [Text("et", "Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab.")]
+    [NextStep("en", "Try again in a moment.")]
+    [NextStep("et", "Proovi hetke pärast uuesti.")]
+    public const string ReconciliationBusy = "vat.reconciliation-busy";
 
     /// <summary>
     /// Preview warning (spec issued-numbers-and-annex-warnings IN30): a party that is not known to be a natural person reaches

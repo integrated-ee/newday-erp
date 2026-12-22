@@ -231,6 +231,7 @@ public sealed class TaxReturnsModule : IHostedModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
         services.AddSingleton(_options);
+        services.AddSingleton<VatReconciliationSlots>();
         TaxFilingServer.AddServices(services, context);
     }
 

@@ -14,8 +14,15 @@ namespace NewDay.Modules.TaxReturns;
 /// </summary>
 public sealed partial class TaxReturnReader
 {
-    /// <summary>The page size of the scans of period states, tax-line months and ledger lines.</summary>
+    /// <summary>The page size of the scans of ledger lines.</summary>
     private const int Page = 500;
+
+    /// <summary>
+    /// The page size of the scans of period states and tax-line months. One state holds a period's filed returns with their
+    /// files, or a month's tax lines: megabytes for a large company. Only one page of them is in memory at a time, however
+    /// many years the company has filed.
+    /// </summary>
+    private const int StatePage = 4;
 
     private readonly ModuleCatalog _catalog;
     private readonly ReadScope _scope;
@@ -271,18 +278,20 @@ public sealed partial class TaxReturnReader
         }
 
         await PreloadCreditMemosAsync(returnCode, periodStart, cancellationToken).ConfigureAwait(false);
+        await PreloadWarnedPartiesAsync(returnCode, periodStart, cancellationToken).ConfigureAwait(false);
 
         var read = await ReadAsync(r => TaxReturnPreviews.Read(returnCode, periodStart, r), cancellationToken).ConfigureAwait(false);
-        var ledger = await LedgerAsync(read, cancellationToken).ConfigureAwait(false);
-        var checks = Checks(read.Reconciliation, ledger);
-        IReadOnlyList<TypedError> warnings = [.. read.AnnexWarnings, .. TaxReturnPreviews.Warnings(checks, read.Decimals, ledgerUnread: ledger is null && checks.Count > 0)];
+        var figures = read.Figures;
+        var ledger = await LedgerAsync(figures, cancellationToken).ConfigureAwait(false);
+        var checks = Checks(figures.Reconciliation, ledger);
+        IReadOnlyList<TypedError> warnings = [.. read.AnnexWarnings, .. TaxReturnPreviews.Warnings(checks, figures.Decimals, ledgerUnread: ledger is null && checks.Count > 0)];
 
         // What the localizations add on the reader's today (spec vat-returns-history decision E2; #498): after
         // every warning above, in the slot's order. Only this read asks the slot; no command or simulation does.
         var today = _scope.Today;
         var added = await ReadAsync(
             r => r.Get<CompanyState>(FinanceStreams.Company(r.Context.Company)) is { } company
-                ? r.Provide(TaxReturnSlots.PeriodWarnings, new TaxPeriodWarningRequest(r.Context.Company, company.Country, read.Definition, periodStart, read.Next, today))
+                ? r.Provide(TaxReturnSlots.PeriodWarnings, new TaxPeriodWarningRequest(r.Context.Company, company.Country, figures.Definition, periodStart, figures.Next, today))
                 : (IReadOnlyList<TypedError>)[],
             cancellationToken).ConfigureAwait(false);
         if (added.Count > 0)
@@ -290,8 +299,8 @@ public sealed partial class TaxReturnReader
             warnings = [.. warnings, .. added];
         }
 
-        var summary = Summary(read.Definition, periodStart, PeriodFacts.Of(read.State), today);
-        var definition = read.Definition;
+        var definition = figures.Definition;
+        var summary = Summary(definition, periodStart, PeriodFacts.Of(figures.State), today);
         var layout = new TaxReturnLayout(
             [.. definition.Boxes.Select(b => new TaxReturnBoxLayout(b.Code, b.Labels, b.Formula is { Count: > 0 } formula ? formula : null, b.Clamp))],
             [
@@ -301,7 +310,7 @@ public sealed partial class TaxReturnReader
                     a.Grouping,
                     [.. (a.Grouping == TaxReturnAnnexGrouping.PerParty ? a.Columns ?? [] : []).Select(c => new TaxReturnAnnexColumnLayout(c.Code, c.Labels))])),
             ]);
-        var preview = new TaxReturnPreview(read.Return, read.File, read.Errors, read.Next, read.Difference, checks, warnings, read.WarningParties, read.Channels);
+        var preview = new TaxReturnPreview(figures.Return, read.File, read.Errors, figures.Next, figures.Difference, checks, warnings, read.WarningParties, read.Channels);
         return new TaxPeriodDetail(
             definition.Code,
             definition.Labels,
@@ -311,10 +320,10 @@ public sealed partial class TaxReturnReader
             summary.Status,
             summary.Overdue,
             summary.FilingPending,
-            read.Required,
+            figures.Required,
             summary.Ended,
-            read.State?.Filings ?? [],
-            read.State?.LateDocuments ?? [],
+            figures.State?.Filings ?? [],
+            figures.State?.LateDocuments ?? [],
             layout,
             preview);
     }
@@ -354,6 +363,18 @@ public sealed partial class TaxReturnReader
         }
     }
 
+    /// <summary>
+    /// Loads the record of each party the period's annex warnings name, whose number and name the preview shows, so the read
+    /// does not stop, and compute the return again, once for each of them.
+    /// </summary>
+    private async Task PreloadWarnedPartiesAsync(string returnCode, DateOnly periodStart, CancellationToken cancellationToken)
+    {
+        foreach (var party in await ReadAsync(r => TaxReturnHandlers.WarnedParties(returnCode, periodStart, r), cancellationToken).ConfigureAwait(false))
+        {
+            await _view.LoadAsync(party, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The due date of the period ending on <paramref name="end"/>, or null when the definition has none.</summary>
     /// <param name="definition">The definition.</param>
     /// <param name="end">The period's last day.</param>
@@ -389,18 +410,29 @@ public sealed partial class TaxReturnReader
     }
 
     /// <summary>Calls <paramref name="each"/> for every state of the company in <paramref name="category"/>, a page at a time; nothing is kept.</summary>
-    private async Task ScanAsync(string category, Action<StateRow> each, CancellationToken cancellationToken)
+    private Task ScanAsync(string category, Action<StateRow> each, CancellationToken cancellationToken) =>
+        ScanAsync(
+            category,
+            row =>
+            {
+                each(row);
+                return Task.CompletedTask;
+            },
+            cancellationToken);
+
+    /// <summary>Awaits <paramref name="each"/> for every state of the company in <paramref name="category"/>, a page at a time; nothing is kept.</summary>
+    private async Task ScanAsync(string category, Func<StateRow, Task> each, CancellationToken cancellationToken)
     {
         string? after = null;
         while (true)
         {
-            var page = await _scope.State.ListStatesAsync(_scope.Tenant, category, _scope.CompanyPrefix, after, Page, cancellationToken).ConfigureAwait(false);
+            var page = await _scope.State.ListStatesAsync(_scope.Tenant, category, _scope.CompanyPrefix, after, StatePage, cancellationToken).ConfigureAwait(false);
             foreach (var row in page)
             {
-                each(row);
+                await each(row).ConfigureAwait(false);
             }
 
-            if (page.Count < Page)
+            if (page.Count < StatePage)
             {
                 return;
             }
@@ -419,11 +451,11 @@ public sealed partial class TaxReturnReader
     /// there is no rule. The checks are then shown without their ledger side and a warning says so (review of #373, M1):
     /// the preview, and filing, never fail on it.
     /// </summary>
-    private async Task<Dictionary<string, decimal>?> LedgerAsync(TaxPeriodRead read, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, decimal>?> LedgerAsync(TaxPeriodFigures figures, CancellationToken cancellationToken)
     {
         try
         {
-            return await ReadLedgerAsync(read, cancellationToken).ConfigureAwait(false);
+            return await ReadLedgerAsync(figures, cancellationToken).ConfigureAwait(false);
         }
         catch (ReadLimitExceededException)
         {
@@ -431,18 +463,18 @@ public sealed partial class TaxReturnReader
         }
     }
 
-    private async Task<Dictionary<string, decimal>?> ReadLedgerAsync(TaxPeriodRead read, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, decimal>?> ReadLedgerAsync(TaxPeriodFigures figures, CancellationToken cancellationToken)
     {
-        if (read.Reconciliation.Count == 0)
+        if (figures.Reconciliation.Count == 0)
         {
             return new Dictionary<string, decimal>(StringComparer.Ordinal);
         }
 
-        var settlements = new HashSet<(string DocumentNo, string Description)>();
-        await ScanAsync(TaxReturnStreams.PeriodCategory, row => LedgerSide.AddSettlements(settlements, row.State), cancellationToken).ConfigureAwait(false);
+        var settlements = new SettlementEntries();
+        await ScanAsync(TaxReturnStreams.PeriodCategory, row => settlements.Add(row.State), cancellationToken).ConfigureAwait(false);
 
-        var ledger = new LedgerSide([new TaxPeriodDates(read.Return.Start, read.Return.End)], settlements);
-        var query = new JournalLineQuery(Accounts: AccountsOf(read.Reconciliation.Select(r => r.Rule)), From: LedgerSide.FirstPosting(read.Return.Start));
+        var ledger = new LedgerSide([new TaxPeriodDates(figures.Return.Start, figures.Return.End)]);
+        var query = new JournalLineQuery(Accounts: AccountsOf(figures.Reconciliation.Select(r => r.Rule)), From: LedgerSide.FirstPosting(figures.Return.Start));
         JournalLineCursor? after = null;
         var count = 0;
         while (true)
@@ -456,7 +488,7 @@ public sealed partial class TaxReturnReader
 
             foreach (var row in page)
             {
-                ledger.Add(row);
+                ledger.Add(row, settlements.Contains(row));
             }
 
             if (page.Count < Page)
@@ -508,12 +540,34 @@ public sealed partial class TaxReturnReader
     }
 
     /// <summary>
+    /// The settlement entries the company's period states record, by document number and text, which their reversals share.
+    /// </summary>
+    private sealed class SettlementEntries
+    {
+        private readonly HashSet<(string DocumentNo, string Description)> _entries = [];
+
+        /// <summary>Adds those of one period state.</summary>
+        public void Add(object periodState)
+        {
+            if (periodState is TaxPeriodState { Settlements: { } posted } state)
+            {
+                foreach (var settlement in posted)
+                {
+                    _entries.Add((settlement.DocumentNo, TaxSettlements.Description(state.ReturnCode, state.Start)));
+                }
+            }
+        }
+
+        /// <summary>The line is one of a settlement added so far.</summary>
+        public bool Contains(JournalLineRow row) => row is { DocumentNo: { } no, EntryDescription: { } text } && _entries.Contains((no, text));
+    }
+
+    /// <summary>
     /// The ledger side of consecutive periods, added up line by line (spec §4; docs/specs/standard-reports.md section 5): one
     /// rule for the period page and for the reconciliation over a range. Keeps sums by account, never a line.
     /// </summary>
     /// <param name="periods">The periods, oldest first.</param>
-    /// <param name="settlements">The number and text of every settlement entry (<see cref="AddSettlements"/>).</param>
-    private sealed class LedgerSide(IReadOnlyList<TaxPeriodDates> periods, HashSet<(string DocumentNo, string Description)> settlements)
+    private sealed class LedgerSide(IReadOnlyList<TaxPeriodDates> periods)
     {
         /// <summary>
         /// Per period, the lines that are not a settlement's whose tax date (the posting date when the line has none) is in
@@ -530,22 +584,11 @@ public sealed partial class TaxReturnReader
         /// <summary>The earliest posting date a period counts: a line dated more than a year after its posting is not counted.</summary>
         public static DateOnly FirstPosting(DateOnly periodStart) => periodStart.AddYears(-1);
 
-        /// <summary>Adds the settlements a period state records: the entries' document number and text, which their reversals share.</summary>
-        public static void AddSettlements(HashSet<(string DocumentNo, string Description)> settlements, object periodState)
-        {
-            if (periodState is TaxPeriodState { Settlements: { } posted } state)
-            {
-                foreach (var settlement in posted)
-                {
-                    settlements.Add((settlement.DocumentNo, TaxSettlements.Description(state.ReturnCode, state.Start)));
-                }
-            }
-        }
-
         /// <summary>Adds one line.</summary>
-        public void Add(JournalLineRow row)
+        /// <param name="row">The line.</param>
+        /// <param name="settlement">It is a settlement's or its reversal's (<see cref="SettlementEntries.Contains"/>).</param>
+        public void Add(JournalLineRow row, bool settlement)
         {
-            var settlement = row.DocumentNo is { } no && settlements.Contains((no, row.EntryDescription ?? string.Empty));
             if (row.PostingDate >= periods[0].Start && row.PostingDate <= periods[^1].End)
             {
                 Add(settlement ? Settlements : Movement, row.Line);

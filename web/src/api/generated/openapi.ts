@@ -92,7 +92,7 @@ export interface paths {
         };
         /**
          * VAT reconciliation
-         * @description Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. When the accounts have too many journal lines, the figures that need them are null and a warning says so.
+         * @description Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null.
          */
         get: operations["get_vat_reconciliation"];
         put?: never;
@@ -4011,7 +4011,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No kernel is configured on this server (read.not-available). */
+            /** @description No kernel is configured on this server (read.not-available), or the server stayed busy with other reconciliations (vat.reconciliation-busy, with Retry-After). */
             503: {
                 headers: {
                     [name: string]: unknown;

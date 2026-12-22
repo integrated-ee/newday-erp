@@ -56,7 +56,7 @@ public sealed class VatReconciliationRequestTests(VatReconciliationHost books) :
     }
 
     [Fact]
-    public async Task From_and_to_answer_the_request_and_a_range_without_a_period_answers_empty_lists()
+    public async Task From_and_to_answer_the_request_and_a_range_without_a_period_answers_empty_lists_and_does_not_reconcile()
     {
         var november = Obj(await OkAsync(books.Host, "/vat/reconciliation/KMD?from=2026-10-15&to=2026-11-20", books.Reader, DemoId));
         var none = Obj(await OkAsync(books.Host, "/vat/reconciliation/KMD?from=2026-11-02&to=2026-11-30", books.Reader, DemoId));
@@ -64,8 +64,12 @@ public sealed class VatReconciliationRequestTests(VatReconciliationHost books) :
         Assert.Equal(("2026-10-15", "2026-11-20"), (Str(november["from"]), Str(november["to"])));
         Assert.Equal("2026-11-01", Str(Obj(Assert.Single(Arr(november["periods"])))["start"]));
         Assert.Equal(("2026-11-02", "2026-11-30"), (Str(none["from"]), Str(none["to"])));
-        Assert.All(["periods", "totals", "accounts", "warnings"], list => Assert.Empty(Arr(none[list])));
-        Assert.True(none["reconciles"]!.GetValue<bool>());
+        Assert.All(["periods", "totals", "accounts"], list => Assert.Empty(Arr(none[list])));
+        Assert.False(none["reconciles"]!.GetValue<bool>());
+        var warning = Obj(Assert.Single(Arr(none["warnings"])));
+        Assert.Equal(
+            (TaxReturnErrors.ReconciliationNoPeriod, "periods", "range-has-period"),
+            (Str(warning["code"]), Str(warning["field"]), Str(warning["rule"])));
     }
 
     [Fact]
