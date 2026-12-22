@@ -10,7 +10,7 @@ namespace NewDay.Kernel.Postgres;
 /// value is cached for the view's lifetime, so a decision sees one consistent value per stream.
 /// Number series are those of one company.
 /// </summary>
-internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanceView
+internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanceView, IPrefetchingView
 {
     private readonly NpgsqlConnection _connection;
     private readonly NpgsqlTransaction _transaction;
@@ -87,6 +87,31 @@ internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanc
     /// <summary>The stored JSON of <see cref="StreamsQuery"/> rows with their state types, for the keyring to fetch their keys ahead.</summary>
     public static IEnumerable<(string? Json, Type? Type)> Stored(ModuleCatalog catalog, IEnumerable<object?[]> rows) =>
         rows.Select(r => ((string?)r[3], catalog.StateType((string)r[0]!)));
+
+    /// <inheritdoc />
+    public void Prefetch(IEnumerable<StreamId> streams)
+    {
+        var missing = streams
+            .Where(s => s.Category != PersonalDataLedgers.Category && !_streams.ContainsKey(s))
+            .ToHashSet();
+        if (missing.Count < 2)
+        {
+            return; // One stream is one round trip either way.
+        }
+
+        var rows = new List<object?[]>();
+        using (var batch = new NpgsqlBatch(_connection, _transaction))
+        {
+            batch.BatchCommands.Add(StreamsQuery(missing));
+            using var reader = batch.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add([reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3)]);
+            }
+        }
+
+        PrimeStreams(missing, rows);
+    }
 
     public StreamSnapshot Load(StreamId stream)
     {
