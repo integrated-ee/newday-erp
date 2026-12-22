@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.DependencyInjection;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
@@ -207,25 +208,60 @@ internal sealed class DemoSnapshot
             replay.Seed(recorded.Stream, recorded.Event);
         }
 
+        // Each stream is one read of the database, so they are compared a chunk at a time side by side (#786). A comparison
+        // that throws keeps its place: the first problem in stream order is the one reported or thrown, as one by one.
         var rebuilt = replay.Streams();
-        foreach (var (stream, snapshot) in rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal))
+        foreach (var chunk in rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal).Chunk(CompareChunk))
         {
-            var stored = await kernel.GetStateAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false);
-            if (stored is null || stored.Version != snapshot.Version)
+            var problems = new string?[chunk.Length];
+            var failures = new ExceptionDispatchInfo?[chunk.Length];
+            await Parallel.ForAsync(0, chunk.Length, new ParallelOptions { MaxDegreeOfParallelism = CompareLanes, CancellationToken = cancellationToken }, async (i, ct) =>
             {
-                return $"Replaying {stream} gives version {snapshot.Version}; the database serves {stored?.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}.";
-            }
-
-            var live = KernelJson.Canonical(stored.State);
-            var again = KernelJson.Canonical(snapshot.State!);
-            if (!string.Equals(live, again, StringComparison.Ordinal))
+                try
+                {
+                    problems[i] = await CompareAsync(kernel, run, chunk[i].Key, chunk[i].Value, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    failures[i] = ExceptionDispatchInfo.Capture(e);
+                }
+            }).ConfigureAwait(false);
+            for (var i = 0; i < chunk.Length; i++)
             {
-                var at = FirstDifference(live, again);
-                return $"Replaying {stream} gives different state at character {at}.{Environment.NewLine}Live:     {Cut(live, at)}{Environment.NewLine}Replayed: {Cut(again, at)}";
+                failures[i]?.Throw();
+                if (problems[i] is { } problem)
+                {
+                    return problem;
+                }
             }
         }
 
         return null;
+    }
+
+    /// <summary>How many rebuilt streams V5 compares before it looks for a problem, and how many at once.</summary>
+    private const int CompareChunk = 64;
+
+    private const int CompareLanes = 8;
+
+    /// <summary>What differs between a rebuilt stream and the state the database serves; null when nothing does.</summary>
+    private static async Task<string?> CompareAsync(PostgresKernel kernel, DemoRun run, StreamId stream, StreamSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        var stored = await kernel.GetStateAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false);
+        if (stored is null || stored.Version != snapshot.Version)
+        {
+            return $"Replaying {stream} gives version {snapshot.Version}; the database serves {stored?.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}.";
+        }
+
+        var live = KernelJson.Canonical(stored.State);
+        var again = KernelJson.Canonical(snapshot.State!);
+        if (string.Equals(live, again, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var at = FirstDifference(live, again);
+        return $"Replaying {stream} gives different state at character {at}.{Environment.NewLine}Live:     {Cut(live, at)}{Environment.NewLine}Replayed: {Cut(again, at)}";
     }
 
     private static int FirstDifference(string a, string b)
