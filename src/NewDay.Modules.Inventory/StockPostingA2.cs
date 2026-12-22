@@ -827,6 +827,7 @@ internal static partial class StockPosting
                 case StockDocumentKind.BinMove:
                 {
                     // No entry, as when it was posted, so no posting setup is read (#922).
+                    if (R957.OldRead) { Moved(company, line.ItemNo, items, reads); }
                     var stream = work[line.ItemNo];
                     stream.Add(new StockMovementLine(line.ToBin, line.Lot, null, line.Serials, -quantity, 0m, StockValuation.None, null, null, new StockLineRef(line.ItemNo, location, line.Version, line.ToLine!.Value)));
                     stream.Add(new StockMovementLine(line.Bin, line.Lot, expiry, line.Serials, quantity, 0m, StockValuation.None, null, null, original));
