@@ -18,11 +18,13 @@ public sealed class SearchReadBoundTests
     /// <summary>Ten first words, so twenty thousand customers share ten three-character groups.</summary>
     private static readonly string[] FirstWords = ["Acme", "Põhja", "Puit", "Mari", "Tarne", "Kala", "Saar", "Õun", "Lõuna", "Example"];
 
-    /// <summary>The search texts of GS12 to GS24 that belong to increment A.</summary>
+    /// <summary>The search texts of GS12 to GS29 that belong to increment A.</summary>
     private static readonly string[] Searches =
     [
         "pohja", "hja", "puit", "10000001", "EE100000001", "ee 100 000 001", "1000000", "48001010007", "480", "mari@example.com", "example", "mari",
         "tarnija", "v-0001", "acme", "door", "zulu", "c-0", "p-1", "plank", "puit pl", "acme oü",
+        "kala zulu", "kala zu", "kala puit zebra", "kala puitmaja", "kala puitmaja zulu", "kalamaja", "c-0007", "c-000", "c-0000", "c-1201",
+        "kala uks aken laud tool sein",
     ];
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
@@ -56,8 +58,9 @@ public sealed class SearchReadBoundTests
     [InlineData(20_000, 50_000)]
     public async Task GS80_a_search_reads_a_bounded_number_of_rows_however_many_records_there_are(int customers, int parts)
     {
-        // [SCENARIO] GS80: per type at most 3 x 4 x (limit + 1) + PersonalBudget index rows (each row brings its state) and
-        // limit + 1 streams found by Exact; PersonalBudget only for a type that declares personal terms. The party number index's own two rows (registration and VAT number) are read by
+        // [SCENARIO] GS80: per type at most 3 x 4 x (limit + 1) index rows (each brings its state), for a type that declares
+        // personal terms also PersonalBudget and WordBudget for each different group of the later words, at most four; and
+        // limit + 1 streams found by Exact. The party number index's own two rows (registration and VAT number) are read by
         // key besides those streams, so they are allowed on top. No read lists a whole category.
         var books = BooksOf(customers, parts);
         var counting = new CountingStateStore(books.States);
@@ -70,12 +73,12 @@ public sealed class SearchReadBoundTests
                 foreach (var source in books.Catalog.Searches)
                 {
                     var type = source.Entity;
-                    var bound = (3 * 4 * (limit + 1)) + (source.PersonalTerms ? GlobalSearch.PersonalBudget : 0);
+                    var bound = Bound(source, q, limit);
                     counting.Reset();
                     await search.SearchAsync(q, type, limit);
 
                     var what = $"q='{q}' type={type} limit={limit}";
-                    Assert.True(counting.IndexRows <= bound, $"{what} read {counting.IndexRows} index rows.");
+                    Assert.True(counting.IndexRows <= bound, $"{what} read {counting.IndexRows} index rows, more than {bound}.");
                     Assert.True(counting.GetCalls <= limit + 1 + 2, $"{what} opened {counting.GetCalls} states by key.");
                     Assert.True(counting.CategoryRows == 0, $"{what} listed {counting.CategoryRows} states of the category.");
                     most = Math.Max(most, counting.IndexRows);
@@ -87,18 +90,20 @@ public sealed class SearchReadBoundTests
                 counting.Reset();
                 await search.SearchAsync(q, null, limit);
 
-                var types = books.Catalog.Searches.Count;
-                Assert.True(counting.IndexRows <= types * ((3 * 4 * (limit + 1)) + GlobalSearch.PersonalBudget), $"q='{q}' over all types read {counting.IndexRows} index rows.");
+                Assert.True(counting.IndexRows <= books.Catalog.Searches.Sum(s => Bound(s, q, limit)), $"q='{q}' over all types read {counting.IndexRows} index rows.");
                 Assert.Equal(0, counting.CategoryRows);
             }
         }
 
-        // The searches did meet groups larger than the budget (20 000 customers), so the bound was tested, not idle.
-        Assert.True(customers < 20_000 || most > GlobalSearch.PersonalBudget / 2, $"The largest search read only {most} rows.");
+        // The searches did meet groups larger than the budgets (2 000 names in ACM, 20 000 in OU), so the bound was tested.
+        Assert.True(customers < 20_000 || most >= GlobalSearch.PersonalBudget + GlobalSearch.WordBudget, $"The largest search read only {most} rows.");
 
-        // And the bound costs no exact hit of an open code, though thousands of numbers share its first three runes.
-        Assert.StartsWith("customer: Põhja 11 OÜ (exact)", await books.FindAsync("c-0011", "customer"), StringComparison.Ordinal);
+        // And the bound costs no hit of an open code, nor does the size of its group make a whole number say more (erratum 9).
+        Assert.Equal("customer: Põhja 11 OÜ (exact)", await books.FindAsync("c-0011", "customer"));
     }
+
+    private static int Bound(SearchDefinition source, string q, int limit) =>
+        (3 * 4 * (limit + 1)) + (source.PersonalTerms ? GlobalSearch.PersonalBudget + (GlobalSearch.WordBudget * SearchOracle.LaterGroups(q).Length) : 0);
 
     private static Guid PartyId(int n) => new(n, 0, 0x4000, 0x80, 0, 0, 0, 0, 1, 0x22, 0);
 

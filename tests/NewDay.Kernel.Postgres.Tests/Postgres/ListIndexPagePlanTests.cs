@@ -27,9 +27,10 @@ public sealed class ListIndexPagePlanTests(PostgresServer server)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_page_of_a_prefix_that_many_entries_share_reads_only_its_own_entries_and_streams(bool later)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_page_of_a_prefix_that_many_entries_share_reads_only_its_own_entries_and_streams(bool later, bool descending)
     {
         var database = await server.CreateDatabaseAsync();
         await using var data = NpgsqlDataSource.Create(database);
@@ -50,11 +51,12 @@ public sealed class ListIndexPagePlanTests(PostgresServer server)
             await analyze.ExecuteNonQueryAsync(Ct);
         }
 
-        var read = new ListIndexRead("toy.big", "all", Page) { Prefix = "900", After = later ? new ListIndexCursor("900", "c:7") : null };
+        var read = new ListIndexRead("toy.big", "all", Page) { Prefix = "900", After = later ? new ListIndexCursor("900", "c:7") : null, Descending = descending };
 
         var plan = await ExplainAsync(data, PostgresKernel.ListIndexStatement(read));
 
         var text = plan.GetRawText();
+        Assert.Equal(Page, plan.GetProperty("Actual Rows").GetDouble()); // a full page: thousands of entries lie on both sides of the cursor
         var scans = EventIndexes.Nodes(plan).Where(n => n.TryGetProperty("Relation Name", out _)).ToArray();
         Assert.Equal(["list_index_entry", "stream"], scans.Select(s => s.GetProperty("Relation Name").GetString()).Order(StringComparer.Ordinal));
         Assert.All(scans, s => Assert.True(EventIndexes.EntriesRead(s) <= Page, $"A page of {Page} read {EventIndexes.EntriesRead(s)}: {text}"));
