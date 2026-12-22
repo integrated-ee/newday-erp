@@ -258,8 +258,6 @@ public sealed class KeyFiguresService
 
     private CommandContext ReadContext => new(_scope.Tenant, _scope.Company, new Actor("read", ActorKind.System));
 
-    private bool Installed(string module) => _catalog.Modules.Contains(module, StringComparer.Ordinal);
-
     /// <summary>Reads the key figures.</summary>
     /// <param name="request">The date.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -337,7 +335,7 @@ public sealed class KeyFiguresService
         var yearToDateLastYear = lastYearStart is { } lastStart ? new Period(lastStart, yearAgo) : null;
 
         var banks = new List<Bank>();
-        if (Installed(BankModule.ModuleName))
+        if (_catalog.Has(BankModule.ModuleName))
         {
             var uncleared = await BankAccountFigures.UnclearedAsync(_scope, cancellationToken).ConfigureAwait(false);
             foreach (var account in (await StatesAsync<BankAccountState>(BankStreams.AccountCategory, MaxBankAccounts, cancellationToken).ConfigureAwait(false))
@@ -371,7 +369,7 @@ public sealed class KeyFiguresService
 
         TaxPeriodSummary? vat = null;
         IReadOnlyList<string> taxAccounts = [];
-        if (company is not null && Installed(TaxReturnsModuleName))
+        if (company is not null && _catalog.Has(InstalledModules.TaxReturns))
         {
             vat = await new TaxReturnReader(_catalog, _scope).PeriodToFileAsync(asOf, cancellationToken).ConfigureAwait(false);
             if (vat is not null)
@@ -394,9 +392,6 @@ public sealed class KeyFiguresService
             vat,
             taxAccounts);
     }
-
-    /// <summary>The tax returns module's name (it ships no constant of its own).</summary>
-    private const string TaxReturnsModuleName = "tax-returns";
 
     /// <summary>The ledger totals the sections read, each query's totals by account.</summary>
     private sealed record Ledger(
