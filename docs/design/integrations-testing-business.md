@@ -40,7 +40,7 @@ Extraction stays separate from decision (see Untrusted input in the main tab).
 | ECB exchange rates | In | HTTPS XML ([ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)) | Daily after 16:00 CET | G/L currencies | 1 |
 | Entra ID | In | OIDC, OAuth | Sign-in | Identity | 1 |
 
-In our hosted service the RIK connection reuses Integrated's provider contract, certificate and the lessons from bc4est; another operator brings its own contract and certificate, the certificate kept in its secret store. RIK has no "mark as read" operation, so receiving de-duplicates on RIK's invoice ID and the file hash. RIK limits a request to 10 MB, and the PDF travels in its own field, not inside the XML.
+In our hosted service the RIK connection reuses Integrated's provider contract, certificate and the lessons from bc4est; another operator brings its own contract and certificate, the certificate kept in its secret store. Receiving de-duplicates on the operator's invoice ID and the file hash. A message may weigh at most 10 MB, and the PDF travels beside the XML, not inside it.
 
 The connection to an e-invoice operator is not part of this repository (Villem, 22 Dec 2026, #84). The repository has the e-arve format, the channel contract and a local stand-in, and is built and tested with those. Whoever hosts New Day can add a connection as a trusted module when building the server; our hosted service keeps its own in a private repository ([spec](../specs/e-invoice-channel-seams.md)).
 
