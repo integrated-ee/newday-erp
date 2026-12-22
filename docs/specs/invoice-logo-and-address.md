@@ -91,6 +91,9 @@ customer whose only address value is `address`. "The parts" are street (`address
    existing `address` stays the street line (parties decision 2). There is no nested address object: it would be a
    second way to say what the flat fields already say, and would break every caller of `customer.create`. There is no
    field for a parish: `city` holds `Näidise küla, Näidise vald` and `region` holds `Harju maakond`.
+   `customer.create` leaves both out of its JSON while they are null, as every new command member does
+   ([price-lists](price-lists.md), "Idempotency"), so a retry sent across the upgrade is not refused
+   `kernel.command-id-reused` (*decided by the orchestrator, 22 Dec 2026*).
 2. **Customers only.** No document of ours prints a vendor's address, and e-invoices go out for sales only. The shared
    `PartySnapshot` gains the members, so they are null on purchase and bank events. Vendors can get the fields later
    the same way.
@@ -171,6 +174,7 @@ C-full = `address` "Näite tee 1", `postalCode` "10111", `city` "Näidise küla,
 | BA3 | BA1 | `customer.update` with only `region` "Tartu maakond"; then with `street2` null; then with neither | Only `region` changes; `street2` is cleared; both keep their value |
 | BA4 | BA1, then `customer.update` clears both | `customer.restore-version` 1 | A new version with version 1's `street2` and `region` |
 | BA5 | A customer record stored before this change | Read it; update its phone | `street2` and `region` read null; the other values are unchanged |
+| BA5a | A `customer.create` that ran before this change | Send the same command again; then the same id with a `street2` or a `region` | Its canonical JSON is byte for byte the old one, so the first is a duplicate. The second is refused `kernel.command-id-reused` |
 | BA6 | C-full | Post an invoice | `sales.invoice-posted.customer` has the parts and `printedAddress` "Näite tee 1, 10111 Näidise küla, Näidise vald, Harju maakond"; simulate shows the same |
 | BA7 | BA6 | Render SI-1 with each shipped invoice template | The buyer block prints that line once, after the template's address label |
 | BA8 | C-full with `street2` "Korpus B" | Post | "Näite tee 1, Korpus B, 10111 Näidise küla, Näidise vald, Harju maakond" |
@@ -229,7 +233,7 @@ The tests compute the expected line with their own join, written from decisions 
 
 ```csharp
 // NewDay.Modules.Sales: CreateCustomer, CustomerState and CustomerView gain, trailing
-string? Street2 = null, string? Region = null
+string? Street2 = null, string? Region = null   // CreateCustomer: left out of the JSON while null
 // UpdateCustomer gains, trailing (left out keeps, null or blank clears)
 Optional<string?>? Street2 = null, Optional<string?>? Region = null
 // SalesInvoiceView and SalesCreditMemoView gain, trailing
@@ -262,14 +266,22 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
 - **Data.** Nothing is migrated. New members are trailing and optional, so stored records and events read with null.
   The first invoice posted after the upgrade to a customer that already has a postal code or city prints them;
   the generated demo company's customers are such customers.
-- **Tests that change on purpose.** `PartySnapshotAddressTests` (the snapshot of a customer with postal code and city
-  gains `PrintedAddress`); `FormRenderer.nullClears.test.tsx` (the clearable list gains `region` and `street2`);
-  `PartySnapshotContractTests` S21 (the posted snapshot's optional members gain `printedAddress`, `region` and
-  `street2`; *decided by the orchestrator, 22 Dec 2026*); `web/e2e-real/slice1.spec.ts` (`getByLabel('Address')` would now
-  also find *Address line 2*, so it asks for the exact label; *decided by the orchestrator, 22 Dec 2026*);
-  e-invoice tests whose buyer has a city, or a country that differs from the VAT prefix; tests that pin the customer
-  form's field order; the generated contracts and `docs/system/reference/`. The document golden files and
-  `CompanyDetailsTests` (SM11, SM12) must **not** change.
+- **Tests that change on purpose.**
+  - `PartySnapshotAddressTests`: the snapshot of a customer with postal code and city gains `PrintedAddress`.
+  - `FormRenderer.nullClears.test.tsx`: the clearable list gains `region` and `street2`.
+  - E-invoice tests whose buyer has a city, or a country that differs from the VAT prefix.
+  - Tests that pin the customer form's field order, the generated contracts and `docs/system/reference/`.
+  - *Decided by the orchestrator, 22 Dec 2026:*
+    - `PartySnapshotContractTests` S21: the posted snapshot's optional members gain `printedAddress`, `region` and
+      `street2`.
+    - `web/e2e-real/slice1.spec.ts`: `getByLabel('Address')` would now also find *Address line 2*, so it asks for the
+      exact label.
+    - `CustomFieldContractTests` CF52: `customer.create` now has a `region` of its own, so the test looks for its removed
+      custom field *Region* in the custom slot only.
+    - `SearchSourceSentinelTests` GS3: the sweep gives every sealed member a text of its own, so also these two.
+    - `ProjectsCompanyBaselineTests` DD87 and `PeriodEndPassTests` DD121: the *State* fingerprint, because customer
+      records and posted snapshots gain the new members. *Plan* and *Ledger* stay.
+  - The document golden files and `CompanyDetailsTests` (SM11, SM12) must **not** change.
 - **A test that must learn the new names.** `PersonalDataInventoryTests` finds personal data by the ending of a member's
   name. Its list `PersonalSuffixes` has `City` and `PostalCode` but would miss the new fields, so `Street2` and
   `Region` are added to it. `PD1_every_member_that_looks_like_personal_data_is_classified` then fails if either is
