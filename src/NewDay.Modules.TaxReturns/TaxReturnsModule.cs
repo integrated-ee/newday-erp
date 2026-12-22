@@ -24,7 +24,7 @@ namespace NewDay.Modules.TaxReturns;
 /// <see cref="TaxFilingWorker"/>, never in a handler.
 /// </para>
 /// </summary>
-public sealed class TaxReturnsModule : IHostedModule
+public sealed partial class TaxReturnsModule : IHostedModule
 {
     /// <summary>The id of the VAT returns page view; a localization adds its own names for it with <see cref="IModuleBuilder.ViewKeywords"/>.</summary>
     public const string VatReturnsViewId = "tax-returns.vat-returns";
