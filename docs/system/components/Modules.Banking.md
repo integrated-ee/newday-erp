@@ -196,7 +196,8 @@ open-set row (`bank.open-entry-counts` since #867, the same one name). Time per 
 laptop, 16 Dec 2026): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a 50,000-line file in about 80 s,
 holding its upload slot meanwhile. Each part also reads and rewrites the company's open-set row once; since #867 that
 row holds counts per bank account and booking date, so its size grows with the booking dates that have open entries,
-not with the entries. What the row costs a part at 20,000 and 50,000 open entries is not measured yet (Known limits).
+not with the entries. Imported straight into the kernel (Release build, 22 Dec 2026), 50,000 lines took 16.9 s with the
+row and 16.4 s without it (Known limits).
 
 `bank-statement.void` — compensating command. Needs a reason (`reason-required`); refuses `not-found`,
 `already-void`, and statements with matched or posted entries (`has-matched-entries`, suggests unmatch or reverse).
@@ -518,8 +519,16 @@ refused with `QuotesOutsideText()`, and the upload answer goes through `Contract
   whole. It holds one count per bank account and booking date with open entries, so it grows with the open booking
   dates, not with the entries: 1,000 more entries on the same 28 dates make its JSON at most 56 characters longer
   (`BankOpenCountsTests`).
-- Not measured yet: what the counts row costs a command at 20,000 and 50,000 open entries. The #867 benchmark puts its
-  figures here: fee lines imported in 500-line parts, then 20 single `bank-entry.post` commands, with the row and with
-  it not registered, on the PostgreSQL kernel. It replaces #773's figures for the row of entries: that row grew by 98
-  bytes an entry, and a single post took about 4 ms more per 1,000 open entries.
+- What the counts row costs was measured on 22 Dec 2026: PostgreSQL kernel, Testcontainers PostgreSQL 17, Release
+  build, developer laptop with other agents' builds and tests running (load 16–29). Fee lines on 30 booking dates were
+  imported in 500-line parts, then 20 single `bank-entry.post` commands; "without" is the same build with the row not
+  registered.
+  - A single post (the 19 after a first, warm-up one) took 8–15 ms at 20,000 open entries and 8–14 ms at 50,000,
+    against 7–12 ms without; the median was 9 ms in all four runs.
+  - Importing 20,000 lines took 5.4 s, against 5.6 s without; 50,000 lines took 16.9 s, against 16.4 s.
+  - The differences are within the runs' noise. The row held 30 counts: 1,842 characters of JSON at 20,000 open
+    entries and 1,872 at 50,000.
+  - In the 50,000-line runs of both builds, a 500-line part took 110–215 ms over the first 20,000 lines and 180–235 ms
+    over the last 10,000, so that growth is not this row's.
+  - #773's row of entries grew by 98 bytes an entry, and a single post took about 4 ms more per 1,000 open entries.
 - `bank.entry-month` is no longer read since #773; it stays registered until a follow-up removes it.
