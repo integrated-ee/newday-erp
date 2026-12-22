@@ -161,7 +161,7 @@ spelling of the GUID, from one state row, never running the full read.
 |---|---|
 | `ISystemTemplateSource` | Filled by `DocumentsModule` (neutral templates) and by localizations (`Localization.EE`). |
 | `IInboundClassifierSource` | Filled by `BankModule` and `EInvoicingModule`. Decides an inbox item's kind. `InboundXml` reads the first 64 KiB with DTDs off. |
-| `InboxHandOnService.Add` | E-invoicing registers subscriber `e-invoicing.inbox` → `e-invoice.receive`. Banking registers `bank.inbox` → `bank-import.propose`. |
+| `InboxHandOnService.Add` | E-invoicing registers subscriber `e-invoicing.inbox` → `e-invoice.receive`. Banking registers `bank.inbox` → `bank-import.propose`. The module's factory gets the question about the lease and hands it to its worker as `BeforeStep`. |
 | `IPdfRenderer` | `GotenbergPdfRenderer`. |
 | `IInboundMailProvider` | `LocalInboundMailProvider` (in memory). No real mailbox provider yet. |
 | `IEmailTransport` | `SmtpEmailTransport` (MailKit, MIT): StartTls, Tls or None. |
@@ -216,7 +216,13 @@ code of an earlier version is not kept:
 **`DocumentsWorker`** (hosted service). Subscriber `documents.render` under a `SubscriberLease`, so one instance runs.
 Polls every `Documents:PollInterval` (default 2 s). Does not start without `Gotenberg:Url` or without a
 `PostgresKernel`. At start it runs `SellerDetailsUpgrade` (actor `seller-details-upgrade`), which copies a legacy
-profile seller into `company.set-details`.
+profile seller into `company.set-details`. Every server does that, without a lease: the command's id comes from the tenant
+and the company, and it is refused once the company has details, so servers that start together save one version (SM73).
+
+**The workers below ask for their lease** (#906, [Host](Host.md), *Subscriber leases*): rendering before the PDF is made, email
+before a message goes out, the inbox hand-on before its command or its refusal. Each asks through `BeforeStep`, once
+everything it needs was read, and never between a call and the record of its answer. When the lease is gone nothing is made,
+sent or recorded and no attempt is counted; the work comes again, to whoever has the lease then.
 
 **`DocumentRenderWorker`** (actor `documents.render`, system). For each trigger it builds the model from the issue
 snapshot (or the current seller when no snapshot exists), selects the template, renders HTML at the commit time in the
@@ -234,9 +240,9 @@ health check.
 messages with the PDF attached. Limit 200 messages per company per UTC day; over the limit a message is held. The
 Message-ID is `{id}@{sender domain}`.
 
-**`EmailWorkerService`**: every minute it sweeps `email.open` under an advisory lock. Deferred (4xx) and held
-messages retry with backoff. After 5 attempts the message fails. Needs `Email:Smtp:Host` and `Email:From`. Without a
-host nothing is sent.
+**`EmailWorkerService`**: under the lease `documents.email` it follows the event log, and every minute it sweeps
+`email.open`, also at once when it gets the lease. Deferred (4xx) and held messages retry with backoff. After 5 attempts the
+message fails. Needs `Email:Smtp:Host` and `Email:From`. Without a host nothing is sent.
 
 **`InboxMailboxService`** (every `Inbox:PollInterval`, default 1 min), for every tenant the host's `TenancyGuard`
 returns (none while the one-tenant-per-database check fails, #449). Assigns addresses
@@ -244,9 +250,9 @@ returns (none while the one-tenant-per-database check fails, #449). Assigns addr
 `inbox.mailbox`) turns each message attachment into `inbox.receive`. After 5 failed attempts it records the message
 as an `unreadable` item. The mail subject and body are never read (design rule 7).
 
-**`InboxHandOnService`**: per registered subscriber, hands new items of its kind to the reading module's command. At
-most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. The sender counts as authenticated
-when DMARC passed or a person uploaded the file.
+**`InboxHandOnService`**: per registered subscriber, under the lease of that name, hands new items of its kind to the reading
+module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. The sender counts as
+authenticated when DMARC passed or a person uploaded the file.
 
 **Inbox limits**: file 25 MiB; classification reads up to 10 MiB; statement parsing up to 5 MiB; raw mail message up
 to 30 MiB; message id up to 255 characters. `InboundMediaTypes` detects the type from the bytes; `message/rfc822` is

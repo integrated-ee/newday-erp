@@ -343,6 +343,11 @@ record and runs `TaxFilingWorker.HandleAsync`:
 5. Record with `vat.record-filing-result` as actor `tax-returns.filing` (system) and a command id derived from the
    event's stream and version, so a retried record is a duplicate.
 
+It asks through `TaxFilingWorker.BeforeStep` whether its server still has the lease: before step 2, and again before the
+submission in step 4, because the authority can take its time with step 3. Not after that: what the authority answered is
+recorded, although the lease was lost meanwhile. Without the lease nothing is submitted and the filing stays `Pending` for
+whoever has the lease next (#906, [Host](Host.md), *Subscriber leases*).
+
 Deferring throws `TaxFilingDeferredException` (reason `QueryFailed`, `InProgress`, `UnknownDelivery`): nothing is
 submitted or recorded, the filing stays pending, the event is delivered again. The worker keeps nothing in memory
 between deliveries (DF31). Which channel implementations exist is decided by the server; see

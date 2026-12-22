@@ -468,9 +468,9 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
   position unchanged, `PoolRevaluation` and `Revaluation` = the pool's change, pending forwarding kept), so Manufacturing
   never builds Inventory's event by hand. `cost.cycle-history-too-long` (E79) is one of `CycleErrors`.
-- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass at startup and every
-  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off), next to its event loop: for each tenant the
-  `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
+- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass next to its event loop,
+  when it gets the lease and then every `Costing:CyclePassInterval` (default 15 minutes; zero turns it off): for each tenant
+  the `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
   (one read per company, so a restart forgets none) and calls the pass with `TimeProvider`'s now. Outcomes are logged
   (5306 settled or duplicate, 5307 refused, e.g. singular or negative, which leaves the close blocked; 5308 a failed
   pass, retried on the next tick). Test: `CycleSettlementHostTests` (Host.Tests).
@@ -581,6 +581,11 @@ notices when they are dated before the next row or no row is left (`cost.adjust`
 implements `ICostDependants` (a `production.cost-applied` that sent notices to output streams) wakes the streams it
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
+
+**One server costs (#906).** Before every command, once what it needs was read, the worker asks through
+`CostingWorker.BeforeStep` whether its server still has the lease; the service sets it. When the lease is gone, the event
+loop and the cycle pass both stop, and both start again under the next lease ([Host](Host.md), *Subscriber leases*). That is
+no failed attempt. The event that was not finished comes again, and its batches go on where they stopped.
 
 **Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
 nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
