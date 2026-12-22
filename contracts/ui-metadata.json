@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6a140cbad8fe35f0",
+  "version": "sha256:33f2fd94ceda22c0",
   "languages": [
     "en",
     "et"
@@ -130729,7 +130729,7 @@
             {
               "name": "arguments",
               "type": "text",
-              "required": true,
+              "required": false,
               "label": {
                 "en": "Arguments",
                 "et": "Argumendid"
