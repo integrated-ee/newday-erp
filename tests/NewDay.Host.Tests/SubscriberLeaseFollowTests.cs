@@ -34,6 +34,7 @@ public sealed class SubscriberLeaseFollowTests(Postgres postgres) : IClassFixtur
         Assert.True(log.Length >= 3, "Test setup: three events.");
         await using var lease = await SubscriberLease.AcquireAsync(source, Name, Poll, Ct);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        stop.CancelAfter(TimeSpan.FromMinutes(1)); // an event that never comes again would not stop it; then the assertions say so
         var seen = new List<long>();
         var told = new List<(int Failures, string What)>();
 
