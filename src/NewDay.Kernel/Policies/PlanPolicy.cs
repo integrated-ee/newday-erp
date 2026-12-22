@@ -583,8 +583,10 @@ internal static class PlanPolicy
             sealedFor,
             followUps,
             facts);
+        // Whether a person signed in asked (#813): only then may approving it run a command only such a person may run.
         var requested = new ApprovalRequested(
-            request.ApprovalId, plan.PlanId, steps, context.Actor, context.OnBehalfOf, context.CorrelationId, stored, decision, scopes, sealedFor, followUps, facts);
+            request.ApprovalId, plan.PlanId, steps, context.Actor, context.OnBehalfOf, context.CorrelationId, stored, decision, scopes, sealedFor, followUps, facts,
+            RequiresSignedInPersonAttribute.IsSignedInPerson(context));
 
         // Through an overlay, so the queue and stored command rows the events change are locked and written with them. The
         // queue entry is the kernel's bookkeeping: committed, not shown as an event of the step.
