@@ -20,6 +20,7 @@ public sealed class InternalCommandContractTests
         "countrypack.record-additions-refusal", // #505
         "documents.record-render-failure",
         "documents.record-rendering",
+        "documents.set-company-logo", // the company logo (#503, increment B), CL16
         "e-invoice.receive",
         "e-invoice.record-auto-send-refusal",
         "e-invoice.record-delivery-status",
