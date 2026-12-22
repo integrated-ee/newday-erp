@@ -87,7 +87,7 @@ internal static class ProductionCosting
             var first = reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, c.OrderNo, from));
             if (first is null)
             {
-                return Decision.Refuse(UpToDate(c.OrderNo));
+                return Decision.Refuse(UpToDate(c.OrderNo, sequence.Notices()));
             }
 
             date = first.PostingDate;
@@ -347,16 +347,30 @@ internal static class ProductionCosting
             $"Posting {posting} of order {order} is not costed yet, so cost notice {n} cannot be applied.",
             "sources",
             "source-costed",
-            new SuggestedCommand(ManufacturingRules.Name<AdjustProductionCost>(), $"Cost the order's own postings first: adjust the cost of order {order} with the notice run left empty."),
+            new SuggestedCommand(
+                ManufacturingRules.Name<AdjustProductionCost>(),
+                $"First apply any waiting cost notices numbered below {n}. Then cost the order's own postings: adjust the cost of order {order} with the notice run left empty."),
             ErrorArgs.Of(("order", order), ("posting", posting), ("notice", n)));
     }
 
-    private static TypedError UpToDate(string order) => new(
-        ProductionErrors.CostUpToDate,
-        $"The cost of {order} is up to date.",
-        "orderNo",
-        "cost-pending",
-        args: ErrorArgs.Of(("order", order)));
+    /// <summary>Nothing to cost. When only the order's own postings are costed and notices wait, it says so and names the next run.</summary>
+    private static TypedError UpToDate(string order, IReadOnlyList<CostNoticeState>? waiting = null)
+    {
+        if (waiting is not { Count: > 0 })
+        {
+            return new TypedError(ProductionErrors.CostUpToDate, $"The cost of {order} is up to date.", "orderNo", "cost-pending", args: ErrorArgs.Of(("order", order)));
+        }
+
+        var from = waiting[0].N.ToString(CultureInfo.InvariantCulture);
+        var to = waiting[^1].N.ToString(CultureInfo.InvariantCulture);
+        return new TypedError(
+            ProductionErrors.CostUpToDate,
+            $"The postings of {order} are costed, but its cost notices from {from} on wait to be applied.",
+            "orderNo",
+            "cost-pending",
+            new SuggestedCommand(ManufacturingRules.Name<AdjustProductionCost>(), $"Apply the next cost notices of {order}: adjust its cost with the notice run {from} to {to}."),
+            ErrorArgs.Of(("order", order), ("notice", from)));
+    }
 
     /// <summary>The stream's state while a batch works on it.</summary>
     private sealed class Work

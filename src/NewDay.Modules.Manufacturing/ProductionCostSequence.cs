@@ -125,7 +125,7 @@ internal sealed class ProductionCostSequence(CompanyId company, string order, Pr
     /// <summary>
     /// The next batch of notices: the run of one date from the inbox's next, ended before a later notice that names a posting
     /// not costed yet, since a run is applied whole or not at all. The first is always in it: the caller asks after
-    /// <see cref="Rows"/> gave none.
+    /// <see cref="Rows"/> gave none, or when no row is left.
     /// </summary>
     public IReadOnlyList<CostNoticeState> Notices()
     {

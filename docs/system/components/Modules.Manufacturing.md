@@ -178,9 +178,12 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   outputs post one `CA` entry per date (inventory against WIP with the production reference) and a notice to the output
   item's stream; an output's recognised value moves only with a change that posted, so one that could not post (no
   stock line or inventory setup) stays a change for the next batch. A notice that names a posting of the order not costed
-  yet refuses the whole run, `production.posting-not-costed` (field `sources`, args `order`, `posting`, `notice`; #814);
-  a notice line that names no stock line of the order at all is a bug and throws. What a notice line names, and which
-  posting it waits for, is one definition (`PostedStockLine`, `ProductionCostSequence.WaitsFor`).
+  yet refuses the whole run, `production.posting-not-costed` (field `sources`, args `order`, `posting`, `notice`; #814).
+  Its next step says both things to do, in the order that works: first the waiting notices numbered below that one, then
+  the order's own postings (a run without `sources`). A notice line that names no stock line of the order at all is a
+  bug and throws. What a notice line names, and which posting it waits for, is one definition (`PostedStockLine`,
+  `ProductionCostSequence.WaitsFor`). A run without `sources` that finds every posting costed while notices wait is
+  `production.cost-up-to-date` with the arg `notice` (the first that waits), and suggests the next notice run.
   **Abnormal loss** (IAS 2.16): per component line or operation with an `abnormalTolerancePercent`,
   consumption (hours) above quantityPer × (1 + tolerance) × (output so far + W_rem) (+ setup hours) is valued at the
   line's average consumed value and left out of the shared pool; each batch posts the change of the order's total
@@ -238,11 +241,15 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   run, in the sequence below; on `production.fixed-overhead-settled` it runs the
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
   cost pending (a batch refused `period.not-open` may run now). When an event reaches several orders, one that throws does
-  not leave the others uncosted: each has its turn, then the failures are thrown together, each naming its order (#879);
-  only a transient database failure ends the work at once. With its optional `Explain` service set, after every command outside manufacturing it
+  not leave the others uncosted: each has its turn, then the failures are thrown together, each naming its order (#879).
+  The host logs what was sent for the others either way, refusals included. Only a database that cannot be reached ends
+  the work at once. Npgsql marks a command or lock timeout transient as well, just like a lost connection, so after a
+  transient error the worker asks the database for nothing, and goes on while it answers. With its optional `Explain`
+  service set, after every command outside manufacturing it
   re-reads `production.fixed-overhead-actual` and settles a settled month in an open period again when F_actual
   changed (decision 83; id derived from rule, month, H and F_actual, normalised, and the number of settlements so
-  far, decision 96, so it never repeats after the inputs change and change back). Since #515 (erratum E86) it re-reads only the
+  far, decision 96, so it never repeats after the inputs change and change back). A command is checked once, at its first
+  event, and counts as checked only when that succeeded: an event delivered again after a failure checks it again. Since #515 (erratum E86) it re-reads only the
   (rule, month) pairs the command touched: per fixed-rule expense account, one explain of the lines that command
   posted there (`BalanceTarget.CommandId`, through the journal's command index; ADR 0039), and takes their months. It
   keeps no "newest line seen" mark, because entry ids are taken at insert while postings commit concurrently, so a line
@@ -267,9 +274,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   answers the worker's and the order page's next batch (`ProductionCostingWorker.NextBatch`; `nextFromVersion` and
   `nextSources` of the production-order record) and the command's `production.source-pending` guard, so the command accepts
   every batch that is offered (unless no period takes it). The worker ends its notice run before a notice that waits. A
-  worker that was behind ends with the same totals per account and order as one that never was. Per month a
-  rounding cent can differ, and more in two cases (#894, open; all of it older than #879's fix): a late cost goes before a
-  waiting reversal that no notice names, or one backlog reverses two actual-cost outputs of an order.
+  worker that was behind ends with the same totals per account and order as one that never was, unless an order took
+  what another order made and that consumption was reversed: a late cost that reached it before the reversal stays on it
+  (#911, open). Per month a rounding cent can differ, and more in two cases (#894, open): a late cost goes before a
+  waiting reversal that no notice names, or one backlog reverses two actual-cost outputs of an order. All of this is older
+  than #879's fix.
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).
   Workers have no clock, so `ProductionCostingWorker.SettleEndedPeriodsAsync(today)` is called by the host. For every
   company the worker has handled an event of (plus, from the host, every company with a
@@ -300,7 +309,10 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   F_actual is read from `production.fixed-overhead-actual` (`ProductionReads.ActualAsync`); no `Explain`, no fixed
   part. The id is `SettlementCommandId(…, hours, actual, count)` (decision 96; `FixedOverheadSettlementState.Count`).
   After a commit the pass runs the cost batches of the rule's orders, so the month's variance settlements include
-  the reductions. The host also lists companies with a `manufacturing.production-overhead-hours-directory` state.
+  the reductions. When one of those batches fails or is refused, the month is settled but the order is not costed. So
+  before anything new, each pass costs the orders that still have an unapplied notice of a fixed overhead settlement
+  (`FixedOverhead.OrdersLeft`, from the `production-notified` rows; #879). Other orders with cost pending wait for
+  their own events. The host also lists companies with a `manufacturing.production-overhead-hours-directory` state.
 - **Corrections from later-month reversals** (#623, decision 97; spec *Amendment: fixed overhead on months with
   reversed or negative hours*). `production.reverse-posting` of a time posting nets its fixed hours into the month's
   row only when the reversal is in the posting's own month. A reversal of an earlier month's posting keeps its journal
@@ -348,8 +360,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   month of the period and no settlement on the current hours and returns; `production.variance-unsettled` (args `order`, `period`), a pending
   standard order with a month up to the period's end whose fingerprint its settlements have not seen.
 - **Close rows** (`ProductionCloseRows`, #809, #772, [ADR 0046](../../adr/0046-production-close-rows.md)): the two
-  production blockers read only the orders that three kernel-kept categories name, never every order ever released. Each
-  has 16 rows per company, `{company}:{bucket}` (bucket = 64-bit FNV-1a of the order number modulo 16, `00` to `15`), orders
+  production blockers read only the orders that three kernel-kept categories name, never every order ever released (the
+  period-end pass reads the second one too, for the orders an overhead settlement left). Each has 16 rows per company, `{company}:{bucket}` (bucket = 64-bit FNV-1a of the order number modulo 16, `00` to `15`), orders
   in ordinal order:
 
   | Category | Row | Lists | Folded from |

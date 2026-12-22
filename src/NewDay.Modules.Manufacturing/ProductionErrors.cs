@@ -222,9 +222,14 @@ public static class ProductionErrors
     [Text("et", "Uuesti avamine ei saa olla enne sulgemist.")]
     public const string ReopenBeforeClose = "production.reopen-before-close";
 
-    /// <summary>The production cost is up to date.</summary>
-    [Text("en", "The production cost is up to date.")]
-    [Text("et", "Tootmiskulu on ajakohane.")]
+    /// <summary>
+    /// Nothing is left to cost or to settle. With arg <c>notice</c> only the order's own postings are costed: its cost notices from
+    /// that number on still wait (#814).
+    /// </summary>
+    [Text("en", "The production cost is up to date[ as far as the order's own postings go; its cost notices from {notice} on wait to be applied].")]
+    [Text("et", "Tootmiskulu on ajakohane[ tellimuse enda kannete osas; tellimuse kuluteated alates numbrist {notice} ootavad rakendamist].")]
+    [NextStep("en", "Apply the order's cost notices, starting with {notice}.")]
+    [NextStep("et", "Rakenda tellimuse kuluteated alates numbrist {notice}.")]
     public const string CostUpToDate = "production.cost-up-to-date";
 
     /// <summary>This batch does not start where the production cost stands.</summary>
@@ -242,8 +247,8 @@ public static class ProductionErrors
     /// <summary>A cost notice names a posting of the order that is not costed yet (field <c>sources</c>, args <c>order</c>, <c>posting</c>, <c>notice</c>; #814).</summary>
     [Text("en", "Posting {posting} of order {order} is not costed yet, so cost notice {notice} cannot be applied.")]
     [Text("et", "Tellimuse {order} kande {posting} kulu on veel töötlemata, seega ei saa kuluteadet {notice} rakendada.")]
-    [NextStep("en", "Cost the order's own postings first: adjust the cost of order {order} with the notice run left empty.")]
-    [NextStep("et", "Töötle kõigepealt tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks.")]
+    [NextStep("en", "First apply any waiting cost notices numbered below {notice}. Then cost the order's own postings: adjust the cost of order {order} with the notice run left empty.")]
+    [NextStep("et", "Rakenda kõigepealt ootel kuluteated, mille number on väiksem kui {notice}. Seejärel töötle tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks.")]
     public const string PostingNotCosted = "production.posting-not-costed";
 
     /// <summary>An earlier period of the order is not settled.</summary>
