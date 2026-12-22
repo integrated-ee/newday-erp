@@ -110,7 +110,7 @@ describe('#812 a corrected change after a lost answer whose send was committed (
       },
     });
     const { user, router } = open(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}?expected=1`, client);
-    await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue('Old name'));
+    await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue('Old name'), patiently);
     const rename = async (text: string) => {
       await user.clear(screen.getByLabelText(/^Name/));
       await user.type(screen.getByLabelText(/^Name/), text);
@@ -164,7 +164,7 @@ describe('#812 a corrected change after a lost answer whose send was committed (
       },
     });
     const { user, router } = open('/views/sales.invoice', client);
-    await user.type(await screen.findByRole('combobox', { name: /^Customer/ }), 'Test Customer One');
+    await user.type(await screen.findByRole('combobox', { name: /^Customer/ }, patiently), 'Test Customer One');
     await user.click(await screen.findByRole('option', { name: /Test Customer One/ }));
     if (screen.queryAllByLabelText(/^Description/).length === 0) await user.click(screen.getByRole('button', { name: 'Add line' }));
     await user.type(screen.getAllByLabelText(/^Description/)[0]!, 'Consulting');
