@@ -20,7 +20,8 @@ that was filed.
 
 **Status.** Draft by the spec author, 22 Dec 2026; revised the same day after the `code-reviewer` review (no
 blockers, five majors). Technical and design choices are decided here (*Decisions*; the orchestrator logs them on
-#194). Two questions for Villem at the end. Not yet `villem-approved`.
+#194). Of the two questions for Villem at the end, Q1 is decided (22 Dec 2026) and Q2 waits for
+Villem. Not yet `villem-approved`.
 
 **Issues.** #402, with its scope addition of 9 Dec 2026 (rows 5.3/5.4 and the car counts). Uses ADR 0041 (#549) and
 `docs/specs/rule-bindings.md` for the rules, and `docs/specs/command-warnings.md` for the one new warning. Amends the
@@ -599,7 +600,7 @@ stand-in's checks. The architecture test (no country codes in the core) holds.
 - `docs/specs/bank-web.md` (increment 10): the VAT split of a line (its model, lines 72–80) gains the deduction
   (DV110).
 - `docs/design/estonian-compliance.md`, row "Cars in 5.3/5.4 require a declared number of cars … Company setting":
-  per-car deduction records instead (Q1).
+  per-car deduction records instead (Q1). Increment 8b changes the row.
 - In the implementing PRs: `docs/system/components/Localization.EE.md` (box table and known limits),
   `Modules.Finance.md`, `Modules.Purchasing.md`, `Modules.TaxReturns.md`, `Modules.Banking.md`, `Web.md`, and the slot
   list of `docs/system/architecture.md`; the code comments that say otherwise (`PostedPurchaseTaxLine`,
@@ -621,7 +622,7 @@ increment for what it adds.
 | 6 | **Tax returns core: deducted VAT and the annex code.** Line fields and `From`; `Booked`; `Deducted` measure; `DeductionKinds`; `PartialDeductionCode`; documents that deduct nothing | DV70–DV72, DV74, DV77 | 3a |
 | 7 | **Tax returns core: counts.** `TaxReturnCount`; the deductions row; counting; box value, layout, difference; counts never make an amendment needed | DV73, DV75, DV76, DV78, DV79 | 1, 6 |
 | 8a | **Localization.EE: kinds and KMD rows.** Kinds answer; boxes 5, 5.3, 5.4 with counts and INF B code 11 in KMD4–6; the settlement; the KMD parts of DV55/DV56 | DV80, DV81, DV82 (boxes, INF B rows), DV83, DV84, DV86 (boxes), DV88, DV90 | 1, 4, 6, 7 |
-| 8b | **Localization.EE: the KMD file.** Count elements; the format refusal; the filing stand-in; golden file and the optional XSD test; Localization.EE.md and the design doc row (after Q1) | DV82 (file), DV85, DV86 (file), DV87, DV89, DV91 | 8a |
+| 8b | **Localization.EE: the KMD file.** Count elements; the format refusal; the filing stand-in; golden file and the optional XSD test; Localization.EE.md and the design doc row (Q1) | DV82 (file), DV85, DV86 (file), DV87, DV89, DV91 | 8a |
 | 9 | **Web.** Deductions pages and the percentage table; line column and placeholder; vendor field; posted pages; counts on the VAT page; i18n; parity | DV100–DV106 | 1–8b |
 | 10 | **Bank postings** (last; may wait) | DV110–DV113 | 2, 5, 6 |
 
@@ -666,6 +667,10 @@ increment for what it adds.
    car's dates instead of typing a number every month, and the count can never be missing when there is VAT (KMDP39/40).
    **Recommendation:** approve; increment 8b changes the row's "Where it lands" to "Per-car VAT deduction records
    (count derived)".
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   the number of cars comes from the per-car records. The design doc row changes with increment 8b. Nobody has to type
+   the number each month.
 2. **Correcting the workaround invoice in your books.** The issue asks to correct it by reversal. It is live data, so
    it is yours to do. **Recommendation:** if its month is not filed, do DV55 once increments 1–4 and 8a are on main
    (a credit memo in the same month without a vendor number, marked an internal correction, then the invoice posted
@@ -673,6 +678,9 @@ increment for what it adds.
    right; only 5.4, its count and code 11 are missing. Correcting it in the current month (DV56) puts that month's car
    VAT into the current month's 5.4, and dating the credit memo in the filed month amends it and moves the VAT to the
    current month: both are worse than leaving it.
+
+   **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)).
+   It holds back only the correction of that invoice in the live books. No increment waits for it.
 
 ## Labels
 

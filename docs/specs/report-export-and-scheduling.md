@@ -12,7 +12,8 @@ the code-reviewer's review of PR #838 (one blocker, eight majors and 22 minors, 
 again after its second review (three majors and ten minors). Tags such as (B1), (M2) and (m11) name the first review's
 findings, and (R2-M1) or (R2-m4) the second's; the PR's description lists them. The decisions below are the
 orchestrator's, under Villem's delegation (5 Nov), and are logged on #194 with this spec's PR. Three questions for
-Villem are at the end, each with a recommendation; the spec is written to the recommendations.
+Villem are at the end, each with a recommendation; the spec is written to the recommendations. Questions 1 and 2 are
+decided as recommended (22 Dec 2026). Question 3 waits for Villem, and increments S3a and S9 wait with it.
 
 **Issues.** #96. Builds on #88 (reporting framework) and #38 (scheduler). Mail goes out through the e-mail sending of
 `docs/specs/slice-4/email.md` (Mailpit locally). #93 (sender-domain verification and a production mail service) is not
@@ -1868,7 +1869,8 @@ named, and their cases live on in this spec's scenarios.
 
 Each increment is one PR with its scenarios, its `docs/system` pages, fast CI green, and the code reviewer's findings
 resolved. Every one regenerates the contracts and keeps EX90–EX92 green for what it adds. The split of E3, E4 and S3
-follows the review (m20).
+follows the review (m20). S3a and S9 wait for Villem's answer to question 3; S3b and S4–S8 come after S3a, so they
+wait too.
 
 | # | Increment | Scenarios | Size | After |
 | --- | --- | --- | --- | --- |
@@ -1885,14 +1887,14 @@ follows the review (m20).
 | S0 | The member-access slot: `MemberAccessRequest`, `MemberAccess`, `KernelSlots.CompanyMemberAccess`, the host's `IdentityMemberAccess` (answering with authority, on the identity handlers' reads), the verifier's refusal, the test kernel's provider | RS12, RS-I6, EX93 | 2 h | — |
 | S1 | E-mail with files (documents): `ContentArea` and the content store's areas; `email.send-files` with its member check, `email.files-requested`, the worker, the files budget, list rows | RS60–RS67 | 2–3 h | S0, #854 |
 | S2 | Packs: the model, the `reporting.report-period` slot, the `reporting.send-report-pack` handler (persons only, member checks), the delivery record, the e-mail reactor and texts | RS1–RS11, RS-I1, RS-I3, RS-I4 | 2–3 h | E1, S0, S1, #854 |
-| S3a | The preparation and the scheduled input: authorise first, blocked addresses, periods, reports one by one, the running size, the manifest pin, the gate per item and the time limit; ADR 0062's doc comment; scheduled delivery end to end (#96's *Done when*) | RS30–RS35, RS38, RS39, RS39a, RS39b, RS-I5 | 2–3 h | E3b, S2 |
+| S3a | The preparation and the scheduled input: authorise first, blocked addresses, periods, reports one by one, the running size, the manifest pin, the gate per item and the time limit; ADR 0062's doc comment; scheduled delivery end to end (#96's *Done when*) | RS30–RS35, RS38, RS39, RS39a, RS39b, RS-I5 | 2–3 h | E3b, S2, question 3 |
 | S3b | The `reporting.send` scope and seed; the saver's rights end to end; report mail's daily budget in a delivery | RS37, RS40–RS48, RS-I2 | 2 h | S3a |
 | S4 | Send now: `POST /reports/send` and `/simulate` (persons only, the committed-id answer, the time limit) and their MCP tools; the approval race | RS20–RS29, RS49 | 2–3 h | S3a |
 | S5 | Deliveries: the list, the record, the ZIP download, MCP | RS70–RS74 | 2 h | S3b |
 | S6 | `reporting.schedule-report`, its reactor, the `report-schedule` record and `report-schedule.list` (question 1) | RS36, RS50–RS58 | 2–3 h | S3b |
 | S7 | Web: the *Send by email* dialog | RS80–RS82 | 1–2 h | S4, E6 |
 | S8 | Web: the *Schedule…* dialog, the two lists in the menu, and the delivery and schedule record pages | RS83–RS87 | 2–3 h | S5, S6, S7 |
-| S9 | Delivery retention: `reporting.expire-delivery-files`, the daily pass by age, `IBlobStore`'s listing and conditional delete (and the local folder store's), `ContentStore.ListAsync`, `UnpinAsync` and `DeleteAsync` in the area, the expired record and the 410 | RS13, RS75–RS77 | 2–3 h | S5 |
+| S9 | Delivery retention: `reporting.expire-delivery-files`, the daily pass by age, `IBlobStore`'s listing and conditional delete (and the local folder store's), `ContentStore.ListAsync`, `UnpinAsync` and `DeleteAsync` in the area, the expired record and the 410 | RS13, RS75–RS77 | 2–3 h | S5, question 3 |
 | E9 | Export adapters and pack parameters for #95's reads; `Pending` emptied | EX37, EX38 with #95's kinds | 1–2 h | E3b, #95 |
 
 ## Tests
@@ -1968,11 +1970,16 @@ the `schedule.create` that command issues (RS50).
      member-access slot), and such a schedule can only run `reporting.send-report-pack`. Agents never send.
    - *Alternative:* administrators only, through `schedule.create`. S6 is then dropped, and the *Schedule…* dialog is
      shown to administrators only; *Send by email* stays under `reporting.send`.
+   - **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+     as recommended. A new scope, `reporting.send`, given to Bookkeeping. Agents never send. Sending a report should not
+     need administrator rights.
 2. **Recipients outside the company**, such as an external accountant, a bank or a board member without access. Mail
    to them leaves the company's access control, and the design doc asks for a policy approval.
    - *Recommendation:* not in release 1: members only. An external accountant is invited as a member with the reports
      right, which also lets the explain links work for them.
    - Later, external addresses per schedule, behind a policy approval, as the design doc says.
+   - **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+     members only in release 1. Mail to outsiders leaves the company's access control.
 3. **How long delivered report files are kept, and how erasure reaches them** (R2-M3). The design doc (*Attachment and
    evidence storage*) keeps every stored file under WORM retention, by default seven years from the end of the
    financial year, and encrypts evidence that holds personal data with the person's key, so that erasure deletes the
@@ -1988,3 +1995,6 @@ the `schedule.create` that command issues (RS50).
      persons still need either the exemption above or a key per person.
    - The erratum in `slice-4/personal-data.md` follows the answer. With the alternative, increments S3a and S9
      change, and the erratum shrinks to files that name several persons.
+   - **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+     the recommendation departs from the design doc's retention and erasure rules. It holds back increments S3a and S9,
+     and with S3a the increments that build on it (S3b, S4–S8).

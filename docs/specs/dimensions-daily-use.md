@@ -15,8 +15,8 @@ journals typed by hand.
 
 **Status.** Draft by the spec agent for the orchestrator, 22 Dec 2026, revised after the `code-reviewer` round on PR
 #827 (majors M1–M9 and minors 1–17, with the orchestrator's choices). Decisions marked [orchestrator] are the
-orchestrator's; they are logged on #194 when this spec merges. Villem's question is at the end. This spec amends
-approved specs and one ADR (*Amends*).
+orchestrator's; they are logged on #194 when this spec merges. The question at the end is
+decided (22 Dec 2026). This spec amends approved specs and one ADR (*Amends*).
 
 **Issues.** #404 (dimensions in daily use), #411 (`dimension.set-global`: schema and handler disagree). Related: #549
 (replaceable rules, ADR 0041), #578 (API/MCP parity), #95 (standard reports; its spec leaves the dimension columns to
@@ -314,8 +314,9 @@ projection), DW (web).
     is drawn, and no error about the lines is returned. An agent's part is to find the lines
     (`journal.dimension-line-list` is agent-visible) and build the payload. It hands the payload to a person as a link to the correction screen with
     the lines and their new values in the address (decision 26). The person checks it, gives the reason, simulates and
-    posts. The commands are named `journal.*`, so scope `ledger.post` covers them (`ScopeCatalog.cs` 256–257). Villem's
-    question Q1 asks whether this should become an agent proposal in the review queue later.
+    posts. The commands are named `journal.*`, so scope `ledger.post` covers them (`ScopeCatalog.cs` 256–257).
+    Whether an agent may later propose a correction through the review queue is looked at again after some months of
+    use (Q1).
 16. **[orchestrator] Its own number series, `DC`.** `LedgerNumberSeries.DimensionCorrection = "DC"` (document kind
     `ledger.dimension-correction`) is defined in the ledger module like `GJ` and `RV`. The Estonian pack creates it in
     its next version, and companies get it through the pack update. Without it, the command is refused
@@ -1247,7 +1248,8 @@ have nothing to simulate.
   pairs). Renaming or blocking dimensions and values.
 - Correcting a line with a party, stock or cost object, on a control account, or of a closing entry. "Correct every line
   matching a filter" as one action: an agent or the web builds the list.
-- Compensating commands taking a corrected line's current dimensions: #847. Agents posting corrections: Q1.
+- Compensating commands taking a corrected line's current dimensions: #847. Agents posting corrections:
+  not now (Q1).
 - Showing the defaults in the line editor before *Simulate*. A "no value" report filter (only the "No X" column of
   `columnsBy`). Customer and vendor statements, aging and budgets per dimension.
 
@@ -1325,3 +1327,7 @@ before them, and I14 lands whole. The web increments follow their server parts.
    (*approval required*), so a person approves a simulated proposal in the queue. **Recommendation:** keep person-only
    until corrections have been in use for a few months, then decide. The change would be decision 15 and a policy;
    nothing else in this spec depends on it.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   correcting dimensions stays person-only. Agents can already prepare the correction. Widen it after some months of
+   use.

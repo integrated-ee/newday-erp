@@ -35,7 +35,8 @@ What you should know:
 - This PR also corrects the design doc in three places (see "Design doc changes in this PR"). Those changes need your
   approval.
 - There is one question for you, at the end: turning on the real lookups on our live server, and asking RIK in
-  writing whether automated use is allowed.
+  writing whether automated use is allowed. It waits for your answer. Until then this is built with the test registers
+  only.
 
 ## Status and scope
 
@@ -1400,6 +1401,10 @@ Each increment is one PR of one to three hours, with its tests written first fro
    - At the same time, ask RIK in writing whether our server may use the free search for people typing in our forms,
      and for agents fetching by a code they already have.
    - Let agents fetch only after a written yes, in a later change.
+
+   **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)).
+   It holds back turning on the real registers on the live server, the letter to RIK and the privacy notice, and so
+   agents fetching from the register. The increments go ahead with the test registers only.
 
 ## Notes for the review
 
