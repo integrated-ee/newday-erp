@@ -78,6 +78,20 @@ public static class EeAnnualReportKit
         ["OTHER_FINANCE"] = -60.00m,
     };
 
+    /// <summary>The mapped lines of Givens EE with cents with an amount (E17's table, worked out by hand).</summary>
+    public static readonly IReadOnlyDictionary<string, decimal> CentsMapped = new Dictionary<string, decimal>(StringComparer.Ordinal)
+    {
+        ["CASH"] = 1519.80m, // 2500 - 100.40 - 800.05 - 79.40 - 0.35
+        ["ST_RECEIVABLES"] = 620.25m,
+        ["PPE"] = 900.45m,
+        ["ST_PAYABLES"] = 220.45m, // 2410 120.05 + 2100 100.40
+        ["ISSUED_CAPITAL"] = 2500.00m,
+        ["REVENUE"] = 500.20m,
+        ["MATERIALS"] = -100.40m,
+        ["OTHER_OPEX"] = -79.40m,
+        ["OTHER_FINANCE"] = -0.35m,
+    };
+
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static Guid Id() => Guid.NewGuid();
@@ -159,6 +173,30 @@ public static class EeAnnualReportKit
             kernel,
             new OpenFiscalYear(Id(), Y2027),
             Entry(D(2, 3, 2027), "INV-2", new("1200", 1240.00m, Party: Customer), new("3000", -1000.00m), new("2410", -240.00m)));
+        return kernel;
+    }
+
+    /// <summary>Givens EE with cents (EE23): the new company with amounts that are not whole euros.</summary>
+    public static InMemoryKernel WithCents()
+    {
+        var kernel = NewCompany();
+        Run(
+            kernel,
+            Entry(D(1, 12), "CAP-1", new("1020", 2500.00m), new("2800", -2500.00m)),
+            Entry(D(3, 10), "INV-1", new("1200", 620.25m, Party: Customer), new("3000", -500.20m), new("2410", -120.05m)),
+            Entry(D(4, 8), "MAT-1", new("4000", 100.40m), new("1020", -100.40m)),
+            Entry(D(5, 5), "BILL-1", new("1700", 900.45m), new("1020", -800.05m), new("2100", -100.40m, Party: Vendor)),
+            Entry(D(10, 1), "OFF-1", new("4100", 79.40m), new("1020", -79.40m)),
+            Entry(D(12, 31), "FEE-1", new("4500", 0.35m), new("1020", -0.35m)));
+        return kernel;
+    }
+
+    /// <summary>EE24: Givens EE with cents, 2026 closed, and 2027 with one cash sale of 10.60.</summary>
+    public static InMemoryKernel WithCents2027()
+    {
+        var kernel = WithCents();
+        Close2026(kernel);
+        Run(kernel, new OpenFiscalYear(Id(), Y2027), Entry(D(2, 3, 2027), "INC-1", new("1020", 10.60m), new("3000", -10.60m)));
         return kernel;
     }
 

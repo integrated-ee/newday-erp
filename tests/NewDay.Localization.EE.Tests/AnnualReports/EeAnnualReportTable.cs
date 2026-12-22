@@ -125,6 +125,34 @@ public static class EeAnnualReportTable
         return result;
     }
 
+    /// <summary>
+    /// The file's amounts by the rule of E17, from a column's exact amounts of every line: the two balance sheet totals to
+    /// the nearest euro, then from the top down each total's euros shared out over its operands; the income statement starts
+    /// from the year's result. The tests' own calculation, written from the spec.
+    /// </summary>
+    public static IReadOnlyDictionary<string, decimal> WholeEuros(IReadOnlyDictionary<string, decimal> exact)
+    {
+        var whole = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        Share("ASSETS", Math.Round(exact["ASSETS"], 0, MidpointRounding.AwayFromZero));
+        Share("LIAB_EQUITY", Math.Round(exact["LIAB_EQUITY"], 0, MidpointRounding.AwayFromZero));
+        Share("PROFIT", whole["YEAR_RESULT"]);
+        Assert.Equal(Rows.Count, whole.Count);
+        return whole;
+
+        void Share(string line, decimal euros)
+        {
+            whole.Add(line, euros);
+            var operands = Row(line).Operands;
+            var missing = euros - operands.Sum(o => Math.Floor(exact[o]));
+            // OrderByDescending is stable, so the earlier line comes first when two lost the same.
+            var raised = operands.OrderByDescending(o => exact[o] - Math.Floor(exact[o])).Take((int)missing).ToHashSet(StringComparer.Ordinal);
+            foreach (var operand in operands)
+            {
+                Share(operand, Math.Floor(exact[operand]) + (raised.Contains(operand) ? 1 : 0));
+            }
+        }
+    }
+
     /// <summary>The line an account feeds by default: the single accounts come before the ranges (E12); null for none.</summary>
     public static string? DefaultLine(int account)
     {
