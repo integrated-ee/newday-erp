@@ -285,7 +285,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
       read is another matter: the row stays.
-13. **Other failures keep their limits:** 5 tries for an unexpected error, 30 for a PDF that is not rendered yet. Outside a
+13. **Other failures keep their limits:** 5 tries for an unexpected error. A PDF that is not there yet is waited for 30
+    deliveries; then the request gets a row (decision 14a; it used to fail, #907). Outside a
     round the event is delivered again as today. What is given up is always visible:
     - An automatic send that used up its 5 tries becomes `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`.
       Today it is dropped. An unmarked posting is never recorded.
@@ -313,6 +314,10 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       **not sent**, and why the PDF could not be made. This is an exception to "the code is the same whatever the last
       failure was" (decision 12). It holds when the last failure is the PDF's; a row that got its PDF and then finds the
       channel unreachable ends as decision 12 says.
+    - **A PDF that does not come at all** *(decided 22 Dec)*, for example because the renderer cannot be reached, counts as one
+      that failed for the moment. The documents module records nothing then and goes on trying, so the worker asks for nothing:
+      a second request would make a second version. After 30 deliveries, about a minute, the request gets a row; its 24 hours
+      count from there. The text says that the PDF was not made.
     - **A document that has a PDF is sent with it,** also when making a newer version failed.
 
 ### Receiving
@@ -513,7 +518,7 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES28a | Three due requests that have waited 24 hours, the channel still unreachable | One round | One call; all three failed |
 | ES28b | ES28, and the last cause has several lines and control characters, an address with a password, a path and a query, a header, or 5,000 characters; or it is an error no channel reported | T + 24 h | One line of at most 200 characters without any of these, in the waiting row and on the document; or only the error's type. The register's status keeps its error in the same way |
 | ES29 | A row at T with 3 failures | Restart; deliver the event again; read the pauses | The row is as it was: T, 3 failures, its next try, its cause; the pauses after failures 1 to 6 are 1, 2, 4, 8, 15, 15 minutes |
-| ES29a | A send request with a format that throws `InvalidOperationException`; with a PDF that is never rendered; without a channel connection | Deliveries | Failed after 5; after 30; at once. No row is written (as today) |
+| ES29a | A send request with a format that throws `InvalidOperationException`; with a PDF that is never rendered; without a channel connection | Deliveries | Failed after 5; *(#907)* a row after 30, then as ES29v9; failed at once. No row for the first and the last |
 | ES29c | A marked posting whose handling throws an unexpected error each time; an unmarked one | Five deliveries | `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`; nothing recorded |
 | ES29d | Auto-send on, SI-1 posted (marked) and SI-2 requested; the server is started again without the channel's connection | The subscriber gets both | SI-1: `e-invoice.auto-send-refused` with `e-invoice.channel-unavailable`; SI-2: failed with the same code. The same when both had waiting rows |
 | ES29e | Due rows for SI-1, SI-2 and SI-3, in this order; reading SI-1's stored file throws; the channel is up | Rounds | In the first round SI-1 only moves to its next pause, and SI-2 and SI-3 are sent. SI-1 is failed at its fifth such error |
@@ -559,6 +564,8 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29v6 | SI-1 has a PDF; making version 2 failed | The subscriber gets the request | Sent at once, with version 1 |
 | ES29v7 | ES29v; the PDF is made at T + 2 h, but the channel cannot be reached from then on | Rounds up to T + 24 h and one pause | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived |
 | ES29v8 | Auto-send; the PDF of SI-1 could not be made | The subscriber gets the posting and the request | `Requested`, then as ES29v |
+| ES29v9 | SI-1 requested; the renderer cannot be reached, so nothing is recorded; it answers again after 3 hours | 30 deliveries; rounds | The first 29 are delivered again, the 30th gives a row with T; no request for the PDF; then sent once with version 1, the only one |
+| ES29v10 | ES29v9; the renderer never answers | Rounds up to T + 24 h and one pause | `requested` until T + 24 h; then `e-invoice.send-failed` with `e-invoice.pdf-required`, "not sent" and that the PDF is missing; no call, no row |
 | ES29w | Channel `local`, `test`, `live` | `e-invoice.send`, also simulated; an automatic send | `e-invoice.send-requested` has that environment |
 | ES29w1 | SI-1 waits after a lost answer; its row is lost; 30 hours pass | The server starts; a round | A row with now as its first failure, due at once, the environment of the request; then the same file under the same key; the buyer gets one document |
 | ES29w2 | After a rollback: SI-1 pending without a row, SI-2 pending with one, SI-3 sent, SI-4 failed, SI-5 never requested, SI-6 pending in attempt 2 without a row | The send loop starts; a round | Rows for SI-1 and SI-6 (attempt 2) only; SI-2's row is unchanged; the two are sent |
@@ -963,7 +970,7 @@ of a refused automatic send and a command warning; it has no arguments and gets 
   payment account); and the tests that pin the e-invoicing contracts, scopes and the host's tables.
   `LocalOperatorRegistrationTests` gains the case of ES8. E-invoice
   tests whose customer has a country that differs from the VAT prefix's or the company's expect that country.
-- **Must not change:** N37–N48, N80–N123, `PoisonTests` and the `LocalOperatorChannel` tests.
+- **Must not change:** N37–N48, N80–N123, `PoisonTests` (except the one about a PDF that never comes, #907) and the `LocalOperatorChannel` tests.
 - **Documentation:** `Modules.EInvoicing.md`, `Modules.Documents.md`, `Localization.EE.md`, `Host.md`, `Server.md`, and
   the generated reference.
 
