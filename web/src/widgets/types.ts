@@ -206,6 +206,8 @@ export interface FormSectionProps {
 export interface ErrorDisplayProps {
   errors: readonly TypedError[];
   variant?: 'summary' | 'inline';
+  /** The summary's heading instead of *Please fix the following*: what the errors are about (review 4 of #871). */
+  title?: string;
   /** For inline errors: the id the input's aria-describedby points at. */
   id?: string;
   onSuggestion?: (suggestion: SuggestedCommand) => void;

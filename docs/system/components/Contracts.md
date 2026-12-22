@@ -46,8 +46,18 @@ The component declares no commands; it carries every module's. Generation (`Cont
 2. `SchemaGenerator` exports JSON Schema 2020-12 with .NET's `JsonSchemaExporter` and `ContractJson.Options`, then adds
    `title`, `description`, `x-labels`, `x-hints`, `x-scale` and `multipleOf` from `[Label]`, `[Hint]`, `[Scale]`.
 3. `ServerFilledMembers.Strip` removes `[ServerFilled]` members; `CommandUiHints.Apply` adds `x-money`,
-   `x-currency-field`, `x-ui` (group, importance, widget, hidden), `x-new-id` and root `x-groups`; misuse is a
-   generation problem naming `{Type}.{Member}`.
+   `x-currency-field`, `x-ui` (group, importance, widget, hidden), `x-new-id`, `x-required-unless` and root `x-groups`;
+   misuse is a generation problem naming `{Type}.{Member}`. **Conditional requirement and per-command hiding (#468).**
+   `[RequiredUnless(nameof(A), nameof(B), ...)]` on an optional member writes `x-required-unless: ["a", "b", ...]` (the
+   JSON names of other members of the same record): a form must fill the member while none of them has a value. The
+   member stays optional in the contract (REST and MCP callers send it absent as before); the UI metadata field carries
+   `requiredUnless` and the MCP tool schemas drop it with every other `x-` keyword. It is a generation problem on a member
+   the contract requires, or when it names an unknown member or the member itself. `[HiddenItemMembers(nameof(A), ...)]`
+   on a list of records hides those members of its items in that command only (`x-ui.hidden` on the item schema, which
+   each command generates as its own copy), so a line record shared by commands keeps them in the others; naming a member
+   the items lack, hiding a member the contract requires, or the attribute on a member that is not a list of records is a
+   generation problem. Used by `PurchaseLine.Account` and `purchase.post-standalone-credit-memo` (Purchasing).
+   Proven by `RequiredUnlessAndHiddenItemsTests` and `PurchaseLineAccountMetadataTests`.
 4. A member named `provenance` is refused (reserved for the envelope).
 5. `ReadMetadata` builds the `queries`, `records` and `lookups` metadata from the view and row records. A query's
    `openField` (the member a row opens) must be a member of its row, else a generation problem; a record action's
@@ -60,6 +70,13 @@ The component declares no commands; it carries every module's. Generation (`Cont
    A member marked `[Warnings]` (#324) must be a list of `TypedError`, else a generation problem; it is emitted as type
    `lines` with hint `warnings: true` and no `fields`, so the web shows it with the shared warning renderer (the
    activity log's `warnings` column; the production web reuses it, spec command-warnings M10).
+   **Records inside a view (#748).** A member whose type is a record (not text, a reference, a list or a map) is type
+   `object` with its members as `fields`, like a line's (before #748 it was `text`, which the web could only show as an
+   empty value); nesting deeper than lines may is a generation problem. Today: a contract's `billingProblem`, a planning
+   proposal set's `savedBy` and `scope`, a version row's `actor`, a filing's `file` and a few hidden members. A list
+   marked `[StoredErrors]` must have items with the members of `StoredError` (code, field, rule, args, suggested command),
+   else a generation problem; it keeps its `fields` and gains hint `storedErrors: true`, so the web words each error from
+   the message catalogue (`ContractBillingProblemMetadataTests`).
 6. `MessageCatalog` collects the texts of every error and fact code from `[Text]`, `[NextStep]`, `[FactKind]`,
    `[FactValue]` on the code constants of the module assemblies. `[ArgText]` gives the words of an error argument's fixed
    values (`errors[code].args[argument][value]`, #89); a generation problem when the message does not name the argument

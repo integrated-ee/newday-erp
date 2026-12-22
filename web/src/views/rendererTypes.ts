@@ -82,6 +82,12 @@ export interface FormRendererProps {
   /** The record a record action was started from: the commit lands there when it changed that record (`landingAfterCommit`). */
   landingOrigin?: { entity: string; id: string };
   /**
+   * The fields that carry the version of `landingOrigin` (the record action's `$version` prefill, e.g. `expectedVersion`).
+   * When an earlier send of the form whose answer was lost turns out to have changed that record, they take its new
+   * version, so the next press sends what is on the form (review 3 of #871).
+   */
+  versionFields?: readonly string[];
+  /**
    * Called when the form becomes dirty (a value differs from what it opened with, defaults and prefills
    * included) or clean again (committed, or a new entry started). The page asks before leaving a dirty
    * form (#237, spec form-usability F12–F17).

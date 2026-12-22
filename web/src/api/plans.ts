@@ -33,6 +33,8 @@ export interface PlanOutcome {
   errors: TypedError[];
   /** Every warning: the body's top-level list, else every step's in step order. */
   warnings: TypedError[];
+  /** The approval a plan held for a person's approval waits for (#812): accepted, not committed. */
+  approvalId?: string;
 }
 
 /** What the record view asks the server about plans. `HttpApiClient` implements it next to `ApiClient`. */

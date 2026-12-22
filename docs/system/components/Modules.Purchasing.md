@@ -112,6 +112,15 @@ own person checks.
 | `purchase.post-standalone-credit-memo` | `purchase.reverse-credit-memo` | Own lines like an invoice, posted negated. Requires `vendorCreditMemoNo`; optional `originalInvoiceNo` (≤ 50) and `originalInvoiceDate` (the tax engine's rate date; not after the document date). Allowed for a blocked vendor. |
 | `purchase.reverse-credit-memo` | none | Only a standalone credit memo, once, not before it; negated entry under the same number, tax date = the reversal date. Frees the vendor's credit memo number. Requires a reason. |
 
+**Line account in the forms (#468).** `PurchaseLine.Account` is optional in the contract since orders O1 (a matched line
+takes its accounts from the setup) and carries `[RequiredUnless]` naming the line's receipt, return and charge members
+(`receiptNo`, `receiptLineNo`, `returnShipmentNo`, `returnLineNo`, `chargeReceiptNo`, `chargeReceiptLineNo`), as the
+handlers decide (`CheckLineAccount`), so the generated forms of both documents mark Account required on the other lines
+and say "Required." on submit; `purchase-invoice.account-required` stays the server's refusal. The standalone credit
+memo's `Lines` carry `[HiddenItemMembers(ReceiptNo, ReceiptLineNo)]`: it always refuses receipt matching
+(`purchase.receipt-matching-unavailable`), so its form has no receipt cells, while the invoice keeps them and both
+contracts keep the members.
+
 Main refusals: the `purchase-invoice.*` and `purchase-credit-memo.*` line codes (as Sales), `vendor.not-found`,
 `vendor.blocked`, `purchase-invoice.due-date-before-document-date`, `purchase-invoice.vendor-invoice-no-required`,
 `-too-long`, `purchase-invoice.duplicate-vendor-invoice` (names the holder, suggests crediting it),
