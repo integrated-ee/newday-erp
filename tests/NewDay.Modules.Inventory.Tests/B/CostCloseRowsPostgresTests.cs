@@ -81,12 +81,17 @@ public sealed class CostCloseRowsPostgresTests(InventoryPostgres postgres) : ICl
     /// The close of November and another command meet: one is decided, the other commits on another app server, then the first
     /// takes its locks. Returns the first one's result, the rows after both, and how often the first was decided again.
     /// </summary>
-    private async Task<(ExecutionResult Decided, string[] Rows, long Reruns)> MeetAsync(bool theCloseIsDecidedFirst, Command other)
+    private async Task<(ExecutionResult Decided, string[] Rows, long Reruns)> MeetAsync(bool theCloseIsDecidedFirst, Command other, params Command[] before)
     {
         Command close = new ClosePeriod(Id(), Nov(1));
         var (decided, between) = theCloseIsDecidedFirst ? (close, other) : (other, close);
         var database = await postgres.CreateDatabaseAsync();
         await using var second = await ThreeMonthsAsync(database);
+        foreach (var command in before)
+        {
+            await OkAsync(second, command);
+        }
+
         var met = 0;
         await using var first = await StartAsync(database, new KernelTestHooks
         {
@@ -146,6 +151,23 @@ public sealed class CostCloseRowsPostgresTests(InventoryPostgres postgres) : ICl
 
         Assert.Equal(PeriodErrorCodes.Closed, Assert.Single(decided.Errors).Code);
         Assert.Equal(["I-002:SHOP 1/1", "I-003:SHOP 1/2"], rows);
+    }
+
+    [Fact]
+    public async Task A_posting_in_an_older_open_period_that_meets_a_later_close_is_not_lost()
+    {
+        // [SCENARIO] October is open again while November closes, and an issue of I-001 on 20 October is dated in the very days the
+        // close takes out. Committed before the close takes its locks, it makes the close decide again and refuse; committed
+        // after the close, it brings I-001 back.
+        Command Issued() => Issue(new DateOnly(2026, 10, 20), Shop, ILine("I-001", 1m));
+        var closeFirst = await MeetAsync(theCloseIsDecidedFirst: true, Issued(), new ReopenPeriod(Id(), Oct1));
+        Assert.Equal([(PeriodErrorCodes.CloseBlocked, null), (InventoryErrors.CostPending, "I-001")], closeFirst.Decided.Errors.Select(e => (e.Code, e.Args!.TryGetValue("item", out var item) ? item : null)));
+        Assert.Equal(["I-001:SHOP 1/2", "I-002:SHOP 1/1", "I-003:SHOP 1/2"], closeFirst.Rows);
+        Assert.True(closeFirst.Reruns > 0);
+
+        var issueFirst = await MeetAsync(theCloseIsDecidedFirst: false, Issued(), new ReopenPeriod(Id(), Oct1));
+        Assert.True(issueFirst.Decided.Committed, Json(issueFirst.Decided.Errors));
+        Assert.Equal(["I-001:SHOP 0/2", "I-002:SHOP 1/1", "I-003:SHOP 1/2"], issueFirst.Rows);
     }
 
     // ---- rebuild, replay, first use -------------------------------------------------------------------------------------------
