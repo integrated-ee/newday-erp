@@ -67,7 +67,7 @@ public sealed class OutboundWorkerTests
         var sha = Sha256(expectedBytes);
         Assert.Equal(expectedBytes, await rig.Content.ReadAsync(Tenant, Company, sha, Ct));
         var sent = rig.Logged<EInvoiceSent>();
-        Assert.Equal(Json(new EInvoiceSent(Si, "SI-1", 1, sha, expectedBytes.Length, "SI-1.json", "msg-1", false)), Json(sent.Event));
+        Assert.Equal(Json(new EInvoiceSent(Si, "SI-1", 1, sha, expectedBytes.Length, "SI-1.json", "msg-1", false, "local")), Json(sent.Event));
         Assert.Equal(EInvoiceOutboundWorker.RecordCommandId(Tenant, request), sent.CommandId);
         Assert.Equal(EInvoiceOutboundWorker.Actor, Assert.Single(rig.Kernel.Audit, a => a.CommandId == sent.CommandId).Actor);
         Assert.Equal(OutboundEInvoiceStatus.Sent, OutboundState(rig.Kernel)!.Status);
