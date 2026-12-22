@@ -228,7 +228,8 @@ scopes that the asker's and the approver's tokens both have. When a stored plan 
 [policy-engine](../../specs/slice-4/policy-engine.md), #921), that step runs as whoever asked for the plan, and the kernel
 also holds whoever approves now to four eyes (`approval.self-approval`), a recent sign-in and a person signed in, at every
 depth; the inner commands run within the scopes of their asker, of every asker around them and of the approver. A missing
-or answered inner approval refuses the whole plan and the outer one keeps waiting. Rules and consequence classes
+or answered inner approval refuses the whole plan and the outer one keeps waiting. A defaulter on a governance command
+(`Policies.ExemptCommands`) is a catalog problem (decision 18): such a command runs as it was sent. Rules and consequence classes
 judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
 records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
 approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.

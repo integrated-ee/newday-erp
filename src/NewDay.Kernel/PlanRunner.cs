@@ -851,6 +851,13 @@ public sealed class PlanRunner
             return ([], null, new TypedError(ApprovalErrorCodes.NotFound, "There is no such approval in this company.", "approvalId", "approval-exists"), null);
         }
 
+        // A schedule never decides on an approval (decision 17), also not in an occurrence that waited for this approval.
+        if (approval.Steps.Any(s => s.Command == ContractNameAttribute.Of(typeof(RecordScheduleRun)))
+            && approval.Steps.Select(s => ScheduleHandlers.ApprovalStep(s.Command, "approvalId")).FirstOrDefault(e => e is not null) is { } scheduled)
+        {
+            return ([], null, new TypedError(scheduled.Code, scheduled.Message, "approvalId", scheduled.Rule), null);
+        }
+
         // The step itself checked four eyes for the actor it ran as; in a nested approval that is not the person approving now.
         if (nested && PolicyHandlers.SelfApproval(approval, approver.Actor) is { } own)
         {
@@ -1145,6 +1152,12 @@ public sealed class PlanRunner
                     || (original is PartnerCommand origPc && (command is not PartnerCommand curPc || !string.Equals(curPc.ContractName, origPc.ContractName, StringComparison.Ordinal))))
                 {
                     throw new InvalidOperationException($"A defaulter of {handler.ContractName} returned another command type or changed the command id.");
+                }
+
+                // The catalog refuses such a defaulter when it is built (decision 18); nothing of the plan runs if one gets here.
+                if (!command.Equals(original) && Policies.ExemptCommands.Contains(handler.ContractName, StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException($"A defaulter changed {handler.ContractName}, which runs exactly as it was sent.");
                 }
             }
 

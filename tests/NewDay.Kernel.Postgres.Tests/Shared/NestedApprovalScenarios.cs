@@ -116,7 +116,8 @@ public abstract class NestedApprovalScenarios(IKernelFactory factory, PolicyCloc
         var outer = inner;
         for (var i = 1; i <= wrappers; i++)
         {
-            outer = await WrapAsync(kernel, i % 2 == 1 ? Ben : Cy, outer, "m" + i);
+            // Each wrapper is another person: nobody may wrap a plan around their own (PE82).
+            outer = await WrapAsync(kernel, Ann with { Actor = new Actor("wrapper-" + i, ActorKind.Person) }, outer, "m" + i);
         }
 
         IsSelfApproval(await RefusedAsync(kernel, Ann, outer));
@@ -140,6 +141,30 @@ public abstract class NestedApprovalScenarios(IKernelFactory factory, PolicyCloc
         IsSelfApproval(await RefusedAsync(kernel, Ben, outer));
 
         Assert.True((await ApproveAsync(kernel, Dora, outer)).Committed);
+    }
+
+    [Fact]
+    public async Task PE82_nobody_wraps_a_plan_around_their_own_wrapper()
+    {
+        // [SCENARIO] PE82, asked for instead of approved: Ben wraps, Cy wraps Ben's plan, and Ben's plan around Cy's would approve his own.
+        await using var kernel = await StartAsync();
+        var inner = await AskAsync(kernel, Bot, PayA(10m));
+        var first = await WrapAsync(kernel, Ben, inner, "m1");
+        var second = await WrapAsync(kernel, Cy, first, "m2");
+        var before = await Canon.StateAsync(kernel);
+        var plan = new CommandPlan(Id(), [new ApproveApproval(Id(), second), Memo("m3")]);
+
+        var simulated = await kernel.Kernel.SimulateAsync(Ben, plan, Ct);
+        var asked = await kernel.Kernel.ExecuteAsync(Ben, plan, Ct);
+
+        Assert.False(asked.Committed);
+        IsSelfApproval(Assert.Single(asked.Errors));
+        Assert.Equal(Canon.Json(asked.Errors), Canon.Json(simulated.Errors));
+        Assert.Null(asked.Policy?.ApprovalId);
+        Assert.Equal(before, await Canon.StateAsync(kernel));
+
+        // Control: Dora's plan around Cy's waits as usual.
+        _ = await WrapAsync(kernel, Dora, second, "m4");
     }
 
     [Fact]
