@@ -17,12 +17,22 @@ export interface Contract {
   module: string | undefined;
   /** Whether it is a command: only of one is it told what it leaves empty (RVA38). */
   command: boolean;
-  /** Whether it is a command that makes something new, and so clears nothing by what it leaves empty (RVA50). */
+  /** Whether it is a command that makes something new, as far as its contract alone can say (`mayClear`). */
   makesNew?: boolean;
   label?: Texts;
 }
 
 const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, command: false };
+
+/**
+ * The kinds of record that a new one only names: who it is for, what it is about and where it is booked. A command that names a
+ * record of any other kind may be working on that record (`mayClear`).
+ */
+const ONLY_NAMED: ReadonlySet<string> = new Set([
+  ...['customer', 'vendor', 'contact', 'person', 'project', 'resource', 'resource-role', 'item', 'location', 'calendar', 'crm-stage'],
+  ...['bank-account', 'currency', 'tax-category', 'posting-account'],
+  ...['customer-posting-group', 'vendor-posting-group', 'product-posting-group', 'resource-posting-group'],
+]);
 
 /** What the fields of one name are called and hold, over the product's own commands. */
 interface Named {
@@ -103,6 +113,16 @@ export class Contracts {
     return words.size === 1 ? [...words][0] : undefined;
   }
 
+  /**
+   * Whether what a stored command leaves empty may be a value that is there now, which it would clear (RVA50). It may not when
+   * the command makes something new and names no record that is being worked on, such as a draft, an order or a bank entry. What
+   * the contracts do not say counts as such a record: the approver is told once too often rather than once too little.
+   */
+  mayClear({ makesNew, schema }: Contract, value: Record<string, unknown>): boolean {
+    const known = schema?.properties ?? {};
+    return !makesNew || Object.entries(value).some(([name, held]) => held !== null && !(Object.hasOwn(known, name) && onlyNames(name, known[name]!)));
+  }
+
   /** The words of one of the fixed values of a member; undefined for a free text, and for a value without words. */
   option(name: string, value: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string | undefined {
     const words = textOf(schema?.['x-options']?.[value], locale);
@@ -151,12 +171,21 @@ export class Contracts {
 }
 
 /**
- * Whether a command of the product makes something new: it draws the id of what it creates, or its name says that it creates,
- * posts or records something. What is posted is never changed (design rule 4). One that expects a version changes what is there.
+ * Whether a command of the product makes something new by its contract: it draws the id of what it makes, or its name says that
+ * it creates or posts something, as a payment is. What it creates cannot be there already, and what is posted is never changed
+ * (design rule 4). "Record" alone does not say it: a follow-up that is recorded again is the same one.
  */
 function makesNew(name: string, { properties = {} }: ContractSchema): boolean {
   if (Object.hasOwn(properties, 'expectedVersion')) return false;
-  return /\.(create|post|record)(-|$)/.test(name) || Object.values(properties).some((member) => member['x-new-id']);
+  return /^payment\.record-|\.(create|post)(-|$)/.test(name) || Object.values(properties).some((member) => member['x-new-id']);
+}
+
+/** Whether a member of a command names nothing that is there already, or only what a new record names. */
+function onlyNames(name: string, member: ContractSchema): boolean {
+  const one = member.items ?? member;
+  if (name === 'commandId' || one['x-new-id']) return true;
+  const entity = one['x-reference'] ?? member['x-reference'];
+  return !/version$/i.test(name) && (entity === undefined ? one.format !== 'uuid' : ONLY_NAMED.has(entity));
 }
 
 /** What an English label says, without what does not change it: capitals, full stops and the word "id". */

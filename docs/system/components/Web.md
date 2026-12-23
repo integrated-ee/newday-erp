@@ -875,9 +875,11 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
   fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
   when it may be null and has no such mark. Only an empty `expectedVersion` of the product's own commands is not named:
-  it is no value of the record. The line warns that a value that is there now may be cleared, but for a command of the
-  product that makes something new (`makesNew` in `labels.ts`, by its name or the id it draws, RVA50). A table of lines has a
-  column for each of its members, and *(empty)* in a cell without a value (RVA39).
+  it is no value of the record. The line warns that a value that is there now may be cleared (`mayClear` in `labels.ts`,
+  RVA50), but for a command of the product that makes something new, by its name or the id it draws, and names no record that
+  is being worked on, such as a draft or an order. Whatever the contract does not say counts as such a record, so a new
+  command or a new kind of record has the warning until `ONLY_NAMED` says otherwise. A table of lines has a column for each
+  of its members, and *(empty)* in a cell without a value (RVA39).
 - A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
