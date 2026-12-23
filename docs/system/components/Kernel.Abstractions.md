@@ -192,8 +192,8 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   year-end stream), `project-billing-settings` (one record per company keyed by the company alone: every id),
   `tax-treatment-mapping` (`eu` and `non-eu` only) and `company-bank-account` and `bank-statement` (key parts escaped as
   sent, never unescaped first). The one exception to "never runs the read" is `definition.LocatedByRead(first)`: it runs
-  the state-row probe `first` and, when that locates nothing, the full read, a read that throws meaning "not located"
-  (null). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
+  the state-row probe `first` and, when that locates nothing, the full read, a read that fails for its own reason meaning
+  "not located" (null); a fault of the platform (`PlatformFaults`) comes out (#1062). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
   return its localization defines but nobody changed (a company created before first periods were recorded) has no row,
   and its read answers it through committed reads and the definitions slot. The probe is what provenance sources and the
   activity log's record filter use (Contracts, Kernel). The conformance test over the three demo companies

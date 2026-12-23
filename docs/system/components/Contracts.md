@@ -180,7 +180,9 @@ for every kind, `demo` included (#201); a U+0000 in the reason is `provenance.in
 source never takes a label or content hash from a caller (PV8), so those are `contract.invalid-payload` at the member; a record source is checked with the record type's existence probe,
 `RecordReadDefinition.LocateAsync`, which reads its state row only and never the full record read (#745; the one
 exception is `tax-return-start` without a recorded first period, see TaxReturns), so citing a record costs no committed
-read or provider call, and a record whose read would throw is accepted when its state row exists; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
+read or provider call, and a record whose read would throw is accepted when its state row exists; a probe that meets a fault of the platform
+(`PlatformFaults`: a database that is away, a lost key) lets it out, so nobody is told that the source is missing (#1062), and any
+other failure of a probe refuses the source; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
 (`kernel.reserved-id`); approver ceiling (`ApproverCeilingAsync`: who
 approves must be allowed, scope and role, every stored command of the approval, whatever its status; a stored

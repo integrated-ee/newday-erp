@@ -418,8 +418,8 @@ public static class ProvenanceEnvelope
             {
                 return await record.LocateAsync(scope, id, cancellationToken).ConfigureAwait(false) is not null;
             }
-#pragma warning disable CA1031 // Any failure of the probe means the source cannot be shown to exist: refused, never a 500.
-            catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning disable CA1031 // A probe that fails for its own reason cannot show that the source exists: refused. When the platform failed, nobody could look: that comes out (#1062).
+            catch (Exception e) when (!PlatformFaults.Is(e))
 #pragma warning restore CA1031
             {
                 return false;

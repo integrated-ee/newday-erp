@@ -303,6 +303,8 @@ label that has one is stored `[erased]` (erratum, [provenance-shared-key](proven
 | PV105 | A schedule with a marked step and no provenance | Save it with `reason` of 1001 characters; with U+202E; with a BEL character; with "!!! ???" or only U+200B U+2060 | `provenance.invalid-reason` on `reason` (rule `max-length`, `plain-text`, `plain-text`; test author's choice of code); the last two count as no reason: `kernel.reason-required` |
 | PV106 | A rule for agents on `schedule.create`: approval required | Bot (for Ann) creates a schedule with a marked step and the reason "Monthly correction run"; Ben approves; tick at the occurrence | The schedule's reason is "Monthly correction run"; the occurrence runs the correction (Succeeded) and its audit reason starts with that text |
 | PV107 | PV95 | Tick at the occurrence | The step's audit provenance is not vouched (the scheduler's sources are claimed) |
+| PV108 | A record of the company; its look-up meets a database error, a database that does not answer in time or a lost key (#1062) | A command names it as a source; the same again when the fault is gone | The fault comes out as from any other read, never `provenance.unknown-source`; then the source is accepted. A look-up that fails for its own reason, a text pattern that takes too long included, still refuses the source |
+| PV109 | A record type that is located by its full read when it has no state row (`tax-return-start`); the read meets the same faults, or fails for its own reason | The record is looked for | The fault comes out; else "not located" |
 
 ## Invariants touched (property-tested)
 
