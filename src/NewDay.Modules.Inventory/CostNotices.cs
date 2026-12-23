@@ -32,7 +32,8 @@ public static class CostNotices
 
     /// <summary>
     /// Adds several notices to one target's inbox in one command (one per date, oldest first): numbered on from the
-    /// inbox's counter, with its pending date lowered to the earliest.
+    /// inbox's counter, with its pending date lowered to the earliest. A date with more than
+    /// <see cref="CostAdjustment.MaxBatchLines"/> lines gets several: a notice is applied whole, in one batch (#1005).
     /// </summary>
     /// <param name="company">The company.</param>
     /// <param name="target">The target.</param>
@@ -48,7 +49,7 @@ public static class CostNotices
         ArgumentNullException.ThrowIfNull(reads);
         var inboxStream = InventoryM2Streams.CostInbox(company, target);
         var inbox = reads.Get<CostInboxState>(inboxStream) ?? new CostInboxState(target, 0, 0, null);
-        foreach (var (date, lines) in runs.OrderBy(r => r.Date))
+        foreach (var (date, lines) in runs.OrderBy(r => r.Date).SelectMany(r => r.Lines.Chunk(CostAdjustment.MaxBatchLines), (r, part) => (r.Date, part)))
         {
             var n = inbox.Counter + 1;
             decision = decision.AndSave(InventoryM2Streams.CostNotice(company, target, n), new CostNoticeState(target, n, source, date, lines));
@@ -113,6 +114,6 @@ public static class CostNotices
             pending = lower;
         }
 
-        return inbox with { Applied = to, PendingMinDate = pending };
+        return inbox with { Applied = to, PendingMinDate = pending, AppliedLines = null };
     }
 }
