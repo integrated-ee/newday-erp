@@ -556,6 +556,7 @@ export class ProductionMock {
                 charged: num(money(o.charged)),
                 attributed: num(money(o.attributed)),
                 wip: num(money(sub(o.charged, o.attributed))),
+                reversalDifference: 0,
                 costPending: false,
                 closed: null,
               };
@@ -740,6 +741,8 @@ export class ProductionMock {
                 amount: num(v.amount),
               })) ?? [],
             recognised: num(l.value),
+            reversalDifference: null,
+            reversedOn: null,
             onHand: true,
             shipmentNo: null,
             shipmentEntity: null,
@@ -962,6 +965,7 @@ export class ProductionMock {
       attributed: num(money(o.attributed)),
       wip: num(money(sub(o.charged, o.attributed))),
       abnormalLoss: 0,
+      reversalDifference: 0,
       unsettledVariance:
         standard && o.variances.length > 0 ? num(money(unsettled)) : null,
       costPending: false,

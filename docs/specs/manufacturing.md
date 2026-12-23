@@ -195,7 +195,7 @@ item) and these accounts. The record is `manufacturing-posting-setup/{company}:{
 | --- | --- | --- |
 | `wipAccount` | Work in progress | Exists, not blocked, **no direct posting** (`manufacturing.account-allows-direct-posting`), no use other than `wip` in `account.uses` (`account.in-use`; one WIP account may serve several product groups, so a repeated `wip` use is allowed), locked once set (`manufacturing.account-locked`). Manufacturing provides it to `account.uses` with use `wip`, from the append-only row `manufacturing-account-uses/{company}` |
 | `materialUsageVarianceAccount`, `materialCostVarianceAccount`, `labourRateVarianceAccount`, `labourEfficiencyVarianceAccount`, `machineRateVarianceAccount`, `machineEfficiencyVarianceAccount`, `overheadVarianceAccount`, `subcontractingVarianceAccount` | The eight variance types (*Variances*) | Exist, not blocked, direct posting allowed. May be one and the same account |
-| `costDifferenceAccount` | Cost an actual-cost order cannot give to any unit (an order closed with no output) | Same |
+| `costDifferenceAccount` | The reversal difference of a closed actual-cost order with a good output (*Reversal difference*), and what a cycle settlement on fixed values leaves (*Cyclic production*). An order closed with no good output posts to `abnormalLossAccount` (E1). *(#910, decided by the decision lead, 22 Dec 2026)* | Same |
 | `abnormalLossAccount` | Abnormal scrap, labour and overhead above the tolerance (IAS 2.16) | Same |
 
 **`manufacturing.set-settings`** (`SetManufacturingSettings`), one record per company: `capitalisationAccount`
@@ -642,7 +642,8 @@ posting's number.
 | Actual-cost output | Inventory (provisional) | WIP | Posting |
 | Actual-cost output's difference | Inventory / WIP | WIP / inventory | Production costing worker; the output item's layer records it and forwards the share already taken |
 | By-product | Inventory (fixed value) | WIP | Posting |
-| Order closed with no good output | Variance accounts (standard) or cost difference account (actual) | WIP | Production costing worker |
+| Order closed with no good output | Variance accounts (standard) or abnormal loss account (actual, E1) | WIP | Production costing worker |
+| Reversal difference of a closed actual-cost order with a good output (#910) | Cost difference account / WIP | WIP / cost difference account | Production costing worker |
 | Subcontract receipt (M4) | WIP (subcontracting) | GRNI (vendor) | Receipt |
 | Subcontract receipt and invoice difference, by nature (capitalisation account set) | Services (price-difference account) | Capitalisation account | Receipt; invoice contributor |
 | Output of an item whose group has `productionConsumptionAccount`, by nature | Capitalisation account | Production consumption account | Whoever posts the output's value or its change |
@@ -755,7 +756,8 @@ carry more of the cost already spent. The two give the same result once the orde
   `production.unit-costs` and `explain`; the variances are posted by the period's **variance settlement**
   (*Variances*). Stock stays at standard;
 - **no good output at close:** WIP to the variance accounts by element (standard primary output) or to
-  `costDifferenceAccount` (actual).
+  `abnormalLossAccount` (actual, E1), the reversal difference included. *(#910, decided by the decision lead, 22 Dec
+  2026)*
 
 So WIP per order always equals the cost charged minus the cost recognised (attributed, for standard outputs as of the
 last variance settlement), and the cost of a sold unit reaches its COGS through `cost.adjust` as later costs arrive.
@@ -764,9 +766,34 @@ m time postings sends at most one notice per output stream per batch, not one pe
 
 **Frozen lines.** A reversed actual-cost output line is frozen at its **posted provisional value** (deterministic:
 it does not depend on which notices were applied before the reversal). The stream retracts the R it had sent to that
-line (one notice, dated the reversal), and the reversal comes back into the shared pool at the same provisional value.
-So nothing loops through a reversed output (decision 18). A reversed **standard** output drops out instead: its
+line (one notice, dated the reversal), and the reversal comes back into the shared pool at the same provisional value,
+never at what the units it took cost. A reversed **standard** output drops out instead: its
 standard credit is reversed by the posting, and its variances are reversed at the next variance settlement.
+
+**Reversal difference.** *(#910, decided by the decision lead, 22 Dec 2026)* An output reversal changes how many units
+share an order's cost, never how much cost
+they share. The units a reversal takes need not be the ones that were output: FIFO takes the oldest on hand, and an average
+stream gives its pool's value. They may cost more or less than the output was posted at.
+1. The reversal difference of an actual-cost order is the sum over its output reversals of (current actual cost of the
+   units taken − posted value X of the reversed output). It holds E18's posted difference and every later cost notice on the
+   reversal's stock line, whatever layer the units came from.
+2. It is never part of the shared pool or a unit pool. The reversed output stays frozen at X, and its R is retracted.
+3. While the order is open, it stays in the order's WIP and nothing is posted for it.
+4. When the order is closed with a good output, it posts from WIP to `costDifferenceAccount` with the order's production
+   reference. It is a function of totals: each batch posts only the change, so a second run posts nothing.
+5. When the order is closed with no good output, it goes to `abnormalLossAccount` with everything else left in WIP (E1).
+6. A reopen returns to WIP what was posted, dated the reopen.
+7. It is dated the later of the close date and the notice date; if the period does not accept the command then, the first day
+   that does. Without one, the batch is refused `period.not-open`.
+8. A partial quantity has no rule of its own: the reversal's share of a layer is round(R × T / in), as any take's.
+9. A standard-cost order has none: its outputs receive no notices. What an output reversal posts is decided per line of the
+   posting. A standard item's line differs from the posted value only by its own rounding, which goes to the item's
+   adjustment account (*A standard item's value rule*). What any other line's units cost beyond the posted value goes to the
+   order's WIP, whatever else is in the posting (MF374); in a standard-cost order it becomes variance there. Both are posted
+   even when they add up to zero.
+10. Rules 1 to 7 hold for an average `returned` output or by-product too. The reversal of a cycle output keeps the rules of
+    *Cyclic production*. For the other outputs of a cycle order, the cycle settlement and the worker use the same pool,
+    without the reversal difference.
 
 ### Variances (standard outputs)
 
@@ -934,7 +961,7 @@ against the take's offset:
 | Count shortage, reversal of a stated line | The inventory adjustment account | — |
 | Purchase return (O3) | The price-difference account, with the vendor (the late cost belongs to the vendor's goods) | — |
 | Consumption | WIP with the order's production reference | A cost notice to the order |
-| Output reversal (a consumption-like take of an output layer) | WIP with the order's production reference | A cost notice to the order (its retraction of R, *Frozen lines*) |
+| Output reversal (a take of any layer of the output item) | WIP with the order's production reference | A cost notice to the order. It changes the order's reversal difference, never its pools, so it is not shared out again. *(#910, decided by the decision lead, 22 Dec 2026)* |
 | Shipment later partly returned (O3 sales return, a partial `follows` of the shipment line) | COGS for the part not returned; the returned part round(share × returned / shipped), cumulative over the returns, goes to the return's layer as R | The return's layer gets that R; on a later take of it, it is forwarded again |
 | Transfer-out | The paired stream's inventory | A cost notice to the paired stream: its transfer-in layer gets the same R change, without posting |
 | A line later reversed by a `follows` line | Its offset, and back from the follower | The follower's layer gets the same R change; the two lines net out |
@@ -961,8 +988,11 @@ The same holds for goods that come back: a `follows` line costed after its sourc
 to a paired layer created later, or into an order, and from an order to its outputs, which are items higher in the
 production graph. Cycle members are `average` streams, which never carry R, and cycle outputs are valued only by the
 cycle settlement, so no notice ever goes from a cycle order to a cycle member. A change that reaches a cycle makes its
-settlement stale instead of being forwarded (*Cyclic production*). So every chain of notices ends (decision 24), and
-replaying it is deterministic.
+settlement stale instead of being forwarded (*Cyclic production*). The one way back from an item to an order that makes it is
+an output reversal, and what comes back that way stops at the order: it is reversal difference. Two orders of one item
+can each have taken the other's kits, so it stops there whichever order made them. *(#910, decided by the decision lead,
+22 Dec 2026)* So every chain of notices
+ends (decision 24), and replaying it is deterministic.
 
 **What `cost.adjust` reads and writes now** (amends COST71):
 - writes `cost/…`, `cost-movement/…`, `cost-layer/…`, `cost-line/…`, `cost-notice/…` and `cost-inbox/…` of targets,
@@ -988,15 +1018,20 @@ stock ledger's `cost` column and a target's follows read it.
 further consumption, time, progress and output, and writes a `close` row in the order's movement rows. It posts
 nothing itself. The production costing worker then:
 - sets W_rem = 0, so the shared cost and unit pools go to the outputs, and the last unit takes what is left;
-- with no good output, posts what is left to the variance accounts or the cost difference account.
+- with no good output, posts what is left to the variance accounts or the abnormal loss account (E1);
+- with a good output at actual cost, posts the reversal difference to the cost difference account. *(#910, decided by
+  the decision lead, 22 Dec 2026)*
 
 **Costs still arrive after close** (decision 17): a revaluation of a consumed component (part C), a subcontract invoice
 difference, a landed cost on an input. They are cost lines of the closed order like any other and go straight to its
-units. So "WIP = cost not yet attributed" makes the WIP of a closed order 0 once the workers have caught up.
+units. So "WIP = cost not yet attributed" makes the WIP of a closed order 0 once the workers have caught up. A later cost
+of the units an output reversal took changes the reversal difference, and only the change is posted. *(#910, decided by
+the decision lead, 22 Dec 2026)*
 
 **`production.reopen-order`** (`ReopenProductionOrder`, `[RequiresReason]`): `orderNo`, `postingDate` (on or after the
 close). It sets `released` and writes a `reopen` row; the worker restores W_rem and progress, so every unit's value
-returns to what it was before the close. With no cost between close and reopen it is an exact undo.
+returns to what it was before the close, and a reversal difference that was posted returns to WIP, dated the reopen. With no
+cost between close and reopen it is an exact undo. *(#910, decided by the decision lead, 22 Dec 2026)*
 
 **The period close.** Inventory's `cost.pending` blocker covers item streams with unprocessed movement rows **or
 notices** dated on or before the period's end. Manufacturing adds the hard blocker **`production.cost-pending`**
@@ -1376,6 +1411,11 @@ All lists are paged with list indexes and read O(page) states.
   WIP row*).
 - **`production.unit-costs`** (`?orderNo`): one row per output line or serial: direct, shared, attributed, standard,
   variance, recognised, and where the unit is now (on hand, or the shipment and customer).
+- **The reversal difference** *(#910, decided by the decision lead, 22 Dec 2026)* is shown as *Reversal difference*
+  (`reversalDifference`) next to *Abnormal loss* on
+  the order record, on the order's row of `production.wip`, and in `production.unit-costs` on the row of each reversed
+  output, over REST and MCP too. While the order is open it says "booked when the order is closed". The WIP reads count the
+  part that is posted as taken out.
 - **`production.variances`** (`?itemNo&from&to&type`): per order and type.
 - **`production.absorption`** (`?from&to`): per work center hours, applied labour, machine and overhead.
 - `production.subcontract-proposals`; `production.wip-reconciliation`; `lot.trace`.
@@ -1414,6 +1454,8 @@ All lists are paged with list indexes and read O(page) states.
   hours, rate and work center version; an overhead line the rule and its basis.
 - A `CA` line of a production cost stream names the order, the output line, the formula inputs (C_e, S_k, D, p, the
   unit pool) and, for variances, the type with its quantities and rates from the cost sheet snapshot.
+- A `CA` line on the cost difference account names the reversal, the value the output was posted at and what the units taken
+  cost. *(#910, decided by the decision lead, 22 Dec 2026)*
 - A `CA` line forwarded from a layer names the layer, its R, the take and T, and the source of the revaluation (the
   order, the charge or the paired stream), so the chain from a freight invoice to a COGS line can be followed hop by
   hop.
@@ -1936,7 +1978,7 @@ Givens for this section (December 2026, open):
 | MF219 | MF213, December open | 20 Dec PI-50 from V4 with a charge 18.00 on GR-50 line 1; the workers | Charge: 4020 +18.00 (V4). SOLVENT has nothing on hand on 20 Dec, so the provisional share is 0.00. The settlement is `stale`; the worker reruns it: 100 c = 248.00, c = 62/25 = 2.480000. Changes: 4020 −18.00 (V4), 1500 +18.00 (SOLVENT); SOLVENT into MO-50 +18.00, into MO-52 +14.40, S-2 +14.40; SPENT SP-1 +14.40, SP-2 +11.52, into MO-51 +14.40. Then MO-50's COATING +3.60 and COGS round(3.60 × 2 / 10) = 0.72 (C1); MO-52's COATING +2.88. 18.00 = COGS 0.72 + COATING 5.76 + SPENT 11.52 |
 | MF220 | MF213, December closed. 5 Jan GR-51 SOLVENT 100 lot S-3 × 2.00; MO-55 COATING 10 batches: 6 Jan consumes S-3 100 (200.00), COAT 5 h (150.00); 7 Jan outputs COATING 10 (190.00) and SPENT SP-3 80 (160.00) | 8 Jan PI-51 from V4 with a charge 18.00 on GR-50 line 1 (December's receipt); the January settlement | December's settlement is not touched (closed). January: Q_SOLVENT = 100, K = 200.00 + 18.00, so c_S = 109/50 = 2.180000; Q_SPENT = 64 + 80 = 144, K = 147.20, plus 80 c_S, so c_SP = 67/30 = 2.233333. CA 31 Jan: 4020 −18.00 (V4), 1500 +18.00 (SOLVENT); 1520 +18.00 (MO-55), 1500 −18.00 (SOLVENT); 1500 +14.40 (SPENT), 1520 −14.40 (MO-55). MO-55's COATING 193.60 (+3.60). SPENT closes at 144 l, 321.60 |
 | MF221 | G-CYC with MO-51's output going into lot **S-1** (the tank lot refilled) and MO-52 consuming S-1 | `lot.trace?itemNo=SOLVENT&lot=S-1&direction=forward` | Depth 1: MO-50 consumption 100; MO-52 consumption 80. Under MO-50: SPENT SP-1 80, COATING 10 `untracked`; SP-1 → MO-51 consumption 80 → SOLVENT S-1 output 80, marked `cycle` and not expanded. Under MO-52: SPENT SP-2 64, COATING 8 `untracked`. Every lot (S-1, SP-1, SP-2) is listed, each expanded once |
-| MF222 | G-CYC | `item.update` SOLVENT to `fifo`; certify a BOM SOLVENT V2 with COATING as an input | `item.cycle-method` (`costingMethod`, args `cycle` SOLVENT); `bom.cycle-method` (args `item` COATING, path COATING→SOLVENT→COATING): COATING is FIFO |
+| MF222 | G-CYC | `item.update` SOLVENT to `fifo`; `item.change-costing-method` SPENT to `fifo`; certify a BOM SOLVENT V2 with COATING as an input | `item.cycle-method` (`costingMethod`, args `cycle` SOLVENT); `item.cycle-method` (`to`, args `item` SPENT, `cycle` SOLVENT); `bom.cycle-method` (args `item` COATING, path COATING→SOLVENT→COATING): COATING is FIFO |
 | MF223 | G-CYC with SOLVENT **standard** 2.20 (STD-2026, activated 1 Nov) | The postings and `cost.cycle?key=SOLVENT&period=2026-12` | GR-50: 1500 +220.00, 4040 −20.00 (V1), 2110 −200.00. MO-50: SOLVENT 220.00, time 150.00, SPENT returned 80 × 2.20 = 176.00, fixed at posting (SPENT is `average`, but a `returned` output is exempt from `production.average-output`), COATING 194.00. MO-51: 176.00 + 30.00 = 206.00; SOLVENT output at standard 176.00, variance 30.00 (S's standard is set by hand with material only: labour efficiency 1 h × 30.00 against 0 h). MO-52: 176.00 + 120.00, SPENT 140.80, COATING 155.20. No cycle (SOLVENT cuts it): `cost.cycles` is empty and December closes without a settlement. The read shows the loop SOLVENT↔SPENT cut by SOLVENT, its information-only actual unit cost 2.300000 against the standard 2.200000, and the loop variance −20.00 + 30.00 = 10.00 |
 | MF224 | MF213, December open | 20 Dec `production.reverse-posting` of MO-51's time (1 h REC); the workers | 1520 −30.00 (MO-51), 4410 +30.00. The settlement is `stale`; the rerun gives c = 2.00. Changes: SOLVENT into MO-50 −30.00, into MO-52 −24.00, S-2 −54.00; SPENT SP-1 −24.00, SP-2 −19.20, into MO-51 −24.00 (MO-51's WIP −30.00 − 24.00 + 54.00 = 0.00). COATING MO-50 −6.00, COGS −1.20 (C1); MO-52 −4.80. Every value is back at MF211's |
 | MF225 | MF211 with the workers caught up and no settlement; then MF212 and a time posting COAT 1 h on MO-52 dated 28 Dec | `period.close` December, each time | First `cost.cycle-unsettled` (subject SOLVENT, reason `not-run`, suggestion `cost.settle-cycle`). The late time posting moves no member stream: the blocker finds MO-52 in `cost-cycle-order/…:SOLVENT:2026-12:MO-52`, reads its `production-cost` state, sees the fingerprint changed and returns reason `stale`. The rerun posts no settlement line (c is still 2.30; COATING takes the 30.00 through the workers) and records the new fingerprint; the close commits |
@@ -2075,7 +2117,7 @@ next command (CLAUDE.md). Arguments are in brackets.
 | `standard-cost.too-many-items` | `itemNos` | At most 500 items per roll-up | — |
 | `item.specific-needs-tracking` | `costingMethod` | `specific` needs lot or serial tracking | — |
 | `item.standard-cost-missing` | `lines[i].itemNo` or `orderNo` | A standard item has an active standard | `standard-cost.activate` |
-| `item.cycle-method` | `costingMethod` (args `cycle`) | A cycle member stays `average` | — |
+| `item.cycle-method` | `costingMethod`; `to` for `item.change-costing-method` (args `item`, `cycle`) | A cycle member stays `average` | — |
 | `item.method-change-not-supported` | `to` (args `from`, `to`) | Only average → FIFO | — |
 | `item.moved-since-method-change` | `itemNo` | The change is reversed only before the next movement | — |
 | `item.lot-attributes-need-lots` | `lotAttributes` | Lot attributes need lot tracking | — |
@@ -2166,7 +2208,9 @@ soft-close and open at random. Over these:
   WIP is 0.
 - **Per-unit costs add up.** Once caught up, for every order Σ attributed over its output lines (by-products at their
   fixed value) + its WIP = Σ current actual of its cost lines, to the cent; with the order complete or closed, WIP is 0.
-  Each unit's attributed cost is its unit pool share plus its shared share.
+  Each unit's attributed cost is its unit pool share plus its shared share. The reversal difference is no cost line here:
+  it is in WIP while the order is open and on `costDifferenceAccount` once it is closed. *(#910, decided by the decision
+  lead, 22 Dec 2026)*
 - **Variances add up.** For every standard output line and element, the types sum to attributed − standard credit; per
   order, Σ variance postings = actual − Σ standard × output (− by-product values for co-products).
 - **Inventory = value on hand**, per stock reference, once caught up: base left + R left over the layers (FIFO,
@@ -2177,8 +2221,9 @@ soft-close and open at random. Over these:
 - **Replay.** Rebuilding the cost, production cost and standard cost states and their rows from events gives identical
   state. Recosting from movement rows and notices in one pass gives every stored value.
 - **Running costing twice changes nothing** (redelivery, duplicates, stale batches, both workers).
-- **Every revaluation ends.** Over the generated graphs, no chain of notices visits an order or layer twice; no notice
-  goes from a cycle order to a cycle member.
+- **Every revaluation ends.** Over the generated graphs, no chain of notices visits a layer twice, or an order twice except
+  to end there as reversal difference; no notice goes from a cycle order to a cycle member. After every history the workers
+  come to rest within a bounded number of rounds (MF364). *(#910, decided by the decision lead, 22 Dec 2026)*
 - **Cycle settlements are exact** (M3b; generated graphs include cycles of 1–4 average items through 1–3 stages,
   with returned outputs, by-products and standard items cutting loops). For every settled cycle and period: the
   solution satisfies Q_s × c_s = K_s + terms exactly in rationals; per member stream, start + inbound − outbound − rest
@@ -2305,9 +2350,12 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
 17. **Costs may arrive after close and go straight to the units.** *Reason: a late freight or subcontract invoice is
     real cost of the units; this avoids a separate after-close variance path.*
 18. **A reversed actual output is frozen at its posted provisional value with its R retracted; a reversed standard
-    output drops out of the attribution.** The reversal's value returns to the shared pool. *Reason: otherwise a
+    output drops out of the attribution.** The posted provisional value returns to the shared pool. *Reason: otherwise a
     revaluation could loop from the order to the reversed unit and back; the provisional is the value both sides
-    already posted (review M4).*
+    already posted (review M4).* **What the units taken cost beyond it is the order's reversal difference: in WIP while the
+    order is open, on `costDifferenceAccount` once it is closed.** *Reason: the units may come from another output, of this
+    order or another. Shared out again, their cost went round without end.* *(#910, decided by the decision lead, 22 Dec
+    2026)*
 19. **Unit pools of units never output move to the shared pool at close.** *Reason: the cost was spent on the order.*
 20. **Standard outputs credit WIP at standard; the variances are shown continuously and settled per order and
     period by `production.settle-variances`, as of the period end, cumulatively over the periods ≤ p, oldest first.**
@@ -2670,10 +2718,9 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
     every batch the page offers, unless no period takes it.
   - The worker ends its notice run before a notice that waits; by hand such a run is refused
     `production.posting-not-costed`.
-  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind,
-    except for one older fault (#911, open). When an order takes what another order made and that consumption is
-    reversed, a late cost that reached it before the reversal stays on the order; one that comes after it does not. A
-    worker that was behind can bring such a cost after the reversal where one that was not brings it before.
+  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind.
+    One older fault broke this and has been fixed since (#911): when an order had taken what another order made and that
+    consumption was reversed, a late cost that had reached it before the reversal stayed on the order.
   - When the postings that waited go first, the amounts per month are the same too, but for rounding (#894, open): when
     an actual-cost output was reversed, the change of its cost comes back to the order as a notice, and a worker that
     was behind receives it later than one that was not. Each such notice can move a cent to another month.
@@ -2706,7 +2753,7 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   | MF268 | G-K; KIT-BOX order of 4 consumes K 4 (5 Nov, costed); with the costing worker stopped it consumes R 2 lot L-R1 (5 Nov); with both stopped it outputs 2 (12 Nov) and K is revalued (15 Nov); the K order, then K/PLANT, then R/PLANT are costed by hand, so the box's inbox holds n1 (15 Nov, stock forwarding) and then n2 (5 Nov, the R consumption) | Every event is delivered again to fresh workers, which then run | n2 is applied in an earlier batch than the 12 Nov row; the inbox is caught up; `period.close` November has no `production.cost-pending` and commits |
   | MF269 | G-K; transfer K 4 PLANT → SHOP (MP-5's layer), revalued (MF82: SHOP's layer R 0.40); the transfer reversed (11 Nov) | K revalued again (12 Nov) | PLANT: MP-5 R +0.40 (left 0), MP-6 R +0.60 (left +0.60), the follows layer of the transfer-out's reversal R +0.40 (left +0.40), no other layer changes; SHOP: no layer changes. PLANT 1530 +1.00, SHOP 0. Per stream, the layers' base left + R left equal the stream's 1530 balance |
   | MF270 | G-K; KIT-BOX order of 4 consumes K 4 (MP-5) and R 2, reversed; consumes K 4 (from MP-6) and R 2 again; outputs 4 | K revalued | The reversal's follows layer R +0.40; the box's output +0.40 only (MP-6's share for 4 of 6), not +0.80; KIT-BOX 1530 +0.40, K/PLANT 1530 +0.60; the box's WIP 0; `production.wip-reconciliation` shows no difference |
-  | MF271 | K order of 10 (KTolerances 10%): output 4 (MP-5, 3 Nov); receipt K 4 at 2.00 (4 Nov); shipment of 6 (MP-5's 4 and 2 of the receipt); receipt K 2 at 2.00 (6 Nov) | `production.reverse-posting` of MP-5 (7 Nov): its fixed take comes from the receipts, not from its emptied layer | Every 1520 line carries the order's production reference; 1520 = the order's WIP; `production.wip-reconciliation` shows no difference (ruling: X − V belongs to the order); K/PLANT 1530 = its layers = 0. The review's case is an `average` output, which M2 cannot produce (only cycle and `returned` outputs may be average, M3b); this is its FIFO stand-in; the average case is tested in M3b, when cycle and `returned` outputs arrive |
+  | MF271 | K order of 10 (KTolerances 10%): output 4 (MP-5, 3 Nov); receipt K 4 at 2.00 (4 Nov); shipment of 6 (MP-5's 4 and 2 of the receipt); receipt K 2 at 2.00 (6 Nov) | `production.reverse-posting` of MP-5 (7 Nov): its fixed take comes from the receipts, not from its emptied layer | Every 1520 line carries the order's production reference; 1520 = the order's WIP; `production.wip-reconciliation` shows no difference (ruling: X − V belongs to the order; *amended by #910, decided by the decision lead, 22 Dec 2026:* as its reversal difference, not shared by its outputs, on `costDifferenceAccount` at the close, MF356); K/PLANT 1530 = its layers = 0. The review's case is an `average` output, which M2 cannot produce (only cycle and `returned` outputs may be average, M3b); this is its FIFO stand-in; the average case is tested in M3b, when cycle and `returned` outputs arrive |
   | MF272 | SW at SHOP: receipt 10 at 0.10 costed; shipment of 10 posted, the costing worker stopped | `item.change-costing-method` SW to `fifo` (7 Nov); then the worker runs and the change is sent again | `cost.pending` (field `itemNo`, args `item` SCREW, `location` SHOP); SW stays `average`. Then committed: `method-change` on PLANT and SHOP; SHOP 0 / 0.00 |
   | MF273 | G-STOCK (RESIN/PLANT never received a notice) | `cost.adjust` RESIN PLANT with `sources` {1, 1}, simulated and executed | `cost.up-to-date` both times, as a typed refusal |
   | MF274 | G-K; K 4 shipped 30 Nov (MP-5), K 6 shipped 1 Dec (MP-6) | K revalued (1 Dec); `cogs.adjustments?from=2026-12-01&to=2026-12-31` | The 30 Nov shipment's 0.40 with `earlierSale: true`, the 1 Dec shipment's 0.60 with `earlierSale: false`, both dated 1 Dec (the givens' periods are calendar months, so the period boundary is the month's) |
@@ -2727,7 +2774,9 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   posted X (its layer was taken, so the take comes from other layers), the difference X − V belongs to the order: it
   posts to WIP with the order's production reference, and the reversal's production movement row carries it as a
   cost line of the order (no item, no output), so the order's WIP still equals charged minus attributed and
-  `production.wip-reconciliation` shows no difference (MF271).
+  `production.wip-reconciliation` shows no difference (MF271). *Amended by #910 (decided by the decision lead, 22 Dec
+  2026):* it is the first part of the order's reversal difference. It stays in WIP while the order is open, is never
+  shared by the outputs, and goes to `costDifferenceAccount` at the close (*Reversal difference*).
 - **E19 (sold-out pool at a method change, review N2).** A stream whose pool holds a value at quantity 0 (a late cost
   arrived after its last unit left) is settled, not pending: nothing but a receipt would clear it. `item.change-costing-method`
   does not refuse it. The stream's `method-change` movement restates that residue to the item's inventory adjustment
@@ -2948,7 +2997,8 @@ The co-product settlement errata of the PR #520 re-review (M3) continue at E53.
   MO-51's pool 30.00 goes to 4059 (MO-51).
 - **E63 (E15's average case, as MF271).** Reversing an `average` returned output takes the units out of the stream at
   what it holds for them; the difference from the posted value belongs to the order (MF271's ruling): it stays in WIP on
-  the order's cost object and settles as the order's variance, never on 4000. Untracked SPENT: 80 at 160.00 (3 Dec),
+  the order's cost object as its reversal difference and goes to `costDifferenceAccount` at the close, never to 4000
+  (*amended by #910, decided by the decision lead, 22 Dec 2026*, MF360). Untracked SPENT: 80 at 160.00 (3 Dec),
   40 × 1.00 in, 100 out (166.67), 60 × 1.50 in, then the reversal (7 Dec) at 123.33: SPENT 1500 0.00, MO-50's WIP
   313.33 (350.00 − 36.67), WIP reconciles with no difference.
 - **E64 (`provisionalUnitCost` on the version and the outputs).** `bom.save-version` carries `provisionalUnitCost` on the
@@ -3582,6 +3632,45 @@ with one part reversed (`production.reverse-posting` reverses a whole posting).
 | MF330 | MF317's givens, but OH-CNC has a `fixed` version from 1 Jan with absorption account 4431 (December's is 4430), and January's settlement gives MO-91 a reduction of exactly 40.00 while its return is 40.00 (its WIP changes cancel); January soft-closed | `SettleEndedPeriodsAsync(2027-02-01)`; reopen January; the pass again | First `PeriodNotOpen` (`period.soft-closed`), nothing posted. Then one CA entry dated 31 Jan with a CA number: 4431 +40.00, 4430 −40.00, no WIP line |
 | MF324 | A hours row written under the old rule: January holds MO-91 −10 h on OH-CNC (given as the row, no correction) and MO-92 50 h; F_actual January 600.00 | `production.settle-fixed-overhead` OH-CNC 2027-01 with 600.00 | H counts MO-92 only: A 300.00, excess 700.00 all MO-92's; MO-91 gets nothing (no share, no return). With MO-92 absent (only MO-91 −10 h): it commits with excess 0.00 and posts nothing |
 | MF325 | Any history of fixed rules, hours, same-month and later-month reversals and expense postings over several months (a property; extends MF312), the pass run on the first day of each month | After each pass | No entry of a settlement is dated outside the month it settles; per month, absorbed at the rate − reductions + returns for that month's own corrections reconcile to the month's postings on the absorption account; no order's fixed overhead of a month is below 0 across that month and its corrections (cumulative returns, so not even by a cent), whatever order the months are settled in; replaying the same commands gives the same entries |
+
+## Amendment: what a reversed output leaves on its order (#910)
+
+Decided by the decision lead, 22 Dec 2026 (the ruling is a comment on #910). The rules are in *Reversal difference*
+above; this section holds the scenarios. MF366 to MF372 and MF374 were added with the implementation. Left out: which month
+an amount falls in when a worker was behind (#894), and an item whose movement and notice wait for each other (#889; COST76
+to COST82 in `costing.md`).
+
+**Givens of MF351 to MF358, and MF362 to MF370 (not MF368 (b)); MF372 (a) and MF374 (a).** KIT (PRODUCTS, FIFO) is made of SCREW-F alone (GOODS,
+FIFO), 10 per kit, any number tolerated. 10,000 SCREW-F are bought on 1 Nov at 0.10. Late-cost rule 2 from 1 Nov. An order
+takes its screws on 2 Nov. "Late 3.00" is a charge on the screws' receipt that adds 3.00 to every 100. In the tables, 1500
+counts only what the orders took. 4000 is the issue's offset, 4059 the cost difference account. The outputs are dated 3, 5
+and 7 Nov, the issue 4 Nov, the reversal 6 Nov (8 Nov for MF355's second), the close 10 Nov.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| MF351 | An order of 2 kits takes 100 screws (10.00). 1 kit out (5.00), issued; 1 kit out; the first output reversed, which takes the second kit. The same with an order of 10 kits and outputs of 4 and 4, 4 issued | The order is closed; the workers, or by hand with each cost command simulated first | Before: 1500 −10.00, 1520 5.00, 1530 0.00, 4000 5.00. After: 1520 0.00, 1530 0.00, 4000 5.00, **4059 5.00** (MO-1, 10 Nov): the unit taken costs 10.00 and was posted at 5.00. With 4 and 4: before 1520 6.00, 4000 4.00; after 1520 0.00, 1530 0.00, 4000 4.00, 4059 6.00. Simulated equals committed; a second run posts nothing |
+| MF352 | An order of 10 kits takes 100 screws (10.00). 4 out (4.00), issued; 6 out; the first reversed, which takes 4 of the 6 | The order is closed | Before: 1520 4.00, 1530 2.00, 4000 4.00. The 6 kits get 10.00, R +4.00, of which the reversal round(4.00 × 4 / 6) = 2.67. After: 1500 −10.00, 1520 0.00, 1530 3.33, 4000 4.00, 4059 2.67 |
+| MF353 | MF352, November closed; or MF352 with the order still open | Late 3.00, dated 5 Dec | Closed: R +7.00, the reversal's share 4.67: 1500 −13.00, 1520 0.00, 1530 4.33, 4000 4.00, 4059 4.67, of which 2.00 dated 5 Dec. Open: the 6 kits get round(13.00 × 6 / 10) = 7.80 and the reversal round(1.80 × 4 / 6) = 1.20: 1500 −13.00, 1520 6.40, 1530 2.60, 4000 4.00, 4059 0.00 |
+| MF354 | MF352 | Reopened on 12 Nov; closed again on 14 Nov | After the reopen the balances before the close, with 4059 −2.67 dated 12 Nov. After the second close MF352's, with 4059 +2.67 dated 14 Nov |
+| MF355 | MO-1: 2 kits, 100 screws (10.00); MO-2: 2 kits, 160 screws (16.00). Each puts out 1 (5.00, 8.00); both are issued. MO-2 puts out 1, and MO-1's first is reversed from it; MO-1 puts out 1, and MO-2's first is reversed from it | MO-1 is closed on 10 Nov, MO-2 on 12 Nov | Before: 1500 −26.00, 1520 13.00, 1530 0.00, 4000 13.00. After MO-1's close: 1520 10.00 (all MO-2's), 4059 3.00 (MO-1: 8.00 − 5.00). After both: 1520 0.00, 1530 0.00, 4000 13.00, 4059 13.00: MO-1 16.00 − 5.00 = 11.00, of which 8.00 dated 12 Nov; MO-2 10.00 − 8.00 = 2.00 |
+| MF356 | An order of 10 kits takes 100 screws (10.00). 4 out (4.00), issued; 4 kits bought at 2.00 (2110 −8.00); the output reversed, which takes those | 10 out, then closed; or closed at once, then reopened, 10 out and closed | After the reversal: 1520 14.00, 1530 0.00, 4000 4.00. After the output: 1520 4.00, 1530 10.00. Closed: 1500 −10.00, 1520 0.00, 1530 10.00, 4000 4.00, 4059 4.00. Closed at once, with no good output: 4440 14.00, 4059 0.00; after the reopen 1520 14.00 again, and in the end the same as the first way |
+| MF357 | An order of 10 kits takes 100 screws. 4 out (4.00); late 3.00 (4 Nov), so they cost 5.20 | The output is reversed from its own layer (5 Nov); 10 out; closed | Its R of 1.20 is retracted, so the units cost what was posted: after the reversal 1520 13.00, 1530 0.00. In the end 1500 −13.00, 1530 13.00, and nothing on 4059 |
+| MF358 | MF352 closed on 10 Dec; or closed on 10 Nov, with November soft-closed for the cost commands before they run | Late 3.00, dated 20 Nov | MF353's balances. Closed on 10 Dec: all 4.67 is dated 10 Dec, nothing 20 Nov. Soft-closed: 2.67 dated 10 Nov and 2.00 dated 1 Dec |
+| MF359 | G-MO1 without its output (761.33): 4 T out and issued, 6 out, the first reversed | The order is closed | As before #910: 1530 134.94, 1520 0.00, the variances and the abnormal loss 356.51 together, nothing on 4059 |
+| MF360 | (a) E63's history (SPENT average, `returned`). (b) KIT V3 with a by-product DUST (GOODS, average), 1 per kit at a fixed 0.50: 4 kits and 4 DUST out, the DUST issued, 4 bought at 1.00, the output reversed | All is put out again; the order is closed | (a) SPENT 160.00, COATING 190.00, 1520 −36.67; closed 1520 0.00, 4059 −36.67. (b) After the reversal 1520 12.00; in the end KIT 5.00, DUST 5.00, 1520 0.00, 4059 2.00 |
+| MF361 | G-CYC, but BOM SOLVENT gives SOLVENT 40 and THINNER 40 (FIFO, no member) from SPENT 80, by quantity. THINNER 40 is out at 95.00 and issued, 40 are bought for 200.00, the output is reversed from those, and both are put out | The order is closed; the cycle is settled; the workers | SOLVENT and THINNER cost the same, give or take a cent, and together what the order was charged. 1520 0.00, 4059 105.00 |
+| MF362 | MF356's order, open and closed; MF352 closed | The order record, `production.wip`, `production.unit-costs`; `explain` of the 4059 line | `reversalDifference` 4.00 both times (in `production.unit-costs` on the reversed output's row); WIP 4.00 while open and 0.00 closed, always charged minus cleared. Explain names the order, MP-2, its posted 4.00 and the units' 6.67 |
+| MF363 | A database the code before #910 wrote: MO-1 is MF356's order, closed and at rest with 1530 14.00; MO-2 is MF351's at SHOP, still going round | The workers; then late 3.00 | MO-2 comes to rest with MF351's values. With the late cost, MO-1's next batch gives it 1530 13.00 and 4059 4.00, and MO-2 has 4059 8.00 |
+| MF364 | Any history of two orders of one kit and a third that makes gadgets of these kits: outputs, issues, reversals from either order's kits, transfers there and back, shipments and their reversals, screws and kits taken and given back, kits that cost more while they are out (#911; COST83 to COST95 in `costing.md`), bought kits, late costs, closes and reopens (a property, on both kernels) | The workers | After every step they are at rest within 10 rounds, 2 more for each transfer and each reversed shipment, consumption and output so far; a round delivers everything committed so far to both. With every order closed: every entry sums to zero, stock accounts equal their layers, 1520 is 0.00, 4059 is per order what its reversals' units cost less X, or 0.00 with no good output, and a second run commits nothing. A production worker that was behind ends with the same balances |
+| MF365 | PostgreSQL, both workers running as hosted services | MF355's two orders at PLANT and MF351's at SHOP are posted and closed | They come to rest: 1500 −36.00, 1520 0.00, 1530 0.00, 4000 18.00, 4059 MO-1 11.00, MO-2 2.00, MO-3 5.00 |
+| MF366 | MF356's order with 10 out, closed on 10 Nov (4059 4.00). December 2027 is the last month with a period and takes `cost.adjust` only | Freight of 4.00 on the bought kits, dated 20 Dec 2027; then January 2028 is opened | First the 4.00 waits on the order: 1520 4.00, 4059 4.00; `production.adjust-cost` is refused `period.not-open` (field `orderNo`, `date` 2027-12-20, suggestion `period.open`). Once January is open: 1520 0.00, and 4.00 more on 4059, dated 1 Jan 2028 |
+| MF367 | MF351, MF352 and MF356 up to the reversal, neither worker run | All that was still to come is put out (1, 4 and 10 kits); the workers run before the close, or only after it | The output is posted at 5.00, 4.00 and 10.00: what the reversal's units cost is not in it. In the end the same as with the workers running all along: while open 1520 0.00, 0.00 and 4.00; closed 1520 0.00, and 4059 0.00, 0.00 and 4.00. A second run posts nothing |
+| MF368 | (a) MF360 (b), with the 4 kits issued too and 4 bought at 2.00. (b) MF361's order puts out SOLVENT 40 (80.00) and THINNER 40 (110.00) in one posting; both are issued, and 40 of each are received at 5.00 | The posting is reversed. In (a) then freight of 4.00 on the bought kits, all put out again, and closed | Each output has its own difference. (a) KIT 4.80 and DUST 2.00; with the freight KIT 8.80. The new KIT and DUST cost 5.00 each. Closed: 1520 0.00, 4059 10.80 in one line, and explain names both outputs. (b) THINNER's 90.00 is reversal difference; SOLVENT's 120.00 stays in the shared cost (rule 10); 1520 400.00 |
+| MF369 | (a) MF352 closed; late 3.00 dated 5 Dec; reopened on 12 Dec. (b) MF356 closed; the bought kits are invoiced at 1.00 instead of 2.00 on 5 Dec | `explain` of each 4059 line | Each names the reversed posting and its posted 4.00. (a) 2.67 on 10 Nov: the units cost 6.67. 2.00 on 5 Dec: they cost 8.67, booked before 2.67. −4.67 on 12 Dec: they cost 8.67, booked before 4.67. (b) −4.00 on 5 Dec: they cost 4.00, booked before 4.00 |
+| MF370 | A database the code before #910 wrote, at rest. MO-1 is MF368 (a), closed: its difference is in the new kits, 15.80. MO-2 is MF356's order at SHOP with 10 out and open: they stand at 14.00 | The workers; MO-2 is closed on 12 Nov; then late 3.00 | Nothing changes before an order's next batch. The close: MO-2 has 1530 10.00 and 4059 4.00. The late cost: MO-1 has KIT 8.00, DUST 5.00 and 4059 10.80, MO-2 1530 13.00. The code before #910 posted the difference of a reversal as one amount, so the 10.80 is shown on KIT, the posting's first output |
+| MF371 | MF361's order, which put out only THINNER 40 (95.00) and had it reversed from units that cost 200.00 | Closed; December is settled; then settled with `useFixedValues` | Everything is abnormal loss: 4440 295.00 (190.00 + 105.00), 1520 and 4059 0.00. With fixed values nothing is posted: the difference is not in the shared cost whose rest that books |
+| MF372 | Rows the code before #910 wrote. (a) MF368 (a)'s and (b)'s reversal, posted before and costed after. (b) MF361's order, costed before December is settled | The workers; in (a) then the freight, all put out and closed | (a) KIT, the posting's first output, shows the whole 6.80, then 10.80; the rest is as in MF368. With SOLVENT first, all 210.00 is THINNER's, for a cycle output has none. (b) One settlement gives MF361's values: SOLVENT and THINNER cost the same, 4059 105.00 |
+| MF374 | (a) MF356's order with a by-product NUT (standard 0.333333, and fixed at that), 1 per kit: 4 kits (3.47) and 4 NUT (1.33) out in one posting, the kits issued, 4 bought at 2.00, 1 NUT received; or the same with the 4 bought at 0.865. (b) MF130's standard order: its five grades and BARK (20.00) out in one posting, or BARK in one of its own; the BARK issued, 1 t received at 25.00 | The output is reversed; all is put out again, in (a) once the odd NUT is issued; closed | (a) The NUT come back at 1.67 − 0.33 = 1.34: the cent goes to 4000. The kits' 8.00 − 3.47 = 4.53 is the order's: 1520 14.53, and closed 1520 0.00, 1530 6.67, 4059 4.53. At 0.865 the kits' 3.46 − 3.47 = −0.01 and the cent add up to 0.00, and both are posted: 4000 as before, 1520 9.99, and closed 1520 0.00, 1530 6.67, 4059 −0.01. (b) Both ways BARK's 5.00 is in 1520 after the reversal and on 4052 after the close; nothing goes to 4000 or 4059 |
 
 ## Errata (implementer, #597)
 

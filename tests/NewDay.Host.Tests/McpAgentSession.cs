@@ -22,7 +22,7 @@ internal static class McpAgentSession
 {
     /// <summary>The generic read tools in decision 3's order, then <c>describe_read</c> (decision 10).</summary>
     public static readonly string[] GenericReads =
-        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"];
+        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "get_approval", "describe_read"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -363,7 +363,7 @@ public sealed class OpenApiGenerationTests
         contracts.ToUiMetadata()["version"] = "changed";
 
         Assert.Equal("3.1.0", Str(contracts.ToOpenApi()["openapi"]));
-        Assert.Equal(15, Arr(contracts.ToMcpTools()["tools"]).Count); // 3 commands, simulate, explain, execute_plan, 8 generic reads (search: global-search.md, #122), describe_read
+        Assert.Equal(16, Arr(contracts.ToMcpTools()["tools"]).Count); // 3 commands, simulate, explain, execute_plan, 9 generic reads (search: global-search.md, #122; get_approval: approval-review-card.md, #116), describe_read
         Assert.Equal(contracts.Version, Str(contracts.ToUiMetadata()["version"]));
     }
 }

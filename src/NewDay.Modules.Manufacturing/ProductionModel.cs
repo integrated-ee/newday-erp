@@ -85,6 +85,12 @@ public sealed record ProductionCostLine(
 {
     /// <summary>The notice deltas applied to the line, with their dates (the "as of" reads of the variance settlement).</summary>
     public IReadOnlyList<DatedDelta> Deltas { get; init; } = [];
+
+    /// <summary>
+    /// The key of the output line whose reversal took this line's units out of stock again; null on any other line, and on
+    /// the lines written before #910, which <see cref="OutputReversals.Link"/> links.
+    /// </summary>
+    public string? Reverses { get; init; }
 }
 
 /// <summary>A cost change of a line on a date.</summary>
