@@ -674,10 +674,12 @@ the position it costs that item and location; for `cost.applied` it continues it
 (`DerivedIds.For(tenant, "inventory.cost-batch", company, item, location, from, to)`), sent as the system actor
 `inventory.costing`; it continues on committed, duplicate and `cost.stale-batch`, and stops on any other refusal
 (logged; the item stays pending). Part C: before the rows it sends a pending forwarding page (`cost.adjust` with no
-versions, id from `inventory.cost-forward`, position, applied notice, the first waiting layer, its row's version and cursor;
-every page saves the rows of the layers that wait, so a layer that waits again at the same take is another page, #976), then
-the inbox's next run of notices when `ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
-`inventory.cost-notices` and the run, which ends with its date and before a notice that waits for a movement). An event that
+versions, id from `inventory.cost-forward` and the version of the item's cost stream), then the inbox's next run of notices when
+`ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
+`inventory.cost-notices`, the run, which ends with its date and before a notice that waits for a movement, and the same version).
+Every batch is one more event of the item's cost, so that version tells a batch from the one before, also when it goes on at the
+same place: a layer that waits again at the same take (#976), an average item's pass that still searches for the quantity on hand
+(#923), the next 500 lines of a long notice (#1005). An event that
 implements `ICostDependants` (a `production.cost-applied` that sent notices to output streams) wakes the streams it
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.

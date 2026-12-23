@@ -352,19 +352,18 @@ public sealed partial class CostingWorker
             CostBatchAttempt attempt;
             ExecutionResult? rows = null;
 
-            // A notice of more than 500 lines, stored before #1005, is applied in parts. Each part and its pages have ids of their own.
-            string[] part = work.AppliedLines is { } lines ? [Text(lines)] : [];
-            if (work.Forward is { } forward)
+            // Every batch is one more event of the item's cost. So that stream's version tells one batch from the next, also when both go on at
+            // the same place: the next page of a forwarding (#976) or of a pass (#923), or the next part of a long notice (#1005).
+            if (work.Forward is not null)
             {
-                // Takes that earlier batches did not get to: the next forwarding page goes first (part C). A page saves the row of the first
-                // layer that waits, so the row's version tells it from an earlier one that found the layer at the same take (#976).
-                var id = DerivedIds.For(_tenant, "inventory.cost-forward", [Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.LayerVersion), Text(work.Cursor), .. part]);
+                // Takes or movement lines that earlier batches did not get to: the next forwarding page goes first (part C).
+                var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(work.Version));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Forwarding = true };
             }
             else if (work.Notices is { } run && (newest <= position || work.NoticesFirst))
             {
-                var id = DerivedIds.For(_tenant, "inventory.cost-notices", [Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice), .. part]);
+                var id = DerivedIds.For(_tenant, "inventory.cost-notices", Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice), Text(work.Version));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location, Sources: run), position + 1, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Notices = run };
             }
@@ -469,22 +468,20 @@ public sealed partial class CostingWorker
     private static Pending Work(CompanyId company, string item, string location, long? eventVersion, IReadContext reads)
     {
         List<StreamId> soon = [InventoryStreams.Cost(company, item, location), InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location))];
-        if (eventVersion is { } version)
+        if (eventVersion is { } posted)
         {
-            soon.Add(InventoryStreams.Movement(company, item, location, version));
-            soon.Add(InventoryStreams.Movement(company, item, location, version + 1));
+            soon.Add(InventoryStreams.Movement(company, item, location, posted));
+            soon.Add(InventoryStreams.Movement(company, item, location, posted + 1));
         }
 
         reads.Prefetch(soon);
         var (position, newest) = Range(company, item, location, reads);
-        var state = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
+        var (state, version) = reads.GetWithVersion<CostState>(InventoryStreams.Cost(company, item, location));
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
         var forward = state?.Forwarding is { Count: > 0 } forwarding ? forwarding[0] : null;
-        var (layer, layerVersion) = forward is null ? (null, 0L) : reads.GetWithVersion<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, forward.Version, forward.Line));
-        var cursor = layer?.Cursor ?? 0;
         if (inbox is null || inbox.Applied >= inbox.Counter)
         {
-            return new Pending(position, newest, forward, layerVersion, cursor, inbox?.Applied ?? 0, null, null, false);
+            return new Pending(version, position, newest, forward, null, false);
         }
 
         var sequence = new ItemCostSequence(company, inbox.Target, position, inbox, reads);
@@ -493,10 +490,10 @@ public sealed partial class CostingWorker
 
         // The run's notices are read only when it is sent. While the movements go first it is all that is left.
         var last = first && forward is null && sequence.NextRun() is { Count: > 0 } run ? run[^1].N : inbox.Counter;
-        return new Pending(position, newest, forward, layerVersion, cursor, inbox.Applied, inbox.AppliedLines, new CostNoticeRun(inbox.Applied + 1, last), first);
+        return new Pending(version, position, newest, forward, new CostNoticeRun(inbox.Applied + 1, last), first);
     }
 
-    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, long LayerVersion, int Cursor, long Applied, int? AppliedLines, CostNoticeRun? Notices, bool NoticesFirst);
+    private sealed record Pending(long Version, long Position, long Newest, CostForwarding? Forward, CostNoticeRun? Notices, bool NoticesFirst);
 
     private CommandContext Context(CompanyId company) => new(_tenant, company, Actor);
 
