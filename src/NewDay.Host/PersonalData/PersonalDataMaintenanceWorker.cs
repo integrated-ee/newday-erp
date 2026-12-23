@@ -15,15 +15,16 @@ namespace NewDay.Host.PersonalData;
 /// <param name="time">The clock.</param>
 public sealed partial class PersonalDataMaintenanceWorker(IServiceProvider services, TimeProvider time) : BackgroundService
 {
-    /// <summary>Configuration key of the interval in hours.</summary>
+    /// <summary>Configuration key of the interval in hours, at most 24.</summary>
     public const string IntervalHoursKey = "PersonalData:MaintenanceHours";
+
+    private readonly TimeSpan _every = PassInterval.Of(services.GetService<IConfiguration>(), IntervalHoursKey, 24, TimeSpan.FromHours(1));
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var logger = services.GetService<ILogger<PersonalDataMaintenanceWorker>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PersonalDataMaintenanceWorker>.Instance;
-        var hours = services.GetService<IConfiguration>()?.GetValue<int?>(IntervalHoursKey) ?? 24;
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(Math.Max(1, hours)), time);
+        using var timer = new PeriodicTimer(_every, time);
         try
         {
             do

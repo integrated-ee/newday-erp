@@ -286,6 +286,18 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return Decision.Refuse(textual);
         }
 
+        // Once a run waits for an approval, nobody needs a right to the last step of that approval's plan
+        // (ScheduleRunner.LastStepNeedsNoRightAsync), so only a plan with the scheduler's actor writes that it waits (spec
+        // policy-engine decision 19).
+        if (c.Outcome == ScheduleRunOutcome.AwaitingApproval && reads.Context.Actor != ScheduleRunner.SystemActor)
+        {
+            return Decision.Refuse(new TypedError(
+                KernelErrorCodes.InvalidPlan,
+                "Only a plan with the scheduler's actor records that an occurrence waits for approval.",
+                "outcome",
+                "kernel-internal-command"));
+        }
+
         // The version of the schedule record is stamped on the record; the read is recorded, so a save that races with it
         // conflicts and the record is decided again (spec currencies §8 decision 5).
         var (schedule, scheduleVersion) = Schedules.IsValidCode(c.Code)
@@ -325,7 +337,7 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
         // Succeeded record runs; rejected, the scheduler records it Refused. Later occurrences may be recorded since.
         var resolves = c.Outcome is ScheduleRunOutcome.Succeeded or ScheduleRunOutcome.Refused
             && c.PlanId is { } planId
-            && last?.Awaiting?.Any(a => a.PlanId == planId && a.Occurrence == occurrence) == true;
+            && Waits(last, planId, occurrence);
         if (last is not null && occurrence <= last.LastOccurrence && !resolves)
         {
             return Decision.Refuse(new TypedError(
@@ -337,6 +349,10 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
 
         return Decision.Emit(runs, new ScheduleRunRecorded(c.Code, occurrence, c.Outcome, c.PlanId, [.. errors], count, through, scheduleVersion));
     }
+
+    /// <summary>Whether the schedule's runs say that this occurrence waits for the approval of this plan.</summary>
+    internal static bool Waits(ScheduleRunState? runs, Guid planId, DateTimeOffset occurrence) =>
+        runs?.Awaiting?.Any(a => a.PlanId == planId && a.Occurrence == occurrence) == true;
 
     /// <summary>Refuses <c>record.restore-version</c> of a schedule: restoring would make it run as whoever saved the old version.</summary>
     public static Decision RefuseRestore() => Decision.Refuse(new TypedError(

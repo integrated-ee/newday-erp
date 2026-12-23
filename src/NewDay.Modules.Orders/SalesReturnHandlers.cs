@@ -270,7 +270,9 @@ internal static class SalesReturnHandlers
             l.Dimensions,
             party,
             l.CogsAccount)).ToArray();
-        var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors);
+
+        // No difference: the entry below compares the return's value with what leaves the stock, whatever once went in.
+        var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors, difference: false);
         if (plan is null || errors.Count > 0)
         {
             return Decision.Refuse(errors);

@@ -193,7 +193,9 @@ public sealed record TraceDegreeRow(string First, bool Many);
 /// <item>In: purchase receipt, stock receipt, opening receipt (from <see cref="StockReceiptPosted"/>, which says which), count
 /// surplus, sales return, output. Out: shipment, purchase return, issue, count shortage, consumption.</item>
 /// <item>A reversal (which keeps its document's number) lowers the edge it reverses: an inbound line reversed takes from the
-/// in edge, an outbound line reversed from the out edge; a reversal of what made no edge (a transfer, a bin move) makes none.</item>
+/// in edge, an outbound line reversed from the out edge. The reversal of a transfer or a bin move, known by having no offset
+/// account, asks for no edge: there is none, and each it asked for would be a name of the plan (docs/specs/inventory.md,
+/// "Reversal", erratum #922).</item>
 /// <item>Transfers, bin moves, value-only movements and subcontract receipts (which move no stock) make no edge.</item>
 /// </list>
 /// </summary>
@@ -397,7 +399,7 @@ internal static class TraceEdges
                 StockMovementKind.PurchaseReturn => (false, TraceEdgeKind.PurchaseReturn),
                 StockMovementKind.Consumption => (false, TraceEdgeKind.Consumption),
                 StockMovementKind.Count => line.Quantity > 0m ? (true, TraceEdgeKind.CountSurplus) : (false, TraceEdgeKind.CountShortage),
-                StockMovementKind.Reversal => (line.Quantity < 0m, null),
+                StockMovementKind.Reversal when line.OffsetAccount is not null => (line.Quantity < 0m, null),
                 _ => null,
             };
             if (edge is not { } e)
