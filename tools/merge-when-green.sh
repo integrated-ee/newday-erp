@@ -235,12 +235,19 @@ for attempt in 1 2 3; do
   if kept_failure; then exit 1; fi
   if ! gh pr merge "$pr" -R "$repo" --squash --delete-branch --match-head-commit "$head_sha" 2>"$merge_errors"; then
     cat "$merge_errors" >&2
-    grep -qi 'rate limit' "$merge_errors" || exit 1
-    limit_waited=0 limit_pause=60
-    wait_for_limit 30
-    # The limit can also have come after the merge, at the deletion of the branch. Else main may have moved meanwhile, so
+    limited=no
+    if grep -qi 'rate limit' "$merge_errors"; then
+      limited=yes limit_waited=0 limit_pause=60
+      wait_for_limit 30
+    fi
+    # gh can also fail after the merge, at the deletion of the branch: at the limit, or because a worktree holds the branch.
+    # So the state of the PR decides. If a wait for the limit did not end in a merge, main may have moved meanwhile, so
     # everything is checked again.
-    [ "$(gh_wait 30 pr view "$pr" -R "$repo" --json state --jq .state)" = MERGED ] || continue
+    merged=$(gh_wait 30 pr view "$pr" -R "$repo" --json state --jq .state) || echo "GitHub did not say whether #$pr is merged; look there." >&2
+    if [ "$merged" != MERGED ]; then
+      if [ "$limited" = yes ]; then continue; fi
+      exit 1
+    fi
   fi
   echo "Merged #$pr at $head_sha"
   exit 0

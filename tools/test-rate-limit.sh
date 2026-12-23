@@ -256,11 +256,14 @@ case "$all" in
   *"--json headRefOid,labels"*) trouble again; cat "$FAKE/head"; cat "$FAKE/labels"; exit 0 ;;
   *"--json headRefOid "*) trouble head; cat "$FAKE/head"; exit 0 ;;
   *"--json labels"*) trouble labels; cat "$FAKE/labels"; exit 0 ;;
-  *"--json state "*) if [ -e "$FAKE/merged" ]; then echo MERGED; else echo OPEN; fi; exit 0 ;;
+  *"--json state "*) trouble state; if [ -e "$FAKE/merged" ]; then echo MERGED; else echo OPEN; fi; exit 0 ;;
   "api repos/"*"/status "*) trouble status; cat "$FAKE/statuses"; exit 0 ;;
   *"/statuses/"*)
     printf '%s\t%s\t%s\n' "$(echo "$all" | sed -E 's/.* context=([a-z-]+) .*/\1/')" "$(echo "$all" | sed -E 's/.* state=([a-z]+) .*/\1/')" "$(echo "$all" | sed -E 's/.* description=(.*) $/\1/')" >> "$FAKE/statuses"; exit 0 ;;
-  "pr merge"*) if [ -e "$FAKE/limit.merge" ] && first merge; then . "$FAKE/at-merge.sh"; limited; fi; touch "$FAKE/merged"; exit 0 ;;
+  "pr merge"*)
+    if [ -e "$FAKE/limit.merge" ] && first merge; then . "$FAKE/at-merge.sh"; limited; fi
+    if [ -e "$FAKE/error.merge" ]; then . "$FAKE/at-merge.sh"; echo "failed to delete local branch pr" >&2; exit 1; fi
+    touch "$FAKE/merged"; exit 0 ;;
   "pr update-branch"*) touch "$FAKE/updated"; echo "fake: conflicts" >&2; exit 8 ;;
   "pr edit"*) exit 0 ;;
 esac
@@ -401,6 +404,23 @@ echo 'touch "$FAKE/merged"' > "$FAKE/at-merge.sh"
 merges "a limit after the merge itself is a merge"
 check "gate: it says so" said "Merged #5 at $pr_head"
 check "gate: and it is not tried again" calls 1 "pr merge"
+
+# Any other error of the merge command: the state of the PR decides.
+gate 0 passes
+touch "$FAKE/error.merge"
+echo 'touch "$FAKE/merged"' > "$FAKE/at-merge.sh"
+merges "an error after the merge itself, at the deletion of the branch, is a merge"
+check "gate: with exit 0" exit_is 0
+check "gate: it says so" last_line "Merged #5 at $pr_head"
+check "gate: and shows the error" said "failed to delete local branch"
+check "gate: it is not tried again" calls 1 "pr merge"
+gate 0 passes
+touch "$FAKE/error.merge"
+refuses "an error at the merge that leaves the PR open is no merge" "failed to delete local branch"
+check "gate: it is not tried again" calls 1 "pr merge"
+gate 0 passes
+touch "$FAKE/error.merge" "$FAKE/error.state"
+refuses "nor is one after which GitHub does not answer" "did not say whether #5 is merged"
 
 gate 2400 passes
 touch "$FAKE/limit.head"
