@@ -106,7 +106,7 @@ public sealed class SchedulerSurfaceTests
         Assert.Equal((Code, "Nightly deposit", true, Person.Id, (string?)null), (view.Code, view.Name, view.Enabled, view.RunAs, view.RunAsOnBehalfOf));
         var step = Assert.Single(view.Steps);
         Assert.Equal("toy.deposit", step.Command);
-        Assert.True(JsonElement.DeepEquals(Json("""{"accountNo":"ZZ","amount":10}"""), Json(step.Arguments)));
+        Assert.True(JsonElement.DeepEquals(Json("""{"accountNo":"ZZ","amount":10}"""), Json(step.Arguments!)));
         Assert.Equal((Nov(9, 16), "refused"), (view.LastRunAt, view.LastOutcome));
         Assert.Contains("toy.account-not-found", view.LastErrors, StringComparison.Ordinal);
         Assert.Null(await definition.Read(Scope(kit), "no-such-schedule", TestContext.Current.CancellationToken));

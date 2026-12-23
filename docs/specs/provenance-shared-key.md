@@ -388,7 +388,7 @@ An architecture test (a lint) finds the internal overload with given shares call
 - **Any other personal member.** Each has one person and stays `pd1:`.
 - **The reasons of ordinary commands in a person's export.** An export lists events, records and commands, so a reason
   appears only where an approval carries it. The audit records' own reasons are sealed for the person, but the export
-  does not list them (open question 3).
+  does not list them (open question 3). *Since then: #815, [personal-data](slice-4/personal-data.md) decision 8.*
 - **A temporary limit** until this ships.
 - **Fetching ordinary personal texts together** on event batches, rebuilds and history (decision 13): its own issue.
 
