@@ -87,10 +87,10 @@ export function usableViews(views: readonly unknown[], catalog: ContractCatalog)
 const ARCHIVE = 'company.archive';
 
 /**
- * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8) and
- * whether it is archived (spec company-archive section 6).
+ * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8), its
+ * country (spec parties section 9) and whether it is archived (spec company-archive section 6).
  */
-const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
+const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', 'company.set-country', ARCHIVE, 'company.unarchive']);
 
 /**
  * `client` with one addition: when a command of COMPANY_CHANGES commits, `onCompaniesChanged` runs with the command's

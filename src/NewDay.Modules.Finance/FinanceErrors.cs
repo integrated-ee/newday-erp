@@ -62,6 +62,24 @@ public static class FinanceErrors
     [NextStep("et", "Sisesta riigi kahetäheline kood[: {instead}].")]
     public const string CompanyCountryInvalid = "company.country-invalid";
 
+    /// <summary>
+    /// The country cannot be corrected: a country pack is applied (spec parties P75). Field <c>country</c>, rule
+    /// <c>no-country-pack</c>, arg <c>packs</c>.
+    /// </summary>
+    [Text("en", "The country cannot be changed: the country pack {packs} has been applied to the company.")]
+    [Text("et", "Riiki ei saa muuta: ettevõttele on rakendatud riigipakett {packs}.")]
+    [NextStep("en", "Create a new company in the right country and archive this one.")]
+    [NextStep("et", "Loo õige riigiga uus ettevõte ja arhiveeri see.")]
+    public const string CompanyCountryPackApplied = "company.country-pack-applied";
+
+    /// <summary>
+    /// Warning of every <c>company.set-country</c> that changes the country (spec parties P76). Field <c>country</c>, rule
+    /// <c>posted-documents-stay</c>, arg <c>previousCountry</c>.
+    /// </summary>
+    [Text("en", "Documents already posted keep the old country ({previousCountry}); new ones get the new one.")]
+    [Text("et", "Juba sisestatud dokumentidele jääb vana riik ({previousCountry}), uued saavad uue.")]
+    public const string PostedDocumentsKeepCountry = "company.posted-documents-keep-country";
+
     /// <summary>The fiscal year does not start on the first day of a month, or (for a later year) not in the month the company's fiscal years start.</summary>
     [Text("en", "The fiscal year must start on the first day of the month the company's fiscal years start in.")]
     [Text("et", "Majandusaasta peab algama selle kuu esimesel päeval, millal ettevõtte majandusaastad algavad.")]
