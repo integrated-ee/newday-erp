@@ -33,7 +33,8 @@ public sealed record SellerDetailsUpgradeRun(TenantId Tenant, CompanyId Company,
 /// <param name="PageSize">How many <c>company.created</c> events are read per page; at least 1.</param>
 /// <param name="Attempts">How often one company is tried when its attempt throws; at least 1.</param>
 /// <param name="RetryDelay">The pause between attempts; null for the default back-off.</param>
-public sealed record SellerDetailsUpgradeHostOptions(int PageSize = 200, int Attempts = 5, TimeSpan? RetryDelay = null);
+/// <param name="LeftOut">Gets every company that has no run because nothing tells its tenant; null when nobody wants to know.</param>
+public sealed record SellerDetailsUpgradeHostOptions(int PageSize = 200, int Attempts = 5, TimeSpan? RetryDelay = null, Action<CompanyId>? LeftOut = null);
 
 /// <summary>
 /// The start-up step that upgrades every company of every tenant on the PostgreSQL kernel (spec seller-master-data
@@ -48,7 +49,10 @@ public static class SellerDetailsUpgradeHost
     /// <summary>The system actor the upgrade runs as.</summary>
     public static readonly Actor Actor = new("seller-details-upgrade", ActorKind.System);
 
-    /// <summary>Upgrades every company; returns one run per company, in the order run.</summary>
+    /// <summary>
+    /// Upgrades every company; returns one run per company, in the order run. A company whose tenant nothing tells has none
+    /// (<see cref="SellerDetailsUpgradeHostOptions.LeftOut"/>).
+    /// </summary>
     /// <param name="kernel">The PostgreSQL kernel.</param>
     /// <param name="options">Settings; null for the defaults.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -77,6 +81,10 @@ public static class SellerDetailsUpgradeHost
                 if (created is not null && await kernel.FindTenantAsync(created.CommandId, cancellationToken).ConfigureAwait(false) is { } tenant)
                 {
                     companies.Add((tenant, new CompanyId(company.CompanyId)));
+                }
+                else
+                {
+                    options.LeftOut?.Invoke(new CompanyId(company.CompanyId));
                 }
             }
 

@@ -390,7 +390,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
         if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
-            return; // every committed command has an audit record; without one the tenant is unknown
+            // Every committed command has an audit record; without one the tenant is unknown.
+            LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+            return;
         }
 
         // What cannot be sent now waits and the log goes on. Another failure is rethrown (the event is delivered again after
@@ -778,4 +780,8 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     [LoggerMessage(EventId = 4923, Level = LogLevel.Warning, Message = "E-invoicing: the event log is held up at a point it cannot get past. Until it gets past it, nothing later in the log is sent, and the send requests without a waiting row are not looked for")]
     private static partial void LogRecoveryHeldUp(ILogger logger);
+
+    // 4924 is EInvoiceWorkerLog's.
+    [LoggerMessage(EventId = 4925, Level = LogLevel.Warning, Message = "E-invoicing: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not sent")]
+    private static partial void LogNoAudit(ILogger logger, string contractName, string stream, Guid commandId);
 }

@@ -168,7 +168,9 @@ public sealed partial class InboxHandOnService : BackgroundService
 
         if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
-            return; // every committed command has an audit record; without one the tenant is unknown
+            // Every committed command has an audit record; without one the tenant is unknown.
+            LogNoAudit(_logger, _name, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+            return;
         }
 
         var worker = _workers.GetOrAdd(tenant, t => _create(_services, kernel, t, EnsureLeaseAsync));
@@ -230,4 +232,7 @@ public sealed partial class InboxHandOnService : BackgroundService
 
     [LoggerMessage(EventId = 4954, Level = LogLevel.Error, Message = "Inbox hand-on {Name}: could not record inbox.hand-on-failed on {Stream} ({Reason}); moving on")]
     private static partial void LogFailureNotRecorded(ILogger logger, string name, string stream, string reason, Exception? exception);
+
+    [LoggerMessage(EventId = 4955, Level = LogLevel.Warning, Message = "Inbox hand-on {Name}: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not handed on")]
+    private static partial void LogNoAudit(ILogger logger, string name, string contractName, string stream, Guid commandId);
 }

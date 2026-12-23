@@ -303,7 +303,8 @@ sent or recorded and no attempt is counted; the work comes again, to whoever has
 
 **They follow the events of every tenant**, and find whose one is with `PostgresKernel.FindTenantAsync`; so do the search for
 requested e-mails and `SellerDetailsUpgrade`. It does not restore the stored command, so one that this version cannot read holds
-up no document, message or item (#998, WL28).
+up no document, message or item (#998, WL28). When the command is not in the database, the event is left out with a warning
+(4804, 4813, 4955), and so is a company by `SellerDetailsUpgrade` (4822).
 
 **`DocumentRenderWorker`** (actor `documents.render`, system). For each trigger it builds the model from the issue
 snapshot (or the current seller when no snapshot exists), selects the template, renders HTML at the commit time in the

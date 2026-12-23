@@ -531,8 +531,8 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
 
 /// <summary>
 /// Runs <see cref="SellerDetailsUpgradeHost.RunAllAsync"/> at server start on the PostgreSQL kernel and logs every company
-/// that was copied, refused or failed (spec docs/specs/slice-4/seller-master-data.md decisions 8 and 13). Started by the
-/// documents module's one hosted service (<see cref="DocumentsWorker"/>) before it starts; never throws but on cancel.
+/// that was copied, refused, failed or left out (spec docs/specs/slice-4/seller-master-data.md decisions 8 and 13). Started by
+/// the documents module's one hosted service (<see cref="DocumentsWorker"/>) before it starts; never throws but on cancel.
 /// </summary>
 internal sealed partial class SellerDetailsUpgradeService(IServiceProvider services, ILogger logger)
 {
@@ -548,7 +548,8 @@ internal sealed partial class SellerDetailsUpgradeService(IServiceProvider servi
         IReadOnlyList<SellerDetailsUpgradeRun> runs;
         try
         {
-            runs = await SellerDetailsUpgradeHost.RunAllAsync(kernel, null, cancellationToken).ConfigureAwait(false);
+            var options = new SellerDetailsUpgradeHostOptions(LeftOut: company => LogLeftOut(logger, company.Value));
+            runs = await SellerDetailsUpgradeHost.RunAllAsync(kernel, options, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
@@ -587,6 +588,9 @@ internal sealed partial class SellerDetailsUpgradeService(IServiceProvider servi
 
     [LoggerMessage(EventId = 4813, Level = LogLevel.Error, Message = "Seller details upgrade could not list the companies; companies with a legacy seller cannot issue documents until their company details are set")]
     private static partial void LogFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 4822, Level = LogLevel.Warning, Message = "Seller details upgrade: nothing tells the tenant of company {Company}, so it is left out; with a legacy seller it cannot issue documents until its company details are set")]
+    private static partial void LogLeftOut(ILogger logger, Guid company);
 }
 
 /// <summary>What <c>POST /attachments/content</c> answers: the content reference to name in <c>attachment.add</c>.</summary>

@@ -733,7 +733,7 @@ nothing else.
 **The rule.** Whoever works for every tenant reads that column only (`PostgresKernel.FindTenantAsync`): each of the nine workers
 above for an event, the search for e-mails that wait, the pass over the pending items, and the upgrade of seller details. A
 command that cannot be restored has its tenant all the same, so it holds up nobody. An id that no command has gives no tenant,
-and that event or company is left out, as before.
+and that event or company is left out, as before. A warning in the log names it.
 
 **Only they may ask.** The question names no tenant, so the answer may be another tenant's id; it says nothing else of the
 command. No interface of the kernel has it. REST, the MCP tools, the modules' queries and the plugins do not call it.
@@ -746,8 +746,8 @@ kernel cannot deliver it.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| WL28 | The nine workers; from the first command on, no stored command can be restored, because this version does not know its type | Two units of work come for each worker | Every unit is done once. The read alone: the tenant of such a command is found, also with two tenants in the database, while restoring it fails; an id that no command has gives none |
-| WL29 | The product's code | It is scanned | Whoever follows the event log restores no stored command, and finds the tenant with `FindTenantAsync`. Only hosted workers and the upgrade of seller details call that, and it is on no interface of the kernel |
+| WL28 | The nine workers; from the first command on, no stored command can be restored, because this version does not know its type | Two units of work come for each worker | Every unit is done once. The read alone: the tenant of such a command is found, also with two tenants in the database, while restoring it fails; an id that no command has gives none. An event or a company whose command is not in the database is left out, and the worker or the upgrade logs a warning about it |
+| WL29 | The product's code | It is scanned | Whoever follows the event log restores no stored command, and finds the tenant with `FindTenantAsync`. Neither do the classes that get its events. The scan does not follow a call into another class, so it does not see that production costing explains a posting (the limits above). Only hosted workers and the upgrade of seller details call `FindTenantAsync`, and it is on no interface of the kernel |
 
 ### Erratum, 23 Dec 2026: a PDF that is late, and requests without a row (review of #971)
 

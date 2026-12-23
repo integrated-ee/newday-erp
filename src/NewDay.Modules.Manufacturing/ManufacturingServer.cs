@@ -234,8 +234,16 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
     private async Task HandleAsync(PostgresKernel kernel, IExplainService explain, RecordedEvent recorded, CancellationToken cancellationToken)
     {
+        // The worker looks at every event of a company, whatever its kind: any posting may change a month's fixed overhead.
+        if (ProductionStreamsM2.CompanyOf(recorded.Stream) is null)
+        {
+            return;
+        }
+
         if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
+            // Every committed command has an audit record; without one the tenant is unknown.
+            LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
             return;
         }
 
@@ -309,4 +317,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
     [LoggerMessage(EventId = 5403, Level = LogLevel.Error, Message = "Production costing: the worker failed ({Failures} in a row); the event is delivered again after a pause")]
     private static partial void LogFailed(ILogger logger, int failures, Exception exception);
+
+    [LoggerMessage(EventId = 5409, Level = LogLevel.Warning, Message = "Production costing: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not costed")]
+    private static partial void LogNoAudit(ILogger logger, string contractName, string stream, Guid commandId);
 }

@@ -2,7 +2,10 @@ using Npgsql;
 
 namespace NewDay.Host.Tests;
 
-/// <summary>Test setup for docs/specs/e-invoice-channel-seams.md, WL28 (#998): stored commands of types that this version does not know.</summary>
+/// <summary>
+/// Test setup for docs/specs/e-invoice-channel-seams.md, WL28 (#998): stored commands of types that this version does not know, and
+/// commands that are not in the database.
+/// </summary>
 internal static class UnreadableCommands
 {
     /// <summary>Every command that is stored from now on, the workers' own too, is one that an upgrade has dropped.</summary>
@@ -16,6 +19,20 @@ internal static class UnreadableCommands
                 RETURN NEW;
             END $$;
             CREATE TRIGGER test_dropped_command BEFORE INSERT ON audit_record FOR EACH ROW EXECUTE FUNCTION test_dropped_command();
+            """);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>No command gets its audit record from now on; its events are in the log all the same.</summary>
+    public static async Task MissingFromNowOnAsync(NpgsqlDataSource source)
+    {
+        await using var command = source.CreateCommand(
+            """
+            CREATE FUNCTION test_missing_command() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RETURN NULL;
+            END $$;
+            CREATE TRIGGER test_missing_command BEFORE INSERT ON audit_record FOR EACH ROW EXECUTE FUNCTION test_missing_command();
             """);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
