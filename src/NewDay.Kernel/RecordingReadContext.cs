@@ -24,6 +24,9 @@ public sealed class RecordingReadContext : IReadContext
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     }
 
+    /// <summary>The installed modules.</summary>
+    internal ModuleCatalog Catalog => _catalog;
+
     /// <inheritdoc />
     public CommandContext Context { get; }
 

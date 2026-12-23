@@ -134,7 +134,8 @@ first later day a period (open, or soft-closed allowing the command) accepts it,
 
 Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSeriesErrorCodes`, `RecordErrorCodes`,
 `ScheduleErrorCodes`, `FeatureErrorCodes`, `PolicyErrorCodes`, `ApprovalErrorCodes`, `NoticeErrorCodes`,
-`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`), `AccessErrorCodes` (`auth.unauthenticated`,
+`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`; `personal-data.provider-failed` also comes from
+`IPersonalDataExport.FindSubjectsAsync` as a `QueryRefusedException`, #969), `AccessErrorCodes` (`auth.unauthenticated`,
 `auth.missing-scope`, `auth.not-permitted`, `auth.no-membership`, `auth.unknown-command`, `auth.company-required`,
 `auth.internal-command`).
 
