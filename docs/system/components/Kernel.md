@@ -191,6 +191,17 @@ schedule saved earlier when it runs. A person sees that refusal as for any refus
 without the step (`schedule.update`), or pause it when it was the only one, which also takes the item out of the queue; the
 approval still waits in the queue for a person to decide.
 
+A run that the policy sends to a person is recorded alone as `awaiting-approval`, only by a plan with the scheduler's actor
+(`ScheduleRunner.SystemActor`; in any other plan the record is refused `kernel.invalid-plan`). The stored plan ends with the
+Succeeded record, so approving it runs the steps and records the run together, also after later occurrences. A rejected run is
+recorded `refused` by the next poll, whether the schedule is paused or not; approving a run of a paused schedule is refused
+`schedule.paused` and the run goes on waiting. After a stop between storing the plan and that record, the next poll writes the
+record if it builds the same plan for the same occurrence; otherwise the approval can only be rejected.
+**`ScheduleRunner.LastStepNeedsNoRightAsync`** says whether an approver needs no right to the last step of an approval: it is
+the record of a run, and the schedule says that the run waits for that plan, or the approval is answered already, so nothing of
+it runs again. The gateway asks it, so that the approver needs the right to the steps but not to that record, which nobody can
+have ([policy-engine](../../specs/slice-4/policy-engine.md) decision 19, #940).
+
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
 
@@ -745,7 +756,8 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
   declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
   an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
-  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  (they never run). A provider, refinement, rule provider or rule declaration on a slot of `HostSlots` (`company.member`) from a module that is not
+  an `IHostModule` is a problem that names the module and the slot (`ModuleCatalog.HostSlots.cs`, #945). Each module that provides a rule gets one System page provision: titled with its named providers'
   titles, or with the module's title when it only refines.
 - **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the

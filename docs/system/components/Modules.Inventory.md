@@ -385,7 +385,8 @@ postings of the same item and location serialise.
     same commit cuts reservations, the counted lots first, then no lot, then any other, each newest first by creation
     sequence (`StockReservations.Cuts`).
 - **Costing method change** (spec manufacturing.md section 7, I-M6, MF67–MF69; `CostingMethodChange.cs`).
-  `item.change-costing-method` supports only `average` → `fifo` (else `item.method-change-not-supported`). It needs
+  `item.change-costing-method` supports only `average` → `fifo` (else `item.method-change-not-supported`).
+  [Manufacturing](Modules.Manufacturing.md) refuses it for a member of a production cycle (`item.cycle-method` on `to`). It needs
   every stream of the item (from the stock directory, also one at zero stock) settled, else `cost.pending` (field
   `itemNo`, args `item`, `location`): no movement after the cost position and no forwarding or inbox notice left
   (review M5, MF272); and no stream moved after the date. A sold-out stream whose pool still holds a value (a late cost

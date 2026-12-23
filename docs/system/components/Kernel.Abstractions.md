@@ -283,7 +283,9 @@ versions of the contributing module's own records that the kernel saves and chec
 `person-data.retention`), `CompanyTime` (`company.time-zone`, `company.default-time-zone`), and `KernelSlots.CompanyMember`
 (`company.member`, chained from null, #140 A2): `CompanyMemberRequest(company, personId)` → `CompanyMembership(personId,
 status)` with `MembershipStatus` `Active` or `Revoked`, answered by the host's identity module (a test registers a fixed
-list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
+list, in a module marked `IHostModule`). `HostSlots` (`HostSlots.cs`, [inventory](../../specs/inventory.md) erratum #945) is the
+closed list of slots only the host fills, `company.member` today: `IHostModule` marks a module as the host's, which is a
+statement about trusted in-process code and not a protection against hostile .NET code. `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
 person-id fields (inventory counts' `countedBy`).
 
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
