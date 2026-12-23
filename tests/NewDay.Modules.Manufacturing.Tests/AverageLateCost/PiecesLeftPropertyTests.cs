@@ -17,7 +17,7 @@ namespace NewDay.Modules.Manufacturing.Tests.AverageLateCost;
 /// </summary>
 public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
 {
-    private const int Histories = 200;
+    private const int Histories = 120;
 
     private enum Op
     {
@@ -36,6 +36,12 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
 
         /// <summary>One of the documents is reversed, a purchase receipt excepted.</summary>
         Undo,
+
+        /// <summary>A transfer in or a customer's return is reversed.</summary>
+        SendBack,
+
+        /// <summary>All but 0 to 2 pieces are issued.</summary>
+        Clear,
     }
 
     private sealed record Step(Op Op, int Quantity, int Pick);
@@ -54,28 +60,45 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
         public bool Takes => Op is Op.Issue or Op.Ship or Op.MoveOut || Of?.Op == Op.In;
     }
 
-    private static readonly Gen<Step> AnyStep = Gen.Select(
-        Gen.Frequency((3, Op.Receive), (1, Op.In), (4, Op.MoveIn), (1, Op.MoveOut), (4, Op.Issue), (3, Op.Ship), (3, Op.Return), (6, Op.Undo)), Gen.Int[1, 4], Gen.Int[0, 999],
-        (op, quantity, pick) => new Step(op, quantity, pick));
+    /// <summary>
+    /// Goods come and most of them leave, then SHOP receives more, and what came before that is sent back. With the steps in any order a reversal takes
+    /// pieces of a receipt only 3 times in 200 histories; in this order it is 120 times.
+    /// </summary>
+    private static readonly Gen<Step[]> AnyHistory = Gen.Select(
+        Steps(1, 3, 4, (4, Op.MoveIn), (1, Op.Receive), (1, Op.In)),
+        Steps(1, 1, 6, (1, Op.Ship)),
+        Steps(1, 4, 4, (4, Op.Ship), (4, Op.Return), (1, Op.Issue), (1, Op.MoveIn)),
+        Steps(1, 1, 3, (1, Op.Clear)),
+        Steps(1, 2, 4, (5, Op.Receive), (1, Op.In), (1, Op.MoveIn)),
+        Steps(2, 6, 4, (6, Op.SendBack), (2, Op.Undo), (2, Op.Issue), (1, Op.Ship), (2, Op.Return), (1, Op.Receive), (1, Op.MoveOut)),
+        (come, ship, sell, clear, again, back) => (Step[])[.. come, .. ship, .. sell, .. clear, .. again, .. back]).Array[1, 2].Select(rounds => rounds.SelectMany(r => r).ToArray());
 
-    private static readonly Gen<Step[]> AnyHistory = AnyStep.Array[8, 20];
+    private static Gen<Step[]> Steps(int fewest, int most, int quantity, params (int, Op)[] ops) =>
+        Gen.Select(Gen.Frequency(ops), Gen.Int[1, quantity], Gen.Int[0, 999], (op, pieces, pick) => new Step(op, pieces, pick)).Array[fewest, most];
 
     [Fact]
     public async Task COST148_every_line_gets_the_pieces_that_the_rule_gives_it()
     {
-        // [PROPERTY] COST148.
+        // [PROPERTY] COST148. A third of the histories each: costed at once, in batches of 8 names, and in such batches with books that do not say what
+        // was on hand after a line.
         var (transfers, returns, kept) = (0, 0, 0);
         await AnyHistory.SampleAsync(
             async steps =>
             {
-                var h = NewHarness(Bought(1_000m, 8.00m));
+                var books = steps[0].Pick % 3;
+                var h = books == 0 ? NewHarness(Bought(1_000m, 8.00m)) : Paged(Bought(1_000m, 8.00m));
                 var bookings = Play(h, steps);
+                if (books == 2)
+                {
+                    Forget(h.Kernel, Shop);
+                }
+
                 Assert.Equal(bookings.Count, StockVersion(h.Kernel, W, Shop));
                 var onHand = bookings.Sum(b => b.Quantity);
                 foreach (var (receipt, i) in bookings.Where(b => b.Op == Op.Receive).Select((r, i) => (r, i)).ToArray())
                 {
                     var log = h.Kernel.Log.Count;
-                    h.Run(ChargeInvoice(V4, $"F-{i + 1}", Dec(20), receipt.No, 1, receipt.Quantity));
+                    h.Run(ChargeInvoice(V4, $"F-{i + 1}", Dec(31), receipt.No, 1, receipt.Quantity));
 
                     // What costing gave each line, and each account, of this late cost.
                     var batches = h.Kernel.Log.Skip(log).Select(e => e.Event).OfType<CostApplied>()
@@ -110,7 +133,7 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
         var cases = $"In {Histories} histories {transfers} receipts gave pieces to a transfer that was reversed and {returns} to a customer's return that was reversed; {kept} kept a part of their late cost.";
         output.WriteLine(cases);
         Assert.False(CountingReads.Mutant == 100, $"MEASURED {cases}");
-        Assert.True(transfers > 0 && returns > 0 && kept > 0, cases);
+        Assert.True(transfers >= 10 && returns >= 5 && kept >= 10, cases);
     }
 
     /// <summary>The pieces of a receipt that each later line gets, in the order of the bookings.</summary>
@@ -159,7 +182,7 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
         var day = Nov(27);
         foreach (var step in steps)
         {
-            day = step.Pick % 2 == 0 ? day.AddDays(1) : day;
+            day = step.Pick % 5 < 2 ? day.AddDays(1) : day;
             var onHand = bookings.Sum(b => b.Quantity);
             var leaving = Math.Min(step.Quantity, onHand);
             switch (step.Op)
@@ -181,6 +204,9 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
                 case Op.Issue when leaving > 0m:
                     Book(Op.Issue, -leaving, null, "ST", Issue(day, leaving));
                     break;
+                case Op.Clear when onHand >= step.Quantity:
+                    Book(Op.Issue, step.Quantity - 1m - onHand, null, "ST", Issue(day, onHand - step.Quantity + 1m));
+                    break;
                 case Op.Ship when leaving > 0m:
                     var sale = No(h.Run(new CreateSalesOrder(Id(), C1, day, Shop, [new SalesOrderLineInput(W, leaving, 100.00m)])), "SO");
                     h.Run(new ReleaseSalesOrder(Id(), sale));
@@ -191,7 +217,7 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
                     var part = Math.Min(step.Quantity, StillOut(shipment));
                     Book(Op.Return, part, shipment, "SRT", new PostSalesReturnReceipt(Id(), C1, day, [new SalesReturnReceiptLineInput(shipment.No, 1, part)]));
                     break;
-                case Op.Undo when bookings.Where(CanBeReversed).ToArray() is { Length: > 0 } booked:
+                case Op.Undo or Op.SendBack when bookings.Where(b => CanBeReversed(b) && (step.Op == Op.Undo || b.Op is Op.MoveIn or Op.Return)).ToArray() is { Length: > 0 } booked:
                     var undone = booked[step.Pick % booked.Length];
                     Book(Op.Undo, -undone.Quantity, undone, null, undone.Op switch
                     {

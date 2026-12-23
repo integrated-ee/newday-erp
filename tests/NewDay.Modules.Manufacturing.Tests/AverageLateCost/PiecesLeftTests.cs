@@ -104,8 +104,6 @@ public sealed class PiecesLeftTests
             }
         }
 
-        static ManufacturingHarness Paged(Command[] givens) => ShortPagesTests.Company([.. GStockM2(), .. givens]);
-
         static void Same(ManufacturingHarness expected, ManufacturingHarness actual)
         {
             Assert.Equal(Balances(JournalOf(expected)), Balances(JournalOf(actual)));
@@ -215,19 +213,6 @@ public sealed class PiecesLeftTests
         Assert.Equal((0m, 1.00m), await PoolAsync(h.Kernel, W, Shop));
         Assert.Equal((10m, 77.00m), await PoolAsync(h.Kernel, W, Plant));
         Assert.Empty(await All<CostPendingRow>(h.Kernel, InventoryReadNames.CostPending));
-    }
-
-    /// <summary>The lines costed so far at a location are as the code before #923 wrote them.</summary>
-    private static void Forget(InMemoryKernel kernel, string location)
-    {
-        for (var version = StockVersion(kernel, W, location); version > 0; version--)
-        {
-            for (var line = 1; line <= Movement(kernel, W, location, version)!.Lines.Count; line++)
-            {
-                var name = InventoryStreams.CostMovement(Company, W, location, version, line);
-                kernel.SeedRecord(name, kernel.State<CostMovementRow>(name)! with { OnHand = null });
-            }
-        }
     }
 
     /// <summary>Someone costs WIDGET until nothing waits, SHOP first; each time what is simulated is what is done.</summary>
