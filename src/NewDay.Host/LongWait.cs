@@ -19,5 +19,5 @@ public sealed class LongWait(string worker, ILogger logger, TimeProvider? time =
 
     /// <summary>The event is done or left.</summary>
     /// <param name="recorded">The event.</param>
-    public void Done(RecordedEvent recorded) => _ = recorded;
+    public void Done(RecordedEvent recorded) => _ = (worker, recorded);
 }
