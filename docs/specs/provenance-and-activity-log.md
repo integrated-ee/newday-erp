@@ -129,7 +129,7 @@ command gets one error (rule `agent-reason`).
 | Manual journal | `journal.post` |
 | Reopening a period | `period.reopen` |
 | Vendor bank accounts | `vendor.request-bank-account-change`, `vendor.confirm-bank-account-change` |
-| Settings and policy | `policy.update`, `ledger-setup.set`, `payment-setup.set`, `posting.set-general-setup`, `project.set-posting-setup`, `dimension.set-global`, `company.set-time-zone`, `e-invoice.set-up`, `documents.set-company-profile`, `feature.enable`, `feature.disable`, `release-ring.set` |
+| Settings and policy | `policy.update`, `ledger-setup.set`, `payment-setup.set`, `posting.set-general-setup`, `project.set-posting-setup`, `dimension.set-global`, `company.set-country`, `company.set-time-zone`, `e-invoice.set-up`, `documents.set-company-profile`, `feature.enable`, `feature.disable`, `release-ring.set` |
 | Personal data | `person-data.erase` |
 
 **UI metadata.** A marked command has `"requiresReason": true` in `GET /contracts` `commands[]`, and `"reasonField":
