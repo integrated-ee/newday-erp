@@ -16,6 +16,7 @@ namespace NewDay.Modules.EInvoicing;
 /// bytes. Null on requests recorded before #316: their file date is the UTC date, as they were serialized then (spec
 /// company-time-zone Z30-Z33, open question 15).
 /// </param>
+/// <param name="Environment">The environment it was asked in (<see cref="EInvoiceEnvironments"/>), the only one it is sent in; null on requests recorded before #925.</param>
 [ContractName("e-invoice.send-requested")]
 [Label("et", "Elektroonilise arve saatmine taotletud")]
 public sealed record EInvoiceSendRequested(
@@ -26,7 +27,8 @@ public sealed record EInvoiceSendRequested(
     string Format,
     [AgentVisible(TrustReasons.CompanyText)] string? Reason,
     EInvoice Invoice,
-    string? TimeZone = null) : Event;
+    string? TimeZone = null,
+    string? Environment = null) : Event;
 
 /// <summary>The channel accepted an attempt.</summary>
 /// <param name="DocumentType">The document type.</param>

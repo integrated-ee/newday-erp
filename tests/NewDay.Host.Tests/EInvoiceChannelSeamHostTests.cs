@@ -48,10 +48,10 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static IModule[] Modules() =>
+    private static IModule[] Modules(string environment) =>
     [
         new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new DocumentsModule(),
-        new EInvoicingModule(), new TestProviders(), new EuLocalizationModule(), new EstonianLocalizationModule(),
+        new EInvoicingModule(), new TestProviders(environment), new EuLocalizationModule(), new EstonianLocalizationModule(),
     ];
 
     // ---- ES4, ES5: the start ----------------------------------------------------------------------------------------------
@@ -65,7 +65,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     {
         // [SCENARIO] ES4 with ES2 and ES3. SI-1 is requested before the start, so a server whose workers run before the
         // check would send it. Where the server may start, SI-1 is sent.
-        var server = await ServerAsync();
+        var server = await ServerAsync() with { Environment = channelEnvironment };
         var company = await CompanyAsync(server, Fake);
         await InvoiceAsync(server, company, send: true);
         var channel = new Operator(Fake, channelEnvironment);
@@ -147,7 +147,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
         // [SCENARIO] ES16 and ES13a through the settings: EInvoicing:RegisterSyncAt 13:00 and EInvoicing:SmallestRegister
         // 400. The copy of 1,000 numbers is from yesterday 13:30; the list has 499 now. The channel's environment is part
         // of the copy's key.
-        var server = await ServerAsync();
+        var server = await ServerAsync() with { Environment = EInvoiceEnvironments.Test };
         var noon = new DateTimeOffset(server.Clock.Now.UtcDateTime.Date.AddDays(1).AddHours(12), TimeSpan.Zero);
         await CompanyAsync(server, Fake);
         var register = new RegisterOperator(Fake, EInvoiceEnvironments.Test) { Listed = Numbers(499) };
@@ -232,10 +232,14 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     public async Task ES26_two_instances_try_a_waiting_send_once_between_them()
     {
         // [SCENARIO] Decision 11: "the instance that holds the send subscriber's lease goes through the due rows". Two
-        // servers run on one database; the operator answers slowly, so two rounds at one time would both call it.
+        // servers run on one database; the operator answers slowly, so two rounds at one time would both call it. SI-1 is
+        // requested once its PDF is there: a try that finds no PDF yet counts as a failure without a call (decision 14a as
+        // changed on 23 Dec 2026).
         var server = await ServerAsync();
         var company = await CompanyAsync(server, Fake);
-        await InvoiceAsync(server, company, send: true);
+        await InvoiceAsync(server, company, send: false);
+        await RenderedAsync(server, company, "SI-1");
+        await GivenAsync(server, company, new SendEInvoice(Guid.NewGuid(), EInvoiceDocumentTypes.SalesInvoice, "SI-1"));
         Operator[] channels = [new(Fake) { Takes = TimeSpan.FromMilliseconds(400) }, new(Fake) { Takes = TimeSpan.FromMilliseconds(400) }];
         foreach (var channel in channels)
         {
@@ -326,6 +330,9 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     /// <summary>What outlives a start of the server: its database, its files and the time.</summary>
     private sealed record Server(string Database, string Blobs, ManualClock Clock)
     {
+        /// <summary>The environment the module of the channel <see cref="Fake"/> names.</summary>
+        public string Environment { get; init; } = EInvoiceEnvironments.Local;
+
         /// <summary>Everything the server logs, when a test wants to read it.</summary>
         public EverythingLogged? Logs { get; init; }
     }
@@ -347,7 +354,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
                 .. environment == "Staging" ? [.. TestKeys.A.ToArgs(), "--Identity:SeedDevTenant=true"] : Array.Empty<string>(),
                 .. settings,
             ],
-            Modules());
+            Modules(server.Environment));
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<TimeProvider>(server.Clock);
         builder.Services.AddSingleton<IPdfRenderer>(new FakePdf());
@@ -439,7 +446,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
 
     private static async Task GivenAsync(Server server, CompanyId company, params Command[] commands)
     {
-        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(), new PostgresKernelOptions(), Ct);
+        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(server.Environment), new PostgresKernelOptions(), Ct);
         foreach (var command in commands)
         {
             var given = await kernel.ExecuteAsync(Person(company), CommandPlan.Of(command), Ct);
@@ -469,7 +476,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     /// <summary>Posts the company's next invoice (SI-1, SI-2, …) and, with <paramref name="send"/>, a person sends it.</summary>
     private static async Task InvoiceAsync(Server server, CompanyId company, bool send)
     {
-        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(), new PostgresKernelOptions(), Ct);
+        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(server.Environment), new PostgresKernelOptions(), Ct);
         var posted = await kernel.ExecuteAsync(
             Person(company),
             CommandPlan.Of(new PostSalesInvoice(Guid.NewGuid(), Customer, new DateOnly(2026, 11, 5), [new SalesLine("Consulting", 1m, 100.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard)])),
@@ -484,7 +491,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
 
     private static async Task<OutboundEInvoiceState?> OutboundAsync(Server server, CompanyId company, string number)
     {
-        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(), new PostgresKernelOptions(), Ct);
+        await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(server.Environment), new PostgresKernelOptions(), Ct);
         return (await kernel.GetStateAsync(Tenant, EInvoicingStreams.Outbound(company, EInvoiceDocumentTypes.SalesInvoice, number), Ct))?.State as OutboundEInvoiceState;
     }
 
@@ -519,7 +526,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     }
 
     /// <summary>The channels <c>fake</c> and <c>other</c> and the format <c>test-json</c>, which only writes.</summary>
-    private sealed class TestProviders : IModule, IEInvoiceProviderSource
+    private sealed class TestProviders(string environment) : IModule, IEInvoiceProviderSource
     {
         public string Name => "test.e-invoice-seams";
 
@@ -527,7 +534,7 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
 
         public IReadOnlyList<IEInvoiceFormat> EInvoiceFormats() => [new JsonFormat()];
 
-        public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [new(Fake, [FormatCode], Sends: true, Receives: true), new(Other, [FormatCode], Sends: true, Receives: true)];
+        public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [new(Fake, [FormatCode], Sends: true, Receives: true) { Environment = environment }, new(Other, [FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local }];
     }
 
     private sealed class JsonFormat : IEInvoiceFormat

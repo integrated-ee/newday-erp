@@ -61,6 +61,22 @@ public sealed class CountryCodesTests
         string? Refusal(string country) => kernel.Simulate(TestContexts.Default, CommandPlan.Of(NewCompany(country))).Errors.SingleOrDefault()?.Code;
     }
 
+    [Fact]
+    public async Task P66_the_country_lookup_gives_every_code_once_with_those_modules_add_and_no_names()
+    {
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries("XX", "NZ"));
+        var lookup = Assert.Single(kernel.Catalog.Lookups, l => l.Entity == FinanceReadNames.Country);
+        var scope = new ReadScope(TestContexts.Default.Tenant, new CompanyId(Guid.Empty), kernel, kernel, null!) { Committed = kernel };
+
+        var all = await lookup.Search(scope, "", int.MaxValue, TestContext.Current.CancellationToken);
+        var found = await lookup.Search(scope, "x", 100, TestContext.Current.CancellationToken);
+
+        Assert.Equal("region", lookup.CodesOf);
+        Assert.Equal(CountryCodes.All.Append("XX").Order(StringComparer.Ordinal), all.Select(o => o.Id));
+        Assert.All(all, o => Assert.Equal((o.Id, null), (o.Label, o.Detail)));
+        Assert.Equal(["XK", "XX"], found.Select(o => o.Id));
+    }
+
     private sealed class Other(IReadOnlyCollection<string>? codes, string name = "testcountries-other") : IModule, ICountryCodeProvider
     {
         public string Name => name;

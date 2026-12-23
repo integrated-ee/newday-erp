@@ -417,7 +417,8 @@ release; the list is data, the same on every machine, and no code is treated spe
 is entered or changed: `company.create`, and customers and vendors through `PartyDetails.CheckContact`. A party's stored
 country given again is not checked, and a restore checks nothing. A refusal carries arg `instead` when another code is
 meant (`UK` and `XI` → `GB`, `EL` → `GR`). The customer and vendor lists read through `ReadAsync`, which asks the modules
-only when a row's code is not on the list. Tests:
+only when a row's code is not on the list. The lookup `country` gives the codes, with those modules add and
+without names, to the forms and over MCP (#1014, P66–P69). Tests:
 `CountryCodesTests`, `CustomerCountryCodeTests`, `VendorCountryCodeTests`.
 
 ## Workers and integrations

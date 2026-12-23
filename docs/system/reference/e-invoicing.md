@@ -28,6 +28,6 @@
 | `e-invoice.purchase-invoice-proposed` | Inbound purchase invoice proposed / Elektroonilise arve põhjal ostuarve välja pakutud | `inboundId`, `lines` |
 | `e-invoice.received` | E invoice received / Elektrooniline arve saabunud | `inboundId`, `channel`, `messageId`, `contentSha256`, `length`, `format`, `invoice`, `problems`, `pdfSha256`, `vendorId`, `suggestedTaxCategories`, `inboxItemId`? |
 | `e-invoice.send-failed` | E invoice send failed / Elektroonilise arve saatmine ebaõnnestus | `documentType`, `documentNo`, `attempt`, `code`, `message`, `field`, `rule` |
-| `e-invoice.send-requested` | E invoice send requested / Elektroonilise arve saatmine taotletud | `documentType`, `documentNo`, `attempt`, `channel`, `format`, `reason`, `invoice`, `timeZone`? |
+| `e-invoice.send-requested` | E invoice send requested / Elektroonilise arve saatmine taotletud | `documentType`, `documentNo`, `attempt`, `channel`, `format`, `reason`, `invoice`, `timeZone`?, `environment`? |
 | `e-invoice.sent` | E invoice sent / Elektrooniline arve saadetud | `documentType`, `documentNo`, `attempt`, `contentSha256`, `length`, `fileName`, `messageId`, `alreadySent`, `environment`? |
 | `e-invoice.vendor-assigned` | Inbound e invoice vendor assigned / Elektroonilisele arvele hankija määratud | `inboundId`, `vendorId` |

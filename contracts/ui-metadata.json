@@ -1,5 +1,5 @@
 {
-  "version": "sha256:041a00dbc84ea040",
+  "version": "sha256:d40251e1996146a1",
   "languages": [
     "en",
     "et"
@@ -5267,10 +5267,16 @@
           },
           "country": {
             "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "fiscalYearStart": {
@@ -5394,9 +5400,13 @@
             "en": "Country",
             "et": "Riik"
           },
-          "hints": {},
+          "hints": {
+            "en": "Two-letter ISO 3166 country code.",
+            "et": "Kahetäheline ISO 3166 riigikood."
+          },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "fiscalYearStart",
@@ -5608,10 +5618,16 @@
         "properties": {
           "country": {
             "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "expectedVersion": {
@@ -5659,9 +5675,13 @@
             "en": "Country",
             "et": "Riik"
           },
-          "hints": {},
+          "hints": {
+            "en": "Two-letter ISO 3166 country code.",
+            "et": "Kahetäheline ISO 3166 riigikood."
+          },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "expectedVersion",
@@ -11177,6 +11197,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -11484,7 +11505,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -12136,6 +12158,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -12487,6 +12510,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -57274,6 +57298,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -57596,7 +57621,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -58792,6 +58818,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -59114,6 +59141,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -70824,6 +70852,17 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -139467,6 +139506,11 @@
       "filters": []
     },
     {
+      "entity": "country",
+      "filters": [],
+      "codesOf": "region"
+    },
+    {
       "entity": "customer",
       "filters": []
     },
@@ -142724,8 +142768,8 @@
       },
       "e-invoice.pdf-required": {
         "message": {
-          "en": "The channel needs a PDF with the electronic invoice.",
-          "et": "Kanal nõuab elektroonilise arvega koos PDF-i."
+          "en": "The electronic invoice is not sent without its PDF.",
+          "et": "Elektroonilist arvet ei saadeta ilma PDF-ita."
         }
       },
       "e-invoice.proposal-lines-invalid": {
@@ -151050,6 +151094,16 @@
           "en": "Zero-rated",
           "et": "Nullmääraga"
         }
+      }
+    },
+    "commands": {
+      "documents.set-company-logo": {
+        "en": "Set company logo",
+        "et": "Määra ettevõtte logo"
+      },
+      "documents.upload-logo": {
+        "en": "Upload company logo",
+        "et": "Laadi üles ettevõtte logo"
       }
     },
     "scopes": {
