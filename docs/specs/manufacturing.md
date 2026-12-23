@@ -4023,8 +4023,9 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
   (*Known limits*).
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
 - Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
-  the rest of the batch. A line needs 11 when it reverses the return of a FIFO item and return and shipment are documents of
-  their own; 455 of these on one day used to be refused `kernel.plan-too-large` for good.
+  the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
+  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good. *Known
+  limit (#1020):* a line that takes from many layers needs two names for each of them, which the batch does not count.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
