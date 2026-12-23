@@ -26,11 +26,11 @@
   it ends a run that nothing else ended. The plugin's clock is a .NET timer, which needs a free thread of the thread pool: when
   none is free, it comes late, and the runtime's timeout is the last end.
 - **A second run (#1046, spec WPH52):** no call ends because another one was stopped. An error counts at once only when it tells
-  what the call itself did (`plugin.timeout`, `plugin.cancelled`, `plugin.fuel-exhausted`, `plugin.memory-limit`,
-  `plugin.read-not-permitted`). After any other the function runs once more, on a spare engine that no other call uses, and that
-  answer counts, so a plugin that fails by itself runs twice. Each run has all of the fuel, and the read context records a stream
-  that both read once. A plugin has at most four spare engines. They are made when they are
-  first needed and stay until the host is disposed; one whose run was stopped or ended with a fault of the platform is replaced.
+  what the call itself did: `plugin.timeout`, `plugin.cancelled`, `plugin.read-not-permitted`, and `plugin.fuel-exhausted` or
+  `plugin.memory-limit` in the runtime's own words. After any other the function runs once more, on a spare engine that no other
+  call uses, and that answer counts, so a plugin that fails by itself runs twice. Each run has all of its own fuel, and a stream
+  that both runs read is in the command's reads once. A plugin has at most four spare engines. They are made when they are first
+  needed and stay until the host is disposed; one whose run was stopped or ended with a fault of the platform is replaced.
 - **Host functions (`extism:host/user`):**
   - `get_context` — tenant, company, actor and correlation id; never exposes `Provenance` (design rule 7).
   - `read_stream` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.
