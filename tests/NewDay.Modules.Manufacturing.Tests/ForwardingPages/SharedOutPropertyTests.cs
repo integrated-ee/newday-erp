@@ -17,7 +17,7 @@ namespace NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 /// </summary>
 public sealed class SharedOutPropertyTests(ITestOutputHelper output)
 {
-    private const int Histories = 80;
+    private const int Histories = 120;
 
     private enum Op
     {
@@ -227,7 +227,7 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
         var cases = $"Of {Histories} histories, movements given by hand waited in {told}, two late costs of one invoice in {two}, a late cost over goods that customers returned in {returned}, and notices were applied by hand meanwhile in {notices}.";
         output.WriteLine(cases);
 
-        // Measured over 800 histories: 79, 18, 17 and 12 in 100. That one of the last three is missing in 80 happens about once in 40,000 runs.
+        // Measured over 3,200 histories: 80, 20, 16 and 10 in 100. That one of the last three is missing in 120 happens about once in 500,000 runs.
         Assert.True(told >= Histories / 2 && two > 0 && returned > 0 && notices > 0, cases);
     }
 }
