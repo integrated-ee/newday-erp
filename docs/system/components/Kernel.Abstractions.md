@@ -162,7 +162,7 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 `ListIndexReads.cs`, `ListPaging.cs`, `ReadModels.cs`, `JournalReads.cs`, `Explain.cs`, `Activity.cs`, `Audit.cs`):
 
 - `RecordReadDefinition` (`GET /records/{entity}/{id}`), `QueryDefinition` (`GET /queries/{name}`),
-  `LookupDefinition` (`GET /lookup/{entity}`), `RelatedList`, `RecordAction`, `RecordDownload`, with field attributes
+  `LookupDefinition` (`GET /lookup/{entity}`; `CodesOf` marks a list of standard codes, `HoldsNoCompanyData` one that is answered without a company, #1014), `RelatedList`, `RecordAction`, `RecordDownload`, with field attributes
   `[Reference]`, `[Money]`, `[Importance]`, `[Link]`, `[RecordLink]`, `[ExplainBalance]`, `[ExplainDocument]`,
   `[Filter]`, `[Searchable]`, `[RangeFilter]`, `[Sortable]`, `[FixedCodes]`, `[Option]`, `[Hidden]`,
   `[CommandOptions]`, `[ActorKindField]`. `[Filter]` has `Multiple` (the filter takes several values, sent

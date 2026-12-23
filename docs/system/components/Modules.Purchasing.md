@@ -188,7 +188,7 @@ matching) and `Localization.EE` (party VAT numbers).
 | `vendor` | record | Vendor with history, attachments, related invoices and credit memos; actions: new invoice, new standalone credit memo, edit, request / confirm / reject bank account change, accept / reject VAT treatment, restore version. |
 | `purchase-invoice` | record | Invoice with history and journal; action to credit it while `posted`. |
 | `purchase-credit-memo` | record | Credit memo; "Reverse" for a standalone one that is `posted`. |
-| `vendor.list`, `purchase.invoice-list`, `purchase.credit-memo-list` | queries | As in Sales (filters vendor, status, invoice, posting-date range; on vendors `unknownCountry`, #903; search). |
+| `vendor.list`, `purchase.invoice-list`, `purchase.credit-memo-list` | queries | As in Sales (filters vendor, status, invoice, posting-date range; on vendors `unknownCountry`, #903; search). A vendor's country is picked from Finance's lookup `country` (#1014). |
 | lookups | `vendor`, `purchase-invoice`, `purchase-credit-memo`, `vendor-posting-group` | Pickers. |
 
 **Record existence probe (#745).** `vendor` says `GuidIds`: its read parses the id as a GUID and keys it in "D" format,
