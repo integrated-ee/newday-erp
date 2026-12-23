@@ -16,6 +16,9 @@ public sealed class FieldLabelTests
 {
     private const string GapsFile = "tests/NewDay.Contracts.Tests/field-label-gaps.txt";
 
+    /// <summary>How many gaps the file may hold: lower it when labels close some. It never goes up; a new member gets its labels.</summary>
+    private const int MostGaps = 1903;
+
     private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()));
 
     private static readonly Lazy<JsonObject> Metadata = new(() => ContractSet.Generate(Catalog.Value).ToUiMetadata());
@@ -35,6 +38,7 @@ public sealed class FieldLabelTests
 
         Assert.True(unknown.Length == 0, "Event members without [Label(\"en\", ...), Label(\"et\", ...)]:" + Environment.NewLine + string.Join(Environment.NewLine, unknown));
         Assert.True(closed.Length == 0, $"No longer a gap, take these lines out of {GapsFile}:" + Environment.NewLine + string.Join(Environment.NewLine, closed));
+        Assert.True(gaps.Length <= MostGaps, $"{GapsFile} may only get shorter: it holds {gaps.Length} members, at most {MostGaps} are allowed.");
         Assert.Equal(gaps.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), gaps);
     }
 
