@@ -850,6 +850,8 @@ labour efficiency, not rate.
   "changes to earlier units".
 - **Closing the order settles the remainder**: after `production.close-order` the worker sends the settlements of
   every unsettled period up to the close date's period at once, oldest first, without waiting for the period's end.
+  It does so only while the order is closed. A close that reaches the worker after the order was reopened (delivered
+  again, or late) settles nothing; its periods wait for the period-end pass or the next close (#912).
   A cost that reaches the order after its close is settled at once in the same way (*Amended by #598*, decision 93,
   *Amendment: late costs on closed orders*).
 - Unfinished work stays in WIP. So between settlements WIP holds the cost charged minus the standard credits minus the
@@ -1192,8 +1194,8 @@ code; cycle orders by order no.
   fallback run found the system regular and non-negative, and was used only because an earlier period was unsettled)
   returns to `solved` once that period is settled. A `fixed` basis with `fixedReason` `singular` or `negative` stays
   until a person or agent runs `useFixedValues: false` (review M12 and minor, decisions 68 and 87). People and agents may run it, or simulate it,
-  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor), so a
-  redelivered run is a duplicate.
+  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor, the number of times the
+  period was settled so far; E61, #1031), so a redelivered run is a duplicate and a period whose inputs return to earlier values is settled again.
 - It refuses: an unknown key (`cost.cycle-not-found`); a closed period (`period.closed`); **an earlier open period
   of the cycle, after the last closed period and not before the period of its `formedOn`, with cycle activity whose settlement is missing, stale or has a page
   left** (`cost.cycle-previous-unsettled`, args `period`; review M1 and K1, decisions 57 and 72). A closed period is
@@ -3038,7 +3040,8 @@ The co-product settlement errata of the PR #520 re-review (M3) continue at E53.
 - **E61 (the worker's period-end send).** Workers have no clock: the costing worker's `SettleCyclesAsync(today)` is called
   by the host on its schedule; for every cycle with activity in an ended, open period (oldest first) that is missing,
   stale, posting, or `fixed` for reason `previous`, it sends `cost.settle-cycle` with a command id derived from company,
-  key, period, fingerprint and cursor, so a redelivery is a duplicate.
+  key, period, fingerprint, cursor and the number of settlements of the cycle and month so far, so a redelivery is a
+  duplicate. The number is there because the inputs can return to what an earlier settlement had (#1031, as decision 96).
 - **E62 (`fixedReason: requested`).** A person's `useFixedValues: true` run on a regular, non-negative system with no
   earlier period left records `fixedReason: requested`. On G-CYC: c = 2.00 for both members, no member line changes,
   MO-51's pool 30.00 goes to 4059 (MO-51).

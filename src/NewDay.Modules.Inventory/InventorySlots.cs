@@ -46,7 +46,14 @@ public sealed record CyclePlanRequest(CompanyId Company, DateOnly Today);
 /// <param name="UseFixedValues">The basis to send: null for the current one.</param>
 /// <param name="Fingerprint">The input fingerprint (part of the derived command id).</param>
 /// <param name="Cursor">The page left, or null (part of the derived command id).</param>
-public sealed record CyclePlan(string CycleKey, DateOnly Period, bool? UseFixedValues, string Fingerprint, long? Cursor);
+public sealed record CyclePlan(string CycleKey, DateOnly Period, bool? UseFixedValues, string Fingerprint, long? Cursor)
+{
+    /// <summary>
+    /// How often this cycle and month was settled so far, pages counted (part of the derived command id): the inputs can return to
+    /// what an earlier settlement had, and that one's id would be taken for a repeat (#1031).
+    /// </summary>
+    public long Settlements { get; init; }
+}
 
 /// <summary>The provider slots the inventory module declares.</summary>
 public static class InventorySlots

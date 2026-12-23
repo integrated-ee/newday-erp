@@ -564,7 +564,7 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   `ScanVersion`, `LaterVersions`, `ScanNotice` and `LaterNotices` of decision 100, #788: where its run's scan of
   movement rows and applied notices ended, so the next period's build starts there; null on a row written before #788)
   and
-  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CostCycleRow` and
+  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CycleChangedMemberRow` (`cost.cycle-changed-members`, #983; Manufacturing fills it), `CostCycleRow` and
   `CostCycleSystemRow`, the error codes (`CycleErrors`, en and et texts) and the notice conventions (source
   `cycle:{key}:{period}`, notes `{kind}@{item}|{location}`). Manufacturing registers the handler, records and reads.
 - **Slots.** `inventory.cycle-members` (`InventorySlots.CycleMembers`, chained, default false): is an item a member of a
@@ -577,8 +577,8 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   into K.
 - **Worker.** `CostingWorker.SettleCyclesAsync(today)`: for each company the worker has seen (from the
   `stock.movement-posted` and `cost.applied` events it handled) it asks `inventory.cycle-plans` and sends each
-  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint and cursor, so a redelivery is a
-  duplicate; it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
+  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint, cursor and the number of
+  settlements so far (`CyclePlan.Settlements`), so a redelivery is a duplicate and inputs that return to earlier values are settled again (#1031); it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
   no clock: an internal overload takes the host's instant and works out each company's today in its time zone
   (`CompanyTime.Zone`, `CompanyTime.Today`), and takes more companies to settle.
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
