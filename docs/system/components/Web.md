@@ -410,13 +410,23 @@ button is an icon too, with its text kept as its accessible name, so the bar fit
 **No page scrolls sideways on a phone (#935).** The last block of `styles/app.css` (screens below 768 px only, not print; it
 stays the last one, so new styles go above it) keeps the layout grids
 as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
-table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
-the two, by a `ScrollBox`. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+table has no frame (the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
+the two, by a `ScrollBox`. The lines of a form do not scroll there: they are cards (#950, below). Long button texts wrap, and rows of buttons and tabs go on on the next line; the
 shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
 every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
 languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
 or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
 and records the mock has no data for are made up from the contract.
+**On a phone each line of a form is a card (#950).** Spec [form-usability](../../specs/form-usability.md) section 7. The same
+rows, cells and widgets of `FormRenderer`'s lines table are laid out as cards (`.line-cards`), so turning the phone keeps
+what is typed, a number that does not parse, and the cursor; the cell with the cursor is then in view in the other layout too.
+`usePhone` (`views/usePhone.ts`) says when, at the width of that last block of `app.css`. `lineCard` in
+`views/lineColumns.ts` says which cells a card has in view: the first five, those the line must have, and those that have or
+had a value or a mistake; the others are behind the card's own *More line fields*. The path of a mistake is matched with the
+whole name of a cell, which may have a dot (`lotAttributes.width`), for cards and columns alike. A widget on a card gets its
+whole name ("Quantity, Line 1") and in `labelHidden` the end of it that is not visible. A text that wraps (`TextWidget`) takes
+its height again when its width changes. The table has the role `presentation` and each row is a group, so no table is
+announced. Tests: `givenPhone` of `test/phone.ts`, and `e2e/line-cards.spec.ts` for what needs a browser.
 **Lines wider than their place (#1072).** A form's lines table keeps the least widths of its cells
 ([form-usability](../../specs/form-usability.md) section 8). Where it does not fit beside the Simulation panel, the panel goes
 below the form first; then the table scrolls in its `.table-scroll` box; and a form whose lines need more than the usual
@@ -425,9 +435,8 @@ below the form first; then the table scrolls in its `.table-scroll` box; and a f
 that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
 `.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
 (`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
-the window changes. The list of any other picker stays in the window the same way. On a phone a cell is as wide as its input
-too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in
-both languages.
+the window changes. The list of any other picker stays in the window the same way. `e2e/wide-lines.spec.ts` opens every form
+with lines in both languages: the cards at 320 px in a wide font and at 767 px, the table from 768 to 1920 px.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label

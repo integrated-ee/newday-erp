@@ -5,9 +5,10 @@ import { expect, test, type Page } from '@playwright/test';
 // because of its lines, the lines are never over the Simulation panel, which stays in one place, no input of a line is over
 // another one, and a picker's list in a line is whole and at its picker. Every command with lines is opened, so a new one needs
 // nothing here. How much room a table needs depends on the fonts of the machine: the tests say what holds with any, not which
-// form has its panel beside it at which width.
+// form has its panel beside it at which width. Below 768 px the lines are cards (F33, #950), and nothing stands out of its card.
 
-const WIDTHS = [320, 768, 1280, 1440, 1920];
+const PHONES = [320, 767];
+const WIDTHS = [...PHONES, 768, 1280, 1440, 1920];
 
 interface Property {
   items?: { properties?: Record<string, unknown> };
@@ -27,6 +28,13 @@ const TABS = 4;
 
 async function signIn(page: Page, locale: 'en' | 'et') {
   await page.addInitScript((l) => window.localStorage.setItem('newday.locale', l), locale);
+  // On the smallest phone the wide font of page-width.spec.ts (F45).
+  await page.addInitScript(() => {
+    const style = document.createElement('style');
+    style.media = '(max-width: 400px)';
+    style.textContent = `* { font-family: Verdana, 'DejaVu Sans' !important; }`;
+    document.addEventListener('DOMContentLoaded', () => document.head.append(style));
+  });
   page.on('dialog', (dialog) => void dialog.accept().catch(() => {})); // a form with a new line asks before it is left
   await page.goto('/');
   await page.getByRole('button', { name: /admin@dev/ }).click();
@@ -45,10 +53,10 @@ async function open(page: Page, path: string) {
   return (await page.locator('.lines-editor').count()) > 0;
 }
 
-/** Shows the cells behind *More line fields*; false when the form has none. */
+/** Shows the cells behind *More line fields*, of the table or of each card; false when there are none. */
 const showMoreCells = (page: Page) =>
   page.evaluate(() => {
-    const more = document.querySelectorAll<HTMLElement>('.lines-actions button[aria-expanded=false]');
+    const more = document.querySelectorAll<HTMLElement>(':is(.lines-actions, .line-card-foot) button[aria-expanded=false]');
     more.forEach((button) => button.click());
     return more.length > 0;
   });
@@ -85,6 +93,20 @@ const measure = (page: Page) =>
       const inputs = [...row.querySelectorAll('input, textarea, select')].map(place);
       const over = inputs.filter((a, i) => inputs.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
       if (over.length > 0) faults.push(`${over.length} inputs of a line lie over others`);
+    }
+    if ((clientWidth < 768) !== (document.querySelector('.lines-grid') === null)) faults.push('the lines are cards on a phone only');
+    for (const card of document.querySelectorAll('.line-cards tr[data-index]')) {
+      const { left: from, right: to } = place(card);
+      const out = [...card.querySelectorAll('input, textarea, select, button, label')].map(place).filter(({ left, right, width }) => width > 0 && (left < from || right > to));
+      if (out.length > 0) faults.push(`${out.length} controls or names stand out of their card`);
+      const narrow = [...card.querySelectorAll('input:not([type=checkbox]), textarea, select')].map(place).filter(({ width }) => width > 0 && width < 72);
+      if (narrow.length > 0) faults.push(`${narrow.length} fields of a card are narrower than 72 px`);
+      const broken = [...card.querySelectorAll('.input-suffix')].filter((currency) => {
+        const text = document.createRange();
+        text.selectNodeContents(currency);
+        return text.getClientRects().length > 1;
+      });
+      if (broken.length > 0) faults.push(`${broken.length} currencies of a card are broken over two lines`);
     }
     for (const editor of document.querySelectorAll('.lines-editor')) {
       const table = editor.querySelector('table')!;
@@ -133,7 +155,10 @@ for (const locale of ['en', 'et'] as const) {
               continue;
             }
             await check(page, path);
-            if (await showMoreCells(page)) await check(page, `${path} with all its cells`);
+            const inTable = await showMoreCells(page);
+            await resize(page, PHONES[0]!);
+            const onCards = await showMoreCells(page);
+            if (inTable || onCards) await check(page, `${path} with all its cells`);
           } catch (error) {
             // One form that does not open must not hide what the others have shown.
             faults.push(`${path}: ${String(error).split('\n')[0]}`);
@@ -225,12 +250,18 @@ test('#1072 a date in a line is seen whole (F46)', async ({ page }) => {
   expect(await date.evaluate((input) => input.scrollWidth - input.clientWidth)).toBe(0);
 });
 
-test('#1072 printed, no box cuts the lines off (F50)', async ({ page }) => {
+test('#1072 printed, no box cuts the lines off (F50), and a phone prints the table (#950)', async ({ page }) => {
   await signIn(page, 'en');
   await open(page, '/commands/purchase.post-invoice');
-  await resize(page, 1280);
   const overflow = () => page.locator('.lines-grid').evaluate((table) => getComputedStyle(table.parentElement!).overflowX);
+  await resize(page, 1280);
   expect(await overflow()).toBe('auto');
   await page.emulateMedia({ media: 'print' });
+  expect(await overflow()).toBe('visible');
+  await page.emulateMedia({ media: 'screen' });
+  await resize(page, 390);
+  await expect(page.locator('.line-cards')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.line-cards')).toHaveCount(0);
   expect(await overflow()).toBe('visible');
 });

@@ -5,11 +5,11 @@ app is a long-time Business Central user: the cursor starts in the first field, 
 Tab takes it, Enter in a lines grid moves on, and an unposted document is not thrown away without a
 question. Sign out must visibly sign out.
 
-**Status.** Draft by the orchestrator, 10 Nov 2026 (decisions logged on #194). Needs `villem-approved`. Section 8 (lines wider
-than their place, #1072): by its implementer, 23 Dec 2026, with decisions 21–24 for the orchestrator. Section 7, F33 to F45 and
-decisions 15–20 are kept for the lines on a phone (#950).
+**Status.** Draft by the orchestrator, 10 Nov 2026 (decisions logged on #194). Needs `villem-approved`. Section 7 (lines on a
+phone, #950) and section 8 (lines wider than their place, #1072): by their implementer, 23 Dec 2026, with decisions 15–25 for
+the orchestrator.
 
-**Issues.** #235 #236 #237 #238 #239 #240 #1072.
+**Issues.** #235 #236 #237 #238 #239 #240 #950 #1072.
 
 Notation: **Given** state · **When** action · **Then** what the person sees or what the server answers.
 "The form" is any command form (`FormRenderer`); "the invoice form" is the designed view `sales.invoice`.
@@ -104,6 +104,55 @@ date in the same-named member of the simulated result's first event.
 | F31 | Cursor in a field | Ctrl+K, then Escape | The cursor is back in that field |
 | F32 | An explainable amount opened the explain panel | Close it (Escape or Close) | The focus is back on that amount |
 
+## 7. Lines on a phone (#950)
+
+Since #935 a lines table that is wider than a phone's screen scrolls in a box of its own, so a person scrolls it sideways to
+reach the tax category and the amount. On a screen below 768 px, where the app has its phone layout, each line is a **card**
+instead: its cells under one another, each with its name above it, and nothing scrolls sideways. This holds for every form
+with lines. The widgets, the checks, the keys (F26, F27) and what is sent stay as they are; from 768 px up, and in print,
+nothing changes.
+
+```
+┌─────────────────────────────────┐
+│ Line 1                   [trash]│
+│ Description *                   │
+│ [Consulting                   ] │
+│ Quantity *      Unit price * EUR│
+│ [           3]  [       100.00] │
+│ Product posting group *         │
+│ [SERVICES                    v] │
+│ Tax category                    │
+│ [Default: STANDARD           v] │
+│ v More line fields              │
+│                   Amount 300.00 │
+└─────────────────────────────────┘
+[+ Add line]
+```
+
+**In view** are, in the contract's order: the first five cells of the line (one that the contract marks tertiary, #478, does
+not count); every cell that this line must have; and every cell with a value or a mistake in it. The other cells are behind
+*More line fields* / *Rohkem reavälju* of that card. So what a line holds is never hidden, and a cell that has been in view
+for one of these reasons stays there: none vanishes under the cursor. A button never hides just one cell: that one is in view
+too.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| F33 | A 320 px screen | Open *New sales invoice* | One card, *Line 1* / *Rida 1*, with Description, Quantity beside Unit price, Product posting group and Tax category, a star at the four that are required, and *More line fields*. EUR stands at the end of the row with the price's name, so the whole price is seen. Neither the page nor the lines scroll sideways, in English and in Estonian |
+| F34 | The same line, empty, then filled in; simulate answers its `amount` 300.00 | The simulation arrives | *Amount* / *Summa* 300.00 at the foot of the card (F25). Before that no amount is named |
+| F35 | Two cards | *More line fields* of line 1 | Line 1 also shows Shipment no., Shipment line no. and Supply date, and the button says *Fewer line fields* / *Vähem reavälju*. Line 2 is as before. The button pressed again hides the three; one that got a value stays. An open card keeps its button; pressed with nothing left to hide, it goes, and the cursor is on the card's title |
+| F36 | An invoice draft whose line 1 has a supply date | Open it | The card shows Supply date without a press; emptied, the field stays |
+| F37 | Two complete lines | Post is refused with an error on `lines[1].shipmentNo` | Line 2 shows Shipment no. with the message, and the cursor is in it (F30). It is the same for an attribute of a lot (`lines[1].lotAttributes.width`), and an error on `lines[1].lotAttributes` shows them all. Text there that is no number stays in view too, and nothing is sent |
+| F38 | *New purchase invoice* | Open | In view: Description, Quantity, Unit price, Account, Tax category; behind the button: Product posting group, the receipt, the return and the charge |
+| F39 | *New general journal* | Open | All cells are in view, without a button: Account, Debit beside Credit, Description. The totals are under the cards |
+| F40 | Cursor in a card | Enter; Tab; Ctrl+Delete | As F26 and F27 over the cells in view. After the last one Tab goes to *More line fields*, then to the next card; the trash button is no Tab stop |
+| F41 | Two cards | *Add line* | A third card, on the screen, with the cursor in its first field |
+| F42 | Two cards | The trash button of line 1 | Line 2 becomes *Line 1*, with the cursor in its first field (F27); without any line: *No lines yet.*, and the cursor is on *Add line* |
+| F43 | "12x" typed in Quantity, the message under it, and the cursor in Unit price | Turn the phone to 844 px, and back | The table, then the cards. The values, the text with its message and the cursor stay; so does what is being typed in a cell that only one of the two shows, such as Supply date on an open card. A long description is seen whole in both (F28) |
+| F44 | A screen reader | Go through the lines | Each card is a group with a heading, *Line 1*; each field keeps the name it has in the table, *Quantity, Line 1*, and the button is *More line fields, Line 1*. No table is announced |
+| F45 | A 320 px screen and a wide font, both languages | Open every command's form (#935) | No box of lines scrolls, no control is outside the screen or cut, and no text field is narrower than 72 px. A long text under a field, such as the rule of its price or the code of an error, goes on on the next line |
+| F51 | A form with several lists of lines, such as *Lines* and *Outputs* of a bill of materials | Open it | Each list has its name above its cards, unless its section has the same one. In the table the column headers tell them apart |
+| F52 | A picker of a card, with a long name in its list | Open the list | It is as wide as the picker and stands under it. The code of each option is seen whole, and a long name goes on below it |
+
 ## 8. Lines wider than their place (#1072)
 
 From 768 px up the lines of a form are a table, and its cells have a least width at which they can be read (#222). So a table
@@ -121,6 +170,8 @@ the panel also jumped between its place beside the form and the one below it, wi
 
 ## Not in this change
 
+- The lines of a record (a posted invoice): they are read, not typed, and scroll in their box as before (#935).
+- Cards that fold to one row: a document of 30 lines makes a long page on a phone.
 - Restoring an unposted form after Back or reload from `sessionStorage` (#237 suggestion).
 - Opening a suggested next command beside the form (side sheet or new tab) and prefilling it from the
   refusal (currency code, posting group, period) (#237 d).
@@ -168,6 +219,21 @@ Decisions from the code review of PR #257 (orchestrator, 10 Nov 2026):
     precisions yet). The Amount header does not repeat the currency: the Unit price header names it once (an
     existing test requires a single "EUR" per line).
 
+Decisions of section 7 (its implementer, 23 Dec 2026; for the orchestrator):
+
+15. **Five cells in view.** Five is what the everyday lines need: an invoice's text, quantity, price, account or posting
+    group and tax category; an order's item, quantity, price, location and text. The contract already says by its order what
+    comes first, so no field gets a mark of its own. #950 named four (item, quantity, price, amount); the tax category would
+    then be one press away on every line, and the required posting group is in view anyway.
+16. **One markup, two layouts.** The same rows and inputs are laid out as cards, so turning the phone loses nothing that is
+    typed. Cards of their own markup would drop a number that does not parse, and the cursor.
+17. **By the width of the screen** (below 768 px, as the menu and the rest of the phone layout), not of the form: beside
+    the Simulation panel on a desktop the table stays. A desktop page zoomed to 400 % gets the cards too.
+18. **A button on each card**, in place of the one for the whole table: the rest is mostly needed on one line.
+19. **The trash button stays out of the Tab order** (F27) and asks nothing, as in the table.
+20. **After *More line fields* the cursor stays on the button**, as it does in the table: a phone's keyboard would cover the
+    fields that just came.
+
 Decisions of section 8 (its implementer, 23 Dec 2026; for the orchestrator):
 
 21. **The panel goes below before the lines scroll.** What a person types comes first; what the panel says of it is read
@@ -178,6 +244,11 @@ Decisions of section 8 (its implementer, 23 Dec 2026; for the orchestrator):
     which browsers the app has to work in.
 24. **Which cells a table shows stays as it is.** Six cells of a purchase invoice could go behind *More line fields*, so that it
     fits into more windows: a proposal in #1072.
+
+One more of section 7:
+
+25. **On a card the currency stands beside the name of the price, not beside its field** (F33): two amounts share a row, and one
+    of six figures would be cut. A screen reader still says the currency with the field.
 
 ## Open questions
 

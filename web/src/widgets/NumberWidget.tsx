@@ -49,6 +49,13 @@ function NumberInput({
   // Without a scale the value shows its own decimals without trailing zeros (a quantity of 3, not 3.000).
   const formatted = value === '' ? '' : effectiveScale === undefined ? formatDecimal(trimDecimal(value), locale) : formatDecimal(value, locale, Math.max(effectiveScale, decimals));
   const currencyId = `${id}-currency`;
+  const unit = currency && (
+    <span id={currencyId} className="input-suffix">
+      {currency}
+    </span>
+  );
+  // On the card of a line (#950) two amounts share a row, so the currency goes to the label, and the amount is not cut.
+  const onCard = typeof labelHidden === 'string';
 
   const finish = (text: string) => {
     // Text equal to what the field displays is the value it holds (H7): "1,500" for 1500 in English is
@@ -95,6 +102,7 @@ function NumberInput({
       id={id}
       label={label}
       labelHidden={labelHidden}
+      unit={onCard && unit}
       required={required}
       help={help}
       errors={errors}
@@ -129,11 +137,7 @@ function NumberInput({
               }
             }}
           />
-          {currency && (
-            <span id={currencyId} className="input-suffix">
-              {currency}
-            </span>
-          )}
+          {!onCard && unit}
         </div>
       )}
     </FieldShell>

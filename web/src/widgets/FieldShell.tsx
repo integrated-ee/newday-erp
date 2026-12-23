@@ -6,7 +6,10 @@ export interface FieldShellProps {
   id: string;
   label: string;
   required?: boolean;
-  labelHidden?: boolean;
+  /** As in `FieldWidgetProps`. */
+  labelHidden?: boolean | string;
+  /** At the end of the label's row, but no part of the label: the currency of an amount whose field needs all the width. */
+  unit?: ReactNode;
   help?: string;
   errors?: readonly TypedError[];
   /** A message from the widget itself (e.g. "Enter a number."), shown like an error. */
@@ -19,6 +22,8 @@ export interface FieldShellProps {
 
 export interface FieldAria {
   id: string;
+  /** The whole label, where only a part of it is visible. */
+  'aria-label'?: string;
   'aria-invalid': boolean;
   'aria-required': boolean | undefined;
   'aria-describedby': string | undefined;
@@ -28,25 +33,27 @@ export interface FieldAria {
 export const fieldLabelId = (id: string) => `${id}-label`;
 
 /** Label, control, help and inline errors: the common frame of every field widget. */
-export function FieldShell({ id, label, required, labelHidden, help, errors, localError, onSuggestion, commandLabel, children }: FieldShellProps) {
+export function FieldShell({ id, label, required, labelHidden, unit, help, errors, localError, onSuggestion, commandLabel, children }: FieldShellProps) {
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
   const hasErrors = (errors?.length ?? 0) > 0 || Boolean(localError);
   const describedBy = [hasErrors ? errorId : null, help ? helpId : null].filter(Boolean).join(' ') || undefined;
+  const shown = typeof labelHidden === 'string' && label.endsWith(labelHidden) ? label.slice(0, -labelHidden.length) : label;
 
   return (
     <div className="field" data-invalid={hasErrors || undefined}>
-      <div className={labelHidden ? 'visually-hidden' : 'field-label-row'}>
+      <div className={labelHidden === true ? 'visually-hidden' : 'field-label-row'}>
         <label className="field-label" htmlFor={id} id={fieldLabelId(id)}>
-          {label}
+          {shown}
         </label>
         {required && (
           <span className="field-required" aria-hidden="true">
             *
           </span>
         )}
+        {unit}
       </div>
-      {children({ id, 'aria-invalid': hasErrors, 'aria-required': required || undefined, 'aria-describedby': describedBy })}
+      {children({ id, ...(shown === label ? {} : { 'aria-label': label }), 'aria-invalid': hasErrors, 'aria-required': required || undefined, 'aria-describedby': describedBy })}
       {help && (
         <div id={helpId} className="field-help">
           {help}

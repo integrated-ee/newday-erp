@@ -24,7 +24,7 @@ export function CheckboxGroupWidget({ id, label, required, labelHidden, help, er
   return (
     <FieldShell id={id} label={label} required={required} labelHidden={labelHidden} help={help} errors={errors} onSuggestion={onSuggestion} commandLabel={commandLabel}>
       {(aria) => (
-        <div role="group" aria-labelledby={fieldLabelId(id)} aria-describedby={aria['aria-describedby']} aria-invalid={aria['aria-invalid']} className="checkbox-group" id={aria.id}>
+        <div role="group" aria-label={aria['aria-label']} aria-labelledby={aria['aria-label'] ? undefined : fieldLabelId(id)} aria-describedby={aria['aria-describedby']} aria-invalid={aria['aria-invalid']} className="checkbox-group" id={aria.id}>
           {options.map((option) => (
             <label key={option.value} className="checkbox-option">
               <input

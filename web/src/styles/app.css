@@ -1408,7 +1408,7 @@ kbd {
   white-space: nowrap;
 }
 
-.lines-grid .line-simulated {
+.line-simulated {
   padding: var(--space-1) var(--space-1) 0;
   text-align: right;
 }
@@ -1476,6 +1476,96 @@ kbd {
   text-align: right;
   font-variant-numeric: tabular-nums;
   padding-top: var(--space-2);
+}
+
+/* On a phone (#950) the rows of the lines table are cards: the cells under one another with their names, the short ones
+   (numbers and dates) side by side. */
+.line-cards,
+.line-cards > tbody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.line-cards tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.line-cards td {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In half a card the name of a price rule goes on on the next line. */
+.line-cards .line-marker {
+  white-space: normal;
+}
+
+.line-cards .line-card-short {
+  grid-column: auto;
+}
+
+/* The star is as large as the name, so that the two fields of a row are level, also when only one of them has a star. */
+.line-cards .field-required {
+  font-size: var(--font-size-sm);
+}
+
+.line-cards .input-suffix {
+  margin-left: auto;
+}
+
+/* Only the name goes on on a second line, never the currency or the star beside it. */
+.line-cards .field-required,
+.line-cards .input-suffix {
+  flex-shrink: 0;
+}
+
+.line-cards .lookup-list {
+  max-width: 100%;
+}
+
+.line-cards .line-card-head,
+.line-cards .line-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* The icons of the two quiet buttons stand at the edges of the fields. */
+.line-card-head .button {
+  margin-right: calc(-1 * var(--space-3));
+}
+
+.line-card-foot .button {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+.lines-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Smaller than the title of the section or of the list above the cards. */
+.line-card-title {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* The amount is at the right, also without a button at the left. */
+.line-card-amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .lines-actions {
@@ -3109,17 +3199,15 @@ td.annual-report-hash {
     min-width: 0;
     max-width: none;
   }
-  /* A cell of a lines table is as wide as its input, which would lie over the next one otherwise (#1072), and an input shows a
-     whole number, date or code in a wide font too; the table scrolls anyway. */
-  .lines-grid .field {
-    grid-template-columns: auto;
+  /* A picker's option with a long name has it on the lines below its code, instead of squeezing the code. */
+  .lookup-option {
+    flex-wrap: wrap;
+    row-gap: 0;
   }
-  .lines-grid .input-number,
-  .lines-grid .input-date {
-    min-width: 7rem;
-  }
-  .lines-grid .lookup {
-    min-width: 9rem;
+  .lookup-option-detail {
+    flex-shrink: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   /* A long label wraps, and a row of buttons or tabs goes on on the next line. */

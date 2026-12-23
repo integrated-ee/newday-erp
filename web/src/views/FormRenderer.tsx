@@ -44,7 +44,8 @@ import { isVisibleField } from './layoutAlgorithm';
 import type { FormRendererProps } from './rendererTypes';
 import { applyFieldHints } from './fieldHints';
 import { resolveLookupFilter } from './lookupFilter';
-import { lineColumns } from './lineColumns';
+import { lineCard, lineColumns } from './lineColumns';
+import { usePhone } from './usePhone';
 import { landingAfterCommit, savedLanding, withDraftSaveWaits, withEarlierMayWait, type CommitLanding } from '../shell/landing';
 import { DRAFT_ID, DRAFT_VERSION, validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
 
@@ -99,6 +100,14 @@ function usePreviewStacked(enabled: boolean, mainRef: RefObject<HTMLDivElement |
 }
 
 const domId = (command: string, path: string) => `f-${command}-${path}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+const lineKey = (row: FormValues, index: number) => String(row[ROW_KEY] ?? index);
+
+/** The path of the line cell of this form that has the cursor, e.g. `lines[0].supplyDate`. */
+function focusedCell(form: HTMLElement | null): string | null {
+  const cell = document.activeElement?.closest<HTMLElement>('td[data-field]');
+  const line = cell?.closest<HTMLElement>('tr[data-lines]');
+  return cell && line && form?.contains(line) ? `${line.dataset.lines}[${line.dataset.index}].${cell.dataset.field}` : null;
+}
 
 interface PreviewState {
   running: boolean;
@@ -325,6 +334,14 @@ export function FormRenderer({
   const [lineFieldsOpen, setLineFieldsOpen] = useState<Readonly<Record<string, boolean>>>({});
   /** Tertiary line cells shown because a line had a value or an error in them, by lines field name: they stay columns. */
   const revealedLineFields = useRef(new Map<string, Set<string>>());
+  /** On a phone each line is a card (spec form-usability section 7, #950). By the line's key: the cards whose own "More line fields" is open, and the cells that have been in view. */
+  const phone = usePhone();
+  const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
+  const seenInCards = useRef(new Map<string, Set<string>>());
+  /** When the phone is turned: the line cell with the cursor. The other layout has it in view too, so what is typed there stays (F43). */
+  const laidOutOn = useRef(phone);
+  const turnedIn = laidOutOn.current === phone ? null : focusedCell(containerRef.current);
+  laidOutOn.current = phone;
   const simulateSeq = useRef(0);
   const simulateTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const simulateAbort = useRef<AbortController | null>(null);
@@ -495,10 +512,15 @@ export function FormRenderer({
     if (firstInvalid === undefined) return true;
     // After the click has finished moving focus to the button.
     setTimeout(() => {
-      // Safety net: an invalid line cell that is not rendered (a tertiary cell behind the toggle) is shown first.
+      // Safety net: an invalid line cell that is not rendered (behind the toggle, or the button of its card) is shown first.
       const id = domId(command.name, firstInvalid);
-      const grid = /^([^[.]+)\[\d+\]\./.exec(firstInvalid)?.[1];
-      if (!document.getElementById(id) && grid) flushSync(() => setLineFieldsOpen((o) => ({ ...o, [grid]: true })));
+      const [, grid, index] = /^([^[.]+)\[(\d+)\]\./.exec(firstInvalid) ?? [];
+      if (!document.getElementById(id) && grid) {
+        flushSync(() => {
+          setLineFieldsOpen((o) => ({ ...o, [grid]: true }));
+          setOpenCards((o) => ({ ...o, [lineKey(lines(grid)[Number(index)] ?? {}, Number(index))]: true }));
+        });
+      }
       document.getElementById(id)?.focus();
     }, 0);
     return false;
@@ -974,6 +996,7 @@ export function FormRenderer({
     cancelSimulate();
     invalidInputs.current.clear();
     revealedLineFields.current.clear();
+    seenInCards.current.clear();
     const fresh = startValues();
     opened.current = fresh;
     opening.current = openingValues(command, fresh, given);
@@ -1179,7 +1202,7 @@ export function FormRenderer({
     return option ? { id: option.value, label: text(option.label) } : { id: String(value), label: String(value) };
   };
 
-  /** One field widget. `path` is the payload path; `line` is set inside a lines grid. */
+  /** One field widget. `path` is the payload path; `cell` is set inside a lines grid: its line, and that line's number. */
   const renderField = (
     field: FieldMeta,
     widget: LayoutItem['widget'],
@@ -1187,11 +1210,13 @@ export function FormRenderer({
     path: string,
     value: unknown,
     onChange: (value: unknown) => void,
-    cell?: { line: FormValues; placeholder?: string; errors?: readonly TypedError[] },
+    cell?: { line: FormValues; no: number; placeholder?: string; errors?: readonly TypedError[] },
   ) => {
+    /** In a line the name says of which: "Quantity, Line 1". On its card the line's own part of it is not visible. */
+    const ofLine = cell ? `, ${t('form.line', { n: cell.no })}` : '';
     const common = {
       id: domId(command.name, path),
-      label,
+      label: label + ofLine,
       required: cell ? cellRequired(field, cell.line) : fieldRequired(field, valuesRef.current),
       errors: cell?.errors ?? errorMap.byPath[path],
       onSuggestion: suggestion,
@@ -1200,7 +1225,7 @@ export function FormRenderer({
         markEntered(path);
         onCommit();
       },
-      labelHidden: cell !== undefined,
+      labelHidden: cell && phone ? ofLine : cell !== undefined,
       help: cell ? undefined : field.help ? text(field.help) : undefined,
       onInputValidity: (valid: boolean) => {
         if (valid) invalidInputs.current.delete(path);
@@ -1259,7 +1284,7 @@ export function FormRenderer({
         // A decimal's scale is its precision, not a display width: a quantity shows 3, not 3.000.
         return <NumberWidget {...common} value={str} onChange={onChange} integer={field.type === 'integer'} scale={field.type === 'money' ? field.scale : undefined} />;
       case 'money':
-        return <MoneyWidget {...common} value={str} onChange={onChange} scale={field.scale} currency={cell ? undefined : currencyFor(field)} />;
+        return <MoneyWidget {...common} value={str} onChange={onChange} scale={field.scale} currency={cell && !phone ? undefined : currencyFor(field, cell?.line)} />;
       case 'date':
         return <DateWidget {...common} value={str} onChange={onChange} today={today} placeholderDate={cell || str !== '' ? undefined : simulatedDate(field.name)} />;
       case 'lookup':
@@ -1352,13 +1377,35 @@ export function FormRenderer({
     const open = lineFieldsOpen[field.name] === true;
     if (!revealedLineFields.current.has(field.name)) revealedLineFields.current.set(field.name, new Set());
     // Text that does not parse reveals its cell like an error does: it can never be hidden with the toggle (#479 review).
-    const problemPaths = [...Object.keys(errorMap.byPath), ...invalidInputs.current];
+    const problemPaths = [...Object.keys(errorMap.byPath), ...invalidInputs.current, ...(turnedIn ? [turnedIn] : [])];
     const columns = lineColumns(field.name, field.fields ?? [], rows, problemPaths, open, revealedLineFields.current.get(field.name)!);
     const addLineId = domId(command.name, `${field.name}-add-line`);
     const children = columns.shown;
     const gridId = domId(command.name, `${field.name}-grid`);
     const label = text(item.label);
-    const known = new Set(rows.flatMap((_, i) => children.map((c) => `${field.name}[${i}].${c.name}`)));
+    /** Line fields use the same catalog rules as top-level fields. */
+    const cellWidget = (child: FieldMeta) => (child.type === 'lines' ? 'text' : widgetFor(child));
+    /** Free text takes the free width of the table. On a card a number, an amount and a date take half a row. */
+    const cellClass = (child: FieldMeta) => {
+      const widget = cellWidget(child);
+      if (widget === 'text') return child.type === 'text' ? 'lines-cell-wide' : undefined;
+      return widget === 'number' || widget === 'money' || widget === 'date' ? 'line-card-short' : undefined;
+    };
+    // On a phone each line has its own cells and its own button for the rest.
+    const cards = phone
+      ? rows.map((row, i) => {
+          const key = lineKey(row, i);
+          if (!seenInCards.current.has(key)) seenInCards.current.set(key, new Set());
+          return lineCard(field.name, i, field.fields ?? [], row, problemPaths, (child) => cellRequired(child, row), openCards[key] === true, seenInCards.current.get(key)!);
+        })
+      : null;
+    // Cards have no column headers, which tell two lists of one form apart: there each list has its name above its cards,
+    // unless its section has it already.
+    const section = layout.sections.find(({ items }) => items.includes(item));
+    const named = phone && layout.sections.flatMap(({ items }) => items).filter((i) => i.widget === 'grid').length > 1 && !(section?.title && text(section.title) === label);
+    const CardTitle = named ? 'h3' : 'h2';
+    const cellsOf = (index: number) => cards?.[index]?.shown ?? children;
+    const known = new Set(rows.flatMap((_, i) => cellsOf(i).map((c) => `${field.name}[${i}].${c.name}`)));
     // The signed amount entered as Debit and Credit (spec general-journal-ui §3): two cells in its place, the totals and
     // the running difference under the grid.
     const amount = debitCreditChild(field, usableView)?.name;
@@ -1375,7 +1422,7 @@ export function FormRenderer({
     // The line amount the simulation computed (F25): read only, never computed here (no rounding rule in the browser).
     const amounts = showsLineAmount(field) ? simulatedLineAmounts(field.name) : null;
     // What the server defaults for empty hinted cells, e.g. a line's tax category (spec vat-from-item T31).
-    const defaults = new Map(children.map((c) => [c.name, simulatedLineDefaults(field.name, c.name)] as const));
+    const defaults = new Map((field.fields ?? []).map((c) => [c.name, simulatedLineDefaults(field.name, c.name)] as const));
     // The price a bound price rule gave a line left without one, and the rule's title (spec price-rules PR55).
     const rulePrices = simulatedRulePrices(field);
     // Errors on the lines as a whole, or on lines and fields the grid does not show.
@@ -1383,50 +1430,108 @@ export function FormRenderer({
       .filter(([path]) => path === field.name || (path.startsWith(`${field.name}[`) && !known.has(path)))
       .flatMap(([, list]) => list);
 
+    const removeButton = (index: number) => (
+      // Out of the Tab order: Tab goes from cell to cell; Ctrl+Delete removes the line (F27).
+      <button
+        type="button"
+        className={phone ? 'button button-quiet' : 'button button-small button-quiet'}
+        tabIndex={-1}
+        aria-label={t('form.removeLine', { n: index + 1 })}
+        title={`${t('form.removeLine', { n: index + 1 })} (Ctrl+Delete)`}
+        aria-keyshortcuts="Control+Delete"
+        onClick={() => removeLine(field.name, index)}
+      >
+        {/* An icon keeps the lines table narrow enough to sit beside the Simulation panel (#222). */}
+        <IconTrash size={16} stroke={1.75} aria-hidden="true" />
+      </button>
+    );
+    /** The foot of a line's card: the button for its other cells, and the amount once it is known. */
+    const cardFoot = (row: FormValues, index: number) => {
+      const key = lineKey(row, index);
+      const isOpen = openCards[key] === true;
+      // An open card keeps its button, also when a value has left nothing to hide: the cursor may be on its way there.
+      const hasButton = isOpen || (cards?.[index]?.rest.length ?? 0) > 0;
+      const total = amounts?.[index];
+      if (!hasButton && !total) return null;
+      return (
+        <td className="line-card-foot">
+          {hasButton && (
+            <button
+              type="button"
+              className="button button-small button-quiet"
+              aria-expanded={isOpen}
+              aria-controls={`${gridId}-${index}`}
+              aria-label={`${isOpen ? t('form.fewerLineFields') : t('form.moreLineFields')}, ${t('form.line', { n: index + 1 })}`}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                // Safari leaves the cursor in a field when a button is pressed: what is typed there is taken first.
+                button.focus();
+                flushSync(() => setOpenCards((o) => ({ ...o, [key]: !isOpen })));
+                // With nothing to hide the button goes: the focus goes to the card's title, not to the page.
+                if (!button.isConnected) document.getElementById(`${gridId}-${index}-title`)?.focus({ preventScroll: true });
+              }}
+            >
+              {isOpen ? <IconChevronUp size={14} stroke={1.75} aria-hidden="true" /> : <IconChevronDown size={14} stroke={1.75} aria-hidden="true" />}
+              {isOpen ? t('form.fewerLineFields') : t('form.moreLineFields')}
+            </button>
+          )}
+          {total && (
+            <span className="line-card-amount">
+              <span className="field-label">{t('form.amount')}</span> <span className="numeric">{total}</span>
+            </span>
+          )}
+        </td>
+      );
+    };
+
+    // The same rows are laid out as cards on a phone, so that turning it loses nothing that is typed, nor the cursor. A table
+    // that is wider than its place scrolls in the box (#1072). Cards need none; it stays, without its style, for the same reason.
     return (
       <div className="lines-editor" role="group" aria-label={label}>
-        {/* A table that is wider than its place scrolls in this box (#935, #1072). */}
-        <ScrollBox className="table-scroll">
-          <table id={gridId} className="grid lines-grid">
-            <caption className="visually-hidden">{label}</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="lines-index">
-                  #
-                </th>
-                {children.map((child) => {
-                  const kind = child.type === 'money' ? 'money' : child.type === 'integer' || child.type === 'decimal' ? 'number' : 'text';
-                  if (child.name === amount) {
-                    return [t('form.debit'), t('form.credit')].map((side) => (
-                      <th key={`${child.name}-${side}`} scope="col" data-align="right">
-                        {columnHeader({ key: child.name, label: side, kind, currency: currencyFor(child) })}
-                      </th>
-                    ));
-                  }
-                  return (
-                    <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
-                      {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
-                      {/* Required on every line, or (a conditional rule, #468) on any line shown now. */}
-                      {(cellRequired(child) || rows.some((line) => cellRequired(child, line))) && (
-                        <span className="field-required" aria-hidden="true">
-                          {' '}
-                          *
-                        </span>
-                      )}
-                    </th>
-                  );
-                })}
-                {amounts && (
-                  <th scope="col" data-align="right" className="lines-amount">
-                    {/* No "(EUR)" here: the unit price header already names the currency once (FormRenderer.realContracts test). */}
-                    {t('form.amount')}
+        {named && <h2 className="lines-title">{label}</h2>}
+        <ScrollBox className={phone ? '' : 'table-scroll'}>
+          <table id={gridId} className={phone ? 'line-cards' : 'grid lines-grid'} role={phone ? 'presentation' : undefined}>
+            {!phone && <caption className="visually-hidden">{label}</caption>}
+            {!phone && (
+              <thead>
+                <tr>
+                  <th scope="col" className="lines-index">
+                    #
                   </th>
-                )}
-                <th scope="col">
-                  <span className="visually-hidden">{t('form.remove')}</span>
-                </th>
-              </tr>
-            </thead>
+                  {children.map((child) => {
+                    const kind = child.type === 'money' ? 'money' : child.type === 'integer' || child.type === 'decimal' ? 'number' : 'text';
+                    if (child.name === amount) {
+                      return [t('form.debit'), t('form.credit')].map((side) => (
+                        <th key={`${child.name}-${side}`} scope="col" data-align="right">
+                          {columnHeader({ key: child.name, label: side, kind, currency: currencyFor(child) })}
+                        </th>
+                      ));
+                    }
+                    return (
+                      <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
+                        {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
+                        {/* Required on every line, or (a conditional rule, #468) on any line shown now. */}
+                        {(cellRequired(child) || rows.some((line) => cellRequired(child, line))) && (
+                          <span className="field-required" aria-hidden="true">
+                            {' '}
+                            *
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
+                  {amounts && (
+                    <th scope="col" data-align="right" className="lines-amount">
+                      {/* No "(EUR)" here: the unit price header already names the currency once (FormRenderer.realContracts test). */}
+                      {t('form.amount')}
+                    </th>
+                  )}
+                  <th scope="col">
+                    <span className="visually-hidden">{t('form.remove')}</span>
+                  </th>
+                </tr>
+              </thead>
+            )}
             <tbody>
               {rows.length === 0 && (
                 <tr>
@@ -1436,9 +1541,23 @@ export function FormRenderer({
                 </tr>
               )}
               {rows.map((row, index) => (
-                <tr key={String(row[ROW_KEY] ?? index)} data-lines={field.name} data-index={index}>
-                  <td className="lines-index">{index + 1}</td>
-                  {children.map((child) => {
+                <tr
+                  key={lineKey(row, index)}
+                  data-lines={field.name}
+                  data-index={index}
+                  {...(phone ? { id: `${gridId}-${index}`, role: 'group', 'aria-labelledby': `${gridId}-${index}-title` } : {})}
+                >
+                  {phone ? (
+                    <td className="line-card-head">
+                      <CardTitle id={`${gridId}-${index}-title`} className="line-card-title" tabIndex={-1}>
+                        {t('form.line', { n: index + 1 })}
+                      </CardTitle>
+                      {removeButton(index)}
+                    </td>
+                  ) : (
+                    <td className="lines-index">{index + 1}</td>
+                  )}
+                  {cellsOf(index).map((child) => {
                     if (child.name === amount) {
                       const path = `${field.name}[${index}].${child.name}`;
                       const cells = debitCreditOf(row, amount);
@@ -1448,33 +1567,33 @@ export function FormRenderer({
                       const server = errorMap.byPath[path] ?? [];
                       const both: TypedError[] = hasBoth(row, amount) ? [{ code: 'client.debit-and-credit', message: t('form.debitAndCredit'), field: path }] : [];
                       const cell = { ...child, required: false };
-                      const n = { n: index + 1 };
                       return [
-                        <td key={`${child.name}-debit`}>
-                          {renderField(cell, widgetFor(child), `${t('form.debit')}, ${t('form.line', n)}`, path, cells.debit, (v) => setDebitCredit(index, 'debit', v), {
+                        <td key={`${child.name}-debit`} className="line-card-short">
+                          {renderField(cell, cellWidget(child), t('form.debit'), path, cells.debit, (v) => setDebitCredit(index, 'debit', v), {
                             line: row,
+                            no: index + 1,
                             errors: [...both, ...(onCredit ? [] : server)],
                           })}
                         </td>,
-                        <td key={`${child.name}-credit`}>
-                          {renderField(cell, widgetFor(child), `${t('form.credit')}, ${t('form.line', n)}`, `${path}#credit`, cells.credit, (v) => setDebitCredit(index, 'credit', v), {
+                        <td key={`${child.name}-credit`} className="line-card-short">
+                          {renderField(cell, cellWidget(child), t('form.credit'), `${path}#credit`, cells.credit, (v) => setDebitCredit(index, 'credit', v), {
                             line: row,
+                            no: index + 1,
                             errors: onCredit ? server : [],
                           })}
                         </td>,
                       ];
                     }
                     return (
-                    <td key={child.name} data-field={child.name} className={widgetFor(child) === 'text' && child.type === 'text' ? 'lines-cell-wide' : undefined}>
+                    <td key={child.name} data-field={child.name} className={cellClass(child)}>
                       {renderField(
                         child,
-                        // Line fields use the same catalog rules as top-level fields.
-                        child.type === 'lines' ? 'text' : widgetFor(child),
-                        `${text(child.label)}, ${t('form.line', { n: index + 1 })}`,
+                        cellWidget(child),
+                        text(child.label),
                         `${field.name}[${index}].${child.name}`,
                         row[child.name],
                         (value) => setLineField(field.name, index, child.name, value),
-                        { line: row, placeholder: defaults.get(child.name)?.[index] ? t('form.defaultValue', { value: defaults.get(child.name)![index]! }) : undefined },
+                        { line: row, no: index + 1, placeholder: defaults.get(child.name)?.[index] ? t('form.defaultValue', { value: defaults.get(child.name)![index]! }) : undefined },
                       )}
                       {child.name === 'unitPrice' && rulePrices?.[index] && (
                         <div className="line-simulated">
@@ -1485,26 +1604,13 @@ export function FormRenderer({
                     </td>
                     );
                   })}
-                  {amounts && (
+                  {amounts && !phone && (
                     <td className="lines-amount numeric">
                       {amounts[index] ?? ''}
                     </td>
                   )}
-                  <td>
-                    {/* Out of the Tab order: Tab goes from cell to cell; Ctrl+Delete removes the line (F27). */}
-                    <button
-                      type="button"
-                      className="button button-small button-quiet"
-                      tabIndex={-1}
-                      aria-label={t('form.removeLine', { n: index + 1 })}
-                      title={`${t('form.removeLine', { n: index + 1 })} (Ctrl+Delete)`}
-                      aria-keyshortcuts="Control+Delete"
-                      onClick={() => removeLine(field.name, index)}
-                    >
-                      {/* An icon keeps the lines table narrow enough to sit beside the Simulation panel (#222). */}
-                      <IconTrash size={16} stroke={1.75} aria-hidden="true" />
-                    </button>
-                  </td>
+                  {!phone && <td>{removeButton(index)}</td>}
+                  {phone && cardFoot(row, index)}
                 </tr>
               ))}
             </tbody>
@@ -1515,7 +1621,7 @@ export function FormRenderer({
             <IconPlus size={14} stroke={1.75} aria-hidden="true" />
             {t('form.addLine')}
           </button>
-          {columns.hasTertiary && (open || columns.hidden.length > 0) && (
+          {!phone && columns.hasTertiary && (open || columns.hidden.length > 0) && (
             <button
               type="button"
               className="button button-small button-quiet"
