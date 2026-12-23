@@ -252,7 +252,8 @@ Any GUID spelling is accepted and the answer carries the canonical id (`Guid.ToS
 active with a role covering the company (a null company list covers all) → `Active`; anything else (not a person id, unknown,
 another tenant's record, no role here) falls through to the previous provider. The host's own three-state
 `MembershipStatus` (active, suspended, revoked) lives in namespace `NewDay.Host` so it does not clash with the kernel's
-two-state `NewDay.Kernel.MembershipStatus` in files that import both.
+two-state `NewDay.Kernel.MembershipStatus` in files that import both. `IdentityModule` is the only `IHostModule`, so no
+other module or extension can answer this slot ([inventory](../../specs/inventory.md) erratum #945).
 
 **Scopes** are a fixed table in `ScopeCatalog.Default`, not a provider slot: a new module's commands stay closed until a
 scope pattern covers them. Commands deliberately without a scope (only workers run them): `documents.record-rendering`,

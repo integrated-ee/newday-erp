@@ -135,7 +135,7 @@ public static class InventoryA2TestData
 /// The in-memory <c>company.member</c> provider of the spec's givens ("Membership, a kernel seam"): a fixed member list.
 /// Chained, so a provider the kernel or host adds still answers for anyone not listed here.
 /// </summary>
-public sealed class TestCompanyMembers : IModule
+public sealed class TestCompanyMembers : IModule, IHostModule
 {
     private static readonly string[] Active = [InventoryA2TestData.Anna, InventoryA2TestData.Jaan, InventoryA2TestData.Kadri, TestContexts.Default.Actor.Id];
 

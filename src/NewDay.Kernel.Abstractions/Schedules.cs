@@ -113,7 +113,8 @@ public sealed record Recurrence(
 [Label("et", "Samm")]
 public sealed record ScheduledStep(
     [Label("en", "Command"), Label("et", "Käsk")] string Command,
-    [AgentVisible("a schedule step's arguments a principal of the company saved")] [UnattributedPersonalData("free arguments of a scheduled command (spec personal-data PD62): any field of any command, so they can name a person, but they belong to no one subject; the command seals its own personal members when it runs")]
+    [AgentVisible("a stored command's arguments, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] [StoredArguments(nameof(Command))]
+    [UnattributedPersonalData("free arguments of a scheduled command (spec personal-data PD62): any field of any command, so they can name a person, but they belong to no one subject; the command seals its own personal members when it runs")]
     [Label("en", "Arguments"), Label("et", "Argumendid")] JsonElement Arguments);
 
 /// <summary>

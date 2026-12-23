@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { LazyExplainPanel } from '../records/lazy';
 import { formatAmount } from '../records/ExplainableAmount';
 import { displayRows, fieldColumns } from '../records/gridColumns';
+import { withReversalDifferenceMarkers } from '../records/ReversalDifferenceMarker';
 import { DateWidget, Grid, NumberWidget } from '../widgets';
 import type { GridSort } from '../widgets';
 import { layoutGrid } from './layout';
@@ -145,7 +146,7 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
   const rawOf = (row: Record<string, unknown>) => shownRows.raw.get(row) ?? row;
   // A column holding a principal's kind (spec provenance-and-activity-log PV79): an agent's row is marked.
   const kindFields = fields.map((f) => f.hints?.actor?.kindField).filter((f): f is string => typeof f === 'string');
-  const columns = fieldColumns(fields, {
+  const plainColumns = fieldColumns(fields, {
     text,
     ...(currency ? { currency } : {}),
     openExplain: (target, title) => setExplain({ target, title }),
@@ -157,7 +158,8 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
       const option = query.columns.find((c) => c.name === kindField)?.options?.find((o) => o.value === kind);
       return option ? text(option.label) : undefined;
     },
-  }).map((column) => (sortable.has(column.key) ? { ...column, sortable: true } : column));
+  });
+  const columns = withReversalDifferenceMarkers(plainColumns, rawOf).map((column) => (sortable.has(column.key) ? { ...column, sortable: true } : column));
 
   // A header sorts ascending, again descending; the query's default order is sent as no sort at all (LU52).
   const onSort = (key: string) => {

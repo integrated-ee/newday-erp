@@ -211,8 +211,11 @@ defaulters, custom fields, validators and the handler, a step whose context name
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
 and audit and an archive committed between the phases reruns the decision. Not gated: the empty company (tenant-level
 commands run without one), the system actor (workers that follow events finish committed work; work the system starts
-on its own leaves archived companies out itself, below), and commands whose type carries
-`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`.
+on its own leaves archived companies out itself, below), commands whose type carries
+`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`, and
+`approval.approve` / `approval.reject` of an approval that waits in that company for exactly one command,
+`company.unarchive` (#885; read as a value, so an answer given at the same moment reruns the decision). Every other
+approval is refused like any command, and the approver's rights, four eyes and the signed-in rule hold as always.
 `ModuleCatalog.CheckArchiveExemptions` makes the attribute on a module's command a catalog problem. **Schedules:**
 `ScheduleRunner` skips an archived company's schedules before resolving rejected occurrences (no `Missed` rows), never
 catches up after an unarchive (the run window starts no earlier than the latest unarchive's commit time), and a step
@@ -758,7 +761,8 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
   declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
   an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
-  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  (they never run). A provider, refinement, rule provider or rule declaration on a slot of `HostSlots` (`company.member`) from a module that is not
+  an `IHostModule` is a problem that names the module and the slot (`ModuleCatalog.HostSlots.cs`, #945). Each module that provides a rule gets one System page provision: titled with its named providers'
   titles, or with the module's title when it only refines.
 - **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the

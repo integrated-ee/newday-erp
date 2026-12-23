@@ -30,8 +30,8 @@ public sealed class ShippedProvidersKeepTests
 
     private static readonly PersonalDataSubject Linked = new("contact", new Guid("22222222-2222-2222-2222-222222222222"));
 
-    /// <summary>Reports one thing in every guarded slot; registered before every shipped module.</summary>
-    private sealed class First : IModule
+    /// <summary>Reports one thing in every guarded slot; registered before every shipped module. One of the slots takes only the host's modules.</summary>
+    private sealed class First : IHostModule
     {
         public string Name => "first";
 

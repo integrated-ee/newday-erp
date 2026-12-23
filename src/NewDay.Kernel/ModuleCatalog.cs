@@ -685,6 +685,7 @@ public sealed partial class ModuleCatalog
         }
 
         catalog.ResolveNamedHooks();
+        catalog.CheckHostSlots();
         catalog.ApplyRecordExtensions();
         catalog.ApplyRecordUiExtensions();
         catalog.ApplyViewKeywords();

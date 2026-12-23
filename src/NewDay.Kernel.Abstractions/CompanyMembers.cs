@@ -22,7 +22,7 @@ public sealed record CompanyMembership(string PersonId, MembershipStatus Status)
 
 /// <summary>
 /// Provider slots the kernel declares for seams that modules need but no module owns: the host (or a test) fills them,
-/// so a module can ask without referencing the host.
+/// so a module can ask without referencing the host. Those of <see cref="HostSlots"/> are closed for every other module.
 /// </summary>
 public static partial class KernelSlots
 {
