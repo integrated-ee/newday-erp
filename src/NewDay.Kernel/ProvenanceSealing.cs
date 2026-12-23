@@ -80,6 +80,27 @@ public static class ProvenanceSealing
     /// <summary>The member path of the reason, bound as associated data.</summary>
     public const string ReasonPath = "provenance.reason";
 
+    /// <summary>
+    /// The reason and every source label an export may list, with their member paths (spec personal-data PD101): not the
+    /// missing and the <c>[erased]</c> ones.
+    /// </summary>
+    /// <param name="provenance">An audit record's provenance, as stored.</param>
+    public static IEnumerable<(string Path, string Text)> Texts(Provenance provenance)
+    {
+        ArgumentNullException.ThrowIfNull(provenance);
+        return provenance.Sources
+            .Select((source, i) => (Path: LabelPath(i), Text: source.Label))
+            .Prepend((Path: ReasonPath, Text: provenance.Reason))
+            .Where(t => t.Text is not null && t.Text != ErasedPersonalData.Placeholder)
+            .Select(t => (t.Path, t.Text!));
+    }
+
+    /// <summary>
+    /// The one command whose own members carry its provenance (<see cref="IProvenanceCarrier"/>): an export lists the text
+    /// from the command, so not from its audit record again (spec personal-data PD104).
+    /// </summary>
+    public static string CarrierCommand { get; } = ContractNameAttribute.Of(typeof(RequestApproval))!;
+
     /// <summary>The subjects an audit record's step named, in sealing order: the candidates its sealed texts are opened with.</summary>
     /// <param name="reads">The audit record's reads.</param>
     public static IReadOnlyList<PersonalDataSubject> Subjects(IEnumerable<AuditRead> reads)

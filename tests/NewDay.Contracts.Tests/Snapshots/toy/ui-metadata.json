@@ -1,5 +1,5 @@
 {
-  "version": "sha256:0ec896705f828a78",
+  "version": "sha256:2d989b65d9df0c62",
   "languages": [
     "en",
     "de",
@@ -1234,6 +1234,26 @@
           "et": "Ettevõtte seadistamise rolliga inimene saab ettevõtte arhiivist taastada."
         }
       },
+      "company.nobody-can-unarchive": {
+        "message": {
+          "en": "By the policy rule {policyRule} nobody could unarchive this company, so it cannot be archived.",
+          "et": "Poliitika reegli {policyRule} järgi ei saaks keegi seda ettevõtet arhiivist taastada, seega ei saa seda arhiveerida."
+        },
+        "nextStep": {
+          "en": "Change the policy so that a person can unarchive the company, then archive it.",
+          "et": "Muuda poliitikat nii, et inimene saab ettevõtte arhiivist taastada, ja arhiveeri see siis."
+        }
+      },
+      "company.unarchive-depends-on-policy": {
+        "message": {
+          "en": "The policy rule {policyRule} limits who can unarchive this company, or asks for a second person. The policy cannot be changed while the company is archived.",
+          "et": "Poliitika reegel {policyRule} piirab, kes saab selle ettevõtte arhiivist taastada, või nõuab teist inimest. Arhiveeritud ettevõtte poliitikat ei saa muuta."
+        },
+        "nextStep": {
+          "en": "Check that the people it needs have the company setup role.",
+          "et": "Kontrolli, et vajalikel inimestel on ettevõtte seadistamise roll."
+        }
+      },
       "company.unarchive-needs-person": {
         "message": {
           "en": "Only a person who is signed in can unarchive a company.",
@@ -1426,26 +1446,6 @@
         "message": {
           "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
           "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
-        }
-      },
-      "kernel.provider-answer-invalid": {
-        "message": {
-          "en": "The module {provider} gave an answer that cannot be used ({slot}).",
-          "et": "Mooduli {provider} vastust ei saa kasutada ({slot})."
-        },
-        "nextStep": {
-          "en": "Update or remove the module {provider}.",
-          "et": "Uuenda moodulit {provider} või eemalda see."
-        }
-      },
-      "kernel.provider-dropped-answer": {
-        "message": {
-          "en": "The module {provider} removed or weakened what another module reported ({slot}): {problem}",
-          "et": "Moodul {provider} eemaldas või nõrgendas teise mooduli teadet ({slot}): {problem}"
-        },
-        "nextStep": {
-          "en": "Update or remove the module {provider}.",
-          "et": "Uuenda moodulit {provider} või eemalda see."
         }
       },
       "kernel.reason-required": {
@@ -1764,16 +1764,6 @@
         "message": {
           "en": "Only a person can erase or export personal data.",
           "et": "Isikuandmeid saab kustutada või eksportida ainult inimene."
-        }
-      },
-      "personal-data.provider-failed": {
-        "message": {
-          "en": "The module {provider} could not say what it knows about a person, so nothing was found, exported or erased.",
-          "et": "Moodul {provider} ei saanud öelda, mida ta isiku kohta teab, seega midagi ei leitud, eksporditud ega kustutatud."
-        },
-        "nextStep": {
-          "en": "Update the module or have it repaired, or uninstall the extension, then try again.",
-          "et": "Uuenda moodulit, lase see parandada või eemalda laiendus ja proovi siis uuesti."
         }
       },
       "personal-data.subject-erased": {
@@ -2389,7 +2379,6 @@
     },
     "facts": {},
     "values": {},
-    "commands": {},
     "scopes": {}
   },
   "limits": {

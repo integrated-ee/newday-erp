@@ -718,3 +718,10 @@ Each needs `villem-approved` with this section.
 - **After deploy (decision 6).** When a new refusal follows a refusal stored before #740 (no stamp), the new record starts the streak, so the schedule's item stays listed but its created-at moves forward once, from the old record's occurrence to the new one.
 - **Title without errors (decision 7).** A Refused record with no errors gives the title `Schedule {name} did not run.` and the command `schedule.update`.
 - **Reads (decision 8).** For up to 8 listed schedules the source reads each schedule record; for more it reads the company's schedules once (at most 5000) and joins them in memory.
+
+### 8.10 Erratum, 23 Dec 2026 (#958)
+
+To a person without the right to the commands about access and personal data ([identity](identity.md), I61), the history of runs
+stored before #741 shows an error about these (code `identity.*` or `personal-data.*`) as its stored error (decision 1), and the
+run list and the schedule's `lastErrors` leave out a text that holds one. Every other error, and every run stored since, reads as
+decisions 2, 3 and 13 say, and no stored byte changes.

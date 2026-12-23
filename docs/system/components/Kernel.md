@@ -181,7 +181,10 @@ PostgreSQL) without loading past states.
 **Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
 `ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A
 schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos), the steps to run, the saver as
-principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
+principal and the saver's token scopes.
+The schedule's record (`ScheduleView`) has each step's arguments as JSON text, marked `[StoredArguments]`, so a reader that
+does not see text from outside gets them by the rules of the step's command (#960); `schedule.list` has only the commands' names.
+An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
 command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
 that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
 input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`. Nobody is signed
@@ -216,7 +219,11 @@ whose module or type carries `[Feature]` is refused `feature.not-enabled` before
 `[RequiresSignedInPerson]` (#859, below): by anyone but a person signed in now it is refused
 `company.unarchive-needs-person` (rule `person-required`) before its handler. Either command with an empty company is
 refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
-`company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
+`company.archive-restore-not-supported`. `company.archive` reads the company's policy (#994, `UnarchiveRules`): it is
+refused `company.nobody-can-unarchive` while the rules let no person run `company.unarchive`, since an archived company's
+policy cannot be changed, and warns `company.unarchive-depends-on-policy` when they ask for a second person, let only
+persons they name, or have a condition (rule `somebody-can-unarchive`, arg `policyRule`). The kernel does not know who has
+the right to the command. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
 `company.archived` (rule `company-not-archived`, arg `command`, suggests `company.unarchive`) while that company is
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
@@ -757,7 +764,13 @@ text grew by about a third per person and a command that named many people could
   (`SealingKeys`); `FindAuditAsync` reads its rows first and then fetches all keys in one call.
 - **Export** (`person-data.export`, both kernels alike). A provenance text is listed for each exported person of its
   list when every share opens; a restricted person's share opens only with restricted data and when that person is
-  exported too; the item is marked restricted when any of its people is.
+  exported too; the item is marked restricted when any of its people is. The reason and source labels of every other
+  command are listed too, from its audit record (#815, [personal-data](../../specs/slice-4/personal-data.md) decision 8):
+  source `command`, member `provenance.reason` or `provenance.sources[n].label`, and `At`, the time it was committed. Whom
+  a text is sealed for is known once it opens among the people the command read (`PersonalDataKeyring.OpenShared`). A text
+  kept as written belongs to nobody and is not listed; one that does not open although no candidate is erased is a
+  `PersonalDataKeyMissingException`. The shape is `PersonalDataExportDocument` (`IPersonalDataExport`);
+  no REST or MCP route returns it yet.
 - **Schema 21** is a mark only: `COMMENT ON COLUMN audit_record.provenance` naming both forms; no column or row changes.
   A kernel before it refuses to start on the database ("newer than this kernel") instead of showing `pd2:` ciphertext.
 - **Proved by** PSK1-PSK32 and PSK-P1-PSK-P5 (`PersonalDataSharedCipherTests`, `PersonalDataKeyringSharedTests`,
@@ -928,7 +941,8 @@ attempt's keys (an erasure committed between the phases is then seen; IL22d).
 
 Spec [agent-redaction](../../specs/agent-redaction.md). `ActivityRow.Sources` is now a list of `ActivitySource(kind, id, label)` objects (the label untrusted,
 the id through `SourceIds.Shown`), and `ActivityRow.Reason` is untrusted. Both are filled for every reader; the read
-surface nulls them for a redacted reader, so the read model no longer checks the reader's kind.
+surface nulls them for a redacted reader, so the read model no longer checks the reader's kind. An approval's history
+shows the ids of its provenance's sources the same way, to every reader (`ExplainService`, #977).
 
 ## Known limits and follow-ups
 
