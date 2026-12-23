@@ -110,6 +110,8 @@ steps and writes nothing (design rule 3).
      `Derive` refuses as it does inside a handler: `RuleRefusedException` and `MissingProviderException` become that
      step's refusal (`kernel.rule-*`, `kernel.no-provider`), as `PlanRunner` does for reactors.
      `StreamNotLoadedException` and `OperationCanceledException` escape, as rule-bindings decision 11 says.
+     So do the other faults of the platform (#1049): a database that fails or does not answer in time, and a lost key.
+     The figures are not at fault, so the fault is retried and reported as when a handler meets it.
    - **A null fact is not a failure of the hook.** `Derive` returns null for a fact it cannot know (decision 5). A
      condition that orders it (`>`, `<`, …) or calls a function on it then fails at evaluation and **denies** (`policy.condition-failed`, policy-engine
      decision 3), unless the rule tests for null itself (`derived.netTotalBase == null || derived.netTotalBase >
@@ -441,6 +443,14 @@ POT-P3 and POT-P4 run on both kernels, PostgreSQL with fewer iterations.
   has none (refused or not reached) is not a candidate. Scenario POT63: POT58's restart without the declaration, then a
   Bot payment of 96.00 is refused `policy.condition-failed`.
 - **POTE11 (decision 3, POT9).** A step refused by its sync reactor has no facts, like any other refused step.
+- **POTE12 (decision 3, #1049).** Scenarios for a fault of the platform met while the figures are computed:
+  - **POT64.** Given `fee-big` and a payment whose derivation meets a database error, a database that does not answer in
+    time or a lost key, when the command is simulated or executed, or when Ben approves the waiting payment, then the same
+    exception leaves the kernel, never a refusal; nothing is written, a waiting approval stays pending, and the same plan
+    sent again when the fault is gone is judged or run as usual.
+  - **POT65.** A derivation that throws `RegexMatchTimeoutException` is refused `kernel.policy-facts-failed`: a text and
+    its pattern are no fault of the platform.
+  - **POT66 (PostgreSQL).** A serialization failure met by the derivation runs the plan again.
 
 ## Not covered
 
