@@ -204,8 +204,18 @@ public sealed record CostCycleRow(
 /// <summary>
 /// A row of <c>cost.cycle-changed-members</c> (#983): a member of a production cycle that is FIFO, at one location. An earlier version let the
 /// costing method of a member be changed. A cycle settled after such a change writes to an average pool the item no longer has, so the
-/// value of its layers can differ from its inventory account. The row does not tell whether a period was settled after the change.
+/// value of its layers can differ from its inventory account. The row does not tell whether a period was settled after the change. While the
+/// item has not moved since the change, <c>item.reverse-costing-method-change</c> puts it right; the next movement takes that way out away.
 /// </summary>
+/// <param name="Id">Item and location.</param>
+/// <param name="ItemNo">The member.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="CycleKey">The cycle it is in today.</param>
+/// <param name="ChangedOn">The date of the method change.</param>
+/// <param name="AccountValue">The value on the inventory account.</param>
+/// <param name="LayerValue">The value of the cost layers, as far as the item is costed.</param>
+/// <param name="Difference">Account less layers; empty while cost is pending, because the account has a movement at once and the layers only when it is costed.</param>
+/// <param name="CostPending">True while a movement, a cost notice or a forwarding is not costed yet.</param>
 [Label("en", "Cycle members with a changed costing method")]
 [Label("et", "Muudetud kulumeetodiga tsükliliikmed")]
 public sealed record CycleChangedMemberRow(
@@ -216,7 +226,8 @@ public sealed record CycleChangedMemberRow(
     [Label("en", "Changed on"), Label("et", "Muudetud")] DateOnly ChangedOn,
     [Label("en", "Value on account"), Label("et", "Väärtus kontol"), Money] decimal AccountValue,
     [Label("en", "Value of layers"), Label("et", "Kihtide väärtus"), Money] decimal LayerValue,
-    [Label("en", "Difference"), Label("et", "Vahe"), Money] decimal Difference);
+    [Label("en", "Difference"), Label("et", "Vahe"), Money] decimal? Difference,
+    [Label("en", "Cost pending"), Label("et", "Kulu arvestamata")] bool CostPending);
 
 /// <summary>
 /// A row of <c>cost.cycle</c> (<c>?key&amp;period</c>). Kind <c>stream</c>: a member stream's equation (Q_s, K_s, the

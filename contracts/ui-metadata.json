@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ba824a796494e3a5",
+  "version": "sha256:b68352a363223751",
   "languages": [
     "en",
     "et"
@@ -113470,10 +113470,19 @@
         {
           "name": "difference",
           "type": "money",
-          "required": true,
+          "required": false,
           "label": {
             "en": "Difference",
             "et": "Vahe"
+          }
+        },
+        {
+          "name": "costPending",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Cost pending",
+            "et": "Kulu arvestamata"
           }
         }
       ],

@@ -44,9 +44,12 @@ internal static class CycleReads
                 foreach (var location in locations.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
                 {
                     var cost = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
-                    var account = (reads.Get<StockState>(InventoryStreams.Stock(company, item, location))?.Value ?? 0m) + (cost?.AdjustmentTotal ?? 0m);
+                    var stock = reads.Get<StockState>(InventoryStreams.Stock(company, item, location));
+                    var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
+                    var pending = (cost?.Position ?? 0) < (stock?.Version ?? 0) || cost?.Forwarding is { Count: > 0 } || inbox?.Applied < inbox?.Counter;
+                    var account = (stock?.Value ?? 0m) + (cost?.AdjustmentTotal ?? 0m);
                     var layers = (cost?.Layers ?? []).Sum(l => l.ValueLeft + (reads.Get<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, l.Version, l.Line))?.RevaluationLeft ?? 0m));
-                    list.Add(new CycleChangedMemberRow(ListKeys.Join(item, location), item, location, cycle, change.PostingDate, account, layers, account - layers));
+                    list.Add(new CycleChangedMemberRow(ListKeys.Join(item, location), item, location, cycle, change.PostingDate, account, layers, pending ? null : account - layers, pending));
                 }
             }
 
