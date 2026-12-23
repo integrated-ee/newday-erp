@@ -1,5 +1,6 @@
 using System.Reflection;
 using NewDay.Kernel;
+using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using Npgsql;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
