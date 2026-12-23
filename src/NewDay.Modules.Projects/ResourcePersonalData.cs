@@ -10,6 +10,6 @@ internal sealed class ResourcePersonalData : IChainedProvider<PersonalDataSubjec
 {
     public PersonalDataSubjectFacts? Provide(PersonalDataSubject request, PersonalDataSubjectFacts? previous, IReadContext reads) =>
         request.Kind == "resource" && reads.Get<ResourceState>(ProjectStreams.Resource(reads.Context.Company, request.Id)) is not null
-            ? new PersonalDataSubjectFacts(true, [])
+            ? new PersonalDataSubjectFacts(true, previous?.Linked ?? [])
             : previous;
 }

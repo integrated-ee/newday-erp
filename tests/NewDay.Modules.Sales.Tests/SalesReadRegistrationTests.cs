@@ -49,7 +49,7 @@ public sealed class SalesReadRegistrationTests
             new[] { FinanceReadNames.AccountList, FinanceReadNames.AccountJournalLines, FinanceReadNames.CalendarList, FinanceReadNames.CompanyList, FinanceReadNames.CurrencyList, SalesReadNames.CustomerList, SalesReadNames.CreditMemoList, SalesReadNames.InvoiceDraftList, SalesReadNames.InvoiceList }.Concat(setupLists).Order(StringComparer.Ordinal).ToArray(),
             Catalog.Queries.Select(q => q.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(
-            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup, FinanceReadNames.ResourcePostingGroup }.Order(StringComparer.Ordinal).ToArray(),
+            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Country, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup, FinanceReadNames.ResourcePostingGroup }.Order(StringComparer.Ordinal).ToArray(),
             Catalog.Lookups.Select(l => l.Entity).Order(StringComparer.Ordinal).ToArray());
     }
 

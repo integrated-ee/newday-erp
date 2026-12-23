@@ -7,7 +7,8 @@ namespace NewDay.Localization.EE.Tests;
 /// <summary>
 /// Spec e-invoice-channel-seams ES80 (#339): the whole e-arve file we write is valid against the official e-arve 1.2
 /// schema, not only its <c>VAT</c> elements: SI-1 and SC-1, outside-scope and mixed invoices and credit notes, D1's model
-/// (full addresses), and one-line addresses, which decision 25 leaves out of the file. The schema is the pinned copy of
+/// (full addresses), one-line addresses, which decision 25 leaves out of the file, and an invoice and a credit note at
+/// ES76's limits (the review of #1033). The schema is the pinned copy of
 /// <see cref="EArveSchema"/>; without <c>NEWDAY_EARVE_XSD</c> these tests are skipped, unless <c>NEWDAY_REQUIRE_SCHEMAS=1</c>.
 /// </summary>
 public sealed class EArveSchemaTests
@@ -63,6 +64,21 @@ public sealed class EArveSchemaTests
         PrecedingInvoice = new EInvoicePrecedingInvoice("SI-9", null),
     };
 
+    /// <summary>
+    /// ES76 at the file's limits (the review of #1033): names, an address, a description and a note longer than the file takes,
+    /// a quantity of five decimals and a price of six, a reference that is not 1 to 20 digits, and a number of 100 characters.
+    /// Rounded to four decimals, 2.99995 and 100.000049 are 3 and 100, so the line's sum and the totals still agree.
+    /// </summary>
+    private static EInvoice AtTheLimits(EInvoice invoice) => invoice with
+    {
+        Number = invoice.Number + "-" + new string('9', 99 - invoice.Number.Length),
+        PaymentReference = "RF18 5390 0754 7034",
+        Seller = invoice.Seller with { Name = new string('S', 101), Address = new EInvoiceAddress(new string('s', 101), new string('t', 101), "10117-10117", "EE") },
+        Buyer = invoice.Buyer with { Name = new string('B', 101) },
+        Lines = [invoice.Lines[0] with { ItemName = new string('d', 501), Quantity = 2.99995m, NetPrice = 100.000049m }, .. invoice.Lines.Skip(1)],
+        Notes = [new string('n', 501)],
+    };
+
     /// <summary>The models whose files ES80 checks, by name.</summary>
     private static readonly Dictionary<string, Func<EInvoice>> Models = new(StringComparer.Ordinal)
     {
@@ -88,6 +104,10 @@ public sealed class EArveSchemaTests
             Buyer = Sc1Model().Buyer with { Address = new EInvoiceAddress("Tartu mnt 1", "Tallinn", null, "EE") },
             PaymentAccounts = [.. Sc1Model().PaymentAccounts, SecondAccount],
         },
+
+        // ES76 (the review of #1033): what the file cuts, rounds and leaves out is still a valid file.
+        ["ES76, at the limits"] = () => AtTheLimits(Si1Model()),
+        ["ES76, at the limits, credit note"] = () => AtTheLimits(Sc1Model()),
     };
 
     public static TheoryData<string> Files => [.. Models.Keys];

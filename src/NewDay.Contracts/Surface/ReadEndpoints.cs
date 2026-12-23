@@ -599,20 +599,25 @@ internal static partial class ReadEndpoints
             return ContractEndpoints.Unauthenticated();
         }
 
-        if (ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
+        var services = http.RequestServices;
+        var lookup = services.GetRequiredService<ModuleCatalog>().Lookups.FirstOrDefault(l => l.Entity == entity);
+
+        // A lookup that says it holds no company's data is also answered to a member who names no company, as in the form that
+        // creates the first company. Every other refusal stands.
+        var needsNoCompany = lookup is { HoldsNoCompanyData: true }
+            && services.GetRequiredService<IReadAccessPolicy>().CheckRead(caller) is { Code: AccessErrorCodes.CompanyRequired };
+        if (!needsNoCompany && ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
         {
             return refusal;
         }
 
-        var services = http.RequestServices;
-        var lookup = services.GetRequiredService<ModuleCatalog>().Lookups.FirstOrDefault(l => l.Entity == entity);
         if (lookup is null)
         {
             return ExplainEndpoints.Refused(StatusCodes.Status404NotFound, new TypedError(
                 ContractErrorCodes.LookupNotFound, $"There is no lookup '{entity}'.", "entity", "lookup-exists"));
         }
 
-        var count = LookupDefinition.DefaultLimit;
+        var count = lookup.CodesOf is null ? LookupDefinition.DefaultLimit : int.MaxValue;
         if (limit is not null
             && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1 || count > LookupDefinition.MaxLimit))
         {

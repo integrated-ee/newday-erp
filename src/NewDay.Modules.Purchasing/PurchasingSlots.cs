@@ -47,8 +47,9 @@ public static class PurchasingSlots
     /// Matches purchase invoice lines to receipt lines (docs/specs/orders.md, ADR 0033 item 3): the orders module provides
     /// it, checks each line (receipt, vendor, currency, quantity not yet invoiced) and says how it posts. Purchasing owns
     /// the slot and never depends on orders. Declared chained from null so that "no provider" is an answer:
-    /// without one a line with a receipt reference is refused <c>purchase.receipt-matching-unavailable</c>.
+    /// without one a line with a receipt reference is refused <c>purchase.receipt-matching-unavailable</c>. A later provider
+    /// keeps every error: each refuses its line (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<ReceiptMatchRequest, ReceiptMatchAnswer?> ReceiptMatch =
-        ProviderSlot.Chained<ReceiptMatchRequest, ReceiptMatchAnswer?>("purchase.receipt-match", _ => null);
+        ProviderSlot.Chained<ReceiptMatchRequest, ReceiptMatchAnswer?>("purchase.receipt-match", _ => null, keeps: answer => KeptAnswer.OfErrors(answer!.Errors));
 }

@@ -33,8 +33,9 @@ public static class SalesSlots
     /// Matches sales invoice lines to shipment lines (docs/specs/orders.md S2): the orders module provides it, checks each
     /// line (shipment, customer, currency, product group, quantity not yet invoiced) and gives the shipment's date. Sales
     /// owns the slot and never depends on orders. Declared chained from null so that "no provider" is an answer: without
-    /// one a line with a shipment reference is refused <c>sales.shipment-matching-unavailable</c>.
+    /// one a line with a shipment reference is refused <c>sales.shipment-matching-unavailable</c>. A later provider keeps
+    /// every error: each refuses its line (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<ShipmentMatchRequest, ShipmentMatchAnswer?> ShipmentMatch =
-        ProviderSlot.Chained<ShipmentMatchRequest, ShipmentMatchAnswer?>("sales.shipment-match", _ => null);
+        ProviderSlot.Chained<ShipmentMatchRequest, ShipmentMatchAnswer?>("sales.shipment-match", _ => null, keeps: answer => KeptAnswer.OfErrors(answer!.Errors));
 }

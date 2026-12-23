@@ -46,8 +46,9 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
     }
 
     /// <summary>
-    /// The run of notices of one date from the inbox's next, at most <see cref="CostAdjustment.MaxBatchLines"/> and none after
-    /// <paramref name="last"/>; empty when none is left. Notices that wait are in it: a run given by hand is refused for them.
+    /// The run of notices of one date from the inbox's next, with at most <see cref="CostAdjustment.MaxBatchLines"/> lines (a notice of
+    /// more, stored before #1005, is a run of its own) and none after <paramref name="last"/>; empty when none is left. Notices that
+    /// wait are in it: a run given by hand is refused for them.
     /// </summary>
     /// <param name="last">The last notice the run may take.</param>
     public IReadOnlyList<CostNoticeState> Run(long last) => Read(last, untilOneWaits: false);
@@ -68,7 +69,8 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
         }
 
         last = Math.Min(last, inbox.Counter);
-        for (var n = inbox.Applied + 1; n <= last && run.Count < CostAdjustment.MaxBatchLines; n++)
+        var lines = 0;
+        for (var n = inbox.Applied + 1; n <= last && lines < CostAdjustment.MaxBatchLines; n++)
         {
             if (run.Count % PrefetchedNotices == 0 && n < last)
             {
@@ -77,12 +79,13 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
             }
 
             if (Notice(n) is not { } notice
-                || (run.Count > 0 && (notice.Date != run[0].Date || (untilOneWaits && WaitsFor(notice) is not null))))
+                || (run.Count > 0 && (notice.Date != run[0].Date || lines + notice.Lines.Count > CostAdjustment.MaxBatchLines || (untilOneWaits && WaitsFor(notice) is not null))))
             {
                 break;
             }
 
             run.Add(notice);
+            lines += notice.Lines.Count;
         }
 
         return run;

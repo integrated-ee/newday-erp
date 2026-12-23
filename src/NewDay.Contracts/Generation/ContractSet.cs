@@ -128,7 +128,7 @@ public sealed partial class ContractSet
                 c.Key,
                 SchemaGenerator.TypeLabels(c.Key),
                 SchemaGenerator.TypeHints(c.Key),
-                Root(CommandUiHints.Apply(ServerFilledMembers.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
+                Root(CommandUiHints.Apply(ServerFilledSchema.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
                 catalog.FeatureOf(c.Key)));
         var partnerCommands = catalog.PartnerCommands
             .Select(c => new CommandContract(
@@ -193,7 +193,9 @@ public sealed partial class ContractSet
         var queries = ReadMetadata.Queries(catalog, problems);
         var records = ReadMetadata.Records(catalog, problems);
         var lookups = ReadMetadata.Lookups(catalog);
-        var messages = MessageCatalog.Build(CodeAssemblies(catalog), problems).ToJsonString();
+        var texts = MessageCatalog.Build(CodeAssemblies(catalog), problems);
+        texts["commands"] = MessageCatalog.Labels(ApproverLabels(commands, catalog.Endpoints));
+        var messages = texts.ToJsonString();
         var rules = RuleContracts.Build(catalog, problems);
         var facts = PolicyFactsContracts.Build(catalog, problems);
         if (problems.Count > 0)
@@ -632,7 +634,7 @@ public sealed partial class ContractSet
         {
             ["version"] = Version,
             ["languages"] = new JsonArray(languages.Select(l => (JsonNode)l).ToArray()),
-            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)new JsonObject
+            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)WithPartner(c.CommandType, new JsonObject
             {
                 ["name"] = c.Name,
                 ["module"] = c.Module,
@@ -641,15 +643,15 @@ public sealed partial class ContractSet
                 ["hints"] = SchemaGenerator.ToJson(c.Hints),
                 ["schema"] = c.Schema(),
                 ["fields"] = new JsonArray(c.Fields.Select(f => (JsonNode)f.ToJson()).ToArray()),
-            }).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
-            ["events"] = new JsonArray(Events.Select(e => (JsonNode)new JsonObject
+            })).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
+            ["events"] = new JsonArray(Events.Select(e => (JsonNode)WithPartner(e.EventType, new JsonObject
             {
                 ["name"] = e.Name,
                 ["module"] = e.Module,
                 ["labels"] = SchemaGenerator.ToJson(e.Labels),
                 ["hints"] = SchemaGenerator.ToJson(e.Hints),
                 ["schema"] = e.Schema(),
-            }).ToArray()),
+            })).ToArray()),
         };
         metadata["rules"] = JsonNode.Parse(_rules)!["rules"]!.DeepClone();
 
@@ -674,7 +676,7 @@ public sealed partial class ContractSet
         }
 
         var messages = JsonNode.Parse(_messages)!.AsObject();
-        messages["scopes"] = MessageCatalog.Scopes(_scopeLabels);
+        messages["scopes"] = MessageCatalog.Labels(_scopeLabels);
         metadata["messages"] = messages;
         if (_tenant is { } tenant)
         {
@@ -687,6 +689,20 @@ public sealed partial class ContractSet
         // kernel's own number in its place.
         metadata["limits"] = new JsonObject { ["planMaxSteps"] = CommandPlan.DefaultMaxSteps };
         return metadata;
+    }
+
+    /// <summary>
+    /// Adds <c>"partner": true</c> to the UI metadata of a command or an event that a partner module declares (spec
+    /// approval-review-card RVA9): its labels are that module's words, which a client may say but not lend to the product's own.
+    /// </summary>
+    private static JsonObject WithPartner(Type type, JsonObject contract)
+    {
+        if (type == typeof(PartnerCommand) || type == typeof(PartnerEvent))
+        {
+            contract["partner"] = true;
+        }
+
+        return contract;
     }
 
     /// <summary>Adds <c>"feature"</c> to a command's UI metadata when it belongs to a preview feature.</summary>
@@ -835,6 +851,24 @@ public sealed partial class ContractSet
         }
 
         return root;
+    }
+
+    /// <summary>
+    /// What a text can name though no client can send it: the internal commands that a person approves, and the route operations
+    /// that say what they are called (spec docs/specs/approval-review-card.md RVA37).
+    /// </summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> ApproverLabels(IEnumerable<CommandContract> commands, IEnumerable<RegisteredEndpoint> endpoints)
+    {
+        var labels = commands.Where(c => c.ApproverOperation is not null).ToDictionary(c => c.Name, c => c.Labels, StringComparer.Ordinal);
+        foreach (var (_, route) in endpoints)
+        {
+            if (route is { Operation: { } operation, OperationLabels: { } said })
+            {
+                labels.TryAdd(operation, said);
+            }
+        }
+
+        return labels;
     }
 
     private static string Fingerprint(IReadOnlyList<CommandContract> commands, IReadOnlyList<EventContract> events, string? queries, string? records, string? lookups, string messages, DeclaredEndpoints? endpoints, IReadOnlyList<string> sourceKinds, string rules, string facts)

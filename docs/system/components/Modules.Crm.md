@@ -135,7 +135,8 @@ record filter) finds the record by any spelling of the GUID, from one state row,
 ## Extension points
 
 - **Fills:** `PersonalDataSlots.Subjects` (`person-data.subjects`, chained) with `ContactPersonalData`: for subject
-  kind `contact` it answers natural person = kind is `Person`, linked subjects = none.
+  kind `contact` it answers natural person = kind is `Person`, linked subjects = none, added to what a module before it
+  said (#909).
 - **Fills:** defaulter, validator and contributor on `sales.post-invoice` (above); validator on
   `record.restore-version`.
 - **Uses:** number series `SQ` (`CrmNumberSeries.Quote`), defined per company by a country pack.
