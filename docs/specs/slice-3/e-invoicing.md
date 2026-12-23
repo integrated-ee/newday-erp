@@ -477,7 +477,9 @@ across instances.
 29. **Delivery status changes.** The latest sent attempt keeps being asked about while it is sent, delivered or
     rejected; each change (delivered, rejected, delivered again) is recorded, with an id per report and stream version.
     Once delivered or rejected, the channel is asked for 30 days after the last change (`EInvoiceWorkerOptions.StatusWindow`)
-    and then no more; without the stream's history it is not asked again after the first final status.
+    and then no more; without the stream's history it is not asked again after the first final status. *(Changed 23 Dec
+    2026, #1028: how often, and that an attempt without a report is asked about for 7 days and then marked `unconfirmed`;
+    see the amendment of that day in `docs/specs/e-invoice-channel-seams.md`, decisions 50 to 56.)*
 30. **Messages never repeat received text.** Rule and link errors, parse problems and recorded channel failures use
     fixed messages naming the field or business term (BT-1, BT-5, ...), never the received value, the root element's
     name or an exception's message, so no message carries document or channel text. **Exception (orchestrator, 22 Dec 2026,
