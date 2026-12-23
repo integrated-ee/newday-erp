@@ -85,7 +85,7 @@ public sealed class EInvoiceModelTests
         // [SCENARIO] N8
         var result = WithCompany().GivenExecuted(SetUp(), Si1(), CreditSi1()).When(Send("SC-1", Sc));
 
-        result.ThenEventsIn(Outbound("SC-1", Sc), new EInvoiceSendRequested(Sc, "SC-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Sc1Model(), "Europe/Tallinn"));
+        result.ThenEventsIn(Outbound("SC-1", Sc), new EInvoiceSendRequested(Sc, "SC-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Sc1Model(), "Europe/Tallinn", EInvoiceEnvironments.Local));
     }
 
     [Theory]

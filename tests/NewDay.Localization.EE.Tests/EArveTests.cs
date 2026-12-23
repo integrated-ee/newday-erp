@@ -32,13 +32,17 @@ public sealed class EArveTests
     /// <summary>The fixed text of that reference (N68a): EMTA's "maksustatakse teenus 0% määraga" and the provision.</summary>
     private const string OutsideScopeReferenceText = "Teenus maksustatakse 0% määraga, KMS § 15 lg 4 p 1";
 
-    /// <summary>The whole <c>VAT</c> element N68a prescribes for an outside-scope amount on an invoice.</summary>
-    private static XElement OutsideScopeVat(string sumBeforeVat) => new(
+    /// <summary>
+    /// The whole <c>VAT</c> element N68a prescribes for an outside-scope amount on an invoice; a block of
+    /// <c>InvoiceSumGroup</c> also has the invoice's currency (e-invoice-channel-seams decision 33).
+    /// </summary>
+    private static XElement OutsideScopeVat(string sumBeforeVat, string? currency = null) => new(
         "VAT",
         new XAttribute("vatId", "TAX"),
         new XElement("SumBeforeVAT", sumBeforeVat),
         new XElement("VATRate", "0"),
         new XElement("VATSum", "0.00"),
+        currency is null ? null : new XElement("Currency", currency),
         new XElement("Reference", new XAttribute("extensionId", OutsideScopeReferenceId), new XElement("InformationContent", OutsideScopeReferenceText)));
 
     private static string Flat(XElement? element) => element?.ToString(SaveOptions.DisableFormatting) ?? "(missing)";
@@ -130,7 +134,7 @@ public sealed class EArveTests
 
         var payment = invoice.Element("PaymentInfo")!;
         Assert.Equal(
-            ("EUR", "13", "SI-1", "YES", "2026-11-19", "434.00", "Acme OÜ", "SI-1", "EE382200221020145685", "Demo OÜ"),
+            ("EUR", "13", "Arve SI-1", "YES", "2026-11-19", "434.00", "Acme OÜ", "SI-1", "EE382200221020145685", "Demo OÜ"),
             (At(payment, "Currency"), At(payment, "PaymentRefId"), At(payment, "PaymentDescription"), At(payment, "Payable"), At(payment, "PayDueDate"), At(payment, "PaymentTotalSum"), At(payment, "PayerName"), At(payment, "PaymentId"), At(payment, "PayToAccount"), At(payment, "PayToName")));
 
         Assert.Equal(("1", "434.00"), (At(root, "Footer/TotalNumberInvoices"), At(root, "Footer/TotalAmount")));
@@ -140,7 +144,7 @@ public sealed class EArveTests
     [Fact]
     public void N67_a_credit_note_is_CRE_with_negative_amounts_and_nothing_to_pay()
     {
-        // [SCENARIO] N67
+        // [SCENARIO] N67; the quantities are negative too since e-invoice-channel-seams decision 31 (#963).
         var root = Serialized(Sc1Model());
         var invoice = root.Element("Invoice")!;
 
@@ -151,7 +155,7 @@ public sealed class EArveTests
         Assert.Equal(("-350.00", "-84.00"), (At(invoice, "InvoiceSumGroup/VAT/SumBeforeVAT"), At(invoice, "InvoiceSumGroup/VAT/VATSum")));
         var items = invoice.Element("InvoiceItem")!.Element("InvoiceItemGroup")!.Elements("ItemEntry").ToArray();
         Assert.Equal(new[] { "-300.00", "-50.00" }, items.Select(i => At(i, "ItemSum")));
-        Assert.Equal(new[] { "3", "1" }, items.Select(i => At(i, "ItemDetailInfo/ItemAmount")));
+        Assert.Equal(new[] { "-3", "-1" }, items.Select(i => At(i, "ItemDetailInfo/ItemAmount")));
         Assert.Equal(new[] { "100.00", "50.00" }, items.Select(i => At(i, "ItemDetailInfo/ItemPrice")));
         Assert.Equal("NO", At(invoice, "PaymentInfo/Payable"));
     }
@@ -228,7 +232,7 @@ public sealed class EArveTests
         Assert.Equal(Flat(OutsideScopeVat("10.00")), Flat(item.Element("VAT")));
         Assert.Equal(("10.00", "10.00"), (At(item, "ItemSum"), At(item, "ItemTotal")));
         var sums = invoice.Element("InvoiceSumGroup")!;
-        Assert.Equal(Flat(OutsideScopeVat("10.00")), Flat(Assert.Single(sums.Elements("VAT"))));
+        Assert.Equal(Flat(OutsideScopeVat("10.00", "EUR")), Flat(Assert.Single(sums.Elements("VAT"))));
         Assert.Equal(("10.00", "0.00", "10.00", "10.00"), (At(sums, "InvoiceSum"), At(sums, "TotalVATSum"), At(sums, "TotalSum"), At(sums, "TotalToPay")));
         Assert.DoesNotContain("NOTTAX", Flat(invoice), StringComparison.Ordinal);
     }
@@ -254,9 +258,11 @@ public sealed class EArveTests
         {
             Assert.Equal(("TAX", 0m, OutsideScopeReferenceId), Key(vat));
             Assert.Equal((-10.00m, 0m), (Number(At(vat, "SumBeforeVAT")), Number(At(vat, "VATSum"))));
-            Assert.Equal(new[] { "SumBeforeVAT", "VATRate", "VATSum", "Reference" }, vat.Elements().Select(e => e.Name.LocalName));
+            Assert.Equal(new[] { "SumBeforeVAT", "VATRate", "VATSum", "Reference" }, vat.Elements().Select(e => e.Name.LocalName).Where(n => n != "Currency"));
             Assert.Equal(Flat(OutsideScopeVat("10.00").Element("Reference")), Flat(vat.Element("Reference")));
         });
+        Assert.Null(vats[0].Element("Currency"));
+        Assert.Equal("EUR", At(vats[1], "Currency"));
         Assert.DoesNotContain("NOTTAX", Flat(invoice), StringComparison.Ordinal);
     }
 
@@ -283,7 +289,7 @@ public sealed class EArveTests
         Assert.Equal(("260.00", "30.90", "290.90"), (At(sums, "InvoiceSum"), At(sums, "TotalVATSum"), At(sums, "TotalSum")));
         Assert.Equal(Number(At(sums, "InvoiceSum")), blocks.Sum(b => b.Net));
         Assert.Equal(Number(At(sums, "TotalVATSum")), blocks.Sum(b => b.Vat));
-        Assert.Equal(Flat(OutsideScopeVat("10.00")), Flat(sums.Elements("VAT").Single(v => v.Element("Reference") is not null)));
+        Assert.Equal(Flat(OutsideScopeVat("10.00", "EUR")), Flat(sums.Elements("VAT").Single(v => v.Element("Reference") is not null)));
 
         var items = Items(invoice);
         Assert.Equal(7, items.Length);

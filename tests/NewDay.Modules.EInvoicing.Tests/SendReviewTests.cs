@@ -43,7 +43,7 @@ public sealed class SendReviewTests
         // service. A test invoice must not go to a buyer, and a real one must not vanish into a test service. After a crash
         // before the cursor moved the log hands both over again, before any round.
         var clock = new TestClock(T);
-        var kernel = NewCompanyKernel(clock, SetUp(autoSend: true), Buyer(), InvoiceTo(Buyer1), SetUp(), InvoiceTo(Buyer1), Send("SI-2"));
+        var kernel = NewCompanyKernelIn(before, clock, SetUp(autoSend: true), Buyer(), InvoiceTo(Buyer1), SetUp(), InvoiceTo(Buyer1), Send("SI-2"));
         var old = new SeamChannel(clock, before);
         old.GoDown();
         var rig = new SendRig(kernel, clock, old);
@@ -310,7 +310,9 @@ public sealed class SendReviewTests
         {
             WhileCalled = (about, cancellationToken) => about != hangs ? Task.CompletedTask : heedsCancellation ? Task.Delay(Timeout.Infinite, cancellationToken) : never.Task,
         };
-        var rig = new SendRig(kernel, clock, channel, NoPdf with { CallTimeout = TimeSpan.FromMilliseconds(200) });
+        // The limit is real time, and SI-2's own calls must come back within it. 200 ms was too short for them on a loaded
+        // machine (the review of #1010); SI-1's call still has to wait the whole limit out.
+        var rig = new SendRig(kernel, clock, channel, NoPdf with { CallTimeout = TimeSpan.FromSeconds(3) });
         RecordedEvent Event(string number) => automatic ? Posting(kernel, number) : Request(kernel, number);
 
         var first = await rig.DeliverAsync(Event("SI-1")).WaitAsync(Patience, Ct);

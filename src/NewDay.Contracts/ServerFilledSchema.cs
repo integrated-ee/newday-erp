@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using NewDay.Kernel;
@@ -7,28 +5,19 @@ using NewDay.Kernel;
 namespace NewDay.Contracts;
 
 /// <summary>
-/// The <see cref="ServerFilledAttribute"/> members of a command (spec <c>docs/specs/platform-hooks-invites.md</c>
-/// Q4/Q5): left out of its generated schema, so of every contract made from it, and refused by
-/// <see cref="CommandReader"/> when a payload names them. Only a command's own members may be server-filled; a nested
-/// one is a generation problem.
+/// Leaves the server-filled members of a command (<see cref="ServerFilledMembers"/>, spec
+/// <c>docs/specs/platform-hooks-invites.md</c> Q4/Q5) out of its generated schema, so of every contract made from it. Only a
+/// command's own members may be server-filled; a nested one is a generation problem.
 /// </summary>
-internal static class ServerFilledMembers
+internal static class ServerFilledSchema
 {
-    private static readonly ConcurrentDictionary<Type, IReadOnlyList<Member>> Cache = new();
-
-    /// <summary>The server-filled members of <paramref name="commandType"/>, by JSON name, with whether each has a default.</summary>
-    internal static IReadOnlyList<Member> Of(Type commandType) =>
-        Cache.GetOrAdd(commandType, static type => [.. ContractJson.Options.GetTypeInfo(type).Properties
-            .Where(IsServerFilled)
-            .Select(p => new Member(p.Name, p.AssociatedParameter is { } parameter ? parameter.HasDefaultValue : !p.IsRequired))]);
-
     /// <summary>
     /// Removes the server-filled members from a command's root schema; a member without a default is a problem
     /// (a client could never send a valid payload).
     /// </summary>
     internal static JsonObject Strip(JsonObject schema, Type commandType, string contractName, List<string> problems)
     {
-        foreach (var member in Of(commandType))
+        foreach (var member in ServerFilledMembers.Of(commandType))
         {
             if (!member.HasDefault)
             {
@@ -81,7 +70,7 @@ internal static class ServerFilledMembers
                 foreach (var property in info.Properties)
                 {
                     var here = path + "." + property.Name;
-                    if (IsServerFilled(property))
+                    if (ServerFilledMembers.IsServerFilled(property))
                     {
                         yield return here;
                     }
@@ -113,19 +102,4 @@ internal static class ServerFilledMembers
                 break;
         }
     }
-
-    /// <summary>The first server-filled member <paramref name="input"/> names (even as null), or null.</summary>
-    internal static string? NamedIn(Type commandType, JsonElement input) =>
-        input.ValueKind == JsonValueKind.Object
-            ? Of(commandType).FirstOrDefault(m => input.TryGetProperty(m.JsonName, out _))?.JsonName
-            : null;
-
-    private static bool IsServerFilled(JsonPropertyInfo property) =>
-        property.AttributeProvider?.IsDefined(typeof(ServerFilledAttribute), inherit: false) == true
-        || property.AssociatedParameter?.AttributeProvider?.IsDefined(typeof(ServerFilledAttribute), inherit: false) == true;
-
-    /// <summary>A server-filled member.</summary>
-    /// <param name="JsonName">Its name in the payload.</param>
-    /// <param name="HasDefault">True when a payload may leave it out.</param>
-    internal sealed record Member(string JsonName, bool HasDefault);
 }

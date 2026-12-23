@@ -204,6 +204,7 @@ public sealed record ResumeSchedule(
 /// <param name="Count">How many occurrences the record covers: the skipped ones of a Missed record; 1 otherwise.</param>
 /// <param name="Through">The last skipped occurrence of a Missed record (equal to <paramref name="Occurrence"/> when it covers one); null otherwise.</param>
 [ContractName("schedule.record-run")]
+[InternalCommand]
 public sealed record RecordScheduleRun(
     Guid CommandId,
     string Code,

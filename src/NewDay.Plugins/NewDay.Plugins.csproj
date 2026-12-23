@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Architecture.Tests" />
     <InternalsVisibleTo Include="NewDay.Plugins.Tests" />
   </ItemGroup>
 

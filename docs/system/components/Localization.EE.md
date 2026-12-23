@@ -389,11 +389,33 @@ The fake, without network:
 Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
 
 - `EArveFormat` (`e-arve-1.2`): `E_Invoice` with one `Invoice`, header and footer; PDF not embedded. Credit notes are
-  type `CRE` with negative amounts and TotalToPay 0.00. VAT blocks: `TAX` (taxable, any rate), `TAXEX` (exempt);
-  outside-scope is written as `TAX` 0% with reference `KMS15-4-1`; `NOTTAX` is read, never written. Validation:
-  `E-ARVE-01` (seller registry code), `E-ARVE-02` (no payment account, field `invoice.paymentAccounts`, suggestion
-  `company.set-details`), `E-ARVE-XML-TEXT`; all are `e-invoice.business-rule`, every broken rule is reported, and
-  `Serialize` still writes a model that breaks one. Parsing refuses DTDs and files with more than one invoice.
+  type `CRE` with negative amounts and quantities, TotalToPay 0.00 and `Payable` NO. VAT blocks: `TAX` (taxable, any
+  rate), `TAXEX` (exempt); outside-scope is written as `TAX` 0% with reference `KMS15-4-1`; `NOTTAX` is read, never
+  written. Validation: `E-ARVE-01` (seller registry code), `E-ARVE-02` (no payment account, field
+  `invoice.paymentAccounts`, suggestion `company.set-details`), `E-ARVE-03` (the buyer has no registry code, or one of
+  spaces only; suggestion `customer.update`), `E-ARVE-04` (a registry or VAT number of either party is over 15
+  characters without spaces; suggestion `company.set-details` for the seller's, `customer.update` for the buyer's),
+  `E-ARVE-06` (the currency is not three capital letters A–Z), `E-ARVE-07` (the invoice number is over 100 characters,
+  or has a character that `PaymentDescription` does not take, outside U+0020 to U+00FF and Š š Ž ž; or a credit note's
+  credited invoice number is over 20), `E-ARVE-XML-TEXT`; all are `e-invoice.business-rule` on their
+  field, every broken rule is reported, and `Serialize` still writes a model that breaks one (`@regNumber` is then the
+  buyer's VAT number, or empty). Parsing refuses DTDs and files with more than one invoice, and reads a credit note's
+  quantity with the sign of its line's amount, whatever the sender wrote (positive when the amount is 0).
+- **The fields, cuts and roundings of decisions 31 to 33** (spec e-invoice-channel-seams, ES72 to ES76c, #963). Only the
+  file changes: the model in `e-invoice.send-requested` and the printed invoice keep what they have.
+  - Written in addition: `Header/AppId` `NewDay` between `FileId` and `Version`; `RowNo`, the line's place from 1, first
+    in each `ItemEntry`; the invoice's `Currency` after `VATSum` in each block of `InvoiceSumGroup` (a line's `VAT` has
+    none); `PaymentDescription` "Arve {number}" or "Kreeditarve {number}", never cut; `PayToBIC` after `PayToName` when
+    the first account has a BIC; and on a credit note `PaymentTotalSum` is its total, negative.
+  - The payment reference is written as `PaymentRefId` and as `InvoiceInformation/PaymentReferenceNumber` (between
+    `InvoiceNumber` and `InvoiceDate`) only when it is 1 to 20 digits, spaces at the ends not counted or written;
+    otherwise in neither place (the PDF still shows it).
+  - Party names and `PayerName` are cut to 100 characters, `PayToName` to 70, item descriptions and notes to 500, with
+    `EInvoiceText.Cut`, never leaving half a character. Registry and VAT numbers are written without spaces, also in
+    `@regNumber` and `@sellerRegnumber`.
+  - `ItemAmount` and `ItemPrice` are rounded to 4 decimals, half away from zero; a credit note's `ItemAmount` has the
+    sign of its amounts, so quantity × price is the line's sum. `ItemSum`, the VAT and every total are the invoice's
+    own and are not recomputed (ES76c).
 - The address and the account as the official e-arve 1.2 schema requires them (spec e-invoice-channel-seams, #339);
   what can still break the schema is under [Known limits](#known-limits-and-follow-ups):
   - **Address (decision 25).** A party's `ContactData/LegalAddress` (`PostalAddress1`, `City`, `PostalCode` when
@@ -403,11 +425,17 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
     their own fields (#503); a customer with one address text, or without a street, has none. The seller has none yet: the
     issue snapshot keeps its address as one line. A file read back has the addresses that were written, so a received one
     still breaks BR-08 (the seller), and BR-10 when the buyer has none, and needs attention.
+  - **Address lengths (decision 32, ES76b, #900).** In the file, `PostalAddress1` and `City` are cut to 100 characters
+    and `PostalCode` to 10, for either party, with `EInvoiceText.Cut`
+    ([Modules.EInvoicing](Modules.EInvoicing.md)). A character of two halves at the limit is left out whole. Only the
+    file is cut: the model in `e-invoice.send-requested` and the printed invoice keep the full address
+    (`EArveAddressLengthTests`).
   - **Account (decision 30).** `PayToAccount`, which the schema requires, is the first payment account and comes right
     before `PayToName`, on credit notes too: the core gives a credit note the seller's accounts like an invoice
     ([Modules.EInvoicing](Modules.EInvoicing.md)). A model without any account is refused with `E-ARVE-02`, so
     `e-invoice.send` is refused and an automatic send records the refusal.
-- `EstonianOperator.Info`: channel `ee-operator`, carries `e-arve-1.2`, sends and receives, 10 MB message limit.
+- `EstonianOperator.Info`: channel `ee-operator`, carries `e-arve-1.2`, sends and receives, 10 MB message limit, environment
+  `local` (the stand-in operator; `EInvoiceChannelInfo.Environment` has no default since #971, so the module says it).
   `LocalOperatorChannel` is its in-memory stand-in (receiver register, a mailbox per tenant and registry code,
   "already sent" for a repeated message key); the server uses it in Development or with
   `EInvoicing:UseLocalOperator=true`, with the demo company and its customers registered as receivers.
@@ -493,7 +521,9 @@ with `countrypack.already-applied`.
 | INF leaves out internal correction pairs | `AnnexInternalPairs/KmdInternalPairsTests` |
 | e-arve round-trips and refuses hostile input | `EArveTests`, `EstonianEInvoicingTests`, `EstonianOperatorTests`, `EstonianPoisonTests` |
 | An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveBuyerAddressTests` (from the customer's record to the received invoice), `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
-| The whole e-arve file of the ES80 models, and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
+| In the file a party's street and city are cut to 100 characters and its post code to 10, never leaving half a character; the model and the printed invoice keep the full address (ES76b, #900) | `EArveAddressLengthTests` |
+| Names, descriptions, notes and `PayToName` are cut; quantities and prices have 4 decimals and never move a total by a cent; a payment reference that is not 1 to 20 digits is left out; the fields of decision 33; E-ARVE-03, 04, 06 and 07 on their fields; a credit note's quantities are negative in the file and read with the sign of their amounts (decisions 31 to 33, ES72 to ES76c, #963) | `EArveFieldTests`, `EArveTests` (N66, N67, N68a) |
+| The whole e-arve file of the ES80 models (among them an invoice and a credit note at ES76's limits), and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
 | Templates print what the law requires | `EstonianDocumentTemplateTests`, `EstonianPdfATests` |
 | Party number and VAT-number rules | `EstonianPartyNumberTests`, Sales/Purchasing `VatTreatmentPersonOnlyTests` |
 | Demo seed is idempotent per tenant | `EstonianDemoCompanyTests`, `EstonianDemoCompanyTenantIdTests`, `EstonianDemoDataTests`, `EstonianDemoTreatmentsTests` |
@@ -511,13 +541,12 @@ with `countrypack.already-applied`.
 - Registry codes and VAT numbers are checked for format only, not check digits (parties open question 2).
 - The official e-arve 1.2 XSD is not committed (its header says "License rules: no"). `EArveSchema` (tests) pins its
   address and SHA-256 and reads it with DTDs prohibited and no resolver. The schema tests are skipped unless
-  `NEWDAY_EARVE_XSD` names a local copy, and fail instead of skipping when `NEWDAY_REQUIRE_SCHEMAS=1`. No CI script
-  fetches it yet (#840).
-- An e-arve file can still break the official schema in cases that decision 32 and ES76 handle and #339 does not; they
-  stay with #84 (E-ARVE-03 to 07): unit prices or quantities with 5 or 6 decimals (`ItemPrice` and `ItemAmount` allow
-  4), names or `PayToName` over 100 characters, line descriptions or notes over 500, a post code over 10, a credited
-  invoice number (`SourceInvoice`) over 20, a registry or VAT number over 15, and a payment reference that is not 1 to
-  20 digits.
+  `NEWDAY_EARVE_XSD` names a local copy, and fail instead of skipping when `NEWDAY_REQUIRE_SCHEMAS=1`. CI's
+  `NewDay.Localization.EE.Tests` job (`.github/workflows/ci.yml`) downloads that file, checks its SHA-256 and sets both;
+  a local run without a copy skips them.
+- A document posted to a customer without a registry code, for example a person, cannot be sent in e-arve (`E-ARVE-03`):
+  the file's `regNumber` must be one. Like the seller's account, the buyer's code comes from the snapshot frozen at
+  posting, so only documents posted after `customer.update` gives the code carry it.
 - A document posted while the company details named no bank account cannot be sent in e-arve, not even after the
   account is added: the e-invoice is built from the seller snapshot frozen at posting (spec documents-as-posted), so
   `E-ARVE-02` stays. Only documents posted after `company.set-details` names the account carry it.

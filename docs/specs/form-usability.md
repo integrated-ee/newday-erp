@@ -6,9 +6,10 @@ Tab takes it, Enter in a lines grid moves on, and an unposted document is not th
 question. Sign out must visibly sign out.
 
 **Status.** Draft by the orchestrator, 10 Nov 2026 (decisions logged on #194). Needs `villem-approved`. Section 7 (lines on a
-phone, #950): draft by its implementer, 23 Dec 2026, with decisions 15–20 for the orchestrator.
+phone, #950) and section 8 (lines wider than their place, #1072): by their implementer, 23 Dec 2026, with decisions 15–25 for
+the orchestrator.
 
-**Issues.** #235 #236 #237 #238 #239 #240 #950.
+**Issues.** #235 #236 #237 #238 #239 #240 #950 #1072.
 
 Notation: **Given** state · **When** action · **Then** what the person sees or what the server answers.
 "The form" is any command form (`FormRenderer`); "the invoice form" is the designed view `sales.invoice`.
@@ -151,6 +152,20 @@ stays there: none vanishes under the cursor. A button never hides just one cell:
 | F51 | A form with several lists of lines, such as *Lines* and *Outputs* of a bill of materials | Open it | Each list has its name above its cards. In the table the column headers tell them apart |
 | F52 | A picker of a card, with a long name in its list | Open the list | It is as wide as the picker and stands under it. The code of each option is seen whole, and a long name goes on below it |
 
+## 8. Lines wider than their place (#1072)
+
+From 768 px up the lines of a form are a table, and its cells have a least width at which they can be read (#222). So a table
+needs from about 640 px (a sales invoice) to about 1,450 px (a purchase invoice). Only the narrow ones fitted: the others lay
+over the Simulation panel or made the whole page scroll sideways.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| F46 | Every form with lines, with and without *More line fields*, in a window of 768 px or more, in English and Estonian | Open it | The page is no wider than the window. The lines, their buttons and their totals are within the form's column, and never over the Simulation panel. No input of a line is over another one; nor on a phone |
+| F47 | Lines that do not fit beside the panel, such as a purchase invoice's at 1440 px | Open the form | The panel stands below the form, and the form has the whole width. Only when that is not enough either do the lines scroll sideways, in a box of their own |
+| F48 | Lines that need more than the usual 1280 px, in a window that has it, such as a purchase invoice's at 1920 px | Open the form | The form is as wide as its lines need, and nothing scrolls sideways |
+| F49 | The cursor in a picker of a line | Open its list with arrow down or its button; then scroll the lines or the page | The whole list is seen, under its picker and from its left edge, or as far left of that as it needs to stay in the window (#218). It goes along with its picker |
+| F50 | A page with a table in such a box | Print it | The box cuts nothing off |
+
 ## Not in this change
 
 - The lines of a record (a posted invoice): they are read, not typed, and scroll in their box as before (#935).
@@ -216,6 +231,20 @@ Decisions of section 7 (its implementer, 23 Dec 2026; for the orchestrator):
 19. **The trash button stays out of the Tab order** (F27) and asks nothing, as in the table.
 20. **After *More line fields* the cursor stays on the button**, as it does in the table: a phone's keyboard would cover the
     fields that just came.
+
+Decisions of section 8 (its implementer, 23 Dec 2026; for the orchestrator):
+
+21. **The panel goes below before the lines scroll.** What a person types comes first; what the panel says of it is read
+    afterwards. A sales invoice keeps the panel beside it at 1280 px (decision 10).
+22. **A form is wider than the usual 1280 px** only when its lines need it, and only by what they need.
+23. **A list in the lines is placed by measuring.** Inside the box that scrolls it would be cut off, and outside it the styles
+    alone cannot place it. The newer ways of the browsers (anchor positioning, popovers) are not used, as nothing says yet
+    which browsers the app has to work in.
+24. **Which cells a table shows stays as it is.** Six cells of a purchase invoice could go behind *More line fields*, so that it
+    fits into more windows: a proposal in #1072.
+
+One more of section 7:
+
 25. **On a card the currency stands beside the name of the price, not beside its field** (F33): two amounts share a row, and one
     of six figures would be cut. A screen reader still says the currency with the field.
 

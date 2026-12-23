@@ -104,7 +104,7 @@ it('BA30 Edit opens with the current address; an emptied Region is sent as null 
 
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   await screen.findByRole('heading', { name: 'Change customer' });
-  for (const [label, value] of Object.entries(ADDRESS)) expect(screen.getByRole('textbox', { name: label }), label).toHaveValue(value);
+  for (const [label, value] of Object.entries(ADDRESS)) expect(screen.getByRole(label === 'Country' ? 'combobox' : 'textbox', { name: label }), label).toHaveValue(value);
 
   await user.clear(screen.getByRole('textbox', { name: 'Region' }));
   await user.click(screen.getByRole('button', { name: 'Change customer' }));
