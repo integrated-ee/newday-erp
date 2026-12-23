@@ -53,7 +53,7 @@ public sealed class CompanyCountryReturnsTests
 
         Assert.True(result.Committed);
         var warning = Assert.Single(result.Warnings);
-        Assert.Equal((FinanceErrors.PostedDocumentsKeepCountry, "country", "XX"), (warning.Code, warning.Field, warning.Args!["previousCountry"]));
+        Assert.Equal((FinanceErrors.SentEInvoicesKeepCountry, "country", "XX"), (warning.Code, warning.Field, warning.Args!["previousCountry"]));
         Assert.Equal(before, Json(kernel.State<Sales.SalesInvoiceState>(posted.Stream)!));
         Assert.Empty(To(kernel, "YY").Warnings);
     }
@@ -160,5 +160,35 @@ public sealed class CompanyCountryReturnsPostgresTests(TaxReturnsPostgres postgr
         var result = await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(new SetCompanyCountry(Id(), "YY")), Ct);
 
         Assert.Equal(TaxReturnErrors.CountryReturnFiled, Assert.Single(result.Errors).Code);
+    }
+
+    [Fact]
+    public async Task P80_of_a_correction_and_a_filing_at_once_one_commits()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await using var kernel = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), [.. NeutralBooks.Modules(), new OnlyInXx()], cancellationToken: Ct);
+            await GivenAsync(kernel, Company, NeutralBooks.Setup());
+            Command[] commands = [new SetCompanyCountry(Id(), "YY"), new FileTaxReturn(Id(), ReconciliationReturnsModule.Monthly, new DateOnly(2026, 3, 1))];
+
+            var results = await Task.WhenAll(commands.Select(c => Task.Run(() => kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(c), Ct), Ct)));
+
+            var corrected = results[0].Committed;
+            Assert.NotEqual(corrected, results[1].Committed);
+            Assert.Equal(corrected ? TaxReturnErrors.ReturnUnknown : TaxReturnErrors.CountryReturnFiled, Assert.Single(results[corrected ? 1 : 0].Errors).Code);
+            var company = (CompanyState)(await kernel.GetStateAsync(TestContexts.Default.Tenant, FinanceStreams.Company(Company), Ct))!.State!;
+            Assert.Equal(corrected ? "YY" : "XX", company.Country);
+        }
+    }
+
+    /// <summary>Takes every return away outside XX.</summary>
+    private sealed class OnlyInXx : IModule, IChainedProvider<TaxReturnDefinitionRequest, IReadOnlyList<TaxReturnDefinition>>
+    {
+        public string Name => "only-in-xx";
+
+        public void Register(IModuleBuilder builder) => builder.Provide(TaxReturnSlots.Definitions, this);
+
+        public IReadOnlyList<TaxReturnDefinition> Provide(TaxReturnDefinitionRequest request, IReadOnlyList<TaxReturnDefinition> previous, IReadContext reads) =>
+            request.Country == "XX" ? previous : [];
     }
 }

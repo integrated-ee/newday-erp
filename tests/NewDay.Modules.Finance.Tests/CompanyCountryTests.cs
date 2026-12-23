@@ -74,6 +74,36 @@ public sealed class CompanyCountryTests
     }
 
     [Theory]
+    [InlineData(ActorKind.Agent, false)]
+    [InlineData(ActorKind.Agent, true)]
+    [InlineData(ActorKind.Plugin, false)]
+    public void P74_only_a_person_corrects_the_country(ActorKind kind, bool forAPerson)
+    {
+        var context = TestContexts.Default with { Actor = new Actor("someone-else", kind), OnBehalfOf = forAPerson ? TestContexts.Default.Actor : null };
+
+        var result = CompanyIn("XX").As(context).When(To("YY")).ThenRefused(FinanceErrors.CompanyCountryNeedsPerson).ThenState(Stream, State("XX", 1));
+
+        Assert.Equal("person-required", Error(result, FinanceErrors.CompanyCountryNeedsPerson).Rule);
+        Assert.Equal([ConsequenceClass.Address], typeof(SetCompanyCountry).GetCustomAttributes(typeof(ConsequenceClassAttribute), false).Cast<ConsequenceClassAttribute>().Select(a => a.Class));
+    }
+
+    [Theory]
+    [InlineData("YY", "XX", false, FinanceErrors.SetupPackCountryMismatch)]
+    [InlineData("YY", "XX", true, FinanceErrors.CompanyCountryPackApplied)]
+    [InlineData("YY", "YY", false, null)]
+    public void P75_a_correction_and_a_pack_in_one_plan(string country, string pack, bool packFirst, string? refusal)
+    {
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries(), Packs());
+        kernel.Seed(Stream, Created("XX"));
+        Command[] steps = [To(country), new ApplyCountryPack(Id(), pack)];
+
+        var result = kernel.Execute(TestContexts.Default, new CommandPlan(Id(), packFirst ? [steps[1], steps[0]] : steps));
+
+        Assert.Equal((refusal is null, refusal), (result.Committed, result.Errors.SingleOrDefault()?.Code));
+        Assert.Equal(refusal is null ? country : "XX", kernel.State<CompanyState>(Stream)!.Country);
+    }
+
+    [Theory]
     [InlineData("XX", "XX")]
     [InlineData("XR", "XR")]
     [InlineData("XR, XX", "XX", "XR")]
@@ -170,7 +200,11 @@ public sealed class CompanyCountryPostgresTests(CompanyCountryPostgres postgres)
 
             var results = await AtOnceAsync(kernel, new SetCompanyCountry(Id(), "YY"), new ApplyCountryPack(Id(), TestPacks.Code));
 
-            Assert.Single(results, r => r.Committed);
+            var corrected = results[0].Committed;
+            Assert.NotEqual(corrected, results[1].Committed);
+            Assert.Equal(corrected ? FinanceErrors.SetupPackCountryMismatch : FinanceErrors.CompanyCountryPackApplied, Assert.Single(results[corrected ? 1 : 0].Errors).Code);
+            var company = (CompanyState)(await kernel.GetStateAsync(TestContexts.Default.Tenant, FinanceStreams.Company(Company), Ct))!.State!;
+            Assert.Equal(corrected ? "YY" : "XX", company.Country);
         }
     }
 
