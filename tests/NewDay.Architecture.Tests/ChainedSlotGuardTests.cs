@@ -27,9 +27,10 @@ public sealed class ChainedSlotGuardTests
     [
         "bank.entry-proposal", "company.collation", "company.default-time-zone", "company.time-zone",
         "e-invoicing.electronic-address", "e-invoicing.providers", "e-invoicing.purchase-tax-category", "e-invoicing.vat-code",
-        "finance.company-bank-account", "finance.due-date", "finance.exchange-rate-calendar", "finance.party-registration-number",
-        "finance.party-vat-treatment", "finance.public-holidays", "finance.setup-pack", "finance.tax-point", "finance.tax-rate",
-        "finance.tax-reporting-date", "follow-up.signals", "inventory.cycle-members", "inventory.cycle-plans",
+        "finance.company-bank-account", "finance.country-codes", "finance.due-date", "finance.exchange-rate-calendar",
+        "finance.party-registration-number", "finance.party-vat-treatment", "finance.public-holidays", "finance.setup-pack",
+        "finance.tax-point", "finance.tax-rate", "finance.tax-reporting-date", "follow-up.signals", "inventory.cycle-members",
+        "inventory.cycle-plans",
         "inventory.document-records", "inventory.pack-setups", "inventory.party-names", "inventory.registered", "ledger.pack-setup",
         "ledger.registered", "manufacturing.registered", "manufacturing.reserve-material", "numbering.series", "order.registered",
         "payments.pack-setup", "payments.party", "payments.reference-schemes", "planning.cut-candidate-order", "planning.demand-order",
