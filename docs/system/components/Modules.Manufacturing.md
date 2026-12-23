@@ -661,6 +661,8 @@ average items (a standard item cuts every loop through it); its key is the lowes
   oldest open month first (of the oldest 24), one plan per cycle; a fixed settlement made only because of an earlier
   month goes back to solved once that month is settled, and only when the solved system is regular and non-negative,
   so a run that would be refused is not sent again under the same id every pass.
+  A plan also says how often its month was settled so far (`CyclePlan.Settlements`, the version of the month's `cost-cycle` record). It
+  is part of the worker's command id, so inputs that return to earlier values are settled again (#1031).
 - **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
   settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
   start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a
