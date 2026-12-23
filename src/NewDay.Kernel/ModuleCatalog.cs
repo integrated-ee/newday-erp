@@ -671,6 +671,11 @@ public sealed partial class ModuleCatalog
 
             catalog._modules.Add(module.Name);
             catalog._moduleTypes[module.Name] = module.GetType();
+            if (module is IPartnerModule)
+            {
+                catalog._partnerModules.Add(module.Name);
+            }
+
             if (FeatureAttribute.Of(module.GetType()) is { } feature)
             {
                 catalog._moduleFeatures[module.Name] = feature;

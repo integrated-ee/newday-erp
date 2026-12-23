@@ -96,7 +96,8 @@ what lives where.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
   command cannot write to core categories or another partner's categories (`kernel.reserved-stream`), while cross-plugin
-  hooks can target partner commands and events by contract name.
+  hooks can target partner commands and events by contract name. It asks the same (`partner-owns-category`,
+  `partner-owns-event`) of whatever an `IPartnerModule` writes, also of one that registers none of these (#1012).
 - **UI extensions (`ModuleCatalog.UiExtensions.cs`, #553):** `IModuleBuilder.ExtendRecord(entity, RecordExtension)` and
   `IModuleBuilder.ExtendView(ViewExtension)` merge record sections, field ordering, hidden fields, grid columns/filters/
   listActions and form sections during catalog build, validating against duplicate IDs and protecting header fields.

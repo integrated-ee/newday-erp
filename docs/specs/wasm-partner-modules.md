@@ -16,7 +16,7 @@
    - `views`: optional extra raw view JSON strings (auto-generated list & record views are built automatically from `records` when `list` / `nav` is declared, or supplied explicitly).
 2. **Strict namespace & category isolation.**
    - Every partner command, event, record category, entity and query name MUST be prefixed with the extension's namespace prefix (the module id or its first segment, e.g. extension `acme.quality` or `quality.inspection` owns categories starting with `quality.` or `acme.quality.`), checked at manifest verification and `ModuleCatalog.Build`.
-   - A partner module's command handler or contributor may ONLY write events or save records into categories registered by THAT SAME partner module. Writing into any kernel or other module's category is refused (`kernel.reserved-stream`) in both `simulate` and `execute`.
+   - A partner module's command handler or contributor may ONLY write events or save records into categories registered by THAT SAME partner module. Writing into any kernel or other module's category is refused (`kernel.reserved-stream`) in both `simulate` and `execute`. The same holds for a package that declares none of these (erratum #1012); an event its contributor adds is refused with `plugin.invalid-output` and the same rule ([wasm-plugin-host](wasm-plugin-host.md) WPH43).
    - Partner modules cannot register commands or events that collide with any existing core or partner contract name.
 3. **First-class runtime primitives (`PartnerCommand`, `PartnerEvent`, `PartnerRecordState`).**
    - `PartnerCommand(Guid CommandId, string ContractName, JsonElement Payload) : Command(CommandId)` — immutable command carrying its contract name and validated JSON payload.

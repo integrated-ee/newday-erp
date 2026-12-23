@@ -5,12 +5,12 @@ using NewDay.Kernel;
 namespace NewDay.Plugins;
 
 /// <summary>
-/// Mounts a verified, signed WebAssembly extension package into <see cref="ModuleCatalog"/> as an ordinary
-/// <see cref="IModule"/> (spec <c>docs/specs/wasm-plugin-host.md</c>, design rule 6).
+/// Mounts a verified, signed WebAssembly extension package into <see cref="ModuleCatalog"/> as a partner's module
+/// (<see cref="IPartnerModule"/>, spec <c>docs/specs/wasm-plugin-host.md</c>, design rule 6).
 /// Every hook runs through <see cref="WasmPluginHost"/> on a fresh instance per call, with host reads recorded into
 /// the command's <see cref="IReadContext"/>.
 /// </summary>
-public sealed partial class WasmPluginModule : IModule, IDisposable
+public sealed partial class WasmPluginModule : IPartnerModule, IDisposable
 {
     private readonly VerifiedExtensionPackage _package;
     private readonly WasmPluginHost _host;
@@ -247,7 +247,6 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
                 return new Contribution([], [], errors);
             }
 
-            var companyPrefix = $"{reads.Context.Company.Value:D}:";
             var emitted = new List<EmittedEvent>();
             foreach (var ev in response.Events ?? [])
             {
@@ -260,29 +259,13 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
                     return new Contribution([], [], [InvalidOutput(hook.Function, "Every contributed event requires a valid 'stream', 'eventType' and non-null 'payload'.")]);
                 }
 
-                if (_catalog?.IsPartnerEvent(ev.EventType) == true)
+                var declared = (_package.Manifest.Events ?? []).FirstOrDefault(e => string.Equals(e.Name, ev.EventType, StringComparison.Ordinal));
+                if (NotItsOwn(ev, declared, reads.Context.Company) is var (rule, detail))
                 {
-                    if (!ev.Stream.Key.StartsWith(companyPrefix, StringComparison.Ordinal) || ev.Stream.Key.Length <= companyPrefix.Length)
-                    {
-                        return new Contribution([], [], [new TypedError(
-                            KernelErrorCodes.ReservedStream,
-                            $"Partner event stream key '{ev.Stream.Key}' must belong to the active company '{companyPrefix}'.",
-                            rule: "partner-company-isolation")]);
-                    }
-
-                    emitted.Add(new EmittedEvent(ev.Stream, new PartnerEvent(ev.EventType, 1, ev.Payload.Clone())));
-                    continue;
+                    return new Contribution([], [], [InvalidOutput(hook.Function, detail, rule, contributed: ev.EventType)]);
                 }
 
-                var evClrType = _catalog?.EventType(ev.EventType);
-                if (evClrType is null)
-                {
-                    return new Contribution([], [], [InvalidOutput(hook.Function, $"Contributed event type '{ev.EventType}' is not registered.")]);
-                }
-
-                var parsed = ev.Payload.Deserialize(evClrType, PluginJson.Options) as Event
-                    ?? throw new JsonException($"Event payload for '{ev.EventType}' deserialized to null.");
-                emitted.Add(new EmittedEvent(ev.Stream, parsed));
+                emitted.Add(new EmittedEvent(ev.Stream, new PartnerEvent(ev.EventType, declared!.SchemaVersion, ev.Payload.Clone())));
             }
 
             return new Contribution(emitted, [], []);
@@ -291,6 +274,25 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
         {
             return new Contribution([], [], [InvalidOutput(hook.Function, ex.Message)]);
         }
+    }
+
+    /// <summary>
+    /// Why a contributor may not add <paramref name="ev"/>, or null: it adds events its own package declares, to the package's own stream of
+    /// the command's company (spec WPH43). The kernel asks the first two rules again of everything a package writes.
+    /// </summary>
+    /// <param name="ev">The event it returned.</param>
+    /// <param name="declared">The event of that name in the package's manifest, or null.</param>
+    /// <param name="company">The command's company.</param>
+    private (string Rule, string Detail)? NotItsOwn(ContributedEventDto ev, PartnerEventManifest? declared, CompanyId company)
+    {
+        var companyPrefix = $"{company.Value:D}:";
+        return declared is null
+                ? ("partner-owns-event", $"its package does not declare the event '{ev.EventType}'.")
+            : !string.Equals(ev.Stream.Category, LogCategory, StringComparison.Ordinal)
+                ? ("partner-owns-category", $"the event '{ev.EventType}' goes to the package's own stream '{LogCategory}', not to '{ev.Stream.Category}'.")
+            : !ev.Stream.Key.StartsWith(companyPrefix, StringComparison.Ordinal) || ev.Stream.Key.Length == companyPrefix.Length
+                ? ("partner-company-isolation", $"the stream key '{ev.Stream.Key}' must be '{companyPrefix}', for the command's company, and a key after it.")
+            : null;
     }
 
     private object RunProvider(ExtensionHookDeclaration hook, object request, object? previous, IReadContext reads)
@@ -373,12 +375,12 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
             InvalidOutput(hook.Function, $"Follow-up command '{item.Command}' {problem!.Detail}", problem.Rule, item.Command, problem.Member));
     }
 
-    private TypedError InvalidOutput(string function, string detail, string rule = "plugin-output-valid", string? command = null, string? member = null) =>
+    private TypedError InvalidOutput(string function, string detail, string rule = "plugin-output-valid", string? command = null, string? member = null, string? contributed = null) =>
         new(
             PluginErrorCodes.InvalidOutput,
             $"Plugin '{_package.Manifest.Id}' ({function}) returned invalid output: {detail}",
             rule: rule,
-            args: ErrorArgs.Of(("plugin", _package.Manifest.Id), ("function", function), ("command", command), ("member", member)));
+            args: ErrorArgs.Of(("plugin", _package.Manifest.Id), ("function", function), ("command", command), ("member", member), ("event", contributed)));
 
     private static TypedError ToTypedError(PluginTypedErrorDto dto)
     {

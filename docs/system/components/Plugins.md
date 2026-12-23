@@ -42,7 +42,7 @@
   (`extensions.unknown-import`) and missing hook exports (`extensions.missing-export`). A `Provider` or `RuleProvider` hook on a slot
   only the host fills (`HostSlots`, `company.member`) is refused with `extensions.invalid-manifest`, rule `slot-host-only`
   ([inventory](../../specs/inventory.md) erratum #945), so it holds offline, at install and when the server mounts a package.
-- **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
+- **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IPartnerModule`, supporting
   enforcing and advisory validators, defaulters, contributors, exclusive/chained providers, named decision-rule providers
   (ADR 0041) and sync reactors.
 - **A sync reactor's follow-ups (`PluginCommandReader.Read`, #854):** each is read as a command from outside, before any of
@@ -61,6 +61,12 @@
   `Fields` claim (rule `defaulter-field-claimed`), none the server fills (`server-filled`) and never the id; what it writes is
   read as strictly as a follow-up. An `Optional` member left out reaches the plugin left out and stays so (`PluginJson` writes
   such members as the kernel does).
+- **A contributor's events (`WasmPluginModule.RunContributor`, #1012):** each is one the package's manifest declares
+  (`partner-owns-event`) and goes to the package's own `{moduleId}.log` (`partner-owns-category`), under the key
+  `{companyId}:<key>` of the command's company (`partner-company-isolation`). It is stored with the schema version the manifest
+  declares. Any other refuses the command with `plugin.invalid-output` (args `plugin`, `function`, `event`). It may also return
+  errors, which refuse the command; journal entries and records in an answer are ignored. The package is an `IPartnerModule`, so
+  the kernel asks the first two rules again of everything it writes.
 - **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
   `approval.`, `notice.`, `policy.`, `identity.`, `person-data.`, `schedule.`, `extensions.`, `rule-binding.`, `feature.`,
   `release-ring.` and `schema.`, nor `company.archive` and `company.unarchive`, and none has an id of these families.
