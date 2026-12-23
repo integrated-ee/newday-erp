@@ -331,7 +331,7 @@ both kernels with `Localization.EE` installed.
 ### Added for #969 (a module that cannot answer)
 
 Finding, erasing and exporting ask `person-data.subjects` what each module knows about a person. When a module cannot
-answer (it refuses, fails, or gives an answer that cannot be used), the whole request is refused with
+answer (it refuses, fails, gives an answer that cannot be used, or drops what an earlier module answered, #909), the whole request is refused with
 `personal-data.provider-failed`: no field, rule `provider-answers`, args `slot` and `provider`, the name of the installed
 module (`unknown` when it cannot be told). Its part is never left out unsaid. What the module says itself (code, text, rule,
 args, exception) stays out of the error, since it may hold the person's data; the trace gets the module's name and the
@@ -350,6 +350,7 @@ contact C with P's e-mail, linked to P, and a module whose provider fails for P 
 | PD112 | as PD110; `person-data.erase` and `person-data.export` of Q and P, simulated and executed | the same error each time; nothing is written and both keys stay active |
 | PD113 | the provider refuses once with P's e-mail as `args.provider` and answers when asked again; find P's e-mail | refused with `provider` `unknown` |
 | PD114 | a cancellation, a database error, a database that does not answer in time or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
+| PD115 | a module after the toy module answers that nobody knows P, that P is no natural person, or C without its links; find, erase, export | the same error, naming the module that dropped the answer, with nothing of P or C; nothing is written and P's key stays active |
 
 ### Added for #752 (document numbers, dates and moments in list index keys)
 
