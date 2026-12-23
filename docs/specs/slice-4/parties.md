@@ -305,7 +305,7 @@ company reads it too (the form for the first company).
 the code as section 8 does and saves `company.country-changed` with the country before: a new version of the company, shown in
 its history. The country the company has already saves nothing, also when it is stored but unknown. It is part of the seller's
 address on e-invoices, so, as with `company.set-details`, only a person corrects it (`company.country-needs-person`, rule
-`person-required`, for an agent, also on a person's behalf, and a plugin) and it has the consequence class `address`.
+`person-required`, for an agent, also on a person's behalf, and a plugin; an extension cannot send it or fill in its fields at all, wasm-plugin-host WPH39) and it has the consequence class `address`.
 
 The country decides which country pack may be applied, which tax returns and annual reports are offered and which rules the
 localization answers with. So it is free only until something has been made for it, and the refusal names what stands in the

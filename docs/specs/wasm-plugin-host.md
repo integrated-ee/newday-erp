@@ -95,8 +95,8 @@
     offers the commands of its modules and partner modules, and those of the kernel that a module offers.
   - **WPH39** — the command is about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what
     (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides
-    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company
-    (`company.archive`, `company.unarchive`): rule `reserved-command`, whether this server has the command or not. People and our
+    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`), archiving a company
+    (`company.archive`, `company.unarchive`) or correcting its country (`company.set-country`, #1017): rule `reserved-command`, whether this server has the command or not. People and our
     own modules decide about these. As a follow-up it is refused as above; as the target of a defaulter see WPH37. No extension
     takes an id of these families (`extensions.invalid-manifest`). The other `company.*` commands (`company.create`,
     `company.open-fiscal-year` and the rest) stay open only because nothing has asked to close them, not because a plugin needs
