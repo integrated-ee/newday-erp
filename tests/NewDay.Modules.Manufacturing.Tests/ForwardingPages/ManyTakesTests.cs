@@ -390,7 +390,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     {
         // [SCENARIO] #943 with #911. Of 3,000, four shipments of 500 lines of 1 went out and three came back. The freight of 30.07 is shared
         // out over the one that is still out, 5.01, and then over the returned goods, 5.01, 5.02 and 5.01, which stay in stock. The second
-        // return is reversed: its goods are sold again, with their 5.02.
+        // return is reversed: its goods are sold again, with their 5.02. Nothing is invoiced, so only late costs are in the cost of sales.
         await using var world = await CompanyAsync(
             false,
             Received(
@@ -409,11 +409,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         await RunAsync(world, Freight(1, 3000));
         await ServeAsync(world);
-        Assert.Equal((1005.01m, 5025.06m), (await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
+        Assert.Equal((1000m, 5.01m, 5025.06m), (await BalanceAsync(world, Sni), await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
 
         await RunAsync(world, new ReverseSalesReturnReceipt(Id(), "SRT-2", Nov(12)));
         await ServeAsync(world);
-        Assert.Equal((2010.03m, 4020.04m), (await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
+        Assert.Equal((2000m, 10.03m, 4020.04m), (await BalanceAsync(world, Sni), await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
         await AssertDoneAsync(world);
     }
 
@@ -422,9 +422,9 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [InlineData(CostingMethod.Average)]
     public async Task What_490_orders_give_back_on_the_day_of_the_freight_is_costed(CostingMethod method)
     {
-        // [SCENARIO] #943. The freight and the goods that come back are movements of one day, 491 lines, so one batch could cost them all. It
-        // needs up to 10 names for each line, and more to pass the freight on. A batch takes no further movement when there may be too few
-        // names left for it.
+        // [SCENARIO] #943. The freight and the goods that come back are movements of one day, 491 lines, so one batch could cost them all. A line
+        // that comes back needs about 7 names, and passing the freight on needs more. A batch takes no further movement when there may be
+        // too few names left for that.
         await using var world = await CompanyAsync(false, Received(1, 490, MadeOfLong, method));
         var used = new List<string>();
         for (var i = 0; i < 490; i++)
@@ -468,7 +468,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
                 ]));
         await ServeAsync(world);
 
-        Assert.Equal((1000m, 0m), (await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
+        Assert.Equal((1000m, 0m), (await BalanceAsync(world, Sni), await OnHandAsync(world, Plant)));
         await AssertDoneAsync(world);
     }
 
@@ -638,6 +638,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     /// <summary>
     /// Both costing services, started now: they read every event, also those of their own batches. None of the batches is refused, and
     /// none passes a late cost on to more than 1,000 takes or, but for its entries and its event, touches more than 2,500 names for it.
+    /// One that also costs a day's movements may have used them for those: it gets 500 more, which is still less than the 5,000 of a plan.
     /// </summary>
     private static async Task ServeAsync(World world)
     {
@@ -659,7 +660,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         Assert.DoesNotContain(log.Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
         if (world.Kernel is InMemoryKernel kernel)
         {
-            Assert.InRange(log.Where(e => e.Event is CostApplied { Shares.Count: > 100 }).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count).DefaultIfEmpty().Max(), 0, 2_520);
+            Assert.InRange(MostNames(log, a => a is { Shares.Count: > 100, Lines.Count: <= 1 }), 0, 2_520);
+            Assert.InRange(MostNames(log, a => a.Lines.Count > 1), 0, 4_950);
+
+            int MostNames(IReadOnlyList<RecordedEvent> all, Func<CostApplied, bool> these) =>
+                all.Where(e => e.Event is CostApplied applied && these(applied)).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count).DefaultIfEmpty().Max();
         }
     }
 

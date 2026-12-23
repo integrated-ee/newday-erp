@@ -25,12 +25,12 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
 
     private const int Histories = 60;
 
-    private static IModule[] Modules => [.. TestModules().Select(m => m is InventoryModule ? new InventoryModule(new CostingOptions { PageBudget = Names }) : m)];
+    private static IModule[] Modules(int names = Names) => [.. TestModules().Select(m => m is InventoryModule ? new InventoryModule(new CostingOptions { PageBudget = names }) : m)];
 
     /// <summary>A company in memory with the short pages, on the M1 givens.</summary>
     private static ManufacturingHarness Company(params IEnumerable<Command> goods)
     {
-        var h = new ManufacturingHarness(ClockedKernel(Givens(), Modules), ManufacturingTestData.Company);
+        var h = new ManufacturingHarness(ClockedKernel(Givens(), Modules()), ManufacturingTestData.Company);
         Post(h, goods);
         return h;
     }
@@ -86,6 +86,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
         {
             var warning = Assert.Single(result.Warnings);
             Assert.Equal((InventoryErrors.CostLateCostFirst, "fromVersion", W, Plant, "9"), (warning.Code, warning.Field, Arg(warning, "item"), Arg(warning, "location"), Arg(warning, "version")));
+            Assert.Null(ShippedWarnings.Violation(warning, ShippedWarnings.All));
             Assert.Equal(8, Cost(h, W, Plant).Position);
             if (Cost(h, W, Plant).Forwarding.Count > 0)
             {
@@ -112,6 +113,39 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
             Assert.Equal(Json(simulated.Warnings), Json(result.Warnings));
             return result;
         }
+    }
+
+    [Fact]
+    public async Task Notices_given_by_hand_are_applied_while_a_late_cost_is_shared_out()
+    {
+        // [SCENARIO] #943. SHOP received 10 WIDGET of its own, got 2 from PLANT and issued 6 one by one. Freight comes for both receipts. The one
+        // for SHOP's own is shared out in several batches, and between two of them someone applies the notice that PLANT's sends. That
+        // notice changes only the late part of SHOP's pool, so the balances are those of a company that costs each freight at once.
+        Command[] goods =
+        [
+            .. Widgets(), Po(V1, Nov(3), Shop, PoLine(W, 10m, 8.00m)), IssuePo("PO-5"), Receive("PO-5", Nov(3), RcLine(1, 10m)),
+            Move(Plant, Shop, Nov(4), 2m), .. Enumerable.Repeat(0, 6).Select(_ => Issue(Nov(5), 1m)),
+        ];
+        Command[] freights = [ChargeInvoice(V4, "F-1", Nov(10), "GR-6", 1, 10.01m), Freight(Nov(11), "F-2", 10.03m)];
+        var h = Company([.. GStockM2(), .. goods]);
+        h.StopCosting();
+        Post(h, freights);
+        h.Run(new AdjustCost(Id(), W, Shop));
+        do
+        {
+            h.Run(new AdjustCost(Id(), W, Plant));
+        }
+        while (Cost(h, W, Plant).Forwarding.Count > 0);
+
+        var inbox = InventoryM2Streams.CostInbox(ManufacturingTestData.Company, InventoryM2Streams.StockTarget(W, Shop));
+        var last = h.Kernel.State<CostInboxState>(inbox)!.Counter;
+        h.RunSimulated(new AdjustCost(Id(), W, Shop, Sources: new CostNoticeRun(last, last)));
+        Assert.Equal(last, h.Kernel.State<CostInboxState>(inbox)!.Applied);
+        Assert.Contains(Cost(h, W, Shop).Forwarding, f => f.Sharing is not null);
+
+        h.StartCosting();
+        Assert.Equal(Balances(JournalOf(NewHarness([.. goods, .. freights]))), Balances(JournalOf(h)));
+        await AssertSettledAsync(h, (W, Plant), (W, Shop));
     }
 
     [Fact]
@@ -175,10 +209,10 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
     [Fact]
     public async Task Books_of_before_911_are_looked_through_in_several_batches()
     {
-        // [SCENARIO] #943 with COST93, on its old books. They do not list what a reversal brought back with the line it undid, so the movements
-        // are looked through for that first, and only then is the late cost shared out: a take of an earlier batch may have been undone by a
-        // line that a later batch finds.
-        await using var kernel = await PostgresKernel.CreateAsync(await LateCostBackOldBooksTests.LoadAsync(postgres), Modules, new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
+        // [SCENARIO] #943 with COST93, on its old books. They do not list what a reversal brought back with the line it undid. So before a line
+        // that may have been undone gets its share, the movements are looked through for that, here in more than one batch. Those of WIDGET-2
+        // are few, so a batch gets only 5 names.
+        await using var kernel = await PostgresKernel.CreateAsync(await LateCostBackOldBooksTests.LoadAsync(postgres), Modules(5), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
         await LateCostBackOldBooksTests.CostAsync(kernel);
         await RunAsync(ChargeInvoice(V4, "F-1", Nov(10), "GR-5", 2, 5.00m));
         await RunAsync(ChargeInvoice(V4, "F-2", Nov(10), "GR-6", 1, 5.00m));
@@ -215,7 +249,18 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
 
     private static IEnumerable<CostApplied> Batches(InMemoryKernel kernel) => kernel.Log.Select(e => e.Event).OfType<CostApplied>();
 
-    /// <summary>What every line costs now, with what later costs gave its goods.</summary>
-    private static string[] LineCosts(InMemoryKernel kernel) =>
-        [.. kernel.Streams().Where(s => s.Value.State is CostLineState).Select(s => $"{s.Key}: {Json(((CostLineState)s.Value.State!) with { Followers = [] })}").Order(StringComparer.Ordinal)];
+    /// <summary>What every line costs now, and what later costs gave its goods. A line that none changed has only its cost movement.</summary>
+    private static (string Line, decimal Cost, decimal Later)[] LineCosts(InMemoryKernel kernel)
+    {
+        var states = kernel.Streams().Values.Select(s => s.State).ToArray();
+        var changed = states.OfType<CostLineState>().ToDictionary(l => (l.Stream, l.Version, l.Line));
+        return
+        [
+            .. states.OfType<CostMovementRow>().OrderBy(r => r.ItemNo, StringComparer.Ordinal).ThenBy(r => r.LocationCode, StringComparer.Ordinal).ThenBy(r => r.Version).ThenBy(r => r.Line).Select(r =>
+            {
+                var line = changed.GetValueOrDefault((InventoryM2Streams.StockTarget(r.ItemNo, r.LocationCode), r.Version, r.Line));
+                return ($"{r.ItemNo} at {r.LocationCode} {r.Version}/{r.Line}", line?.Actual.Total ?? r.Actual, line?.Later ?? 0m);
+            }),
+        ];
+    }
 }
