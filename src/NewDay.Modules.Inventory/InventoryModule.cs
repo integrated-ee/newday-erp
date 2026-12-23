@@ -20,6 +20,22 @@ public sealed class InventoryModule : IHostedModule
     /// <summary>The module name.</summary>
     public const string ModuleName = "inventory";
 
+    private readonly CostingOptions _costing;
+
+    /// <summary>The module as the product registers it.</summary>
+    public InventoryModule()
+        : this(new CostingOptions())
+    {
+    }
+
+    /// <summary>The module with the costing's test options. For tests only; the product never sets them.</summary>
+    /// <param name="costing">The costing's options, set at registration.</param>
+    public InventoryModule(CostingOptions costing)
+    {
+        ArgumentNullException.ThrowIfNull(costing);
+        _costing = costing;
+    }
+
     /// <inheritdoc />
     public string Name => ModuleName;
 
@@ -89,7 +105,7 @@ public sealed class InventoryModule : IHostedModule
             .Handle<MoveStockBins>(StockPosting.MoveBins)
             .Handle<PostStockCount>(StockPosting.Count)
             .Handle<ReverseStockDocument>(StockPosting.Reverse)
-            .Handle<AdjustCost>(CostAdjustment.Adjust)
+            .Handle<AdjustCost>((command, reads) => CostAdjustment.Adjust(command, reads, _costing))
             .Handle<CorrectLotAttributes>(LotHandlers.Correct)
             .Handle<ChangeCostingMethod>(StockPosting.ChangeCostingMethod)
             .Handle<ReverseCostingMethodChange>(StockPosting.ReverseCostingMethodChange)
@@ -120,4 +136,17 @@ public sealed class InventoryModule : IHostedModule
 
     /// <inheritdoc />
     public void MapRoutes(IEndpointRouteBuilder routes) => ArgumentNullException.ThrowIfNull(routes);
+}
+
+/// <summary>
+/// The costing's options (docs/specs/manufacturing.md, "Forwarding is paged"). Tests only: set once at registration through
+/// <see cref="InventoryModule(CostingOptions)"/>, never a mutable static; the product never sets them.
+/// </summary>
+public sealed record CostingOptions
+{
+    /// <summary>
+    /// A fixed number of names in which a batch passes late costs on, in place of the product's 2,500 names and at least 500; null (the
+    /// default) is the product's. A short history then has as many pages as a long one. It takes about 10 names to get one line further.
+    /// </summary>
+    public int? PageBudget { get; init; }
 }

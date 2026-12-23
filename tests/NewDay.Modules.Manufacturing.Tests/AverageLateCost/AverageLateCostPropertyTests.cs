@@ -261,10 +261,12 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
     /// <param name="history">What it books.</param>
     /// <param name="stops">False: item costing is never behind.</param>
     /// <param name="log">Gets the committed commands, and null where costing stops (<c>false</c>) or starts (<c>true</c>).</param>
-    internal static (ManufacturingHarness H, Bookings Bookings) Run(History history, bool stops, List<(Command? Command, bool Costing)>? log = null)
+    /// <param name="company">Makes the company, given its goods; null for <see cref="NewHarness"/>.</param>
+    internal static (ManufacturingHarness H, Bookings Bookings) Run(
+        History history, bool stops, List<(Command? Command, bool Costing)>? log = null, Func<Command[], ManufacturingHarness>? company = null)
     {
         var bookings = new Bookings(history.OtherStock);
-        var h = NewHarness(Bookings.Givens(history.OtherStock));
+        var h = (company ?? NewHarness)(Bookings.Givens(history.OtherStock));
         foreach (var step in history.Steps)
         {
             if (stops && step.Op == Op.Stop)
