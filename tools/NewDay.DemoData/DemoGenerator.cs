@@ -41,6 +41,6 @@ public static class DemoGenerator
             return new DemoVerifyReport([new DemoCheckResult("target", false, [$"{refused.Code}: {refused.Message}"])]);
         }
 
-        return await DemoVerifier.VerifyAsync(run, target, cancellationToken).ConfigureAwait(false);
+        return await DemoVerifier.VerifyAsync(run, target, settings.OnReplayRead, cancellationToken).ConfigureAwait(false);
     }
 }
