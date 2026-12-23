@@ -104,9 +104,10 @@ describe('RV95: the picture of a logo that waits', () => {
 describe('RVA47: which picture, and when', () => {
   it('the card says that it is loading until it is there', async () => {
     let answer = (_: Response) => {};
-    opened(WAITS, () => new Promise((resolve) => (answer = resolve)));
+    const asked = opened(WAITS, () => new Promise((resolve) => (answer = resolve)));
     await screen.findByText(HASH);
     const loading = within(part('What was asked')).getByText('Loading…');
+    await waitFor(() => expect(asked).toHaveLength(1));
 
     answer(picture());
 
