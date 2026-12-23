@@ -121,7 +121,8 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    - *Consumption:* the order hears of the share once, in the reversal's cost or in a notice, never in both.
 5. **Average items, two more cases.** They follow from the rule and were wrong too:
    - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
-     Before, the share went to the other location and stayed there without stock.
+     Before, the share went to the other location and stayed there without stock. *(Since #1069 it gets the part of goods it took
+     from the receipt in place of its own, see that erratum.)*
    - *A customer's return that was reversed* takes the returned goods out again with their share, so COGS holds what it would
      without the return. *Known limit, ended by #923 (next erratum, point 3; #929):* this held while the pool still has goods. When other postings took the last of
      them, those took the pool's whole value, the returned goods' share included, and the reversal posts that share a second
@@ -299,7 +300,8 @@ there, and a location without stock could keep the late cost. In case 1 below, S
 > reversed transfer, or a reversed customer's return of goods shipped before the receipt, takes the location's other goods first. What it
 > takes beyond them are pieces of the receipt: it takes their part of the late cost and passes it on.
 
-1. **The other goods** are one number, counted in the order of the bookings. It starts at the quantity on hand just before the receipt.
+1. **The other goods** are one number, counted in the order of the bookings. It starts at the quantity on hand just before the receipt, and
+   the document's other lines of the item count as goods in.
 
    | Booked after the receipt | The other goods |
    | --- | --- |
@@ -328,7 +330,8 @@ there, and a location without stock could keep the late cost. In case 1 below, S
 Given **G-R(n, p)**: late-cost rule 2; WIDGET (average), n pieces at p received at PLANT on 2 Nov. "Receives" is a second purchase
 receipt, and the late cost is for that one.
 
-COST144's cases:
+COST144's cases. No sales invoice is posted, so what shipped goods cost is on 1510 (shipped not invoiced), and only their part of the late cost is
+on 4010:
 
 | Case | Bookings | Late cost, booked last | Booked before the reversal |
 | --- | --- | --- | --- |
@@ -338,11 +341,12 @@ COST144's cases:
 | 4 | G-R(10, 8.00); 5 moved to SHOP, 1 issued; SHOP receives 1 at 5.00; the transfer reversed, then the issue | 1.00: SHOP 8.00, PLANT 78.00 | The same |
 | 5 | G-R(10, 8.00); 2 moved to SHOP, both issued; SHOP receives 1 at 5.00; the issue reversed, then the transfer | 1.00: nothing is missing; SHOP 6.00, PLANT 80.00 | The same |
 | 6 | G-R(10, 8.00); 2 moved to SHOP; SHOP receives 1 at 5.00, issues 1; the transfer reversed, then the issue | 1.00 stays with the piece that came back: SHOP 8.00, PLANT 78.00 | The same |
-| 7 | G-R(1, 8.00); shipped, returned by the customer and issued; PLANT receives 1 at 5.00; the return reversed | 1.00: PLANT 0.00, 4010 8.00, 4000 6.00 | The same |
-| 8 | G-R(5, 8.00); all shipped, 2 returned, then 1, and the 3 issued; PLANT receives 2 at 5.00; the return of 2 reversed | 2.00: PLANT 0.00, 4010 32.00, 4000 20.00 | The same |
-| 9 | Case 8, but PLANT receives 4 at 8.00 | 4.00: PLANT has 2 pieces, 18.00, 4010 32.00, 4000 26.00 | PLANT 20.00, 4010 32.00, 4000 24.00 |
-| 10 | G-R(3, 8.00); all shipped, 1 returned and issued; PLANT receives 4 at 8.00, ships 2, and both are returned; the first return reversed, then the second | 4.00: PLANT has 1 piece, 9.00, 4010 42.00, 4000 9.00 | PLANT 10.00, 4010 42.00, 4000 8.00 |
-| 11 | PLANT has only the receipt of 10 at 8.00; 4 shipped, returned, the return reversed (as before #1069) | 10.00: PLANT 54.00, 4010 36.00 | The same |
+| 7 | G-R(1, 8.00); shipped, returned by the customer and issued; PLANT receives 1 at 5.00; the return reversed | 1.00: PLANT 0.00, 1510 8.00, 4010 0.00, 4000 6.00 | The same |
+| 8 | G-R(5, 8.00); all shipped, 2 returned, then 1, and the 3 issued; PLANT receives 2 at 5.00; the return of 2 reversed | 2.00: PLANT 0.00, 1510 32.00, 4010 0.00, 4000 20.00 | The same |
+| 9 | Case 8, but PLANT receives 4 at 8.00 | 4.00: PLANT has 2 pieces, 18.00, 1510 32.00, 4010 0.00, 4000 26.00 | PLANT 20.00, 1510 32.00, 4010 0.00, 4000 24.00 |
+| 10 | G-R(3, 8.00); all shipped, 1 returned and issued; PLANT receives 4 at 8.00, ships 2, and both are returned; the first return reversed, then the second | 4.00: PLANT has 1 piece, 9.00, 1510 40.00, 4010 2.00, 4000 9.00 | PLANT 10.00, 1510 40.00, 4010 2.00, 4000 8.00 |
+| 11 | PLANT has only the receipt of 10 at 8.00; 4 shipped, returned, the return reversed (as before #1069) | 10.00: PLANT 54.00, 1510 32.00, 4010 4.00 | The same |
+| 12 | G-R(10, 8.00); 2 moved to SHOP and issued; SHOP receives 1 and 2 at 8.00 on two lines of one receipt; the transfer reversed | 1.00 on the line of 1: it takes the 2 of the other line. SHOP 9.00, PLANT 80.00 | The same |
 
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
