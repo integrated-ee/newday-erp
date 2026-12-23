@@ -71,7 +71,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>The subscriber's and the lease's name.</summary>
     public const string SubscriberName = "inventory.costing";
 
-    /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
+    /// <summary>Attempts per event for a transient failure (a kernel conflict, a time limit that ran out, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
     /// <summary>The waits between the polls and between the passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
@@ -249,7 +249,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
             cancellationToken.ThrowIfCancellationRequested();
 
-            // A poison event must not hold the subscriber (every item and tenant behind it): a transient failure is
+            // A poison event must not hold the subscriber (every item and tenant behind it): a failure that passes or that is the database's is
             // delivered again (the caller backs off) up to TransientAttempts times, any other failure is skipped at once.
             // A skipped item and location stays cost pending, so the close still shows it; the next pass, its next movement or
             // a period event tries it again.

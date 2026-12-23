@@ -712,12 +712,14 @@ cannot store that character, so with it in an answer somebody outside could caus
 **A country pack** follows no log, but it asks the same question *(#1061)*: a failure of the moment is no try of the version, which
 stays due for the next tick (auto-pack-updates, AP43a). The other companies go on.
 
-**The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for without an
-end by rendering, e-mail, the inbox workers, e-invoice sending, tax filing and the number series index, and what is behind it waits
+**The limit.** Work that takes longer than its time limit each time is waited for, whether the limit is the driver's, the server's or
+its own, without an end by rendering, e-mail, the inbox workers, e-invoice sending, tax filing and the number series index, and what is behind it waits
 too, for every tenant. So that somebody sees it, the log has an error when one event has waited for an hour, and again each hour:
 the worker, the event and the types of the failure, nothing of its content (WL40). A wait that the other side asks for is a normal
 one and gives no such error: a tax authority that is still at work on a return. A failed tick of the pack updates is an error in
 the log each time.
+The pass of the number series index does not wait: it ends its round there, and gives up after five rounds. The companies behind that
+one then get their index at the next start, under the next lease, or with their next number series.
 
 **The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
 other error of the database, is listed as failed after those that are in the books (bank.md, B127), so that nobody has to guess
@@ -745,7 +747,7 @@ PostgreSQL, WL22 and WL39 on both.
 | WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets, each time, a value that the database refuses, or a text pattern that takes too long | The costing worker gets the event | The third delivery costs the second item; the event is skipped after 3 attempts, after 1, and the item waits for the next pass |
 | WL33 | An event that settles overhead; one order runs into a time limit each time, or the database refuses a value; or a text pattern takes too long | The production costing worker gets the event | It is skipped after 3 attempts; after 1 |
 | WL34 | A file with statement A in three parts and statement B; the third part of A runs into a time limit, or the database refuses it | It is uploaded; it is uploaded again | Parts 1 and 2 and B are listed as imported, part 3 as `bank-file.import-failed`; then part 3 is imported and nothing is there twice. A text pattern that takes too long fails the request as any bug does |
-| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern | It is asked whether they wait for it | Yes; no |
+| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern, or a renderer or mail server that was reached and did not answer in time | It is asked whether they wait for it | Yes; no; no, also inside another exception |
 | WL36 | An inbox item; the database is away, or its time limit runs out, more often than an item has attempts | The worker gets the item each time; then the database can again | The item is handed on; it has no refusal |
 | WL37 | A send request, new or with a waiting row; the database fails before the call, more often than a request has tries | It comes again from the log, or in rounds; then the database can again | It is sent once. No `e-invoice.send-failed`, and no row for the one from the log |
 | WL38 | The channel's call for SI-1, a send or a receiver check, throws a time limit or an error of a database each time, plain or inside another | The log delivers SI-1; then SI-2 | SI-1 is given up after 5 tries, as `e-invoice.channel-rejected`. SI-2 goes on |

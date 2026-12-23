@@ -311,8 +311,9 @@ snapshot (or the current seller when no snapshot exists), selects the template, 
 company time zone, converts it to PDF and stores it in the content store, then sends `documents.record-rendering`.
 Command ids are version-8 GUIDs derived from the trigger's stream and version, so redelivery cannot render twice.
 
-**`RenderRetries`**: transient failures retry until they pass: the renderer cannot be reached, or the database is away or too
-busy (`SubscriberFailures.Passes`, [Host](Host.md)). A renderer rejection gets 2 attempts, other failures 5
+**`RenderRetries`**: transient failures retry until they pass: the renderer cannot be reached, the database is away or too
+busy, or a time limit ran out, but not that of a text pattern (`SubscriberFailures.Passes`, [Host](Host.md)). What the renderer itself
+answered counts before its cause. A renderer rejection gets 2 attempts, other failures 5
 (`Documents:MaxAttempts`), also an error that the database would give each time (#964). Then
 `documents.record-render-failure` with `renderer.rejected` or `document.render-error`, without the character U+0000, which
 the database cannot store. If that cannot be recorded either, the event comes again, with one attempt each time: a request that
