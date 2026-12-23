@@ -412,7 +412,9 @@ loop knows this when a poll finds nothing after every event the log had could be
 - Any other failure to look at a request or give it its row, also one nobody foresaw, makes the recovery unfinished
   (`EInvoiceRecovery.Complete` false); the others get their rows (ES29w8, ES29w10, #971). It is logged the first time (4921)
   and not again until the request has been looked at.
-- When the requests of a tenant cannot be listed, that is logged the first time (4922).
+- When the tenants, or the requests of a tenant, cannot be listed, that is logged the first time since that listing last
+  worked (4922, naming the tenant or "any tenant"), also when the recovery was unfinished already
+  (`EInvoicingWorker._notListedLogged`, ES29w14a).
 - While the recovery is unfinished, the server runs it again after 1, 2, 4 and 8 minutes and then every 15
   (`EInvoiceDeliveries.Pause`), until it is finished (ES29w14).
 - The recovery waits for the log (ES29w12) and runs again each time the server gets the lease, also in the same process
