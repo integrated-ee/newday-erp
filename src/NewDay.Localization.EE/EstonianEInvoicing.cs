@@ -155,6 +155,16 @@ public sealed class EArveFormat : IEInvoiceFormat
                 "E-ARVE-07"));
         }
 
+        // The number is written in PaymentDescription too, whose characters are fewer (the review of #1033).
+        if (invoice.Number.EnumerateRunes().Where(rune => !IsPaymentDescriptionCharacter(rune)).Select(rune => (Rune?)rune).FirstOrDefault() is { } wrong)
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                string.Create(CultureInfo.InvariantCulture, $"E-ARVE-07: the invoice number is written in the payment description, which takes only the characters U+0020 to U+00FF and Š, š, Ž and ž; this one has U+{wrong.Value:X4}."),
+                "invoice.number",
+                "E-ARVE-07"));
+        }
+
         // Only a credit note names the invoice it credits (SourceInvoice).
         if (invoice.Kind == EInvoiceKind.CreditNote && invoice.PrecedingInvoice is { } preceding && preceding.Number.Length > SourceInvoiceLength)
         {
@@ -534,6 +544,9 @@ public sealed class EArveFormat : IEInvoiceFormat
 
     /// <summary>Three capital letters A to Z, the form of an ISO 4217 code (E-ARVE-06).</summary>
     private static bool IsCurrencyCode(string? currency) => currency is { Length: 3 } && currency.All(char.IsAsciiLetterUpper);
+
+    /// <summary>A character <c>PaymentDescription</c> takes: U+0020 to U+00FF, and Š, š, Ž and ž (E-ARVE-07).</summary>
+    private static bool IsPaymentDescriptionCharacter(Rune rune) => rune.Value is (>= 0x20 and <= 0xFF) or 0x160 or 0x161 or 0x17D or 0x17E;
 
     private static string? Text(XElement? element) => Text(element?.Value);
 

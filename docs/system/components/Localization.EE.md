@@ -396,7 +396,8 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
   spaces only; suggestion `customer.update`), `E-ARVE-04` (a registry or VAT number of either party is over 15
   characters without spaces; suggestion `company.set-details` for the seller's, `customer.update` for the buyer's),
   `E-ARVE-06` (the currency is not three capital letters A–Z), `E-ARVE-07` (the invoice number is over 100 characters,
-  or a credit note's credited invoice number over 20), `E-ARVE-XML-TEXT`; all are `e-invoice.business-rule` on their
+  or has a character that `PaymentDescription` does not take, outside U+0020 to U+00FF and Š š Ž ž; or a credit note's
+  credited invoice number is over 20), `E-ARVE-XML-TEXT`; all are `e-invoice.business-rule` on their
   field, every broken rule is reported, and `Serialize` still writes a model that breaks one (`@regNumber` is then the
   buyer's VAT number, or empty). Parsing refuses DTDs and files with more than one invoice, and reads a credit note's
   quantity with the sign of its line's amount, whatever the sender wrote (positive when the amount is 0).
@@ -522,7 +523,7 @@ with `countrypack.already-applied`.
 | An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveBuyerAddressTests` (from the customer's record to the received invoice), `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
 | In the file a party's street and city are cut to 100 characters and its post code to 10, never leaving half a character; the model and the printed invoice keep the full address (ES76b, #900) | `EArveAddressLengthTests` |
 | Names, descriptions, notes and `PayToName` are cut; quantities and prices have 4 decimals and never move a total by a cent; a payment reference that is not 1 to 20 digits is left out; the fields of decision 33; E-ARVE-03, 04, 06 and 07 on their fields; a credit note's quantities are negative in the file and read with the sign of their amounts (decisions 31 to 33, ES72 to ES76c, #963) | `EArveFieldTests`, `EArveTests` (N66, N67, N68a) |
-| The whole e-arve file of the ES80 models, and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
+| The whole e-arve file of the ES80 models (among them an invoice and a credit note at ES76's limits), and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
 | Templates print what the law requires | `EstonianDocumentTemplateTests`, `EstonianPdfATests` |
 | Party number and VAT-number rules | `EstonianPartyNumberTests`, Sales/Purchasing `VatTreatmentPersonOnlyTests` |
 | Demo seed is idempotent per tenant | `EstonianDemoCompanyTests`, `EstonianDemoCompanyTenantIdTests`, `EstonianDemoDataTests`, `EstonianDemoTreatmentsTests` |
@@ -540,8 +541,9 @@ with `countrypack.already-applied`.
 - Registry codes and VAT numbers are checked for format only, not check digits (parties open question 2).
 - The official e-arve 1.2 XSD is not committed (its header says "License rules: no"). `EArveSchema` (tests) pins its
   address and SHA-256 and reads it with DTDs prohibited and no resolver. The schema tests are skipped unless
-  `NEWDAY_EARVE_XSD` names a local copy, and fail instead of skipping when `NEWDAY_REQUIRE_SCHEMAS=1`. No CI script
-  fetches it yet (#840).
+  `NEWDAY_EARVE_XSD` names a local copy, and fail instead of skipping when `NEWDAY_REQUIRE_SCHEMAS=1`. CI's
+  `NewDay.Localization.EE.Tests` job (`.github/workflows/ci.yml`) downloads that file, checks its SHA-256 and sets both;
+  a local run without a copy skips them.
 - A document posted to a customer without a registry code, for example a person, cannot be sent in e-arve (`E-ARVE-03`):
   the file's `regNumber` must be one. Like the seller's account, the buyer's code comes from the snapshot frozen at
   posting, so only documents posted after `customer.update` gives the code carry it.
