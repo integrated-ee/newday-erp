@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
@@ -10,7 +11,9 @@ namespace NewDay.Modules.EInvoicing.Tests;
 /// docs/specs/e-invoice-channel-seams.md, amendment of 23 Dec 2026 (#1028), decisions 50 to 56, ES160 to ES172a: the delivery
 /// status refresh reads only the deliveries that are still open, asks about each less often as it gets older (every refresh in
 /// its first hour, then once an hour, from a day on once a day), and marks a sent attempt without a report <c>unconfirmed</c>
-/// once <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed. In memory; ES174 is in <see cref="OpenDeliveryPostgresTests"/>.
+/// once <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed. In memory; ES174 and ES174b are in <see cref="OpenDeliveryPostgresTests"/>.
+/// The review of #1077 added ES166a (a channel without a connection), ES168a to ES168c (a throttled refresh, a lost lease, a
+/// channel that does not answer) and ES174a (an index that cannot be read in time).
 /// </summary>
 public sealed class OpenDeliveryTests
 {
@@ -32,6 +35,24 @@ public sealed class OpenDeliveryTests
     private static string MessageOf(string number, int attempt = 1) => "m:" + number + ":" + attempt.ToString(CultureInfo.InvariantCulture);
 
     private static readonly EInvoiceDeliveryReport Delivered = new(EInvoiceDeliveryState.Delivered, null);
+
+    /// <summary>A second channel beside <c>fake</c>, for the same format (as in ChannelOutageTests).</summary>
+    private const string Second = "second";
+
+    private sealed class SecondChannel : IModule, IEInvoiceProviderSource
+    {
+        public string Name => "test.second-e-invoice-channel";
+
+        public void Register(IModuleBuilder builder) => EInvoiceProviders.Register(builder, this);
+
+        public IReadOnlyList<IEInvoiceFormat> EInvoiceFormats() => [];
+
+        public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [new(Second, [TestJsonFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local }];
+    }
+
+    /// <summary>Whether a log entry's structured state names the company.</summary>
+    private static bool NamesCompany(CapturingLogger.LogEntry entry) =>
+        entry.State.Any(kv => kv.Key == "Company" && (kv.Value?.ToString() == Company.ToString() || kv.Value?.ToString() == Company.Value.ToString()));
 
     /// <summary>
     /// A company with e-invoicing set up and <c>invoices</c> sales invoices posted (SI-1, SI-2, …) and requested at T, a test
@@ -58,10 +79,13 @@ public sealed class OpenDeliveryTests
 
         public EInvoiceOutboundWorker Worker { get; set; }
 
+        /// <summary>What the workers log.</summary>
+        public CapturingLogger Log { get; } = new();
+
         /// <summary>A new worker over the same kernel: a server that has just started.</summary>
-        public EInvoiceOutboundWorker NewWorker(IStateStore? state = null)
+        public EInvoiceOutboundWorker NewWorker(IStateStore? state = null, TimeSpan? indexReadTimeout = null)
         {
-            var options = new EInvoiceWorkerOptions(AttachPdf: false, Time: Clock);
+            var options = new EInvoiceWorkerOptions(AttachPdf: false, Time: Clock, Logger: Log, IndexReadTimeout: indexReadTimeout);
             var content = new Documents.ContentStore(new MemoryBlobStore());
             var providers = EInvoiceProviders.Of(AllModules());
             return Leases is null
@@ -247,17 +271,13 @@ public sealed class OpenDeliveryTests
 
     // ---- ES166: an attempt this server cannot ask about ---------------------------------------------------------------------
 
-    [Theory]
-    [InlineData("another environment")]
-    [InlineData("no connection")]
-    public async Task ES166_an_attempt_this_server_cannot_ask_about_is_never_asked_and_marked_after_7_days_without_a_call(string why)
+    [Fact]
+    public async Task ES166_an_attempt_sent_to_another_environment_is_never_asked_and_marked_after_7_days_without_a_call()
     {
-        // [SCENARIO] ES166 with ES29k1: sent to the test environment while the channel is local, or through a channel this
-        // server has no connection for.
-        var rig = why == "another environment"
-            ? new Rig(1, leases: true)
-            : new Rig(1, channelCode: "other", leases: true);
-        rig.SentAt("SI-1", T, environment: why == "another environment" ? EInvoiceEnvironments.Test : EInvoiceEnvironments.Local);
+        // [SCENARIO] ES166 with ES29k1: sent to the test environment while the channel is local. (Until the review of #1077 it
+        // also covered a channel without a connection; that is ES166a now, and is not marked.)
+        var rig = new Rig(1, leases: true);
+        rig.SentAt("SI-1", T, environment: EInvoiceEnvironments.Test);
 
         var early = await rig.RefreshAt(T + Hours(1));
         Assert.Empty(early.Asked);
@@ -269,6 +289,52 @@ public sealed class OpenDeliveryTests
         Assert.Equal(EInvoiceOutcomeKind.DeliveryUnconfirmed, Assert.Single(late.Outcomes).Kind);
         Assert.Equal(Json(new EInvoiceDeliveryUnconfirmed(Si, "SI-1", 1, 7)), Json(Assert.Single(rig.Unconfirmed())));
         Assert.True(await rig.LeaseFreeAsync(), "Marking calls nothing, so it takes no status lease.");
+        Assert.Empty(rig.Channel.AskedAbout);
+    }
+
+    [Fact]
+    public async Task ES166a_an_attempt_through_a_channel_without_a_connection_is_never_asked_or_marked_and_is_logged_once_a_day()
+    {
+        // [SCENARIO] ES166a: the worker's only connection is "other"; SI-1 went through "fake". A missing connection may be
+        // missing settings, so nothing is recorded; the log says so at most once a day.
+        var rig = new Rig(1, channelCode: "other", leases: true);
+        rig.SentAt("SI-1", T);
+
+        foreach (var (at, warned, leaseFree) in new[]
+        {
+            (T + Hours(1), true, true),
+            (T + Days(7) + Minutes(1), true, true),
+            (T + Days(7) + Minutes(2), false, false),
+            (T + Days(8) + Minutes(2), true, true),
+        })
+        {
+            var before = rig.Log.Entries.Count;
+            var refresh = await rig.RefreshAt(at);
+
+            Assert.Empty(refresh.Asked);
+            Assert.Empty(refresh.Outcomes);
+            var warnings = rig.Log.Entries.Skip(before).Where(e => e.Level >= LogLevel.Warning).ToArray();
+            if (warned)
+            {
+                var warning = Assert.Single(warnings);
+                Assert.Equal(LogLevel.Warning, warning.Level);
+                Assert.Contains(FakeChannel.ChannelCode, warning.Message, StringComparison.Ordinal);
+                Assert.True(NamesCompany(warning), warning.Message);
+            }
+            else
+            {
+                Assert.Empty(warnings);
+            }
+
+            // The other instance's probe takes a lease itself, so it is not run a minute after the one before.
+            if (leaseFree)
+            {
+                Assert.True(await rig.LeaseFreeAsync(), "Nothing could be asked, so no status lease may be left taken.");
+            }
+        }
+
+        Assert.Empty(rig.Unconfirmed());
+        Assert.Equal(OutboundEInvoiceStatus.Sent, OutboundState(rig.Kernel)!.Status);
         Assert.Empty(rig.Channel.AskedAbout);
     }
 
@@ -305,6 +371,114 @@ public sealed class OpenDeliveryTests
         rig.Channel.Report = _ => null;
 
         Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(T + Hours(24) + Minutes(15))).Asked);
+    }
+
+    [Fact]
+    public async Task ES168a_a_throttled_refresh_leaves_what_was_due_due()
+    {
+        // [SCENARIO] ES168a: the hour's point came at T + 60 min; another instance began a refresh of the company then, so the
+        // refresh at T + 61 min is throttled. Had it counted as finished, nothing would be due before T + 2 h.
+        var rig = new Rig(1, leases: true);
+        rig.SentAt("SI-1", T);
+        Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(T + Minutes(50))).Asked);
+        var other = await rig.Leases!.TryBeginAsync(
+            EInvoiceLeaseKind.DeliveryStatus, Tenant, Company, "instance-b", T + Minutes(60), EInvoiceWorkerOptions.DefaultStatusRefreshInterval, EInvoiceInboundWorker.PollLeaseDuration, Ct);
+        Assert.Equal(EInvoicePollDecision.Granted, other.Decision);
+        await rig.Leases!.EndAsync(other.Lease!, Ct);
+
+        var throttled = await rig.RefreshAt(T + Minutes(61));
+
+        Assert.Empty(throttled.Asked);
+        Assert.Equal(EInvoiceOutcomeKind.Throttled, Assert.Single(throttled.Outcomes).Kind);
+        Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(T + Minutes(63))).Asked);
+    }
+
+    [Fact]
+    public async Task ES168b_a_refresh_that_loses_its_lease_leaves_what_was_due_due()
+    {
+        // [SCENARIO] ES168b: the question at T + 61 min stalls past the lease, and another instance takes the company over and
+        // ends; the answer is dropped (N123). Had the refresh counted as finished, nothing would be due before T + 2 h.
+        var rig = new Rig(1, leases: true);
+        rig.SentAt("SI-1", T);
+        await rig.RefreshAt(T + Minutes(50));
+        var takenOver = T + Minutes(61) + EInvoiceInboundWorker.PollLeaseDuration + Minutes(1);
+        rig.Channel.Report = _ =>
+        {
+            rig.Clock.Now = takenOver;
+            var other = rig.Leases!.TryBeginAsync(
+                EInvoiceLeaseKind.DeliveryStatus, Tenant, Company, "instance-b", takenOver, EInvoiceWorkerOptions.DefaultStatusRefreshInterval, EInvoiceInboundWorker.PollLeaseDuration, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            rig.Leases!.EndAsync(other.Lease ?? throw new InvalidOperationException("Test setup: the other instance must take the company over."), CancellationToken.None)
+                .GetAwaiter().GetResult();
+            return Delivered;
+        };
+
+        var lost = await rig.RefreshAt(T + Minutes(61));
+
+        Assert.Equal([MessageOf("SI-1")], lost.Asked);
+        Assert.Empty(lost.Outcomes);
+        Assert.Empty(Logged<EInvoiceDeliveryStatusRecorded>(rig.Kernel));
+        rig.Channel.Report = _ => null;
+        Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(takenOver + Minutes(3))).Asked);
+    }
+
+    [Fact]
+    public async Task ES168c_a_channel_that_does_not_answer_holds_up_neither_another_channel_nor_its_own_marking()
+    {
+        // [SCENARIO] ES168c: at U + 61 min the hour's point of SI-1 and SI-2 has come and SI-3's 7 days have passed. "fake" is
+        // asked about SI-1 first and cannot be reached. SI-3, which went through it too, is not asked but marked, with a warning
+        // that "fake" did not answer; "second" is still asked about SI-2. The refresh raises the failure and has not finished.
+        var clock = new TestClock(T);
+        IModule[] modules = [.. AllModules(), new SecondChannel()];
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(modules), clock);
+        Given(kernel, Person, Basics(SetUp(), Si1(), Si1(), Si1(), Send("SI-1"), Send("SI-3"), SetUp() with { Channel = Second }, Send("SI-2")));
+        var fake = new SeamChannel(clock) { Report = _ => null };
+        var second = new SeamChannel(clock, code: Second) { Report = _ => null };
+        var log = new CapturingLogger();
+        var worker = new EInvoiceOutboundWorker(
+            kernel, kernel, new Documents.ContentStore(new MemoryBlobStore()), EInvoiceProviders.Of(modules), [fake, second], Tenant,
+            new EInvoiceWorkerOptions(AttachPdf: false, Time: clock, Logger: log));
+        var u = T + Days(10);
+
+        void SentAt(string number, DateTimeOffset at)
+        {
+            clock.Now = at;
+            RunOk(kernel, new RecordEInvoiceSent(Id(), Si, number, 1, new string('a', 64), 100, number + ".json", MessageOf(number), Environment: EInvoiceEnvironments.Local));
+        }
+
+        SentAt("SI-3", u - Days(7) + Minutes(55));
+        SentAt("SI-1", u);
+        SentAt("SI-2", u);
+        clock.Now = u + Minutes(50);
+        await worker.RefreshStatusesAsync(Company, Ct);
+        Assert.Equal([MessageOf("SI-1"), MessageOf("SI-3")], fake.AskedAbout.Order(StringComparer.Ordinal));
+        Assert.Equal([MessageOf("SI-2")], second.AskedAbout);
+        Assert.Empty(Logged<EInvoiceDeliveryUnconfirmed>(kernel));
+
+        fake.Report = _ => throw new EInvoiceChannelUnavailableException("connection refused");
+        second.Report = _ => Delivered;
+        clock.Now = u + Minutes(61);
+        await Assert.ThrowsAsync<EInvoiceChannelUnavailableException>(() => worker.RefreshStatusesAsync(Company, Ct));
+
+        Assert.Equal([MessageOf("SI-1")], fake.AskedAbout.Skip(2));
+        Assert.Equal([MessageOf("SI-2")], second.AskedAbout.Skip(1));
+        var reported = Assert.Single(Logged<EInvoiceDeliveryStatusRecorded>(kernel));
+        Assert.Equal(("SI-2", EInvoiceDeliveryState.Delivered), (reported.DocumentNo, reported.Status));
+        Assert.Equal(Json(new EInvoiceDeliveryUnconfirmed(Si, "SI-3", 1, 7)), Json(Assert.Single(Logged<EInvoiceDeliveryUnconfirmed>(kernel))));
+        Assert.Contains(
+            log.Entries,
+            e => e.Level == LogLevel.Warning
+                && e.Message.Contains("SI-3", StringComparison.Ordinal)
+                && e.Message.Contains(FakeChannel.ChannelCode, StringComparison.Ordinal)
+                && e.Message.Contains("did not answer", StringComparison.Ordinal));
+        Assert.Equal(OutboundEInvoiceStatus.Sent, OutboundState(kernel, "SI-1")!.Status);
+        Assert.Equal(OutboundEInvoiceStatus.Unconfirmed, OutboundState(kernel, "SI-3")!.Status);
+
+        // "fake" is back: SI-1's hour is still due, because the refresh at U + 61 min did not finish. SI-3 is marked.
+        fake.Report = _ => null;
+        clock.Now = u + Minutes(65);
+        await worker.RefreshStatusesAsync(Company, Ct);
+        Assert.Equal([MessageOf("SI-1")], fake.AskedAbout.Skip(3));
     }
 
     // ---- ES169: only the open deliveries are read ---------------------------------------------------------------------------
@@ -440,7 +614,99 @@ public sealed class OpenDeliveryTests
         Assert.Null(state.Attempts[^1].Error);
     }
 
+    // ---- ES174a: an index that cannot be read in time ------------------------------------------------------------------------
+
+    public static TheoryData<string> Unreadable() => ["held back", "unknown event"];
+
+    [Theory]
+    [MemberData(nameof(Unreadable))]
+    public async Task ES174a_an_index_that_cannot_be_read_in_time_ends_the_refresh_with_a_warning_and_leaves_it_unfinished(string why)
+    {
+        // [SCENARIO] ES174a: the read of the index waits for a transaction elsewhere (and does not even heed the cancellation),
+        // or fails because the log has an event of a module that is no longer installed. The refresh at T + 61 min returns
+        // within its limit of 1 s, without failing, so the poll goes on to the other companies; the hour's point stays due.
+        var rig = new Rig(1);
+        var index = new FaultyIndex(rig.Kernel);
+        rig.Worker = rig.NewWorker(index, indexReadTimeout: TimeSpan.FromSeconds(1));
+        rig.SentAt("SI-1", T);
+        Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(T + Minutes(50))).Asked);
+
+        try
+        {
+            index.Fault = why;
+            rig.Clock.Now = T + Minutes(61);
+            var outcomes = await rig.Worker.RefreshStatusesAsync(Company, Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+            Assert.Empty(outcomes);
+            Assert.Equal([MessageOf("SI-1")], rig.Channel.AskedAbout);
+            var warning = Assert.Single(rig.Log.Entries, e => e.Level >= LogLevel.Warning);
+            Assert.Equal(LogLevel.Warning, warning.Level);
+            Assert.True(NamesCompany(warning), warning.Message);
+            Assert.Empty(rig.Unconfirmed());
+        }
+        finally
+        {
+            index.Fault = null;
+            index.Release();
+        }
+
+        Assert.Equal([MessageOf("SI-1")], (await rig.RefreshAt(T + Minutes(65))).Asked);
+    }
+
     // ---- Doubles -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The kernel's stores, whose read of the read models can be made to stall (as a catch-up that waits for a transaction
+    /// elsewhere on the server, here without heeding the cancellation) or to fail (as a catch-up that meets an event no installed
+    /// module knows).
+    /// </summary>
+    private sealed class FaultyIndex(InMemoryKernel inner) : IStateStore, IReadModelStore, IStreamLog
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>"held back", "unknown event" or null for none.</summary>
+        public string? Fault { get; set; }
+
+        /// <summary>Lets a stalled read go on.</summary>
+        public void Release() => _release.TrySetResult();
+
+        public Task<StateRow?> GetStateAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
+            inner.GetStateAsync(tenant, stream, cancellationToken);
+
+        public Task<IReadOnlyList<StateRow>> ListStatesAsync(TenantId tenant, string category, string keyPrefix, string? after, int limit, CancellationToken cancellationToken = default) =>
+            inner.ListStatesAsync(tenant, category, keyPrefix, after, limit, cancellationToken);
+
+        public Task<IReadOnlyList<ListIndexRow>> ListIndexAsync(TenantId tenant, ListIndexRead read, CancellationToken cancellationToken = default) =>
+            inner.ListIndexAsync(tenant, read, cancellationToken);
+
+        public Task<long?> LastNumberAsync(TenantId tenant, CompanyId company, string series, CancellationToken cancellationToken = default) =>
+            inner.LastNumberAsync(tenant, company, series, cancellationToken);
+
+        public Task<TRow?> GetAsync<TRow>(string model, string key, CancellationToken cancellationToken = default)
+            where TRow : class => inner.GetAsync<TRow>(model, key, cancellationToken);
+
+        public async Task<IReadOnlyList<ReadModelRow<TRow>>> ListAsync<TRow>(string model, string? after = null, int limit = 100, CancellationToken cancellationToken = default)
+            where TRow : class
+        {
+            switch (Fault)
+            {
+                case "held back":
+                    await _release.Task;
+                    break;
+                case "unknown event":
+                    throw new InvalidOperationException("Stored event type 'gone.thing-happened' is not registered by any installed module.");
+                default:
+                    break;
+            }
+
+            return await inner.ListAsync<TRow>(model, after, limit, cancellationToken);
+        }
+
+        public Task<ReadModelStatus> StatusAsync(string model, CancellationToken cancellationToken = default) => inner.StatusAsync(model, cancellationToken);
+
+        public Task<IReadOnlyList<RecordedEvent>> ReadStreamAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
+            inner.ReadStreamAsync(tenant, stream, cancellationToken);
+    }
 
     /// <summary>
     /// The kernel's stores, noting which states the worker reads, which categories it lists and which streams' events it reads.

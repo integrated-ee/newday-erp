@@ -119,7 +119,11 @@ public sealed record EInvoiceOutcome(
 /// How long after its sending an attempt without a delivery report is asked about; then it is marked unconfirmed (spec
 /// e-invoice-channel-seams, decision 53). Null for <see cref="DefaultSentWindow"/>.
 /// </param>
-public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null, TimeSpan? SentWindow = null)
+/// <param name="IndexReadTimeout">
+/// How long the delivery status refresh waits, in real time, to read the open deliveries of a company (spec
+/// e-invoice-channel-seams, decision 51); null for <see cref="DefaultIndexReadTimeout"/>.
+/// </param>
+public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null, TimeSpan? SentWindow = null, TimeSpan? IndexReadTimeout = null)
 {
     /// <summary>The status window when none is given: 30 days.</summary>
     public static TimeSpan DefaultStatusWindow { get; } = TimeSpan.FromDays(30);
@@ -132,6 +136,9 @@ public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempt
 
     /// <summary>The sent window when none is given: 7 days (spec e-invoice-channel-seams, decision 53).</summary>
     public static TimeSpan DefaultSentWindow { get; } = TimeSpan.FromDays(7);
+
+    /// <summary>The time limit of reading the open deliveries when none is given: 30 seconds (spec e-invoice-channel-seams, decision 51).</summary>
+    public static TimeSpan DefaultIndexReadTimeout { get; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>

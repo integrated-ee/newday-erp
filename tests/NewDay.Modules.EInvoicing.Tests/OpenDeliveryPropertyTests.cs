@@ -12,7 +12,13 @@ namespace NewDay.Modules.EInvoicing.Tests;
 /// (1) the first refresh of a new worker asks about exactly the deliveries decision 50 gives from the outbound states and the
 /// times of their events, each once, about its latest attempt; (2) the rows of <see cref="EInvoicingReadNames.OpenDeliveries"/>
 /// are decision 51's: an <c>s|</c> row per e-invoice whose latest attempt is sent, with its sending's time, and a <c>c|</c> row per
-/// recorded report; (3) rebuilding the read model from the log, or replaying the log, gives the same rows. CsCheck, in memory.
+/// recorded report; (3) rebuilding the read model from the log gives the same rows. CsCheck, in memory.
+/// <para>
+/// Not <c>InMemoryKernel.Replay()</c> of the log: it commits every event again at the clock's current time, and these
+/// rows hold the times the events were committed, so its rows differ whenever time passed after a sending or a report (seed
+/// fInGKaL4mP_6, the full run of 3a38f8c1). The rebuild is what both kernels do with the read model: fold the log again with
+/// the times it has.
+/// </para>
 /// </summary>
 public sealed class OpenDeliveryPropertyTests
 {
@@ -177,7 +183,6 @@ public sealed class OpenDeliveryPropertyTests
                 var rows = Json(Rows(kernel));
                 kernel.RebuildReadModel(EInvoicingReadNames.OpenDeliveries);
                 Assert.Equal(rows, Json(Rows(kernel)));
-                Assert.Equal(rows, Json(Rows(kernel.Replay())));
 
                 clock.Advance(TimeSpan.FromMinutes(wait));
                 var expected = Open(kernel, clock.Now);
