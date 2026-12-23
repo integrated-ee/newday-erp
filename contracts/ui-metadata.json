@@ -1,5 +1,5 @@
 {
-  "version": "sha256:103e6a656500cda2",
+  "version": "sha256:1e4d1fb16eb10c1b",
   "languages": [
     "en",
     "et"
@@ -144847,6 +144847,16 @@
         "message": {
           "en": "Only a person can erase or export personal data.",
           "et": "Isikuandmeid saab kustutada või eksportida ainult inimene."
+        }
+      },
+      "personal-data.provider-failed": {
+        "message": {
+          "en": "The module {provider} could not say what it knows about a person, so nothing was found, exported or erased.",
+          "et": "Moodul {provider} ei saanud öelda, mida ta isiku kohta teab, seega midagi ei leitud, eksporditud ega kustutatud."
+        },
+        "nextStep": {
+          "en": "Update the module or have it repaired, then try again.",
+          "et": "Uuenda moodulit või lase see parandada ja proovi siis uuesti."
         }
       },
       "personal-data.subject-erased": {

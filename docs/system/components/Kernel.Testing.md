@@ -93,7 +93,8 @@ None.
 `ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
 `CommandPlan.DefaultMaxSteps` and `MaxPlanFootprint`, `CommandPlan.DefaultMaxPlanFootprint` unless set with the
 `MaxPlanFootprint` init property, #318), so read endpoints, explain and history can be
-tested without a database. Two wrappers count what reads take:
+tested without a database. `FindSubjectsAsync` asks the modules through the kernel's own `PersonalDataSubjectFactsReader`,
+so it is refused as on PostgreSQL when one cannot answer (#969). Two wrappers count what reads take:
 
 - `CountingStateStore` and `PagedReadProbe.AllAsync`: page through a list query or lookup and fail when a page reads
   more than about one state per row (O(page)), e.g. `tests/NewDay.Modules.Purchasing.Tests/PagedPurchaseListTests.cs`.

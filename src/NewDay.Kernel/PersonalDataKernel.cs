@@ -509,7 +509,7 @@ internal static partial class PersonalDataRules
         for (var i = 0; i < subjects.Count; i++)
         {
             var subject = subjects[i];
-            var facts = reads.Provide(PersonalDataSlots.Subjects, subject)!;
+            var facts = PersonalDataSubjectFactsReader.Ask(reads, subject)!;
             if (!facts.NaturalPerson)
             {
                 return Decision.Refuse(new TypedError(
@@ -651,7 +651,7 @@ internal static partial class PersonalDataRules
                 return new TypedError(PersonalDataErrorCodes.UnknownSubject, $"'{r?.Kind}' is not a kind of person the installed modules hold data about.", $"subjects[{i}].kind", "subject-known");
             }
 
-            if (r.Id == Guid.Empty || reads.Provide(PersonalDataSlots.Subjects, new PersonalDataSubject(r.Kind, r.Id)) is null)
+            if (r.Id == Guid.Empty || PersonalDataSubjectFactsReader.Ask(reads, new PersonalDataSubject(r.Kind, r.Id)) is null)
             {
                 return new TypedError(PersonalDataErrorCodes.UnknownSubject, $"No personal data is held about {r.Kind}:{r.Id:D}.", $"subjects[{i}].id", "subject-known");
             }
