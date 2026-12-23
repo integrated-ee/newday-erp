@@ -11,6 +11,8 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
     [InlineData(0, "several lines")]
     [InlineData(0, "thousand orders")]
     [InlineData(0, "thousand orders, average")]
+    [InlineData(0, "given back")]
+    [InlineData(0, "given back, average")]
     [InlineData(0, "old notice")]
     [InlineData(0, "old notice, average")]
     [InlineData(0, "single pieces")]
@@ -18,7 +20,8 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
     [InlineData(0, "cycle")]
     [InlineData(1, "several lines")]
     [InlineData(2, "thousand orders")]
-    [InlineData(3, "thousand orders, average")]
+    [InlineData(2, "given back")]
+    [InlineData(3, "given back, average")]
     [InlineData(4, "several lines")]
     [InlineData(5, "old notice")]
     [InlineData(6, "old notice")]
@@ -42,6 +45,8 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
                 "several lines" => many.Freight_on_several_lines_of_a_receipt_reaches_every_issue(3, 1000, false),
                 "thousand orders" => many.Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order(CostingMethod.Fifo),
                 "thousand orders, average" => many.Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order(CostingMethod.Average),
+                "given back" => many.Freight_on_a_receipt_that_600_orders_used_and_gave_back_stays_with_the_goods(CostingMethod.Fifo),
+                "given back, average" => many.Freight_on_a_receipt_that_600_orders_used_and_gave_back_stays_with_the_goods(CostingMethod.Average),
                 "old notice" => many.A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod.Fifo, true),
                 "old notice, average" => many.A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod.Average, true),
                 "single pieces" => many.Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(true),
