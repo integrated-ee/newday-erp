@@ -1,5 +1,5 @@
 using System.Data.Common;
-using System.Text.RegularExpressions;
+using System.Diagnostics;
 
 namespace NewDay.Kernel;
 
@@ -8,10 +8,8 @@ namespace NewDay.Kernel;
 /// personal data. A module that cannot answer refuses the whole request (spec personal-data PD110-PD112, #969): leaving its
 /// part out would give an incomplete copy or erasure that looks complete.
 /// </summary>
-internal static partial class PersonalDataSubjectFactsReader
+internal static class PersonalDataSubjectFactsReader
 {
-    private const string AnswerRule = "provider-answers";
-
     /// <summary>
     /// The subjects among <paramref name="matches"/> that the providers know, and those their facts link that the providers
     /// know too, ordered by text form (decisions 12 (x) and 12 (aa), PD78, PD81, PD82).
@@ -75,22 +73,23 @@ internal static partial class PersonalDataSubjectFactsReader
         e is not (StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or OutOfMemoryException or DbException or PersonalDataKeyMissingException);
 
     /// <summary>
-    /// The refusal. It names the module and the rule. The provider's own text, args and exception stay out, of the error and of
-    /// what is logged: they may hold the person's data.
+    /// The refusal, naming the module. What the provider says itself (text, rule, args, exception) stays out, of the error and
+    /// of the trace: it may hold the person's data.
     /// </summary>
     private static TypedError Refusal(IReadContext reads, PersonalDataSubject subject, Exception? failure)
     {
-        var own = failure switch
-        {
-            HookRefusedException e => e.Error,
-            RuleRefusedException e => e.Error,
-            _ => null,
-        };
-        var provider = FailingModule(reads, subject) ?? own?.Args?.GetValueOrDefault("provider") ?? own?.Args?.GetValueOrDefault("plugin") ?? "unknown";
+        var provider = reads is RecordingReadContext { Catalog: var catalog }
+            ? FailingModule(catalog, reads, subject) ?? NamedModule(catalog, failure) ?? "unknown"
+            : "unknown";
+
+        // For whoever looks for the cause: the exception's type only, never its text or stack.
+        Activity.Current?.AddEvent(new ActivityEvent(
+            PersonalDataErrorCodes.ProviderFailed,
+            tags: new ActivityTagsCollection { ["provider"] = provider, ["exception.type"] = failure?.GetType().Name ?? "none" }));
         return new TypedError(
             PersonalDataErrorCodes.ProviderFailed,
             $"The module {provider} could not say what it knows about a person ({PersonalDataSlots.Subjects.Name}), so nothing was found, exported or erased.",
-            rule: own?.Rule is { } rule && RuleName().IsMatch(rule) ? rule : AnswerRule,
+            rule: "provider-answers",
             args: ErrorArgs.Of(("slot", PersonalDataSlots.Subjects.Name), ("provider", provider)));
     }
 
@@ -98,13 +97,8 @@ internal static partial class PersonalDataSubjectFactsReader
     /// The module whose provider fails, found by asking them again one by one: they are pure, so the same one fails. Null when
     /// each answers and the kernel refused an answer, whose error then names the module.
     /// </summary>
-    private static string? FailingModule(IReadContext reads, PersonalDataSubject subject)
+    private static string? FailingModule(ModuleCatalog catalog, IReadContext reads, PersonalDataSubject subject)
     {
-        if (reads is not RecordingReadContext { Catalog: var catalog })
-        {
-            return null;
-        }
-
         var providers = catalog.SlotProviders(PersonalDataSlots.Subjects.Name, SlotMode.Chained);
         var facts = PersonalDataSlots.Subjects.Initial(subject);
         for (var i = 0; i < providers.Count; i++)
@@ -127,6 +121,7 @@ internal static partial class PersonalDataSubjectFactsReader
         return null;
     }
 
-    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
-    private static partial Regex RuleName();
+    /// <summary>The module a refusal of the kernel names; null when it is no installed module's name, which could be anything.</summary>
+    private static string? NamedModule(ModuleCatalog catalog, Exception? failure) =>
+        failure is HookRefusedException { Error.Args: { } args } && args.TryGetValue("provider", out var name) && catalog.Modules.Contains(name, StringComparer.Ordinal) ? name : null;
 }

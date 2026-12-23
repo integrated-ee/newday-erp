@@ -332,18 +332,25 @@ both kernels with `Localization.EE` installed.
 
 Finding, erasing and exporting ask `person-data.subjects` what each module knows about a person. When a module cannot
 answer (it refuses, fails, or gives an answer that cannot be used), the whole request is refused with
-`personal-data.provider-failed`: no field, args `slot` and `provider` (the module), and as rule the module's own when it
-names one, else `provider-answers`. Its part is never left out unsaid. The module's own text and exception stay out of
-the error and the log, since they may hold the person's data. `FindSubjectsAsync` throws it as `QueryRefusedException`,
+`personal-data.provider-failed`: no field, rule `provider-answers`, args `slot` and `provider`, the name of the installed
+module (`unknown` when it cannot be told). Its part is never left out unsaid. What the module says itself (code, text, rule,
+args, exception) stays out of the error, since it may hold the person's data; the trace gets the module's name and the
+exception's type name only. Whoever runs the server updates or repairs a module of ours; whoever manages the
+extensions updates or uninstalls an extension. `FindSubjectsAsync` throws it as `QueryRefusedException`,
 which the read surface answers with 400; no REST or MCP route offers the search yet. The two commands are refused with
-it as with any other error. A failing database and a lost key (PD64) stay faults. Test data: P (new e-mail), Q and
+it as with any other error. A failing database, a lost key (PD64) and a cancellation stay what they are. Two limits: a
+plugin's read that meets a failing database or a lost key is reported as the plugin's failure, since the plugin host gives
+the kernel a refusal of the plugin; and a stored state that cannot be read (it does not fit its type) is reported as the
+failure of the module that read it. Test data: P (new e-mail), Q and
 contact C with P's e-mail, linked to P, and a module whose provider fails for P with P's name in its text; both kernels.
 
 | Id | Given / When | Then |
 | --- | --- | --- |
-| PD110 | the provider refuses with a rule, throws, asks a slot nobody provides, or answers without the linked subjects; find P's e-mail; find Q's phone | `personal-data.provider-failed` naming the module and the rule, with nothing of P or C in the error or the exception; Q is found as before |
+| PD110 | the provider refuses with P's name in the text, the rule and the args, throws, asks a slot nobody provides, or answers without the linked subjects; find P's e-mail; find Q's phone | `personal-data.provider-failed` naming the module, with nothing of P or C in the error, the exception or the trace; Q is found as before |
 | PD111 | it fails for P only; find C's name | refused the same way: C's facts link P |
 | PD112 | as PD110; `person-data.erase` and `person-data.export` of Q and P, simulated and executed | the same error each time; nothing is written and both keys stay active |
+| PD113 | the provider refuses once with P's e-mail as `args.provider` and answers when asked again; find P's e-mail | refused with `provider` `unknown` |
+| PD114 | a cancellation, a database error or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
 
 ### Added for #752 (document numbers, dates and moments in list index keys)
 

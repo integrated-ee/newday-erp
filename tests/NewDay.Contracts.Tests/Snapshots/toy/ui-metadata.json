@@ -1,5 +1,5 @@
 {
-  "version": "sha256:d0885976a4492402",
+  "version": "sha256:7545f90c69db6003",
   "languages": [
     "en",
     "de",
@@ -1752,8 +1752,8 @@
           "et": "Moodul {provider} ei saanud öelda, mida ta isiku kohta teab, seega midagi ei leitud, eksporditud ega kustutatud."
         },
         "nextStep": {
-          "en": "Update the module or have it repaired, then try again.",
-          "et": "Uuenda moodulit või lase see parandada ja proovi siis uuesti."
+          "en": "Update the module or have it repaired, or uninstall the extension, then try again.",
+          "et": "Uuenda moodulit, lase see parandada või eemalda laiendus ja proovi siis uuesti."
         }
       },
       "personal-data.subject-erased": {

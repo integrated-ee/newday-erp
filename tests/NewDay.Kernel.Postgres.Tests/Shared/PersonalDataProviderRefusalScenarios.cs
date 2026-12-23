@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Npgsql;
 using static NewDay.Kernel.Postgres.Tests.KernelTestExtensions;
 
 namespace NewDay.Kernel.Postgres.Tests;
@@ -5,8 +7,14 @@ namespace NewDay.Kernel.Postgres.Tests;
 /// <summary>How the provider of <see cref="PdFailingModule"/> fails.</summary>
 public enum PdFailure
 {
-    /// <summary>It refuses with a typed error that names a rule.</summary>
+    /// <summary>It refuses with a typed error whose text, rule and args hold the person's data.</summary>
     Refuses,
+
+    /// <summary>As <see cref="Refuses"/>, the first time only: asked again, it answers.</summary>
+    RefusesOnce,
+
+    /// <summary>The given exception comes out of its read.</summary>
+    MeetsAFault,
 
     /// <summary>It throws an exception of its own.</summary>
     Throws,
@@ -21,7 +29,8 @@ public enum PdFailure
 /// <summary>A module whose <c>person-data.subjects</c> provider fails for one subject; what it says holds the person's data.</summary>
 /// <param name="failure">How it fails.</param>
 /// <param name="failsFor">The subject it fails for; for any other it passes on the answer before it.</param>
-public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject failsFor) : IModule
+/// <param name="fault">What it meets with <see cref="PdFailure.MeetsAFault"/>.</param>
+public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject failsFor, Exception? fault = null) : IModule
 {
     public const string ModuleName = "pd-failing";
 
@@ -30,10 +39,12 @@ public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject fails
 
     public string Name => ModuleName;
 
-    public void Register(IModuleBuilder builder) => builder.Provide(PersonalDataSlots.Subjects, new Provider(failure, failsFor));
+    public void Register(IModuleBuilder builder) => builder.Provide(PersonalDataSlots.Subjects, new Provider(failure, failsFor, fault));
 
-    private sealed class Provider(PdFailure failure, PersonalDataSubject failsFor) : IChainedProvider<PersonalDataSubject, PersonalDataSubjectFacts?>
+    private sealed class Provider(PdFailure failure, PersonalDataSubject failsFor, Exception? fault) : IChainedProvider<PersonalDataSubject, PersonalDataSubjectFacts?>
     {
+        private bool _refused;
+
         public PersonalDataSubjectFacts? Provide(PersonalDataSubject request, PersonalDataSubjectFacts? previous, IReadContext reads)
         {
             if (request != failsFor)
@@ -43,8 +54,13 @@ public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject fails
 
             switch (failure)
             {
-                case PdFailure.Refuses:
-                    throw new HookRefusedException(new TypedError("pd-failing.incomplete", Said, rule: "answer-complete", args: ErrorArgs.Of(("name", PdData.PName))));
+                case PdFailure.RefusesOnce when _refused:
+                    return previous;
+                case PdFailure.Refuses or PdFailure.RefusesOnce:
+                    _refused = true;
+                    throw new HookRefusedException(new TypedError("pd-failing.incomplete", Said, rule: "mari-maasikas", args: ErrorArgs.Of(("name", PdData.PName), ("provider", PdData.PNewEmail))));
+                case PdFailure.MeetsAFault:
+                    throw fault!;
                 case PdFailure.Throws:
                     throw new InvalidOperationException(Said);
                 case PdFailure.AsksNobody:
@@ -58,9 +74,9 @@ public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject fails
 }
 
 /// <summary>
-/// Spec docs/specs/slice-4/personal-data.md PD110-PD112 (#969) on both kernels: when a module cannot say what it knows about
-/// a person, finding, erasing and exporting that person's data is refused with one typed error that names the module and the
-/// rule and holds nothing of the person; nothing is left out unsaid and nothing is half done.
+/// Spec docs/specs/slice-4/personal-data.md PD110-PD114 (#969) on both kernels: when a module cannot say what it knows about
+/// a person, finding, erasing and exporting that person's data is refused with one typed error that names the module and
+/// holds nothing of the person; nothing is left out unsaid and nothing is half done.
 /// </summary>
 public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactory factory)
 {
@@ -69,10 +85,10 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     private readonly PdClock _clock = new();
 
     /// <summary>P registered with its new e-mail, Q registered, contact C with P's new e-mail and linked to P.</summary>
-    private async Task<PdKernel> StartAsync(PdFailure failure, PersonalDataSubject failsFor)
+    private async Task<PdKernel> StartAsync(PdFailure failure, Exception? fault = null)
     {
         _clock.Now = PdData.Nov5;
-        var kernel = await factory.StartAsync(_clock, new PdModule(withRetention: false), new PdFailingModule(failure, failsFor));
+        var kernel = await factory.StartAsync(_clock, new PdModule(withRetention: false), new PdFailingModule(failure, PdModule.Subject(PdData.P), fault));
         await kernel.Under.GivenAsync(
             PdData.RegisterP(),
             new ChangePersonEmail(PdData.Id(), PdData.P, PdData.PNewEmail),
@@ -81,14 +97,12 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
         return kernel;
     }
 
-    private static string RuleOf(PdFailure failure) => failure == PdFailure.Refuses ? "answer-complete" : "provider-answers";
-
-    private static void AssertNamesTheModuleAndNobody(TypedError error, PdFailure failure)
+    private static void AssertNamesTheModuleAndNobody(TypedError error, string module = PdFailingModule.ModuleName)
     {
-        Assert.Equal((Code, RuleOf(failure), (string?)null), (error.Code, error.Rule, error.Field));
-        Assert.Contains(PdFailingModule.ModuleName, error.Message, StringComparison.Ordinal);
+        Assert.Equal((Code, "provider-answers", (string?)null), (error.Code, error.Rule, error.Field));
+        Assert.Contains(module, error.Message, StringComparison.Ordinal);
         Assert.Equal("person-data.subjects", error.Args?["slot"]);
-        Assert.Equal(PdFailingModule.ModuleName, error.Args?["provider"]);
+        Assert.Equal(module, error.Args?["provider"]);
         AssertHoldsNobody(Canon.Json(error));
     }
 
@@ -102,17 +116,22 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     [InlineData(PdFailure.Throws)]
     [InlineData(PdFailure.AsksNobody)]
     [InlineData(PdFailure.AnswersWithoutLinks)]
-    public async Task PD110_a_search_a_module_cannot_answer_is_refused_naming_the_module_and_the_rule(PdFailure failure)
+    public async Task PD110_a_search_a_module_cannot_answer_is_refused_naming_the_module(PdFailure failure)
     {
         // [SCENARIO] PD110
-        await using var kernel = await StartAsync(failure, PdModule.Subject(PdData.P));
+        await using var kernel = await StartAsync(failure);
+        using var trace = new Activity("PD110").Start();
 
         var refused = await Assert.ThrowsAsync<QueryRefusedException>(() => kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, PdData.PNewEmail, Ct));
 
-        AssertNamesTheModuleAndNobody(refused.Error, failure);
+        AssertNamesTheModuleAndNobody(refused.Error);
 
-        // What a log would write of it.
+        // What a log would write of it, and the trace: the module and the exception's type name.
         AssertHoldsNobody(refused.ToString());
+        var traced = Assert.Single(trace.Events, e => e.Name == Code);
+        Assert.Equal(["exception.type", "provider"], traced.Tags.Select(t => t.Key).Order(StringComparer.Ordinal));
+        Assert.Contains(traced.Tags, t => t is { Key: "provider", Value: PdFailingModule.ModuleName });
+        AssertHoldsNobody(string.Join('|', trace.Events.SelectMany(e => e.Tags).Select(t => $"{t.Key}={t.Value}")));
 
         // A search that does not ask about P is answered as before.
         Assert.Equal([PdModule.Subject(PdData.Q)], await kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, PdData.QPhone, Ct));
@@ -122,11 +141,48 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     public async Task PD111_a_search_is_refused_too_when_the_module_fails_only_for_a_linked_person()
     {
         // [SCENARIO] PD111: C matches by a name only C has; the provider fails for P, whom C's facts link.
-        await using var kernel = await StartAsync(PdFailure.Throws, PdModule.Subject(PdData.P));
+        await using var kernel = await StartAsync(PdFailure.Throws);
 
         var refused = await Assert.ThrowsAsync<QueryRefusedException>(() => kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, "Mari M.", Ct));
 
-        AssertNamesTheModuleAndNobody(refused.Error, PdFailure.Throws);
+        AssertNamesTheModuleAndNobody(refused.Error);
+    }
+
+    [Fact]
+    public async Task PD113_a_name_that_is_no_installed_module_is_not_repeated()
+    {
+        // [SCENARIO] PD113
+        await using var kernel = await StartAsync(PdFailure.RefusesOnce);
+
+        var refused = await Assert.ThrowsAsync<QueryRefusedException>(() => kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, PdData.PNewEmail, Ct));
+
+        AssertNamesTheModuleAndNobody(refused.Error, "unknown");
+    }
+
+    [Theory]
+    [InlineData("cancellation")]
+    [InlineData("database")]
+    [InlineData("lost key")]
+    public async Task PD114_a_cancellation_a_database_error_and_a_lost_key_come_out_as_they_are(string kind)
+    {
+        // [SCENARIO] PD114
+        Exception fault = kind switch
+        {
+            "cancellation" => new OperationCanceledException("cancelled"),
+            "database" => new NpgsqlException("the connection is gone"),
+            _ => new PersonalDataKeyMissingException("the key is gone"),
+        };
+        await using var kernel = await StartAsync(PdFailure.MeetsAFault, fault);
+        var before = await Canon.StateAsync(kernel.Under);
+        PersonalDataSubjectRef[] people = [PdData.Ref(PdData.P)];
+
+        Assert.Same(fault, await Assert.ThrowsAnyAsync<Exception>(() => kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, PdData.PNewEmail, Ct)));
+        foreach (var command in new Command[] { new ErasePersonalData(PdData.Id(), people), new ExportPersonalData(PdData.Id(), people) })
+        {
+            Assert.Same(fault, await Assert.ThrowsAnyAsync<Exception>(() => kernel.Under.ExecuteAsync(PdData.Person(_clock), command)));
+        }
+
+        Assert.Equal(before, await Canon.StateAsync(kernel.Under));
     }
 
     [Theory]
@@ -137,7 +193,7 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     public async Task PD112_erasing_and_exporting_are_refused_the_same_way_and_nothing_is_half_done(PdFailure failure)
     {
         // [SCENARIO] PD112: Q comes first and could be erased; P's provider fails.
-        await using var kernel = await StartAsync(failure, PdModule.Subject(PdData.P));
+        await using var kernel = await StartAsync(failure);
         var before = await Canon.StateAsync(kernel.Under);
         PersonalDataSubjectRef[] both = [PdData.Ref(PdData.Q), PdData.Ref(PdData.P)];
 
@@ -147,7 +203,7 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
             var executed = await kernel.Under.ExecuteAsync(PdData.Person(_clock), command);
 
             Assert.False(executed.Committed);
-            AssertNamesTheModuleAndNobody(Assert.Single(executed.Errors), failure);
+            AssertNamesTheModuleAndNobody(Assert.Single(executed.Errors));
             Assert.Equal(Canon.Json(executed.Errors), Canon.Json(simulated.Errors));
         }
 

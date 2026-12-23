@@ -737,13 +737,13 @@ public static class PersonalDataErrorCodes
     public const string NotDue = "personal-data.not-due";
 
     /// <summary>
-    /// A module could not say what it knows about a person, so finding, erasing or exporting is refused as a whole. Rule: the
-    /// module's own when it names one, else <c>provider-answers</c>; args <c>slot</c>, <c>provider</c>. Holds nothing of the person.
+    /// A module could not say what it knows about a person, so finding, erasing or exporting is refused as a whole. Rule
+    /// <c>provider-answers</c>; args <c>slot</c>, <c>provider</c>. Holds nothing of the person.
     /// </summary>
     [Text("en", "The module {provider} could not say what it knows about a person, so nothing was found, exported or erased.")]
     [Text("et", "Moodul {provider} ei saanud öelda, mida ta isiku kohta teab, seega midagi ei leitud, eksporditud ega kustutatud.")]
-    [NextStep("en", "Update the module or have it repaired, then try again.")]
-    [NextStep("et", "Uuenda moodulit või lase see parandada ja proovi siis uuesti.")]
+    [NextStep("en", "Update the module or have it repaired, or uninstall the extension, then try again.")]
+    [NextStep("et", "Uuenda moodulit, lase see parandada või eemalda laiendus ja proovi siis uuesti.")]
     public const string ProviderFailed = "personal-data.provider-failed";
 }
 
