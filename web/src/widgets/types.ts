@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode, RefAttributes } from 'react';
 import type { JournalLine, SuggestedCommand, TypedError } from '../contracts/types';
 
 // Component contracts of the Slice 1 widgets. Every widget reads the UI language from
@@ -173,6 +173,8 @@ export interface GridProps {
    * visible caption and is `aria-labelledby` it; otherwise `caption` is shown.
    */
   labelledBy?: string;
+  /** The name of the scrolling box around the table (#955), where the section around the grid is named like the table. */
+  boxLabel?: string;
   /** The column the rows are sorted by; its header gets `aria-sort` (LU51). */
   sort?: GridSort;
   /** Called with a sortable column's key when its header is clicked (LU52). */
@@ -186,8 +188,16 @@ export interface GridProps {
  * Shows a "Balanced" tag when the totals are equal, otherwise a danger "Not balanced" tag.
  */
 export interface JournalLinesTableProps {
-  caption: string;
+  caption: ReactNode;
   lines: readonly JournalLine[];
+  /** How many of the lines have a row; the totals and the balance are always those of all. All by default. */
+  shown?: number;
+  /** How a text of a line is written, for one that did not come from this company's own people; as it is by default. */
+  text?: (text: string) => ReactNode;
+  /** What else is said of a line, by its place, under its text. */
+  details?: (index: number) => ReactNode;
+  /** What else the row of a line has, by its place. */
+  row?: (index: number) => HTMLAttributes<HTMLTableRowElement> & RefAttributes<HTMLTableRowElement>;
 }
 
 /** A titled group of fields laid out in `columns` columns (fieldset + legend when titled). */

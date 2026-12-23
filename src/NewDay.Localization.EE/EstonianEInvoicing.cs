@@ -42,6 +42,12 @@ public sealed class EArveFormat : IEInvoiceFormat
     /// <summary>The fixed, human-readable text of that reference (spec N68a).</summary>
     private const string OutsideScopeReferenceText = "Teenus maksustatakse 0% määraga, KMS § 15 lg 4 p 1";
 
+    /// <summary>The most characters of an address's <c>PostalAddress1</c> and <c>City</c> (decision 32, ES76b).</summary>
+    private const int AddressTextLength = 100;
+
+    /// <summary>The most characters of a <c>PostalCode</c> (decision 32, ES76b).</summary>
+    private const int PostalCodeLength = 10;
+
     private static readonly XName Root = XName.Get("E_Invoice");
 
     /// <summary>The rule of text e-arve cannot carry (characters outside XML 1.0).</summary>
@@ -314,15 +320,16 @@ public sealed class EArveFormat : IEInvoiceFormat
     /// A party's <c>LegalAddress</c> (e-invoice-channel-seams decision 25, #339): written only when both the street
     /// (<c>PostalAddress1</c>) and the city are known, as the schema requires both; a blank one is not known. Otherwise
     /// null, so the party has no <c>ContactData</c> at all: no city is invented, and nothing is refused (the PDF still
-    /// shows the address).
+    /// shows the address). The street and the city are cut to 100 characters and the post code to 10, as the schema allows no
+    /// more (decision 32, ES76b, #900); the model and the printed invoice keep the full text.
     /// </summary>
     private static XElement? LegalAddress(EInvoiceAddress? address) =>
         address is { Line1: { } line, City: { } city } && !string.IsNullOrWhiteSpace(line) && !string.IsNullOrWhiteSpace(city)
             ? new XElement(
                 "LegalAddress",
-                new XElement("PostalAddress1", line),
-                new XElement("City", city),
-                address.PostalCode is { } postal ? new XElement("PostalCode", postal) : null,
+                new XElement("PostalAddress1", EInvoiceText.Cut(line, AddressTextLength)),
+                new XElement("City", EInvoiceText.Cut(city, AddressTextLength)),
+                address.PostalCode is { } postal ? new XElement("PostalCode", EInvoiceText.Cut(postal, PostalCodeLength)) : null,
                 new XElement("Country", address.CountryCode))
             : null;
 
@@ -477,8 +484,11 @@ public static class EstonianOperator
     /// <summary>The most one message (XML and PDF together) may weigh: 10 MB.</summary>
     public const int MaxMessageBytes = 10 * 1024 * 1024;
 
-    /// <summary>The channel's description: carries e-arve 1.2, sends and receives.</summary>
-    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [EArveFormat.FormatCode], Sends: true, Receives: true);
+    /// <summary>
+    /// The channel's description: carries e-arve 1.2, sends and receives. Its environment is the local stand-in's
+    /// (<see cref="LocalOperatorChannel"/>), the only connection there is.
+    /// </summary>
+    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [EArveFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local };
 
     /// <summary>The operator's file id of a message: at most 20 characters, unique per message key, the same on every retry.</summary>
     /// <param name="messageKey">The message key (<see cref="EInvoiceOutboundMessage.MessageKey"/>).</param>

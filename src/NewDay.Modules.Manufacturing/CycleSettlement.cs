@@ -287,7 +287,7 @@ internal static class CycleSettlement
 
     /// <summary>
     /// The names a page touches besides its base (decision 99), counted exactly and without reading a value: for each line
-    /// its <c>cost-movement</c> and <c>cost-cycle-line</c> rows (2), for a sale its COGS adjustment record (1), and for each
+    /// its <c>cost-movement</c> and <c>cost-cycle-line</c> rows (2), its <c>cost-line</c> row when a late cost may have changed it (1), for a sale its COGS adjustment record (1), and for each
     /// distinct production order its lines name its notice row (1) plus its inbox when the base does not hold it.
     /// </summary>
     internal sealed class PageNames(CompanyId company, CountingReads reads)
@@ -298,11 +298,11 @@ internal static class CycleSettlement
 
         /// <summary>What adding a line would add.</summary>
         public int Line(CycleSystem.LineInput line) =>
-            2 + (IsSale(line.Line) ? 1 : 0) + (OrderOf(line.Line) is { } order && !_orders.Contains(order) ? OrderNames(order) : 0);
+            2 + (line.Changed ? 1 : 0) + (IsSale(line.Line) ? 1 : 0) + (OrderOf(line.Line) is { } order && !_orders.Contains(order) ? OrderNames(order) : 0);
 
         public void Add(CycleSystem.LineInput line)
         {
-            Count += 2 + (IsSale(line.Line) ? 1 : 0);
+            Count += 2 + (line.Changed ? 1 : 0) + (IsSale(line.Line) ? 1 : 0);
             if (OrderOf(line.Line) is { } order)
             {
                 Order(order);
@@ -624,7 +624,7 @@ internal static class CycleSettlement
         // Transfer-in and follows lines take their source line's cents.
         foreach (var stream in system.Streams)
         {
-            foreach (var line in stream.Lines.Where(l => l.Role == CycleSystem.Role.Member))
+            foreach (var line in stream.Lines.Where(l => l.Role is CycleSystem.Role.Member or CycleSystem.Role.SentBack || (l.Role == CycleSystem.Role.Cancelled && l.Source is not null)))
             {
                 var source = system.Streams[line.Source!.Value];
                 var sourceLine = source.Lines.FirstOrDefault(l => l.Version == line.SourceLine!.Version && l.LineNo == line.SourceLine.Line);
@@ -973,7 +973,7 @@ internal static class CycleSettlement
             }
 
             var take = later.Quantity == quantity ? value
-                : own ? Math.Min(Math.Abs(later.Line.Value), value)
+                : own ? Math.Min(Math.Abs(later.Line.Value) + later.Late, value)
                 : ManufacturingRules.Round(value * later.Quantity / quantity, decimals);
             var diff = take - later.Current;
             value -= take;
@@ -986,73 +986,5 @@ internal static class CycleSettlement
         }
 
         return forwarded;
-    }
-}
-
-/// <summary>
-/// A read context that counts the distinct names a settlement run has read (decision 99's base B) and passes every read on
-/// to the kernel's context, which records it as usual.
-/// </summary>
-/// <param name="inner">The kernel's read context.</param>
-internal sealed class CountingReads(IReadContext inner) : IReadContext
-{
-    private readonly HashSet<StreamId> _names = [];
-
-    /// <summary>The distinct names read so far.</summary>
-    public int Count => _names.Count;
-
-    public CommandContext Context => inner.Context;
-
-    public string PeriodOpenerCommand => inner.PeriodOpenerCommand;
-
-    public bool RecentSignIn => inner.RecentSignIn;
-
-    /// <summary>True when <paramref name="name"/> was read already.</summary>
-    public bool Holds(StreamId name) => _names.Contains(name);
-
-    public TState? Get<TState>(StreamId stream)
-        where TState : class
-    {
-        _names.Add(stream);
-        return inner.Get<TState>(stream);
-    }
-
-    public (TState? State, long Version) GetWithVersion<TState>(StreamId stream)
-        where TState : class
-    {
-        _names.Add(stream);
-        return inner.GetWithVersion<TState>(stream);
-    }
-
-    public TState? GetVersion<TState>(StreamId record, long version)
-        where TState : class
-    {
-        _names.Add(record);
-        return inner.GetVersion<TState>(record, version);
-    }
-
-    public TValue Use<TState, TValue>(StreamId stream, Func<TState?, TValue> select)
-        where TState : class
-    {
-        _names.Add(stream);
-        return inner.Use(stream, select);
-    }
-
-    public bool Exists(StreamId stream)
-    {
-        _names.Add(stream);
-        return inner.Exists(stream);
-    }
-
-    public TResult Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request) => inner.Provide(slot, request);
-
-    public SlotDescription? DescribeSlot(string name) => inner.DescribeSlot(name);
-
-    public bool TakesAttachments(string category) => inner.TakesAttachments(category);
-
-    public LedgerBalanceRows LedgerBalances(DateOnly from, DateOnly to, ClosingEntries closingEntries)
-    {
-        _names.Add(Periods.Calendar(Context.Company));
-        return inner.LedgerBalances(from, to, closingEntries);
     }
 }

@@ -22,6 +22,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
 import { ConfirmDialog, FailureNotice, failureOf, ForbiddenNotice, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction, type OnUnsaved } from './common';
@@ -627,7 +628,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
       <h2 id={titleId} className="section-title">
         {t('annualReport.filings')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -652,7 +653,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

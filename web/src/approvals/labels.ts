@@ -1,0 +1,185 @@
+/*
+ * What a request holds and what its approval writes, by their contracts (spec docs/specs/approval-review-card.md, decision
+ * 7, RV26, RVA9, RVA40; #116): the members in their order, what each is called, the words of a fixed value and the kind of
+ * record an id names. All of it comes from the catalogue, so a new command needs nothing here; what the catalogue does not
+ * know keeps its contract name.
+ */
+import type { ContractCatalog, ContractSchema, FieldMeta, Locale, LocalizedText } from '../contracts/types';
+
+type Texts = Partial<LocalizedText>;
+
+/** A stored command, an event or a record as its contract describes it. */
+export interface Contract {
+  /** Undefined for one the catalogue does not know, such as a command of a module that is gone. */
+  schema: ContractSchema | undefined;
+  /** Whether it is the product's own: only then may a member borrow the label of a like-named field. */
+  own: boolean;
+  module: string | undefined;
+  /** Whether it is a command: only of one is it told what it leaves empty (RVA38). */
+  command: boolean;
+  label?: Texts;
+}
+
+const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, command: false };
+
+/** What the fields of one name are called and hold, over the product's own commands. */
+interface Named {
+  labels: { texts: Texts; module: string; times: number }[];
+  options: Map<string, Texts>;
+  /** How many of them name a record of this entity. */
+  references: Map<string, number>;
+}
+
+/** The contracts of one catalogue, indexed once. */
+export class Contracts {
+  private readonly commands = new Map<string, Contract>();
+  private readonly events = new Map<string, Contract>();
+  private readonly records = new Map<string, Contract>();
+  private readonly named = new Map<string, Named>();
+  /** What nobody sends, but a person approves or needs the right to. */
+  private readonly others: Readonly<Record<string, Texts>>;
+
+  private constructor(catalog: ContractCatalog) {
+    this.others = catalog.messages?.commands ?? {};
+    for (const { name, label, module, partner, schema, fields } of catalog.commands) {
+      const own = !partner;
+      const whole = schema ?? schemaOfFields(fields);
+      this.commands.set(name, { label, schema: whole, module, own, command: true });
+      // A module's words are its own: they never name what the product writes.
+      if (own) {
+        this.learn(whole, module);
+        this.learnOptions(fields);
+      }
+    }
+    for (const { name, label, module, partner, schema } of catalog.events ?? []) this.events.set(name, { label, module, schema, own: !partner, command: false });
+    for (const { entity, fields } of catalog.records ?? []) this.records.set(entity, { schema: schemaOfFields(fields), module: undefined, own: true, command: false });
+  }
+
+  private static readonly known = new WeakMap<ContractCatalog, Contracts>();
+
+  static of(catalog: ContractCatalog): Contracts {
+    let contracts = Contracts.known.get(catalog);
+    if (!contracts) Contracts.known.set(catalog, (contracts = new Contracts(catalog)));
+    return contracts;
+  }
+
+  command = (name: string): Contract => this.commands.get(name) ?? UNKNOWN;
+  event = (type: string): Contract => this.events.get(type) ?? UNKNOWN;
+  record = (entity: string | undefined): Contract => (entity === undefined ? undefined : this.records.get(entity)) ?? { ...UNKNOWN, own: true };
+
+  /** What a command or an event is called; its contract name when the catalogue does not know it. */
+  commandLabel = (name: string, locale: Locale): string => textOf(this.commands.get(name)?.label ?? this.others[name], locale) ?? name;
+  eventLabel = (type: string, locale: Locale): string => textOf(this.events.get(type)?.label, locale) ?? type;
+
+  /**
+   * What a member is called: its own label in the reader's language; else, as only commands have labels in every language,
+   * that of a command's field of the same name that says the same in English (RVA40); else its own English one, else its
+   * contract name.
+   */
+  label(name: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string {
+    const texts = schema?.['x-labels'];
+    return texts?.[locale] || (contract.own && texts?.en ? this.borrowed(name, texts.en, contract.module, locale) : undefined) || textOf(texts, locale) || name;
+  }
+
+  private borrowed(name: string, english: string, module: string | undefined, locale: Locale): string | undefined {
+    const said = gist(english);
+    let best: { text: string; near: boolean; times: number } | undefined;
+    for (const { texts, module: from, times } of this.named.get(name)?.labels ?? []) {
+      const text = texts[locale];
+      if (!text || gist(texts.en) !== said) continue;
+      // The same module's words first, then the most usual ones.
+      const near = from === module;
+      if (!best || (near === best.near ? times > best.times : near)) best = { text, near, times };
+    }
+    return best?.text;
+  }
+
+  /** The words of one of the fixed values of a member; undefined for a free text, and for a value without words. */
+  option(name: string, value: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string | undefined {
+    const words = textOf(schema?.['x-options']?.[value], locale);
+    if (words || !contract.own || !(schema?.enum ?? schema?.items?.enum)?.includes(value)) return words;
+    return textOf(this.named.get(name)?.options.get(value), locale);
+  }
+
+  /**
+   * The kind of record whose id a member holds: what its contract says, else what like-named fields of commands say most
+   * often. A wrong guess finds no record, and the id is shown.
+   */
+  reference(name: string, schema: ContractSchema | undefined, contract: Contract): string | undefined {
+    const said = schema?.['x-reference'];
+    if (said !== undefined || !contract.own) return said !== undefined && this.records.has(said) ? said : undefined;
+    let best: [string, number] | undefined;
+    for (const found of this.named.get(name)?.references ?? []) if (this.records.has(found[0]) && (!best || found[1] > best[1])) best = found;
+    return best?.[0];
+  }
+
+  private nameOf(name: string): Named {
+    let named = this.named.get(name);
+    if (!named) this.named.set(name, (named = { labels: [], options: new Map(), references: new Map() }));
+    return named;
+  }
+
+  private learn(schema: ContractSchema | undefined, module: string): void {
+    for (const [name, member] of Object.entries(schema?.properties ?? {})) {
+      const named = this.nameOf(name);
+      const texts = member['x-labels'];
+      const same = named.labels.find((l) => l.module === module && l.texts.en === texts?.en && l.texts.et === texts?.et);
+      if (same) same.times++;
+      else if (texts) named.labels.push({ texts, module, times: 1 });
+      const entity = member['x-reference'];
+      if (entity !== undefined) named.references.set(entity, (named.references.get(entity) ?? 0) + 1);
+      this.learn(member, module);
+      this.learn(member.items, module);
+    }
+  }
+
+  /** The metadata has the words of some fixed values with the fields of the form only. */
+  private learnOptions(fields: readonly FieldMeta[]): void {
+    for (const field of fields) {
+      const { options } = this.nameOf(field.name);
+      for (const { value, label } of field.options ?? []) if (!options.has(value)) options.set(value, label);
+      this.learnOptions(field.fields ?? []);
+    }
+  }
+}
+
+/** What an English label says, without what does not change it: capitals, full stops and the word "id". */
+const gist = (label = ''): string =>
+  label
+    .toLowerCase()
+    .replaceAll('.', '')
+    .split(/\s+/)
+    .filter((word) => word !== '' && word !== 'id')
+    .join(' ');
+
+/** A field of a command's form, with its label and the words of its fixed values. */
+export const fieldOf = (catalog: ContractCatalog, command: string, field: string): FieldMeta | undefined =>
+  catalog.commands.find((c) => c.name === command)?.fields.find((f) => f.name === field);
+
+/** The text in the language, else in the other one; undefined when there is none. */
+export const textOf = (texts: Texts | undefined, locale: Locale): string | undefined => texts?.[locale] || texts?.[locale === 'et' ? 'en' : 'et'] || undefined;
+
+/** Fields of a page or a form as a schema: the catalogue describes records, and on an older server commands, by these alone. */
+function schemaOfFields(fields: readonly FieldMeta[]): ContractSchema {
+  return { type: 'object', properties: Object.fromEntries(fields.map((field) => [field.name, schemaOfField(field)])) };
+}
+
+const SHAPES: Partial<Record<FieldMeta['type'], (field: FieldMeta) => ContractSchema>> = {
+  money: () => ({ type: 'number', 'x-money': true }),
+  decimal: ({ scale }) => ({ type: 'number', ...(scale === undefined ? {} : { 'x-scale': scale }) }),
+  integer: () => ({ type: 'integer' }),
+  boolean: () => ({ type: 'boolean' }),
+  date: () => ({ type: 'string', format: 'date' }),
+  lines: ({ fields = [] }) => ({ type: 'array', items: schemaOfFields(fields) }),
+  object: ({ fields = [] }) => schemaOfFields(fields),
+};
+
+function schemaOfField(field: FieldMeta): ContractSchema {
+  return {
+    ...(SHAPES[field.type]?.(field) ?? { type: 'string' }),
+    'x-labels': field.label,
+    ...(field.reference ? { 'x-reference': field.reference.entity } : {}),
+    ...(field.options ? { enum: field.options.map((o) => o.value), 'x-options': Object.fromEntries(field.options.map((o) => [o.value, o.label])) } : {}),
+    ...(field.nullClears ? { 'x-null-clears': true } : {}),
+  };
+}

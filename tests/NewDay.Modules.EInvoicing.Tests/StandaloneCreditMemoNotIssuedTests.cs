@@ -104,7 +104,7 @@ public sealed class StandaloneCreditMemoNotIssuedTests
         // [SCENARIO] SCM45 / M1 control (N8, D22): SC-1 of SI-1 is sent and its render can be requested.
         WithCompany().GivenExecuted(SetUp(), Si1(), CreditSi1())
             .When(Send("SC-1", Sc))
-            .ThenEventsIn(Outbound("SC-1", Sc), new EInvoiceSendRequested(Sc, "SC-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Sc1Model(), "Europe/Tallinn"));
+            .ThenEventsIn(Outbound("SC-1", Sc), new EInvoiceSendRequested(Sc, "SC-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Sc1Model(), "Europe/Tallinn", EInvoiceEnvironments.Local));
 
         var render = WithCompany().GivenExecuted(Si1(), CreditSi1())
             .When(new RequestDocumentRender(Id(), DocumentTypes.SalesCreditMemo, "SC-1", "Copy"));

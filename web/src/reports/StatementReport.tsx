@@ -10,6 +10,7 @@ import { useI18n } from '../i18n';
 import { ExplainableAmount, formatAmount } from '../records/ExplainableAmount';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { columnCaption, reportName, rowCaption } from './captions';
 import {
@@ -203,7 +204,7 @@ function StatementResult({ result, titleId, options, client }: { result: ReportR
           {t('reports.mappedTwice', { accounts: checks.accountsMappedTwice.join(', ') })}
         </p>
       )}
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid report-table" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -252,7 +253,7 @@ function StatementResult({ result, titleId, options, client }: { result: ReportR
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       <CellDialog
         client={client}
         result={result}
@@ -367,7 +368,7 @@ export function CellExplanationView({ explained, currency, onLine }: { explained
     <>
       <p className="report-explain-amount numeric">{`${formatAmount(e.amount, locale, 2)}${currency ? ` ${currency}` : ''}`}</p>
       <h3 className="section-title">{t('reports.byAccount')}</h3>
-      <div className="grid-scroll">
+      <ScrollBox label={t('reports.byAccount')}>
         <table className="grid">
           <thead>
             <tr>
@@ -386,10 +387,10 @@ export function CellExplanationView({ explained, currency, onLine }: { explained
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       <h3 className="section-title">{t('reports.journalLines')}</h3>
       {e.truncated && <p className="notice notice-warning">{t('reports.truncated', { count: e.lines.length })}</p>}
-      <div className="grid-scroll">
+      <ScrollBox label={t('reports.journalLines')}>
         <table className="grid">
           <thead>
             <tr>
@@ -426,7 +427,7 @@ export function CellExplanationView({ explained, currency, onLine }: { explained
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </>
   );
 }

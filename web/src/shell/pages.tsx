@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import type { Company, QueueItem } from '../api/client';
+import type { Company } from '../api/client';
 import { isDocumentsClient, type DocumentsClient } from '../api/documents';
 import { isDownloadClient } from '../api/downloads';
 import { isKeyFiguresClient } from '../api/keyFigures';
 import type { CommandMeta, LocalizedText, RecordAction, RecordData, SuggestedCommand, TypedError } from '../contracts/types';
-import { companyToday, formatDateTime, isKnownTimeZone } from '../format/date';
+import { companyToday, isKnownTimeZone } from '../format/date';
 import { useAuth } from '../auth/AuthProvider';
 import { isPlanClient } from '../api/plans';
 import { KeyFiguresPanel } from '../home/KeyFiguresPanel';
-import { WaitingCompanyLogo, waitingLogoClient, waitsWithLogo } from '../home/WaitingCompanyLogo';
+import { Queue } from '../home/Queue';
 import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
@@ -21,96 +21,23 @@ import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
 import { listCreateAction } from '../views/listCreate';
 import { listActionPrefill, offeredListActions, readEveryRow } from '../views/listActions';
 import type { ViewDefinition } from '../views/viewDefinition';
-import { Tag } from '../widgets';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { GuardedFormRenderer } from './LeaveGuard';
 import { listViewForEntity, navPath } from './navigation';
 import { useSession } from './session';
 import { useDocumentTitle } from './useDocumentTitle';
 
-/**
- * Home: the key figures (spec home-key-figures, #403), then the queue of items waiting for this person (the Queue engine grows
- * here); a waiting logo change shows its picture under its title (#920).
- */
+/** Home: the key figures (spec home-key-figures, #403), then the queue of what waits for this person. */
 export function HomePage() {
-  const { t, locale } = useI18n();
-  const { client, company, operationPermitted } = useSession();
-  const logos = waitingLogoClient(client, operationPermitted);
-  const [items, setItems] = useState<QueueItem[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const { hash } = useLocation();
+  const { t } = useI18n();
+  const { client, company } = useSession();
   useDocumentTitle(t('home.title'));
-
-  // Opened as `/#queue` (an approval's "Open the queue", #812): the queue comes into view once it has loaded.
-  const queueShown = items !== null || failed;
-  useEffect(() => {
-    if (hash === '#queue' && queueShown) document.getElementById('queue')?.scrollIntoView?.({ block: 'start' });
-  }, [hash, queueShown]);
-
-  useEffect(() => {
-    let live = true;
-    client.listQueue(company.id).then(
-      (found) => live && setItems(found),
-      () => live && setFailed(true),
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, company.id]);
-
-
   return (
     <div className="page">
       <h1 className="page-title">{t('home.title')}</h1>
       <p className="muted">{t('home.paletteHint', { key: 'Ctrl+K' })}</p>
       {isKeyFiguresClient(client) && <KeyFiguresPanel client={client} companyId={company.id} />}
-      <div id="queue" className="home-queue">
-        {failed && (
-          <p className="notice notice-danger" role="alert">
-            {t('view.loadFailed')}
-          </p>
-        )}
-        {items === null && !failed && <p className="muted">{t('app.loading')}</p>}
-        {items !== null && items.length === 0 && <p className="empty">{t('home.empty')}</p>}
-        {items !== null && items.length > 0 && (
-          <div className="grid-scroll">
-            <table className="grid">
-              <caption className="visually-hidden">{t('home.title')}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('home.item')}</th>
-                  <th scope="col">{t('home.from')}</th>
-                  <th scope="col">{t('home.received')}</th>
-                  <th scope="col">{t('home.status')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      {item.title}
-                      {logos && waitsWithLogo(item) && <WaitingCompanyLogo client={logos} approvalId={item.id} companyId={company.id} />}
-                    </td>
-                    <td>
-                      {item.actor.kind === 'agent' ? (
-                        <Tag>
-                          {t('tag.agent')} · {item.actor.name}
-                        </Tag>
-                      ) : (
-                        item.actor.name
-                      )}
-                    </td>
-                    <td className="numeric">{formatDateTime(item.createdAt, locale)}</td>
-                    <td>
-                      <Tag tone={item.status === 'waiting' ? 'warning' : 'neutral'}>{t(item.status === 'waiting' ? 'home.status.waiting' : 'home.status.snoozed')}</Tag>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <Queue key={company.id} />
     </div>
   );
 }

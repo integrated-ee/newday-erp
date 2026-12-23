@@ -157,7 +157,7 @@ internal static class EInvoicingHandlers
         }
 
         var providers = reads.Provide(EInvoiceProviders.Slot, EInvoiceProvidersRequest.All);
-        if (providers.Format(setup!.Format) is not { } format || providers.Channel(setup.Channel) is null)
+        if (providers.Format(setup!.Format) is not { } format || providers.Channel(setup.Channel) is not { } described)
         {
             return Decision.Refuse(new TypedError(
                 EInvoiceErrors.FormatUnknown,
@@ -177,7 +177,9 @@ internal static class EInvoicingHandlers
         // commit instant read in it, so a retry after a later zone change sends the same bytes. UTC when it has none.
         var zone = reads.Get<CompanyState>(FinanceStreams.Company(company))?.TimeZone;
         var timeZone = string.IsNullOrWhiteSpace(zone) ? CompanyTime.FallbackTimeZone : zone;
-        var request = Decision.Emit(stream, new EInvoiceSendRequested(c.DocumentType, c.DocumentNo, attempts.Count + 1, setup.Channel, setup.Format, reason, model, timeZone));
+        // The environment the channel's module names (spec e-invoice-channel-seams, decision 11, #925): the request is sent only
+        // there. A server whose connection names another one does not start, so this is the one the request is sent in.
+        var request = Decision.Emit(stream, new EInvoiceSendRequested(c.DocumentType, c.DocumentNo, attempts.Count + 1, setup.Channel, setup.Format, reason, model, timeZone, described.Environment));
         if (EInvoiceBuilder.KnownBuyerCountry(PostedBuyer(c.DocumentType, c.DocumentNo, reads)?.CountryCode, model.Buyer.VatNumber) is not null)
         {
             return request;
@@ -1172,7 +1174,7 @@ internal static class EInvoicingHandlers
         {
             case EInvoiceSendRequested requested:
                 var asked = state ?? Empty(requested.DocumentType, requested.DocumentNo);
-                var attempt = new OutboundEInvoiceAttempt(requested.Attempt, requested.Channel, requested.Format, requested.Reason, OutboundEInvoiceStatus.Requested, null, null, null, null);
+                var attempt = new OutboundEInvoiceAttempt(requested.Attempt, requested.Channel, requested.Format, requested.Reason, OutboundEInvoiceStatus.Requested, null, null, null, null, requested.Environment);
                 return asked with { Status = OutboundEInvoiceStatus.Requested, Attempts = [.. asked.Attempts, attempt], Refusal = [], Invoice = requested.Invoice };
             case EInvoiceSent sent when state is not null:
                 return Update(state, sent.Attempt, a => a with { Status = OutboundEInvoiceStatus.Sent, ContentSha256 = sent.ContentSha256, MessageId = sent.MessageId, Environment = sent.Environment });
