@@ -16,9 +16,9 @@
   creates a **fresh instance per call** (disposed in `finally`), guaranteeing zero state leakage and deterministic
   instruction fuel counts across runs and replays. Enforces `PluginLimits` (fuel, memory pages, wall-clock timeout,
   cancellation) and catches all host-function exceptions so no managed exception ever crosses the native FFI boundary.
-  Pass-through kernel exceptions (`StreamNotLoadedException`, `OperationCanceledException`, and since #318
-  `PlanFootprintExceededException`, so a plugin's read past the plan footprint limit gives the kernel's
-  `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
+  Faults of the platform (`PlatformFaults`: `StreamNotLoadedException`, `OperationCanceledException`, a database error or
+  timeout, a lost key (#1026), and since #318 `PlanFootprintExceededException`, so a plugin's read past the plan footprint
+  limit gives the kernel's `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
   after leaving native FFI.
 - **Host functions (`extism:host/user`):**
   - `get_context` — tenant, company, actor and correlation id; never exposes `Provenance` (design rule 7).

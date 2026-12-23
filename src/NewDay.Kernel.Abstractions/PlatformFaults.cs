@@ -1,0 +1,19 @@
+using System.Data.Common;
+
+namespace NewDay.Kernel;
+
+/// <summary>
+/// Tells a fault of the platform from a fault of the hook that met it. Whoever guards a hook (the plugin host, the search for a
+/// person) lets these through untouched, so they are retried and reported like everywhere else and nobody is told to repair a
+/// module that did nothing wrong (docs/specs/wasm-plugin-host.md WPH46, #1026).
+/// </summary>
+public static class PlatformFaults
+{
+    /// <summary>
+    /// True for the kernel's own signals (<see cref="StreamNotLoadedException"/>, <see cref="PlanFootprintExceededException"/>,
+    /// a cancellation), a database that fails or does not answer in time, and a lost key.
+    /// </summary>
+    /// <param name="exception">What came out of the hook or its read.</param>
+    public static bool Is(Exception exception) =>
+        exception is StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or DbException or TimeoutException or PersonalDataKeyMissingException;
+}

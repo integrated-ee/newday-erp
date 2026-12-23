@@ -133,8 +133,7 @@ public sealed class WasmPluginHost : IDisposable
 
     /// <summary>
     /// Calls exported function <paramref name="function"/> on a fresh WebAssembly instance.
-    /// Pass-through kernel exceptions (<see cref="StreamNotLoadedException"/>, <see cref="PlanFootprintExceededException"/>, <see cref="OperationCanceledException"/>
-    /// thrown from <paramref name="reads"/>) are rethrown in managed code after the native call finishes; all other
+    /// Faults of the platform (<see cref="PlatformFaults"/>) thrown from <paramref name="reads"/> are rethrown in managed code after the native call finishes; all other
     /// plugin or host errors return as a typed <see cref="WasmCallResult"/>.
     /// </summary>
     /// <param name="function">Exact Wasm export name.</param>
@@ -197,7 +196,7 @@ public sealed class WasmPluginHost : IDisposable
             _gate.ExitReadLock();
         }
 
-        // Pass-through kernel exceptions captured inside host functions are rethrown safely after leaving native FFI.
+        // Faults of the platform captured inside host functions are rethrown safely after leaving native FFI.
         if (context.PassThroughException is { } passThrough)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(passThrough).Throw();
@@ -492,8 +491,8 @@ public sealed class WasmPluginHost : IDisposable
     {
         if (plugin.GetCallHostContext<CallContext>() is { } call)
         {
-            // The plan footprint abort passes through like a stream not loaded (period-close decision 17, #318).
-            if (ex is StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException)
+            // Not the plugin's doing: the footprint abort (period-close decision 17, #318), a failing database, a lost key (#1026).
+            if (PlatformFaults.Is(ex))
             {
                 call.PassThroughException ??= ex;
             }
