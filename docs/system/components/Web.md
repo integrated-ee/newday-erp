@@ -872,14 +872,14 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   (RVA41). Long texts and lists are cut behind *Show all ({count})* (`useCut`).
 
 **Approving** (`useApproval.ts`). What was seen is what is approved: *Approve* simulates once more and compares the two
-answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn and the
-payment references made from those (RVA45), the card sends `approval.approve`. Otherwise it sends nothing and shows the
-new effect with a table of what changed (`ChangedTable.tsx`), which can be approved after one second, so that a second
-press is not taken for a decision on it (RVA43). A card has one command id for approving as long as it is open, so
-nothing is carried out twice; a rejection has one bound to its reason and note (`useBoundIds`). One thing runs at a time,
-also for two clicks before the page is drawn again. When the card finds the request approved and no answer told it, since
-the answer was lost or another person approved, the session reads again what the commands changed: the companies and the
-contracts (`foundCommitted`, RVA44).
+answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, also where a
+key has one escaped (RVA46), and the payment references that the company's scheme makes from those (RVA45), the card sends
+`approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed
+(`ChangedTable.tsx`), which can be approved after one second, so that a second press is not taken for a decision on it
+(RVA43). A card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has
+one bound to its reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn
+again. When the card finds the request approved and no answer told it, since the answer was lost or another person
+approved, the session reads again what the commands changed: the companies and the contracts (`foundCommitted`, RVA44).
 
 | The server answers the simulation or the approval with | The card |
 |---|---|

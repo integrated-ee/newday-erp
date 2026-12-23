@@ -621,12 +621,12 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   that the company is archived. When it cannot read the request after such a refusal, somebody who sees no effect (one's
   own request, or no right to approve) reads T34 with *Try again*.
 - **RVA45.** The payment reference of an open item (`paymentReference` in `payments.item-opened`) is made from the number of
-  its document and from nothing else. It is not compared when that number is one that a step drew and is another one now;
-  the card says so beforehand, with T60 in place of T12. With the same number it is compared, and whether there is a
-  reference is always compared. Nothing else is left out: a reference that a person typed is another field
+  its document by the company's scheme of references. It is not compared when that number is one that a step drew and is
+  another one now; the card says so beforehand, with T60 in place of T12. With the same number it is compared, and whether
+  there is a reference is always compared. Nothing else is left out: a reference that a person typed is another field
   (`reference`), compared like any other.
 - **RVA46.** In the key of a stream or a record a number is found as it is written there. A key has no slash, so 2026/7 is
-  `2026%2F7` in it.
+  `2026%2F7` in it. A part of a key without such a number is compared as it is written.
 
 ## Known limits
 
@@ -634,6 +634,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   Nor is the `kind` of an entry, a code for Explain (ADR 0044).
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
   still decides on the state at the commit.
+- A payment reference is also made by the company's scheme of references. When somebody changes the scheme while the card is
+  open and the document's number is another one too, the card does not say that the reference is made another way (RVA45).
 - Whoever loses the role with `identity.admin` keeps reading withheld inputs until their token is renewed (RVA4), as for the
   history of identity records.
 - A person held only in a waiting or rejected request cannot be erased yet (#354).
