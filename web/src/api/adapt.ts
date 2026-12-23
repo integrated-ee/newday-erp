@@ -475,7 +475,14 @@ function adaptKeywords(raw: unknown): { en?: string[]; et?: string[] } | undefin
 function adaptMessages(raw: unknown): MessageCatalog | undefined {
   if (!isObject(raw)) return undefined;
   const section = <T>(value: unknown): Record<string, T> => (isObject(value) ? (value as Record<string, T>) : {});
-  return { errors: section(raw.errors), facts: section(raw.facts), values: section(raw.values), scopes: section(raw.scopes) };
+  return {
+    errors: section(raw.errors),
+    facts: section(raw.facts),
+    values: section(raw.values),
+    scopes: section(raw.scopes),
+    // Absent on an older server.
+    ...(isObject(raw.commands) ? { commands: section(raw.commands) } : {}),
+  };
 }
 
 export function adaptQuery(raw: Json): QueryMeta {
@@ -606,7 +613,16 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
     records: (Array.isArray(body.records) ? body.records : []).filter(isObject).map(adaptRecordMeta),
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
     ...(Array.isArray(body.events)
-      ? { events: body.events.filter(isObject).map((e) => ({ name: str(e.name) ?? '', label: adaptLabel(e.label ?? e.labels, str(e.name) ?? '') })) }
+      ? {
+          events: [
+            ...body.events.filter(isObject).map((e) => ({ name: str(e.name) ?? '', label: adaptLabel(e.label ?? e.labels, str(e.name) ?? '') })),
+            // The kernel's own events have only a label (explain-palette-et E35).
+            ...Object.entries(isObject(body.messages) && isObject(body.messages.events) ? body.messages.events : {}).map(([name, label]) => ({
+              name,
+              label: adaptLabel(label, name),
+            })),
+          ],
+        }
       : {}),
     ...(Array.isArray(body.lookups)
       ? {

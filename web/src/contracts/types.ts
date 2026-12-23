@@ -328,6 +328,12 @@ export interface MessageCatalog {
   values: Record<string, Record<string, Partial<LocalizedText>>>;
   /** Per scope: what it allows, in words a person understands, e.g. `setup.admin` → Company setup. */
   scopes: Record<string, Partial<LocalizedText>>;
+  /**
+   * Per command that `commands` does not describe but a history or an approval names (an internal one, the kernel's own):
+   * its label, e.g. `period.open` → Open period (explain-palette-et E35). Absent on an older server. The events' labels
+   * that come the same way are in `ContractCatalog.events`.
+   */
+  commands?: Record<string, Partial<LocalizedText>>;
 }
 
 /** The texts of one error code. */

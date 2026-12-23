@@ -115,6 +115,7 @@ tenant; `DerivedIds.IsReserved` lets the gateway refuse client-sent version 8 id
 ## Commands
 
 The project declares, but does not handle, the kernel's built-in commands and events. Handlers are in the kernel.
+Each has a `[Label]` in English and Estonian (#1022), also those no surface offers: a history or an approval names them.
 
 | Area | Commands | Events |
 |---|---|---|

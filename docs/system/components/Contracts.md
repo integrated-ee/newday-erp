@@ -123,6 +123,10 @@ Outputs, each a fresh `JsonObject`: `ToOpenApi()` (OpenAPI 3.1; internal command
 per non-internal command, then `simulate`, `explain` and `execute_plan`, then the declared endpoint tools in module
 order, mcp-parity decision 10), `ToUiMetadata()` (commands, events,
 queries, records, lookups, messages, scope labels; for a tenant view also `features` and `releaseRing`).
+`messages.commands` and `messages.events` (#1022, [explain-palette-et](../../specs/explain-palette-et.md) decision 7a) hold
+the labels, and only the labels, of the commands and events no surface describes but a history, an approval or a notice
+names: internal commands, the kernel's commands no module surfaces, and the kernel's events. A guard
+(`ContractLabelTests`, E34, E35) fails when a registered command or event has no Estonian label or is not in the metadata.
 `ContractFiles.Render` writes them as `contracts/openapi.json`, `contracts/mcp-tools.json` and
 `contracts/ui-metadata.json`: indented, LF line endings, one trailing newline, deterministic.
 

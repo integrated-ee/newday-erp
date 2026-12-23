@@ -99,6 +99,11 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
    - **No English next step on a non-English screen.** Every code raised with a suggestion has a `nextStep` in every
      language (a test finds the raise sites in the source). Should one still be missing, or lack an argument, the
      screen says *Soovitatud toiming: {command label}.* instead of the English reason.
+7a. **Every command and event has a name a person reads (#1022, 23 Dec 2026).** A history, an approval, a notice and a
+   result name commands and events that no form or tool offers: the internal ones and the kernel's own (`period.open`,
+   `person-data.erased`). Each carries its labels on its C# record like the others, and the UI metadata has them in
+   `messages.commands` and `messages.events`, name to label, the shape of `messages.scopes`. Only the label is there: no
+   schema, no fields, no scopes, so nothing offers such a command. The labels of the fields inside are #947.
 8. **Palette synonyms are metadata.** Commands and views carry `keywords` per language (generated for commands
    from the C# record, shipped in the view JSON for views). Matching stays case- and diacritic-insensitive and
    word-prefix based (no infix or typo matching in this change, see open questions; extended by 8a).
@@ -179,6 +184,8 @@ positive, as every explain amount); only the panel shows Debit / Credit (decisio
 | E19 | UI in Estonian | Explain a VAT line and a revenue line | Fact labels are the catalogue's Estonian labels; `tax.treatment` normal reads *Tavaline*; dates read dd.mm.yyyy and amounts 300,00 |
 | E20 | UI in Estonian | Home with nothing waiting; a simulated number; explain of a missing target | *Sind ei oota praegu midagi.*; *eelvaade; number võetakse kinnitamisel*; *Selgitust ei leitud: sellist kirjet pole.* |
 | E21 | UI in Estonian | Post an invoice | The result lists its events by their Estonian labels, not `sales.invoice-posted` |
+| E34 | The shipped distribution | — | Guard: every registered command and event, the kernel's own and the internal ones included, has an Estonian label on its record (the English one is written there or comes from the record's name). The failure names each without one. An exception, for one nobody can meet in a history, an approval or a notice, stands in the test's list with its reason; there is none today |
+| E35 | The shipped contracts | UI in Estonian: the history of a fiscal year names `period.open`, a result names `period.opened` | *Ava periood*, *Periood avatud*. The UI metadata has both labels of every registered command and event, in its entry or in `messages.commands` / `messages.events`, never in both; `period.open` and `vat.record-filing-result` are still in no command list. A name the server does not know is shown as it is |
 
 ## 3. The palette (#243)
 

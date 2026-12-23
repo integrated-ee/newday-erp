@@ -1,5 +1,5 @@
 {
-  "version": "sha256:2bc40bae614857e8",
+  "version": "sha256:b76940ae4304683e",
   "languages": [
     "en",
     "de",
@@ -780,7 +780,8 @@
             {
               "value": "period.open",
               "label": {
-                "en": "Open period"
+                "en": "Open period",
+                "et": "Ava periood"
               }
             },
             {
@@ -793,7 +794,8 @@
             {
               "value": "period.soft-close",
               "label": {
-                "en": "Soft close period"
+                "en": "Soft-close period",
+                "et": "Sulge periood osaliselt"
               }
             },
             {
@@ -820,7 +822,8 @@
             {
               "value": "record.restore-version",
               "label": {
-                "en": "Restore record version"
+                "en": "Restore record version",
+                "et": "Taasta kirje versioon"
               }
             },
             {
@@ -854,7 +857,8 @@
             {
               "value": "schedule.record-run",
               "label": {
-                "en": "Record schedule run"
+                "en": "Record schedule run",
+                "et": "Registreeri ajakava käivitus"
               }
             },
             {
@@ -2359,6 +2363,194 @@
     },
     "facts": {},
     "values": {},
+    "commands": {
+      "approval.approve": {
+        "en": "Approve",
+        "et": "Kinnita"
+      },
+      "approval.reject": {
+        "en": "Reject",
+        "et": "Lükka tagasi"
+      },
+      "approval.request": {
+        "en": "Request approval",
+        "et": "Taotle kinnitust"
+      },
+      "company.archive": {
+        "en": "Archive company",
+        "et": "Arhiveeri ettevõte"
+      },
+      "company.unarchive": {
+        "en": "Unarchive company",
+        "et": "Taasta ettevõte arhiivist"
+      },
+      "feature.disable": {
+        "en": "Turn off feature",
+        "et": "Lülita funktsioon välja"
+      },
+      "feature.enable": {
+        "en": "Turn on feature",
+        "et": "Lülita funktsioon sisse"
+      },
+      "notice.dismiss": {
+        "en": "Dismiss notice",
+        "et": "Sulge teade"
+      },
+      "number-series.define": {
+        "en": "Define number series",
+        "et": "Määra numbriseeria"
+      },
+      "number-series.index-prefixes": {
+        "en": "Index number series prefixes",
+        "et": "Indekseeri numbriseeriate eesliited"
+      },
+      "period.close": {
+        "en": "Close period",
+        "et": "Sulge periood"
+      },
+      "period.open": {
+        "en": "Open period",
+        "et": "Ava periood"
+      },
+      "period.reopen": {
+        "en": "Reopen period",
+        "et": "Ava periood uuesti"
+      },
+      "period.soft-close": {
+        "en": "Soft-close period",
+        "et": "Sulge periood osaliselt"
+      },
+      "person-data.erase": {
+        "en": "Erase personal data",
+        "et": "Kustuta isikuandmed"
+      },
+      "person-data.export": {
+        "en": "Export personal data",
+        "et": "Ekspordi isikuandmed"
+      },
+      "person-data.reapply-erasure": {
+        "en": "Apply an erasure again",
+        "et": "Rakenda kustutamine uuesti"
+      },
+      "person-data.shred-document-key": {
+        "en": "Shred document key",
+        "et": "Hävita dokumendivõti"
+      },
+      "policy.update": {
+        "en": "Change policy",
+        "et": "Muuda poliitikat"
+      },
+      "record.restore-version": {
+        "en": "Restore record version",
+        "et": "Taasta kirje versioon"
+      },
+      "release-ring.set": {
+        "en": "Set release ring",
+        "et": "Määra uuenduste laine"
+      },
+      "rule-binding.set": {
+        "en": "Choose rule provider",
+        "et": "Vali reegli pakkuja"
+      },
+      "schedule.create": {
+        "en": "Create schedule",
+        "et": "Loo ajakava"
+      },
+      "schedule.pause": {
+        "en": "Pause schedule",
+        "et": "Peata ajakava"
+      },
+      "schedule.record-run": {
+        "en": "Record schedule run",
+        "et": "Registreeri ajakava käivitus"
+      },
+      "schedule.resume": {
+        "en": "Resume schedule",
+        "et": "Jätka ajakava"
+      },
+      "schedule.update": {
+        "en": "Change schedule",
+        "et": "Muuda ajakava"
+      },
+      "schema.add-field": {
+        "en": "Add custom field",
+        "et": "Lisa lisaväli"
+      },
+      "schema.remove-field": {
+        "en": "Remove custom field",
+        "et": "Eemalda lisaväli"
+      },
+      "schema.update-field": {
+        "en": "Change custom field",
+        "et": "Muuda lisavälja"
+      }
+    },
+    "events": {
+      "approval.approved": {
+        "en": "Approved",
+        "et": "Kinnitatud"
+      },
+      "approval.rejected": {
+        "en": "Rejected",
+        "et": "Tagasi lükatud"
+      },
+      "approval.requested": {
+        "en": "Approval requested",
+        "et": "Kinnitust taotletud"
+      },
+      "notice.dismissed": {
+        "en": "Notice dismissed",
+        "et": "Teade suletud"
+      },
+      "notice.raised": {
+        "en": "Notice",
+        "et": "Teade"
+      },
+      "number-series.defined": {
+        "en": "Number series defined",
+        "et": "Numbriseeria määratud"
+      },
+      "period.closed": {
+        "en": "Period closed",
+        "et": "Periood suletud"
+      },
+      "period.opened": {
+        "en": "Period opened",
+        "et": "Periood avatud"
+      },
+      "period.reopened": {
+        "en": "Period reopened",
+        "et": "Periood uuesti avatud"
+      },
+      "period.soft-closed": {
+        "en": "Period soft-closed",
+        "et": "Periood osaliselt suletud"
+      },
+      "person-data.document-key-shredded": {
+        "en": "Document key shredded",
+        "et": "Dokumendivõti hävitatud"
+      },
+      "person-data.erased": {
+        "en": "Personal data erased",
+        "et": "Isikuandmed kustutatud"
+      },
+      "person-data.erasure-reapplied": {
+        "en": "Erasure of personal data applied again",
+        "et": "Isikuandmete kustutamine uuesti rakendatud"
+      },
+      "person-data.exported": {
+        "en": "Personal data exported",
+        "et": "Isikuandmed eksporditud"
+      },
+      "queue.item-opened": {
+        "en": "Queue item opened",
+        "et": "Järjekorda lisatud"
+      },
+      "schedule.run-recorded": {
+        "en": "Schedule run recorded",
+        "et": "Ajakava käivitus registreeritud"
+      }
+    },
     "scopes": {}
   },
   "limits": {
