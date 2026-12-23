@@ -81,6 +81,46 @@
 - **WPH27 — Wasm sync reactor.**
   - Wasm sync reactor reacts to a committed/decided event and returns follow-up commands with deterministic `CommandId`s that execute in the same atomic plan (and appear in `simulate`).
 
+- **Erratum #854 (22 Dec 2026): a follow-up is read as a command from outside.** A plugin is not trusted code, so what its
+  sync reactor returns is read with the rules of a command sent over REST or MCP (`CommandReader`), before any of it runs.
+  A follow-up that breaks them refuses the whole plan with `plugin.invalid-output` (args `plugin`, `function` and
+  `command`), in simulate and execute alike, and nothing is written. What its defaulter makes of a command is held to the same
+  (WPH39 to WPH41). An in-process module's hooks are trusted code and are not limited by this.
+  - **WPH33** — the follow-up is an internal command (`[InternalCommand]`): rule `internal-command`.
+  - **WPH34** — the follow-up's input names a member only the server fills (`[ServerFilled]`): rule `server-filled`, arg
+    `member` (its JSON name). The error has no `field`: that would point into the command the person sent.
+  - **WPH35** — the input has a member the command does not have: refused in the same way.
+  - **WPH36** — an ordinary follow-up runs as before (WPH27), and an in-process reactor may still return an internal command.
+  - **WPH38** — the follow-up is a command this server does not offer to a caller from outside: rule `command-offered`. A server
+    offers the commands of its modules and partner modules, and those of the kernel that a module offers.
+  - **WPH39** — the command is about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what
+    (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides
+    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company
+    (`company.archive`, `company.unarchive`): rule `reserved-command`, whether this server has the command or not. People and our
+    own modules decide about these. As a follow-up it is refused as above; as the target of a defaulter see WPH37. No extension
+    takes an id of these families (`extensions.invalid-manifest`). The other `company.*` commands (`company.create`,
+    `company.open-fiscal-year` and the rest) stay open only because nothing has asked to close them, not because a plugin needs
+    them. A test sorts every family of commands there is, and lists the commands of these one by one, so a new family or a new
+    command of these fails until someone decides about it.
+  - **WPH40** — a defaulter changes only the members its manifest claims (`fields`, compared without regard to case; rule
+    `defaulter-field-claimed`), and none the server fills (rule `server-filled`), in every form it may answer in; args `command`
+    and `member`. Members are compared by value, before and after it, so one given back as it was is no change, and one left out
+    and one given as null are two. At install such an extension must name its members, and none the server fills:
+    `extensions.invalid-manifest` (field `hooks`; rules `defaulter-fields-required` and `server-filled`).
+  - **WPH41** — a value has no more decimals than its member takes (rule `scale`), and a partner command's fields are checked as
+    over REST: a required one is there (`required`), none is null that may not be, and each has its kind and one of its options
+    (`schema`). The same holds for what a defaulter writes; a value it did not change is not its to answer for. A plugin gets
+    numbers as text and may send them so; a partner command is then stored with the number, as over REST.
+  - **What a provider answers is read as strictly:** a member the answer needs that is left out or null, or a null item in a
+    list, is `plugin.invalid-output` (args `plugin`, `function`). It holds in every slot, those of a decision rule and those whose
+    answer a later provider may replace included.
+  - **WPH42** — an approval that was stored before this rule and whose run makes a plugin return a follow-up the rule refuses is
+    not approved: `approval.approve` answers `plugin.invalid-output`, nothing is written, and the approval stays pending until a
+    person rejects it or the extension is corrected.
+  - Unchanged: a command that only a person signed in now may run (`kernel.person-only-in-follow-up`) and a step-up command
+    (`kernel.step-up-in-follow-up`) are refused as a follow-up of any reactor. For a plugin's, WPH38 and WPH39 come first: a
+    governance command is `reserved-command` from a plugin and `kernel.governance-not-follow-up` from a module of ours.
+
 ### 4. Signed packages and `extensions.install` / `extensions.uninstall`
 
 - **WPH28 — Valid Ed25519 signed package installs cleanly (simulate = execute).** Given a package signed by a trusted key in `ExtensionTrustStore` and a person actor, when `extensions.install` is simulated then executed, then simulate returns the exact same saved records and writes nothing; execute saves `extensions.package/{tenant}:{id}` and adds the extension to `extensions.registry/{tenant}`.
@@ -95,6 +135,12 @@
   - Installing a package whose defaulter claims a `(command, field)` already claimed by an installed extension → `extensions.defaulter-field-conflict`.
   - Installing a package filling an exclusive slot already filled by an installed extension or core module → `extensions.slot-conflict`.
   - Installing a package requesting a forbidden read category (`personal-data.*`) → `extensions.forbidden-category`.
+  - **WPH37 (erratum, 22 Dec 2026)** — installing a package with a defaulter on a command WPH39 reserves →
+    `extensions.defaulter-not-allowed` (field `hooks`, rule `reserved-command`, arg `command`). The person who installs is told,
+    not the server at its next start. A package that is refused when it is mounted is not loaded; what the server itself does then
+    is #968. The governance commands among them (`policy.update`, `approval.approve`, `approval.reject`, `notice.dismiss`) take no
+    defaulter of our own modules either: they run exactly as they were sent ([policy-engine](slice-4/policy-engine.md) decision 18,
+    #921).
 - **WPH31 — Person-only and `extensions.uninstall`.**
   - Agent calling `extensions.install` or `extensions.uninstall` is refused (`extensions.person-required`).
   - `extensions.uninstall` removes an installed extension from `extensions.registry/{tenant}`, marks `extensions.package/{tenant}:{id}` uninstalled, and frees its slots/fields so another extension can claim them. Uninstalling a missing extension refuses with `extensions.not-installed`.

@@ -43,6 +43,7 @@ public sealed record RecordInboxHandOnRefusal(
 /// <param name="Errors">The errors, at most the first 50 (spec IN99).</param>
 /// <param name="ErrorCount">The number of errors the refused command had, or null.</param>
 [ContractName("inbox.hand-on-refused")]
+[Label("en", "Inbox item hand-on refused")]
 [Label("et", "Sisendkausta kirje edasisaatmisest keelduti")]
 public sealed record InboxHandOnRefused(Guid ItemId, string Target, IReadOnlyList<InboxHandOnError> Errors, int? ErrorCount = null) : Event;
 

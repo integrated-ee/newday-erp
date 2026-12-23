@@ -209,6 +209,7 @@ public sealed class ShippedWarningsRuleTests
         Assert.Equal(
             new[]
             {
+                "company.unarchive-depends-on-policy(policyRule:Code)", // company-archive, #994
                 "contract.period-not-billed(contract:Code,periodStart:Date,error:Code)", // contracts §9 (#304): a refused contract left out of a scheduled run
                 "count.approver-is-counter(person:Principal)",
                 "customer.duplicate-registration-number(number:Number,customerId:Id)",

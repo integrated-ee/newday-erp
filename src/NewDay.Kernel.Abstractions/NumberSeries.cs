@@ -146,6 +146,7 @@ public sealed record DefineNumberSeries(
 /// <param name="Width">The zero-padding width.</param>
 /// <param name="LastSequence">The last sequence already used when it was defined.</param>
 [ContractName("number-series.defined")]
+[Label("en", "Number series defined"), Label("et", "Numbriseeria määratud")]
 public sealed record NumberSeriesDefined(string Code, string Prefix, int Width, long LastSequence) : Event;
 
 /// <summary>The state of a definition stream.</summary>

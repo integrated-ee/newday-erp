@@ -344,6 +344,7 @@ public sealed record PaymentReferenceIndex(IReadOnlyList<string> DocumentNos);
 /// </param>
 /// <param name="WriteOffGainsAccount">The account written-off credit remainders post to, or null.</param>
 /// <param name="WriteOffLossesAccount">The account written-off debit remainders post to, or null.</param>
+[Label("en", "Payment setup"), Label("et", "Maksete seadistus")]
 public sealed record PaymentSetupState(
     string ReferenceScheme,
     string? RealizedGainsAccount,

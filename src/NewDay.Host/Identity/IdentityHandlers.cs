@@ -13,6 +13,7 @@ namespace NewDay.Host.Identity;
 /// <param name="Email">The normalized email.</param>
 /// <param name="PendingInvitation">The one pending invitation for it, or null.</param>
 /// <param name="ActivePerson">The active member with this email, or null.</param>
+[Label("en", "Email address of a person"), Label("et", "Isiku e-posti aadress")]
 public sealed record EmailIndexState(string Email, Guid? PendingInvitation, Guid? ActivePerson);
 
 /// <summary>
@@ -22,6 +23,7 @@ public sealed record EmailIndexState(string Email, Guid? PendingInvitation, Guid
 /// <param name="Issuer">The issuer.</param>
 /// <param name="Subject">The subject.</param>
 /// <param name="PersonId">The person.</param>
+[Label("en", "Linked sign-in identity"), Label("et", "Seotud sisselogimise identiteet")]
 public sealed record LinkedIdentityIndexState(string Issuer, string Subject, Guid PersonId);
 
 /// <summary>
@@ -30,6 +32,7 @@ public sealed record LinkedIdentityIndexState(string Issuer, string Subject, Gui
 /// PR #261, M2): a record owned elsewhere counts as missing, and its name or id cannot be reused.
 /// </summary>
 /// <param name="Tenant">The tenant whose command first saved the record.</param>
+[Label("en", "Owner of an identity record"), Label("et", "Identiteedi kirje omanik")]
 public sealed record RecordOwnerState(Guid Tenant);
 
 /// <summary>The identity module's pure handlers (spec sections 1 to 4).</summary>

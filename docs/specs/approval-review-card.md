@@ -550,6 +550,9 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   the card says so.
 - **RVA10.** `commandId` is null when the input is withheld as `not-permitted`, and when what was stored has none. The id of
   an `email` source recorded before such ids were hashed is shown as its hash, to a person too (agent-redaction decision 8).
+- **RVA11** (*#960*). The rule for the inputs of a request also holds where a saved schedule is read: its record, its history
+  and command results (agent-redaction decision 6, AR49). In the history of a request, as in a schedule's, a redacted reader
+  gets the change of the field `steps` when none of its commands has something to hide.
 
 ## Errata to A2
 
@@ -631,6 +634,9 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   the command that sets the logo, and before its fields; when a request sets it more than once, at the last of them, whose
   picture the route of #920 gives. Until the picture is there the card says that it is loading. A request that was answered
   shows none, and no T45, as the route gives none then.
+- **RVA48** (#1055). A record without a title is named by its key as it is written there. Only a number that the approval draws
+  is shown as itself (2026/7, not `2026%2F7`): documents, bank accounts and lots are escaped in their keys, but items,
+  locations, projects, accounts and addresses are not, so any other `%2F` may be what somebody typed.
 
 ## Known limits
 

@@ -10,11 +10,16 @@ namespace NewDay.Localization.EE;
 /// <summary>
 /// The Estonian e-invoice standard e-arve 1.2 (EVS 923, aligned with EN 16931) as a format (spec e-invoicing §9,
 /// N66–N71): <c>E_Invoice</c> with one <c>Invoice</c>, a header and a footer; the PDF is not embedded (the operator
-/// carries it in its own field). Credit notes are written as type CRE with negative amounts and TotalToPay 0.00.
+/// carries it in its own field). Credit notes are written as type CRE with negative amounts and quantities, TotalToPay
+/// 0.00 and their total as PaymentTotalSum (spec e-invoice-channel-seams decisions 31 and 33).
 /// A party's <c>LegalAddress</c> is written only when its street and city are known, and <c>PayToAccount</c>, which
-/// the schema requires, from the first payment account, a credit note's too (spec e-invoice-channel-seams decisions 25
-/// and 30, #339): a model without any account is refused (E-ARVE-02).
-/// Parsing refuses DTDs and files with more than one invoice, and drops free text that is not a field.
+/// the schema requires, from the first payment account, a credit note's too (decisions 25 and 30, #339): a model
+/// without any account is refused (E-ARVE-02).
+/// What decides something is refused when it is wrong (E-ARVE-03, 04, 06 and 07); texts are cut to the schema's limits,
+/// item quantities and prices rounded to 4 decimals, and a payment reference that is not 1 to 20 digits left out
+/// (decision 32, #963). Only the file is changed: the model and the printed invoice keep what they have.
+/// Parsing refuses DTDs and files with more than one invoice, and drops free text that is not a field. A credit note's
+/// quantities are read with the sign of their line's amount, whatever the sender wrote (decision 31).
 /// </summary>
 public sealed class EArveFormat : IEInvoiceFormat
 {
@@ -47,6 +52,33 @@ public sealed class EArveFormat : IEInvoiceFormat
 
     /// <summary>The most characters of a <c>PostalCode</c> (decision 32, ES76b).</summary>
     private const int PostalCodeLength = 10;
+
+    /// <summary>The most characters of a party's <c>Name</c> and of <c>PayerName</c> (decision 32, ES76).</summary>
+    private const int NameLength = 100;
+
+    /// <summary>The most characters of <c>PayToName</c> (decision 32, amendment of 22 Dec 2026, ES76).</summary>
+    private const int PayToNameLength = 70;
+
+    /// <summary>The most characters of an item's <c>Description</c> and of a note's text (decision 32, ES76).</summary>
+    private const int DescriptionLength = 500;
+
+    /// <summary>The decimals of <c>ItemAmount</c> and <c>ItemPrice</c>, rounded half away from zero (decision 32, ES76c).</summary>
+    private const int ItemDecimals = 4;
+
+    /// <summary>The most digits of a payment reference the file carries (decision 32, ES76, ES76a).</summary>
+    private const int ReferenceLength = 20;
+
+    /// <summary>The most characters of a registration or VAT number, spaces not counted (E-ARVE-04).</summary>
+    private const int PartyNumberLength = 15;
+
+    /// <summary>The most characters of the invoice number (E-ARVE-07).</summary>
+    private const int NumberLength = 100;
+
+    /// <summary>The most characters of the credited invoice's number, <c>SourceInvoice</c> (E-ARVE-07).</summary>
+    private const int SourceInvoiceLength = 20;
+
+    /// <summary>The program that writes the file, in <c>Header/AppId</c> (decision 33, ES76a).</summary>
+    private const string AppId = "NewDay";
 
     private static readonly XName Root = XName.Get("E_Invoice");
 
@@ -93,9 +125,84 @@ public sealed class EArveFormat : IEInvoiceFormat
                     "Create the bank account and name it in the company details; documents posted from then on carry it.")));
         }
 
+        // The buyer's registry code is the file's regNumber: a VAT number in its place, or nothing, is not one (decision 32).
+        if (string.IsNullOrWhiteSpace(invoice.Buyer.RegistrationNumber))
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                "E-ARVE-03: e-arve needs the buyer's registry code (regNumber).",
+                "invoice.buyer.registrationNumber",
+                "E-ARVE-03",
+                CustomerDetails("Give the customer its registry code; documents posted from then on carry it.")));
+        }
+
+        CheckLength(invoice.Seller.RegistrationNumber, "invoice.seller.registrationNumber", "the seller's registry code", CompanyDetails);
+        CheckLength(invoice.Seller.VatNumber, "invoice.seller.vatNumber", "the seller's VAT number", CompanyDetails);
+        CheckLength(invoice.Buyer.RegistrationNumber, "invoice.buyer.registrationNumber", "the buyer's registry code", CustomerNumbers);
+        CheckLength(invoice.Buyer.VatNumber, "invoice.buyer.vatNumber", "the buyer's VAT number", CustomerNumbers);
+
+        if (!IsCurrencyCode(invoice.Currency))
+        {
+            errors.Add(new TypedError(EInvoiceErrors.BusinessRule, "E-ARVE-06: e-arve needs the currency as three capital letters A to Z (ISO 4217).", "invoice.currency", "E-ARVE-06"));
+        }
+
+        if (invoice.Number.Length > NumberLength)
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                string.Create(CultureInfo.InvariantCulture, $"E-ARVE-07: e-arve takes an invoice number of at most {NumberLength} characters; this one has {invoice.Number.Length}."),
+                "invoice.number",
+                "E-ARVE-07"));
+        }
+
+        // The number is written in PaymentDescription too, whose characters are fewer (the review of #1033).
+        if (invoice.Number.EnumerateRunes().Where(rune => !IsPaymentDescriptionCharacter(rune)).Select(rune => (Rune?)rune).FirstOrDefault() is { } wrong)
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                string.Create(CultureInfo.InvariantCulture, $"E-ARVE-07: the invoice number is written in the payment description, which takes only the characters U+0020 to U+00FF and Š, š, Ž and ž; this one has U+{wrong.Value:X4}."),
+                "invoice.number",
+                "E-ARVE-07"));
+        }
+
+        // Only a credit note names the invoice it credits (SourceInvoice).
+        if (invoice.Kind == EInvoiceKind.CreditNote && invoice.PrecedingInvoice is { } preceding && preceding.Number.Length > SourceInvoiceLength)
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                string.Create(CultureInfo.InvariantCulture, $"E-ARVE-07: e-arve takes the credited invoice's number with at most {SourceInvoiceLength} characters; this one has {preceding.Number.Length}."),
+                "invoice.precedingInvoice.number",
+                "E-ARVE-07"));
+        }
+
         errors.AddRange(EInvoiceXml.CheckText(invoice, XmlTextRule));
         return errors;
+
+        // E-ARVE-04: a registration or VAT number of at most 15 characters, spaces not counted, as the file writes it.
+        void CheckLength(string? number, string field, string whose, SuggestedCommand suggestion)
+        {
+            if (WithoutSpaces(number) is { Length: > PartyNumberLength } written)
+            {
+                errors.Add(new TypedError(
+                    EInvoiceErrors.BusinessRule,
+                    string.Create(CultureInfo.InvariantCulture, $"E-ARVE-04: e-arve takes at most {PartyNumberLength} characters for {whose}, spaces not counted; it has {written.Length}."),
+                    field,
+                    "E-ARVE-04",
+                    suggestion));
+            }
+        }
     }
+
+    /// <summary>The way out of a seller's number e-arve cannot take: the company details, which documents posted from then on carry.</summary>
+    private static readonly SuggestedCommand CompanyDetails = new(
+        ContractNameAttribute.Of(typeof(global::NewDay.Modules.Finance.SetCompanyDetails))!,
+        "Correct the number in the company details; documents posted from then on carry it.");
+
+    /// <summary>The way out of a buyer's number e-arve cannot take.</summary>
+    private static readonly SuggestedCommand CustomerNumbers = CustomerDetails("Correct the customer's number; documents posted from then on carry it.");
+
+    private static SuggestedCommand CustomerDetails(string reason) =>
+        new(ContractNameAttribute.Of(typeof(global::NewDay.Modules.Sales.UpdateCustomer))!, reason);
 
     /// <inheritdoc />
     public byte[] Serialize(EInvoice invoice, EInvoiceSerializeContext context)
@@ -108,23 +215,28 @@ public sealed class EArveFormat : IEInvoiceFormat
         var sign = credit ? -1m : 1m;
         var totals = invoice.Totals;
         var toPay = credit ? 0m : totals.Payable;
-        // One block per (vatId, rate, reference): O shares TAX 0% with Z/K/G/AE but keeps a block of its own (N68).
+        // One block per (vatId, rate, reference): O shares TAX 0% with Z/K/G/AE but keeps a block of its own (N68). A
+        // block names the invoice's currency, a line's VAT does not (decision 33).
         var blocks = invoice.VatBreakdown
             .GroupBy(b => TreatmentOf(b.CategoryCode, b.Rate))
-            .Select(g => Vat(g.Key, sign * g.Sum(b => b.TaxableAmount), sign * g.Sum(b => b.TaxAmount)));
+            .Select(g => Vat(g.Key, sign * g.Sum(b => b.TaxableAmount), sign * g.Sum(b => b.TaxAmount), invoice.Currency));
         var account = invoice.PaymentAccounts.Count > 0 ? invoice.PaymentAccounts[0] : null;
+
+        // Written in both of its places, or in neither (decisions 32 and 33).
+        var reference = ReferenceOf(invoice.PaymentReference);
         var root = new XElement(
             Root,
             new XElement(
                 "Header",
                 new XElement("Date", Date(context.FileDate)),
                 new XElement("FileId", context.FileId),
+                new XElement("AppId", AppId),
                 new XElement("Version", "1.2")),
             new XElement(
                 "Invoice",
                 new XAttribute("invoiceId", invoice.Number),
-                new XAttribute("regNumber", invoice.Buyer.RegistrationNumber ?? invoice.Buyer.VatNumber ?? ""),
-                new XAttribute("sellerRegnumber", invoice.Seller.RegistrationNumber ?? ""),
+                new XAttribute("regNumber", WithoutSpaces(invoice.Buyer.RegistrationNumber) ?? WithoutSpaces(invoice.Buyer.VatNumber) ?? ""),
+                new XAttribute("sellerRegnumber", WithoutSpaces(invoice.Seller.RegistrationNumber) ?? ""),
                 new XElement(
                     "InvoiceParties",
                     Party("SellerParty", invoice.Seller, invoice.PaymentAccounts),
@@ -134,6 +246,7 @@ public sealed class EArveFormat : IEInvoiceFormat
                     new XElement("Type", new XAttribute("type", credit ? "CRE" : "DEB"), credit && invoice.PrecedingInvoice is { } preceding ? new XElement("SourceInvoice", preceding.Number) : null),
                     new XElement("DocumentName", credit ? "Kreeditarve" : "Arve"),
                     new XElement("InvoiceNumber", invoice.Number),
+                    reference is null ? null : new XElement("PaymentReferenceNumber", reference),
                     new XElement("InvoiceDate", Date(invoice.IssueDate)),
                     invoice.DueDate is { } due ? new XElement("DueDate", Date(due)) : null),
                 new XElement(
@@ -144,22 +257,27 @@ public sealed class EArveFormat : IEInvoiceFormat
                     new XElement("TotalSum", Amount(sign * totals.TaxInclusive)),
                     new XElement("TotalToPay", Amount(toPay)),
                     new XElement("Currency", invoice.Currency)),
-                new XElement("InvoiceItem", new XElement("InvoiceItemGroup", invoice.Lines.Select(l => Item(l, sign)))),
-                invoice.Notes.Select(n => new XElement("AdditionalInformation", new XElement("InformationName", "Märkus"), new XElement("InformationContent", n))),
+                new XElement("InvoiceItem", new XElement("InvoiceItemGroup", invoice.Lines.Select((l, i) => Item(l, i + 1, sign)))),
+                invoice.Notes.Select(n => new XElement("AdditionalInformation", new XElement("InformationName", "Märkus"), new XElement("InformationContent", EInvoiceText.Cut(n, DescriptionLength)))),
                 new XElement(
                     "PaymentInfo",
                     new XElement("Currency", invoice.Currency),
-                    invoice.PaymentReference is { } reference ? new XElement("PaymentRefId", reference) : null,
-                    new XElement("PaymentDescription", invoice.Number),
+                    reference is null ? null : new XElement("PaymentRefId", reference),
+
+                    // What is paid, in words, and never cut: the number is checked against its own limit (E-ARVE-07).
+                    new XElement("PaymentDescription", (credit ? "Kreeditarve " : "Arve ") + invoice.Number),
                     new XElement("Payable", credit || toPay <= 0m ? "NO" : "YES"),
                     invoice.DueDate is { } payDue ? new XElement("PayDueDate", Date(payDue)) : null,
-                    new XElement("PaymentTotalSum", Amount(toPay)),
-                    new XElement("PayerName", invoice.Buyer.Name),
+
+                    // A credit note's is its total, negative, while TotalToPay stays 0.00 and Payable NO (decision 33).
+                    new XElement("PaymentTotalSum", Amount(credit ? sign * totals.TaxInclusive : toPay)),
+                    new XElement("PayerName", EInvoiceText.Cut(invoice.Buyer.Name, NameLength)),
                     new XElement("PaymentId", invoice.Number),
 
                     // Required by the schema, right before PayToName; without an account Validate refuses (E-ARVE-02).
                     account is null ? null : new XElement("PayToAccount", account.Iban),
-                    new XElement("PayToName", invoice.Seller.Name))),
+                    new XElement("PayToName", EInvoiceText.Cut(invoice.Seller.Name, PayToNameLength)),
+                    account?.Bic is { } bic ? new XElement("PayToBIC", bic) : null)),
             new XElement(
                 "Footer",
                 new XElement("TotalNumberInvoices", "1"),
@@ -275,12 +393,19 @@ public sealed class EArveFormat : IEInvoiceFormat
         var vat = item.Element("VAT");
         var amount = sign * (r.Amount(item.Element("ItemSum"), at + ".netAmount", "BT-131") ?? 0m);
         var rate = r.OptionalAmount(vat?.Element("VATRate"), at + ".vat.rate", "BT-152") ?? 0m;
+        var quantity = r.OptionalAmount(detail?.Element("ItemAmount"), at + ".quantity", "BT-129") ?? 1m;
+        if (sign < 0m)
+        {
+            // A credit note's quantity has the sign of its line's amount in the model, whatever the sender wrote; with an
+            // amount of 0 it is positive (decision 31, ES72, ES73).
+            quantity = amount < 0m ? -Math.Abs(quantity) : Math.Abs(quantity);
+        }
 
         // e-arve units are free text, so every line is in units of one (C62); line ids are positions.
         return new EInvoiceLine(
             (index + 1).ToString(CultureInfo.InvariantCulture),
             Text(item.Element("Description")) ?? "",
-            r.OptionalAmount(detail?.Element("ItemAmount"), at + ".quantity", "BT-129") ?? 1m,
+            quantity,
             "C62",
             r.OptionalAmount(detail?.Element("ItemPrice"), at + ".netPrice", "BT-146") ?? Math.Abs(amount),
             amount,
@@ -304,11 +429,15 @@ public sealed class EArveFormat : IEInvoiceFormat
             null);
     }
 
+    /// <summary>
+    /// A party: its name cut to 100 characters, its registration and VAT numbers without spaces (decision 32, ES75, ES76),
+    /// and the seller's accounts.
+    /// </summary>
     private static XElement Party(string name, EInvoiceParty party, IReadOnlyList<EInvoicePaymentAccount> accounts) => new(
         name,
-        new XElement("Name", party.Name),
-        party.RegistrationNumber is { } registration ? new XElement("RegNumber", registration) : null,
-        party.VatNumber is { } vat ? new XElement("VATRegNumber", vat) : null,
+        new XElement("Name", EInvoiceText.Cut(party.Name, NameLength)),
+        WithoutSpaces(party.RegistrationNumber) is { } registration ? new XElement("RegNumber", registration) : null,
+        WithoutSpaces(party.VatNumber) is { } vat ? new XElement("VATRegNumber", vat) : null,
         LegalAddress(party.Address) is { } address ? new XElement("ContactData", address) : null,
         accounts.Select(a => new XElement(
             "AccountInfo",
@@ -333,16 +462,26 @@ public sealed class EArveFormat : IEInvoiceFormat
                 new XElement("Country", address.CountryCode))
             : null;
 
-    private static XElement Item(EInvoiceLine line, decimal sign)
+    /// <summary>
+    /// A line, numbered by its place from 1 (decision 33). Its quantity has the document's sign, so quantity × price is
+    /// its sum on a credit note too (decision 31), and quantity and price have 4 decimals at most, rounded half away from
+    /// zero. <c>ItemSum</c> is the line's own amount and is not recomputed from them (decision 32, ES76c).
+    /// </summary>
+    private static XElement Item(EInvoiceLine line, int rowNo, decimal sign)
     {
         // Item VAT as postings round it: per line, half away from zero (spec N66).
         var vat = Math.Round(line.NetAmount * line.Vat.Rate / 100m, 2, MidpointRounding.AwayFromZero);
+        var quantity = Math.Round(line.Quantity, ItemDecimals, MidpointRounding.AwayFromZero);
         return new XElement(
             "ItemEntry",
-            new XElement("Description", line.ItemName),
-            new XElement("ItemDetailInfo", new XElement("ItemAmount", Number(line.Quantity)), new XElement("ItemPrice", Amount(line.NetPrice))),
+            new XElement("RowNo", rowNo.ToString(CultureInfo.InvariantCulture)),
+            new XElement("Description", EInvoiceText.Cut(line.ItemName, DescriptionLength)),
+            new XElement(
+                "ItemDetailInfo",
+                new XElement("ItemAmount", Number(quantity == 0m ? 0m : sign * quantity)),
+                new XElement("ItemPrice", Amount(Math.Round(line.NetPrice, ItemDecimals, MidpointRounding.AwayFromZero)))),
             new XElement("ItemSum", Amount(sign * line.NetAmount)),
-            Vat(TreatmentOf(line.Vat.Code, line.Vat.Rate), sign * line.NetAmount, sign * vat),
+            Vat(TreatmentOf(line.Vat.Code, line.Vat.Rate), sign * line.NetAmount, sign * vat, currency: null),
             new XElement("ItemTotal", Amount(sign * (line.NetAmount + vat))));
     }
 
@@ -357,13 +496,17 @@ public sealed class EArveFormat : IEInvoiceFormat
         _ => (Taxable, rate, null),
     };
 
-    /// <summary>A <c>VAT</c> element (e-arve 1.2 <c>VATRecord</c>); the reference, when there is one, comes after <c>VATSum</c>.</summary>
-    private static XElement Vat((string VatId, decimal Rate, string? ReferenceId) treatment, decimal sumBeforeVat, decimal vatSum) => new(
+    /// <summary>
+    /// A <c>VAT</c> element (e-arve 1.2 <c>VATRecord</c>): after <c>VATSum</c> the currency, which a block of
+    /// <c>InvoiceSumGroup</c> names and a line's VAT does not (decision 33), then the reference, when there is one.
+    /// </summary>
+    private static XElement Vat((string VatId, decimal Rate, string? ReferenceId) treatment, decimal sumBeforeVat, decimal vatSum, string? currency) => new(
         "VAT",
         new XAttribute("vatId", treatment.VatId),
         new XElement("SumBeforeVAT", Amount(sumBeforeVat)),
         new XElement("VATRate", Number(treatment.Rate)),
         new XElement("VATSum", Amount(vatSum)),
+        currency is null ? null : new XElement("Currency", currency),
         treatment.ReferenceId is { } id
             ? new XElement("Reference", new XAttribute("extensionId", id), new XElement("InformationContent", OutsideScopeReferenceText))
             : null);
@@ -387,6 +530,23 @@ public sealed class EArveFormat : IEInvoiceFormat
     private static string Number(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>A registration or VAT number as the file writes it and E-ARVE-04 measures it: without spaces; none when blank.</summary>
+    private static string? WithoutSpaces(string? number) =>
+        string.IsNullOrWhiteSpace(number) ? null : string.Concat(number.Where(c => !char.IsWhiteSpace(c)));
+
+    /// <summary>
+    /// The payment reference the file carries: 1 to 20 digits, spaces at the ends not counted or written; otherwise none,
+    /// and the PDF still shows it (decision 32, ES76, ES76a).
+    /// </summary>
+    private static string? ReferenceOf(string? reference) =>
+        reference?.Trim() is { Length: >= 1 and <= ReferenceLength } digits && digits.All(char.IsAsciiDigit) ? digits : null;
+
+    /// <summary>Three capital letters A to Z, the form of an ISO 4217 code (E-ARVE-06).</summary>
+    private static bool IsCurrencyCode(string? currency) => currency is { Length: 3 } && currency.All(char.IsAsciiLetterUpper);
+
+    /// <summary>A character <c>PaymentDescription</c> takes: U+0020 to U+00FF, and Š, š, Ž and ž (E-ARVE-07).</summary>
+    private static bool IsPaymentDescriptionCharacter(Rune rune) => rune.Value is (>= 0x20 and <= 0xFF) or 0x160 or 0x161 or 0x17D or 0x17E;
 
     private static string? Text(XElement? element) => Text(element?.Value);
 

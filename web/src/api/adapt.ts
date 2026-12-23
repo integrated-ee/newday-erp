@@ -482,6 +482,7 @@ function adaptMessages(raw: unknown): MessageCatalog | undefined {
     facts: section(raw.facts),
     values: section(raw.values),
     scopes: section(raw.scopes),
+    ...(isObject(raw.records) ? { records: Object.fromEntries(Object.entries(raw.records).map(([category, label]) => [category, adaptLabel(label, category)])) } : {}),
     ...(isObject(raw.commands) ? { commands: Object.fromEntries(Object.entries(raw.commands).map(([name, label]) => [name, adaptLabel(label, name)])) } : {}),
   };
 }
@@ -605,23 +606,39 @@ export function adaptRecordMeta(raw: Json): RecordMeta {
   };
 }
 
+/** The fields with what their lookup's options are codes of, so that a form knows it without the catalogue (#1014). */
+function withCodes(fields: FieldMeta[], codes: ReadonlyMap<string, string>): FieldMeta[] {
+  return fields.map((field) => {
+    const codesOf = field.reference && codes.get(field.reference.entity);
+    return codesOf ? { ...field, reference: { ...field.reference!, codesOf } } : field;
+  });
+}
+
 export function adaptCatalog(raw: unknown): ContractCatalog {
   const body = isObject(raw) ? raw : {};
+  const codes = new Map((Array.isArray(body.lookups) ? body.lookups : []).filter(isObject).flatMap((l) => (str(l.codesOf) ? [[str(l.entity) ?? '', str(l.codesOf)!] as const] : [])));
   return {
     version: str(body.version) ?? '0',
-    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand),
+    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand).map((c) => (codes.size > 0 ? { ...c, fields: withCodes(c.fields, codes) } : c)),
     queries: (Array.isArray(body.queries) ? body.queries : []).filter(isObject).map(adaptQuery),
     records: (Array.isArray(body.records) ? body.records : []).filter(isObject).map(adaptRecordMeta),
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
     ...(Array.isArray(body.events)
       ? {
-          events: body.events.filter(isObject).map((e) => ({
-            name: str(e.name) ?? '',
-            label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
-            ...(str(e.module) ? { module: str(e.module)! } : {}),
-            ...(e.partner === true ? { partner: true } : {}),
-            ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
-          })),
+          events: [
+            ...body.events.filter(isObject).map((e) => ({
+              name: str(e.name) ?? '',
+              label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
+              ...(str(e.module) ? { module: str(e.module)! } : {}),
+              ...(e.partner === true ? { partner: true } : {}),
+              ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
+            })),
+            // The kernel's own events have only a label (explain-palette-et E38).
+            ...Object.entries(isObject(body.messages) && isObject(body.messages.events) ? body.messages.events : {}).map(([name, label]) => ({
+              name,
+              label: adaptLabel(label, name),
+            })),
+          ],
         }
       : {}),
     ...(Array.isArray(body.lookups)
@@ -629,7 +646,7 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
           lookups: body.lookups
             .filter(isObject)
             .filter((l) => typeof l.entity === 'string')
-            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string') })),
+            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string'), ...(str(l.codesOf) ? { codesOf: str(l.codesOf) } : {}) })),
         }
       : {}),
     ...adaptLimits(body.limits),

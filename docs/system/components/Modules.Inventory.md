@@ -651,7 +651,7 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 | `inventory.registered` (`InventorySlots.Registered`, chained) | inventory | false | Inventory: true. A pack skips its inventory steps without the module |
 | `company.member` (`KernelSlots.CompanyMember`, chained) | kernel | null | Host identity: active or revoked membership. Read by `stock.post-count` for `countedBy` |
 | `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It finds them by the close rows (ADR 0064). It reads by version the directory, the costing's own rows and, unless a listed item and location moved only after the period, its cost stream and inbox; it reads by value what postings write (which items and locations are pending, and the date of the first pending movement). So a batch, a new stream or a posting that makes an item and location pending reruns the close, and a posting to one that is pending already does not |
-| `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`) |
+| `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`). A later provider keeps the command (#909) |
 | `inventory.document-records` (`InventorySlots.DocumentRecords`, chained, `StockDocumentRecordRequest`) | inventory | null | Inventory first: a reversal of an existing stock document → `stock-document`; then Orders (`LedgerDocumentRecords`): a reversal → `purchase-receipt`, `sales-shipment`, `purchase-return` or `sales-return`, a price difference → `purchase-invoice` or `purchase-credit-memo`, whichever stream exists. Asked by the stock ledger over committed reads (spec operations-web, erratum M1) |
 | `inventory.party-names` (`InventorySlots.PartyNames`, chained, `StockPartyNameRequest`) | inventory | null | Orders (`TracePartyNames`): a customer or vendor name for `lot.trace` rows (M5) |
 
@@ -684,7 +684,8 @@ quantity or value as `0` (not `0.00`), so replaying gives identical state text.
 **Costing worker** (`CostingWorker`, run by the hosted `CostingService` that `InventoryServer` registers through
 `IHostedModule` when the PostgreSQL kernel runs). An `EventSubscriber` named `inventory.costing`, one instance at a time
 under the `SubscriberLease` of the same name, polls the log (`Costing:PollInterval`, default 100 ms) and hands each
-event to the worker of the tenant whose command committed it (from the audit record). For `stock.movement-posted` past
+event to the worker of the tenant whose command committed it (`PostgresKernel.FindTenantAsync`, which does not restore the
+command, so one that this version cannot read holds up nothing, #998). For `stock.movement-posted` past
 the position it costs that item and location; for `cost.applied` it continues it and wakes its dependants; for
 `period.opened`, `period.soft-closed` and `period.reopened` it retries every pending item and location. Each batch is
 `cost.adjust(position + 1, newest row, at most + 999)` under a derived id
@@ -734,7 +735,7 @@ does not start; the failure names the setting (a number alone counts days, so `6
 the event loop and both passes have ended.
 
 The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
-none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
+none), archived ones too; each one's tenant is that of the command that created it (found the same way), and only the tenants that
 `TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event 5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
 another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed

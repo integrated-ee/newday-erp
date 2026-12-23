@@ -20,7 +20,9 @@ internal static class ShipmentMatching
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(reads);
             var company = reads.Context.Company;
-            var errors = new List<TypedError>();
+
+            // Chained: another provider's refusals stay.
+            var errors = new List<TypedError>(previous?.Errors ?? []);
             var matches = new List<ShipmentMatch>();
             var remaining = new Dictionary<(string Shipment, int Line), decimal>();
             foreach (var line in request.Lines)
