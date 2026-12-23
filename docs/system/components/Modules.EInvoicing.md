@@ -496,7 +496,7 @@ rejected one, every few minutes. It now reads an index (spec e-invoice-channel-s
 - **The read has a time limit** (`EInvoiceWorkerOptions.IndexReadTimeout`, default 30 s, real time; review of #1077). A
   catch-up waits while a transaction elsewhere on the server holds the log's high-water mark back, and an event of a module
   that is no longer installed stops it. When the rows cannot be read within the limit, or at all, the refresh of the
-  company logs a warning (event 4925), asks and marks nothing, and returns without failing, so the hosted poll goes on to
+  company logs a warning (event 4930), asks and marks nothing, and returns without failing, so the hosted poll goes on to
   the next company; it has not finished, so what was due stays due (ES174a, ES174b).
 - **What is read.** The company's `s|` rows and its `c|` rows of the last `StatusWindow` (30 days), so a delivered
   e-invoice costs nothing once its last report is older. Of each e-invoice the row of its latest attempt, and of that
@@ -510,7 +510,7 @@ rejected one, every few minutes. It now reads an index (spec e-invoice-channel-s
   the index or gets no answer from a channel has not finished: what was due stays due (ES168 to ES168c, ES174a). A refresh
   with nothing due takes no lease and calls nothing (N117).
 - **A channel that does not answer** (unreachable, failing, or past the time limit of a question) is asked nothing more in
-  that refresh, and its failure is logged as a warning (event 4926); the other channels' e-invoices are still asked about.
+  that refresh, and its failure is logged as a warning (event 4931); the other channels' e-invoices are still asked about.
   At the end the refresh raises the first failure, as before (N116, N122, ES29q2), so the hosted worker still logs the
   refresh as failed (ES168c).
 - **No report after 7 days** (decision 53, `EInvoiceWorkerOptions.SentWindow`): a sending without a report is due at every
@@ -518,11 +518,11 @@ rejected one, every few minutes. It now reads an index (spec e-invoice-channel-s
   `e-invoice.record-delivery-unconfirmed` (one derived command id per attempt, so another instance's marking is a retry;
   outcome `DeliveryUnconfirmed`). An attempt sent to another environment of its channel, or without a message id, is never
   asked and is marked at the same point, without a call and without a lease. An attempt whose channel did not answer in
-  that refresh is marked too, once its window has passed, with a warning that the channel did not answer (event 4927).
+  that refresh is marked too, once its window has passed, with a warning that the channel did not answer (event 4932).
 - **No connection for the channel** (review of #1077): the worker cannot tell a connection that was taken away from one
   whose settings are missing or unreadable, so such an attempt is never asked about and never marked. It stays due, and
   the worker logs how many due open deliveries of the company went through the channel, at most once a day per company and
-  channel (event 4928, ES166a).
+  channel (event 4933, ES166a).
 - **Why not a replaceable rule (#549):** the 7 days and the intervals say how often this server calls the operator and when
   it stops; they decide no amount, posting or document, and any later report changes the status they lead to. They are
   settings of the worker for the whole server.

@@ -1508,16 +1508,16 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4907, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} was lost to another instance; this refresh stopped and the new holder asks the rest")]
     public static partial void StatusLeaseLost(ILogger logger, CompanyId company);
 
-    [LoggerMessage(EventId = 4925, Level = LogLevel.Warning, Message = "E-invoicing: the open deliveries of {Company} could not be read, so no delivery status of it is asked about or marked now; what is due stays due for the next refresh: {Cause}")]
+    [LoggerMessage(EventId = 4930, Level = LogLevel.Warning, Message = "E-invoicing: the open deliveries of {Company} could not be read, so no delivery status of it is asked about or marked now; what is due stays due for the next refresh: {Cause}")]
     public static partial void OpenDeliveriesNotRead(ILogger logger, CompanyId company, string cause);
 
-    [LoggerMessage(EventId = 4926, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) did not answer about a delivery of {Company}; it is asked nothing more in this refresh, and its e-invoices are asked about again in the next: {Cause}")]
+    [LoggerMessage(EventId = 4931, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) did not answer about a delivery of {Company}; it is asked nothing more in this refresh, and its e-invoices are asked about again in the next: {Cause}")]
     public static partial void StatusNotAnswered(ILogger logger, string channel, string environment, CompanyId company, string cause);
 
-    [LoggerMessage(EventId = 4927, Level = LogLevel.Warning, Message = "E-invoicing: {DocumentType} {DocumentNo} had no delivery report {Days} days after its sending, and the channel {Channel} ({Environment}) did not answer in the refresh that was to ask about it a last time; it is marked unconfirmed")]
+    [LoggerMessage(EventId = 4932, Level = LogLevel.Warning, Message = "E-invoicing: {DocumentType} {DocumentNo} had no delivery report {Days} days after its sending, and the channel {Channel} ({Environment}) did not answer in the refresh that was to ask about it a last time; it is marked unconfirmed")]
     public static partial void MarkedWithoutAnswer(ILogger logger, string documentType, string documentNo, int days, string channel, string environment);
 
-    [LoggerMessage(EventId = 4928, Level = LogLevel.Warning, Message = "E-invoicing: {Count} open deliveries of {Company} that are due went through the channel {Channel}, which this server has no connection for; they are not asked about or marked unconfirmed until it has one (logged once a day)")]
+    [LoggerMessage(EventId = 4933, Level = LogLevel.Warning, Message = "E-invoicing: {Count} open deliveries of {Company} that are due went through the channel {Channel}, which this server has no connection for; they are not asked about or marked unconfirmed until it has one (logged once a day)")]
     public static partial void NoConnection(ILogger logger, int count, CompanyId company, string channel);
 
     [LoggerMessage(EventId = 4908, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} could not be ended; it expires on its own: {Cause}")]
