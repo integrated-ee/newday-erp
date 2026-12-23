@@ -332,6 +332,7 @@ white space). A name with a space ("Acme OÜ") fits no kind.
 | `vat.first-period-hides-periods` | `returnCode` (code), `periods` (dates) |
 | `vat.before-first-period` (erratum 27) | `returnCode` (code), `documentNo` (number), `taxDate` (date), `firstPeriod` (date), `reverses` (number) |
 | `contract.period-not-billed` (contracts §9, #304) | `contract` (code), `periodStart` (date), `error` (code) |
+| `company.sent-e-invoices-keep-country` (parties section 9, #1017) | `previousCountry` (code) |
 | `kernel.reason-required` (simulation only) | its args as the refusal's |
 
 (The implementer confirms the vendor id arg's name from `PartyFieldCodes.IdArg` of the vendor codes.) Checks:
