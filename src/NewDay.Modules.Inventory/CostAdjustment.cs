@@ -2204,11 +2204,12 @@ internal static class CostAdjustment
                     }
                 }
 
+                // The opening value goes from the last line of a receipt to the first, so the later lines of the goods' own movement came later too.
                 var quantity = Math.Abs(Line(goods)!.Quantity);
-                var onHand = LayerRow(change.Version, 1)?.QuantityIn ?? 0m;
-                var units = change.AtFifo ? quantity - Math.Clamp(onHand - earlier.Arrived, 0m, quantity) : quantity;
-                earlier = earlier with { Units = units, OnHand = change.AtFifo && units > 0m ? onHand - earlier.Arrived - quantity + earlier.Taken : null, Arrived = 0m, Taken = 0m };
-                version = goods.Version - 1;
+                var onHand = (LayerRow(change.Version, 1)?.QuantityIn ?? 0m) - earlier.Arrived - (change.AtFifo ? Moved(Row(goods), after: goods.Line).Arrived : 0m);
+                var units = change.AtFifo ? quantity - Math.Clamp(onHand, 0m, quantity) : quantity;
+                earlier = earlier with { Units = units, OnHand = change.AtFifo && units > 0m ? onHand - quantity + earlier.Taken : null, Arrived = 0m, Taken = 0m };
+                version = goods.Version;
             }
 
             return earlier.OnHand is null ? _earlier[0] = pass with { Version = pass.Earlier!.Units is null ? goods.Version + 1 : pass.Version, Earlier = earlier } : ReadAheadOf(pass, earlier, version);
@@ -2227,7 +2228,7 @@ internal static class CostAdjustment
                     return _earlier[0] = pass with { Version = version, Earlier = earlier };
                 }
 
-                var (arrived, named, taken) = Moved(row);
+                var (arrived, named, taken) = Moved(row, before: version == pass.Origin!.Version ? pass.Origin.Line : int.MaxValue);
                 var balance = earlier.Balance + named - taken;
                 earlier = earlier with { OnHand = earlier.OnHand - arrived + taken, Balance = balance, Ahead = Math.Max(earlier.Ahead, balance) };
             }
@@ -2267,12 +2268,13 @@ internal static class CostAdjustment
 
         /// <summary>
         /// What a movement of before the change brought in and took out, as if goods that came back had never left. <c>Named</c>: of the
-        /// arrivals, those a late cost can name, which are told apart by their order.
+        /// arrivals, those a late cost can name, which are told apart by their order. Of the goods' own movement only the lines
+        /// <paramref name="after"/> or <paramref name="before"/> them.
         /// </summary>
-        private (decimal Arrived, decimal Named, decimal Taken) Moved(StockMovementRow? row)
+        private (decimal Arrived, decimal Named, decimal Taken) Moved(StockMovementRow? row, int after = 0, int before = int.MaxValue)
         {
             var (arrived, named, taken) = (0m, 0m, 0m);
-            for (var i = 0; i < (row?.Lines.Count ?? 0); i++)
+            for (var i = after; i < Math.Min(row?.Lines.Count ?? 0, before - 1); i++)
             {
                 var line = row!.Lines[i];
                 var self = new StockLineRef(_item.No, _location, row.Version, i + 1);

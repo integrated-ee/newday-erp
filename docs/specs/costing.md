@@ -302,7 +302,8 @@ method.** All of it stayed on the price-difference account, although the goods w
    - *Goods that came back before the change* (case 11) count as if they had never left: the layer gets the share of the quantity that
      came back. What was issued and did not come back keeps its share where the issue put it.
    - *Two transfers to one location* (case 12): each names its own takings. Where the opening value cannot tell them apart, the
-     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs. A plain
+     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs, and for two
+     lines of one document with the item: the first line's goods left first, as the opening value counts them (COST151). A plain
      stock receipt can have no late cost and names none.
 4. **Late-cost rule 1:** goods that had left before the change get nothing and their part stays on the price-difference account, as for
    an average item. The rest follows FIFO under rule 1: freight goes to the whole layer and what was taken from it, a price difference
@@ -368,6 +369,7 @@ on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO 
 | COST141 | C | *Found in the review.* Late-cost rule 1, 800 of 1,200 issued before the change, a price difference after it, then an issue of 200 | `cost.adjust` by hand for the price difference, then for the issue | The second is refused, `cost.source-pending`, until the price difference is shared; the amounts are the worker's |
 | COST142 | C | *Found in the review.* 10 WIDGET at 8.00 and 10 at 6.00; 4 shipped at 7.00, C1 returns 1; FIFO from 1 Jan; the return reversed; C1 returns all 4 | With and without freight 10.00 after the reversal | `carrying`: nothing stays on the shipment. `fifo`: −0.24 stays (point 7, exception) |
 | COST143 | C | *Found in the review.* COST140 with the 5,000 moved to SHOP and shipped from there; 490, 300 or 1,000 before the change | Freight 50.00 | As COST140 |
+| COST151 | C | One receipt with WIDGET on two lines at 8.00, 1 piece and then 2, or 1 and then 1; 1 issued, then 1 shipped; FIFO from 1 Jan with `fifo` | Freight 1.00 on the first line, or on the second | On the first: 4000 has all of it. On the second: the shipment and the piece on hand have 0.50 each, or the shipment 1.00 where nothing is on hand |
 
 COST124, COST125 and COST133 also hold on PostgreSQL, case 2 with two workers at once.
 
