@@ -320,6 +320,56 @@ public sealed class PassingFailureTests
         Assert.Empty(rig.Channel.Calls);
     }
 
+    [Theory]
+    [InlineData("our limit of the call")]
+    [InlineData("the connector's own limit, said")]
+    [InlineData("the connector's own limit, let out")]
+    public async Task WL38_an_operator_that_does_not_answer_in_time_ends_a_request_of_a_day_ago(string kind)
+    {
+        // [SCENARIO] WL38: a time limit is inside the failure, and it is the operator's, not our database's. It is the last try.
+        var (rig, _) = Rig();
+        rig.Channel.GoDown();
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(rig.Kernel, "SI-1"))).Kind);
+        rig.Clock.Advance(TimeSpan.FromHours(25));
+        var before = rig.Channel.Calls.Count;
+        var client = new TaskCanceledException("injected", new TimeoutException("injected"));
+        rig.Channel.SendFault = _ => kind switch
+        {
+            "our limit of the call" => new EInvoiceChannelUnavailableException("no answer", new TimeoutException()),
+            "the connector's own limit, said" => new EInvoiceChannelUnavailableException("no answer", client),
+            _ => client,
+        };
+
+        Assert.Equal(EInvoiceOutcomeKind.Failed, Assert.Single(await rig.RoundAsync()).Kind);
+
+        Assert.Equal(before + 1, rig.Channel.Calls.Count);
+        Assert.Equal(EInvoiceErrors.ChannelUnavailable, Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel)).Code);
+        Assert.Empty(await rig.RowsAsync());
+    }
+
+    [Fact]
+    public async Task WL40_a_request_that_waits_for_our_database_for_more_than_a_day_is_an_error_in_the_log_each_hour()
+    {
+        // [SCENARIO] WL40, in rounds: nobody is held up, but nobody would know. No call is made meanwhile.
+        var clock = new TestClock(T);
+        var kernel = NewCompanyKernel(clock, SetUp(), Customer(Buyer1, "Acme", "10000001", country: Home), InvoiceTo(Buyer1), Send("SI-1"));
+        var state = DispatchProxy.Create<IStateStore, FailingState>();
+        ((FailingState)(object)state).Inner = kernel;
+        var log = new CapturingLogger();
+        var rig = new SendRig(kernel, clock, new SeamChannel(clock), NoPdf with { Logger = log }, state: state);
+        rig.Channel.GoDown();
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(kernel))).Kind);
+        rig.Channel.ComeUp();
+        var calls = rig.Channel.Calls.Count;
+        Fail(((FailingState)(object)state).Failures, "a time limit", 1000);
+
+        await rig.RoundsUntilAsync(T + TimeSpan.FromHours(27) + TimeSpan.FromMinutes(30));
+
+        Assert.Equal(calls, rig.Channel.Calls.Count);
+        Assert.Single(await rig.RowsAsync());
+        Assert.Equal(4, log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error));
+    }
+
     /// <summary>The waiting rows of a database that can be read and not written.</summary>
     public class FailingRows : DispatchProxy
     {
