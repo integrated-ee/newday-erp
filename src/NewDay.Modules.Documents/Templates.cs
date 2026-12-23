@@ -82,6 +82,7 @@ public sealed record DefineDocumentTemplate(
 /// <param name="Content">The content of this version.</param>
 /// <param name="ContractVersion">The data contract version it targets.</param>
 /// <param name="Version">The template version: 1 after the first define, plus one per changed define.</param>
+[Label("en", "Document template"), Label("et", "Dokumendimall")]
 public sealed record DocumentTemplateState(
     string Code,
     string DocumentType,
@@ -115,6 +116,7 @@ public sealed record ActivateTemplateVersion(
 /// <param name="Content">A copy of that version's content.</param>
 /// <param name="ContractVersion">The contract version it targets.</param>
 /// <param name="Version">The record version.</param>
+[Label("en", "Template in use"), Label("et", "Kasutatav mall")]
 public sealed record TemplateSelectionState(
     string DocumentType,
     string Language,
@@ -154,6 +156,7 @@ public sealed record SetTemplateForParty(
 /// <param name="Content">A copy of the pinned content, or null.</param>
 /// <param name="ContractVersion">The pinned template's contract version, or null.</param>
 /// <param name="Version">The record version.</param>
+[Label("en", "Customer template"), Label("et", "Kliendi mall")]
 public sealed record PartyTemplateState(
     Guid CustomerId,
     string DocumentType,
@@ -218,6 +221,7 @@ public sealed record SetCompanyDocumentProfile(
 /// <param name="Website">The website, or null.</param>
 /// <param name="BankAccounts">The bank accounts, in order (empty for none).</param>
 /// <param name="Version">The record version.</param>
+[Label("en", "Document profile"), Label("et", "Dokumendiprofiil")]
 public sealed record CompanyDocumentProfile(
     string DefaultLanguage,
     [AgentVisible(TrustReasons.CompanyText)] [NotPersonalData("the company's own contact details, printed on its documents")] string? Address,

@@ -277,6 +277,7 @@ public sealed record TaxFilingView(
 /// <param name="Filings">Every filing, in order.</param>
 /// <param name="Boxes">The boxes of the last counting filing; empty when open.</param>
 /// <param name="LateDocuments">Documents posted into the period after its last counting filing.</param>
+[Label("en", "Tax return"), Label("et", "Maksudeklaratsioon")]
 public sealed record TaxPeriodView(
     [Label("en", "Id"), Label("et", "Id")] string Id,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,

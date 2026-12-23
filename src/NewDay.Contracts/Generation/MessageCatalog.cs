@@ -124,7 +124,7 @@ internal static partial class MessageCatalog
         return args.Count == 0 ? null : args;
     }
 
-    /// <summary>A section of labels (<c>scopes</c>, <c>commands</c>): per name, what it is called by language.</summary>
+    /// <summary>A section of labels (<c>scopes</c>, <c>commands</c>, <c>events</c>, <c>records</c>): per name, its label by language.</summary>
     /// <param name="names">The labels by name.</param>
     public static JsonObject Labels(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> names)
     {

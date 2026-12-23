@@ -59,6 +59,7 @@ public sealed record AnnualReportMappingRow(string Account, string Line);
 
 /// <summary>A version of <c>annual-report.mapping/{company}:{definition}</c>: the company's rows, in account order.</summary>
 /// <param name="Rows">The rows.</param>
+[Label("en", "Annual report mapping"), Label("et", "Majandusaasta aruande vastavused")]
 public sealed record AnnualReportMappingState(IReadOnlyList<AnnualReportMappingRow> Rows);
 
 /// <summary>
@@ -68,6 +69,7 @@ public sealed record AnnualReportMappingState(IReadOnlyList<AnnualReportMappingR
 /// <param name="PriorStart">The prior year's first day.</param>
 /// <param name="PriorEnd">The prior year's last day.</param>
 /// <param name="Amounts">The amounts.</param>
+[Label("en", "Annual report comparatives"), Label("et", "Majandusaasta aruande võrdlusandmed")]
 public sealed record AnnualReportComparativesState(DateOnly PriorStart, DateOnly PriorEnd, IReadOnlyList<AnnualReportComparativeAmount> Amounts);
 
 /// <summary>
