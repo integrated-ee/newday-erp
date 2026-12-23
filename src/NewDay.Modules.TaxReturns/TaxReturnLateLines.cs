@@ -131,7 +131,7 @@ internal static class TaxLateLines
             // A migrated history (review ruling): the posting month's own period is before the first period and has no
             // filing in New Day, so there is nothing filed here for the warning to protect.
             first ??= TaxReturnStarts.Effective(reads, company, set.Code);
-            var period = TaxReturnVersions.PeriodStartOf(set, month);
+            var period = TaxReturnVersions.PeriodOf(set, month)?.Start ?? month;
             if (period < first && TaxReturnFolds.Counting(reads.Get<TaxPeriodState>(TaxReturnStreams.Period(company, set.Code, period))) is null)
             {
                 continue;
@@ -148,7 +148,7 @@ internal static class TaxLateLines
         var firstPeriod = effective;
         var treatment = TaxReturnHandlers.PartyTreatment(country, reads);
         var reported = rows
-            .Where(l => l.TaxDate < firstPeriod && TaxReturnCalculator.SelectsAtAnyRate(TaxReturnVersions.At(set, l.TaxDate), AsLine(l), treatment))
+            .Where(l => l.TaxDate < firstPeriod && TaxReturnCalculator.SelectsAtAnyRate(TaxReturnVersions.PeriodOf(set, l.TaxDate)?.Version ?? TaxReturnVersions.At(set, l.TaxDate), AsLine(l), treatment))
             .GroupBy(l => l.Reverses ?? new TaxDocumentRef(l.DocumentKind, l.DocumentNo));
         var warnings = new List<(string, TypedError)>();
         foreach (var document in reported)

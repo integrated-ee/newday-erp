@@ -713,7 +713,8 @@ internal static class EstonianVatReturnProviders
         /// (filed elsewhere, spec vat-returns-history decision 16).
         /// </summary>
         private static bool Filed(CompanyId company, DateOnly date, IReadContext reads) =>
-            Month(date) < TaxReturnStarts.Effective(reads, company, KmdReturn.Code)
-            || reads.Provide(TaxReturnSlots.PeriodStatus, new TaxPeriodStatusRequest(company, KmdReturn.Code, Month(date))) != TaxPeriodStatus.Open;
+            TaxReturnVersions.PeriodOf(reads, company, KmdReturn.Code, date) is not { } period
+            || period.Start < TaxReturnStarts.Effective(reads, company, KmdReturn.Code)
+            || reads.Provide(TaxReturnSlots.PeriodStatus, new TaxPeriodStatusRequest(company, KmdReturn.Code, period.Start)) != TaxPeriodStatus.Open;
     }
 }
