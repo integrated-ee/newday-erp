@@ -35,7 +35,7 @@ Each is one PR of one to three hours. Each is useful without the later ones.
 | A1 | **The read.** `GET /approvals/{approvalId}` and its tool, the new members of the queue, the contracts and the system documentation | #921 | 2 |
 | A2 | **Open, see, approve, reject.** The card with the request and its effect, *Approve*, *Reject* with a reason, every outcome told plainly, also after a lost answer | A1 | 3 |
 | A3 | **The checks in a browser.** Playwright at 320 px, with the keyboard, for a screen reader, in both languages; what they find is mended here | A2 | 1–2 |
-| B | **What changes.** Before and after of each changed record, the policy rule in words, sources as links, text from outside marked | A2 | 2–3 |
+| B | **What changes.** Before and after of each changed record, the policy rule in words, vouched sources, text from outside marked. The links of sources came before it (RVA49) | A2 | 2–3 |
 | C | **Requests in requests.** An inner request shown inside the outer one. The picture of a waiting logo came with A2 (RVA47) | A2 | 2 |
 | D | **Faster work.** Sign in again from the card, keys, next and previous, a card that notices changes, the whole queue | A2 | 2–3 |
 | E | **Notices.** A notice of work that ran by itself can be opened and dismissed | A2 | 1–2 |
@@ -134,7 +134,7 @@ From top to bottom. One column at every width; no cards inside cards.
    id. Otherwise the person cannot tell which customer is meant.
 7. **Every member of the stored input is shown.** A null in a member that can be cleared (`nullClears`) reads T40, since
    approving clears the value; so does an empty list. False and 0 are shown. Every other member that the command leaves
-   empty is named in one line under its fields (T58, RVA38). A field without a label shows its contract name. Internal and
+   empty is named in one line under its fields (T58 or T61, RVA38). A field without a label shows its contract name. Internal and
    partner commands may have no field labels in the web app, and hiding the field would be worse.
 8. **Text from a request is only text.** It is shown as typed, never as markup. An address in it is not a link. It sits
    under a heading that says who wrote it and that the system has not checked it. Characters that change the direction of
@@ -335,7 +335,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV81 | The record's history cannot be read | The card is opened | The new values and T42. *Approve* works, since the effect is complete |
 | RV82 | R1 | The card is opened | Under T3, the rule as saved in the policy version that held the request: who it is for, which command, and its condition as written, in fixed-width type |
 | RV83 | That version cannot be read | The card is opened | T3 alone |
-| RV84 | Sources: a customer, a file, a bank entry, and a kind the app does not know | The card is opened | The customer links to its record; the others are text. An unvouched source stands under T8; a vouched one under *Sources* / *Allikad* |
+| RV84 | Sources: a customer, a bank entry, a file, and a kind the app does not know | The card is opened | The customer and the bank entry link to their records; the others are text (RVA49, built before B). An unvouched source stands under T8; a vouched one under *Sources* / *Allikad* |
 | RV85 | A request whose fields hold text from outside (`[UntrustedText]`) | A person opens it; an agent reads it | Each such value is marked T43. The read names their paths in `outsideText` for a person; for an agent they are null and in `redacted` |
 
 `GET /approvals/{approvalId}` gains `policy.ruleText` (`actorKind`, `actorId`, `command`, `condition`; null when unknown) and
@@ -471,6 +471,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T58 | Left empty. A value that is there now may be cleared: {fields} | Tühjaks jäetud. Praegune väärtus võib kustuda: {fields} |
 | T59 | Closing entry | Sulgemiskanne |
 | T60 | Document numbers and their payment references may differ: they are given when you approve. | Dokumendinumbrid ja nende viitenumbrid võivad erineda: need antakse kinnitamisel. |
+| T61 | Left empty: {fields} | Tühjaks jäetud: {fields} |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -636,6 +637,14 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA48** (#1055). A record without a title is named by its key as it is written there. Only a number that the approval draws
   is shown as itself (2026/7, not `2026%2F7`): documents, bank accounts and lots are escaped in their keys, but items,
   locations, projects, accounts and addresses are not, so any other `%2F` may be what somebody typed.
+- **RVA49.** A source whose kind is a kind of record with a page is shown by the record's name with a link to it, when the
+  reader may read the record. What the asker calls it stands after the name when it says something that the name does not:
+  the name is the system's, the other words are nobody's but the asker's. A record that cannot be read, and a source of any
+  other kind, is shown by what the asker calls it, else by its id, as text.
+- **RVA50.** What a command of the product leaves empty is named under T61 when the command makes something new, as there is no
+  value yet that it could clear. It does when its name says that it creates, posts or records something (`customer.create`,
+  `sales.post-invoice`, `payment.record-made`) or when it draws the id of what it makes (`x-new-id`), and it does not expect a
+  version. All other commands and those of a partner module have T58.
 
 ## Known limits
 
