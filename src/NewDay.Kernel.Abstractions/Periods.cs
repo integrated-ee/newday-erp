@@ -221,6 +221,7 @@ public sealed record PeriodCalendar(IReadOnlyList<AccountingPeriod> Periods)
 /// <param name="Start">First day.</param>
 /// <param name="End">Last day; not before <paramref name="Start"/>.</param>
 [ContractName("period.open")]
+[Label("en", "Open period"), Label("et", "Ava periood")]
 public sealed record OpenPeriod(Guid CommandId, DateOnly Start, DateOnly End) : Command(CommandId);
 
 /// <summary>Soft-closes the period starting on <paramref name="Start"/>: only the listed commands may still post into it.</summary>
@@ -228,6 +229,7 @@ public sealed record OpenPeriod(Guid CommandId, DateOnly Start, DateOnly End) : 
 /// <param name="Start">Start of the period.</param>
 /// <param name="AllowedCommands">Contract names of the commands that may still post.</param>
 [ContractName("period.soft-close")]
+[Label("en", "Soft-close period"), Label("et", "Sulge periood osaliselt")]
 public sealed record SoftClosePeriod(Guid CommandId, DateOnly Start, IReadOnlyList<string> AllowedCommands) : Command(CommandId);
 
 /// <summary>Closes the period starting on <paramref name="Start"/>: nothing may post into it.</summary>
@@ -255,12 +257,14 @@ public sealed record ReopenPeriod(
 /// <param name="Start">First day.</param>
 /// <param name="End">Last day.</param>
 [ContractName("period.opened")]
+[Label("en", "Period opened"), Label("et", "Periood avatud")]
 public sealed record PeriodOpened(DateOnly Start, DateOnly End) : Event;
 
 /// <summary>A period was soft-closed.</summary>
 /// <param name="Start">Start of the period.</param>
 /// <param name="AllowedCommands">Commands that may still post.</param>
 [ContractName("period.soft-closed")]
+[Label("en", "Period soft-closed"), Label("et", "Periood osaliselt suletud")]
 public sealed record PeriodSoftClosed(DateOnly Start, IReadOnlyList<string> AllowedCommands) : Event;
 
 /// <summary>A period was closed.</summary>
@@ -270,11 +274,13 @@ public sealed record PeriodSoftClosed(DateOnly Start, IReadOnlyList<string> Allo
 /// or null when there were none. Events from before #70 have none.
 /// </param>
 [ContractName("period.closed")]
+[Label("en", "Period closed"), Label("et", "Periood suletud")]
 public sealed record PeriodClosed(DateOnly Start, IReadOnlyList<TypedError>? Warnings = null) : Event;
 
 /// <summary>A period was reopened.</summary>
 /// <param name="Start">Start of the period.</param>
 [ContractName("period.reopened")]
+[Label("en", "Period reopened"), Label("et", "Periood uuesti avatud")]
 public sealed record PeriodReopened(DateOnly Start) : Event;
 
 /// <summary>

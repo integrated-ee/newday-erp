@@ -194,7 +194,8 @@ public sealed partial class ContractSet
         var records = ReadMetadata.Records(catalog, problems);
         var lookups = ReadMetadata.Lookups(catalog);
         var texts = MessageCatalog.Build(CodeAssemblies(catalog), problems);
-        texts["commands"] = MessageCatalog.Labels(ApproverLabels(commands, catalog.Endpoints));
+        texts["commands"] = MessageCatalog.Labels(NamedOnly(catalog, commands));
+        texts["events"] = MessageCatalog.Labels(LabelsOf(catalog.KernelEvents));
         var messages = texts.ToJsonString();
         var rules = RuleContracts.Build(catalog, problems);
         var facts = PolicyFactsContracts.Build(catalog, problems);
@@ -236,6 +237,35 @@ public sealed partial class ContractSet
             rules: rules,
             facts: facts);
     }
+
+    /// <summary>
+    /// The commands no surface offers but a person meets by name (#1022): the internal ones and the kernel's that no module
+    /// offers. A record's history, an approval and a notice name them, so the UI metadata has their labels
+    /// (<c>messages.commands</c>; the kernel's events are in <c>messages.events</c>) and nothing else of them. A preview
+    /// feature's command is left out, as it is from the command options of a list.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<Type, string>> NamedCommands(ModuleCatalog catalog)
+    {
+        var surfaced = catalog.SurfacedKernelCommands;
+        return catalog.Commands.Concat(catalog.KernelCommands)
+            .Where(c => InternalCommandAttribute.IsOn(c.Key) || (catalog.ModuleOf(c.Key) is null && !surfaced.ContainsKey(c.Key)))
+            .Where(c => catalog.FeatureOf(c.Key) is null);
+    }
+
+    /// <summary>The labels of <see cref="NamedCommands"/>, and of what a person approves and the operation that is the right to it.</summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> NamedOnly(ModuleCatalog catalog, IEnumerable<CommandContract> commands)
+    {
+        var labels = ApproverLabels(commands, catalog.Endpoints);
+        foreach (var (name, said) in LabelsOf(NamedCommands(catalog)))
+        {
+            labels.TryAdd(name, said);
+        }
+
+        return labels;
+    }
+
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> LabelsOf(IEnumerable<KeyValuePair<Type, string>> contracts) =>
+        contracts.ToDictionary(c => c.Value, c => SchemaGenerator.TypeLabels(c.Key), StringComparer.Ordinal);
 
     /// <summary>
     /// A tenant's view of these contracts, for an <see cref="ITenantContractOverlay"/>: each command whose

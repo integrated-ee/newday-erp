@@ -145,7 +145,7 @@ filled after mount; an empty list renders nothing. `WarningTexts` lists the text
 
 ## Events
 
-Not consumed. Event labels from the catalog name a command's result events (E21).
+Not consumed. Event labels from the catalog name a command's result events (E21), the kernel's own too (`messages.events`).
 
 ## Read side
 
@@ -437,6 +437,9 @@ decision 8a, E29–E33).
   keys of `en`. `{name}` placeholders.
 - Contract labels (commands, fields, options, views) come in both languages from the metadata (generated from C#
   attributes, ADR 0016); `text()` falls back to the other language.
+- A command is named by `commandLabelIn` (`src/i18n/serverText.ts`; `useSession().commandLabel`): the label of its catalog
+  entry, else the one in `messages.commands` (internal and kernel commands that a history or an approval names, #1022),
+  else the contract name.
 - Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
   dates and decimals formatted per language (`src/format/`). An argument with fixed values is shown by the words the
   catalogue has for its value (`errors[code].args`), in the form the sentence needs. A command or a route operation is named by

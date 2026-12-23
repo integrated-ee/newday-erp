@@ -615,13 +615,20 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
     ...(Array.isArray(body.events)
       ? {
-          events: body.events.filter(isObject).map((e) => ({
-            name: str(e.name) ?? '',
-            label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
-            ...(str(e.module) ? { module: str(e.module)! } : {}),
-            ...(e.partner === true ? { partner: true } : {}),
-            ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
-          })),
+          events: [
+            ...body.events.filter(isObject).map((e) => ({
+              name: str(e.name) ?? '',
+              label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
+              ...(str(e.module) ? { module: str(e.module)! } : {}),
+              ...(e.partner === true ? { partner: true } : {}),
+              ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
+            })),
+            // The kernel's own events have only a label (explain-palette-et E38).
+            ...Object.entries(isObject(body.messages) && isObject(body.messages.events) ? body.messages.events : {}).map(([name, label]) => ({
+              name,
+              label: adaptLabel(label, name),
+            })),
+          ],
         }
       : {}),
     ...(Array.isArray(body.lookups)
