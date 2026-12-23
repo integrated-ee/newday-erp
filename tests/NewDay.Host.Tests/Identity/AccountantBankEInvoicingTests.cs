@@ -147,8 +147,8 @@ public sealed class AccountantBankEInvoicingTests(Postgres postgres) : IClassFix
             await postgres.CreateDatabaseAsync(), modules: BankDownloadTests.Modules(), services: s => s.AddSingleton<TimeProvider>(clock));
         var fileId = await BankDownloadTests.SeedWithFileAsync(KernelOf(host));
 
-        // Signed in 16 minutes ago; a refresh now keeps that sign-in time (StepUpSignInTests) on a token valid now.
-        clock.Jump(TimeSpan.FromMinutes(-16));
+        // Signed in 16 minutes ago; a refresh now keeps that sign-in time (StepUpSignInTests) on a token valid now. The clock only
+        // goes forward: a membership counts from the UTC day it was made, so a sign-in on the day before is refused (#1029).
         var old = await host.SignInWebAsync(DevTenant.Accountant, "openid offline_access payment.post");
         clock.Jump(TimeSpan.FromMinutes(16));
         var stale = (await OAuthFlow.RefreshAsync(host.Client, DevTenant.WebClientId, old.RefreshToken ?? throw new InvalidOperationException("No refresh token."))).RequireAccessToken();
