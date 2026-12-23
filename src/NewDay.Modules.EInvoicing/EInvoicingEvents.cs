@@ -113,6 +113,7 @@ public sealed record EInvoiceDeliveryStatusRecorded(string DocumentType, string 
 /// <param name="Attempt">The attempt.</param>
 /// <param name="Days">The days after its sending that it waited for a report.</param>
 [ContractName("e-invoice.delivery-unconfirmed")]
+[Label("en", "E-invoice delivery not confirmed")]
 [Label("et", "Elektroonilise arve kohaletoimetamine kinnitamata")]
 public sealed record EInvoiceDeliveryUnconfirmed(string DocumentType, string DocumentNo, int Attempt, int Days) : Event;
 
