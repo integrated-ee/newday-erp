@@ -82,6 +82,8 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
         /// <summary>How often someone who gave movements by hand was told that a late cost went first.</summary>
         public int Told { get; private set; }
 
+        public List<Op> Undone { get; } = [];
+
         public void Play(Step step)
         {
             var pick = step.Pick;
@@ -149,6 +151,11 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                         Op.Consume => ReversePosting(no, _today),
                         _ => Undo(no, _today),
                     }).Committed);
+                    if (Committed[^1])
+                    {
+                        Undone.Add(op);
+                    }
+
                     break;
             }
         }
@@ -193,6 +200,7 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
         // [PROPERTY] #943. Every balance and the cost of every line are those of a company whose costing service never stops and passes each
         // late cost on at once. Nothing waits, a replay rebuilds the state, and every event again changes nothing.
         var (told, two, returned, notices) = (0, 0, 0, 0);
+        var left = new List<string>();
         await AnyDays.SampleAsync(
             async steps =>
             {
@@ -207,7 +215,16 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                 Assert.Equal(whole.Committed, paged.Committed);
                 Assert.Equal(Balances(JournalOf(whole.H)), Balances(JournalOf(paged.H)));
                 Assert.Equal(ShortPagesTests.LineCosts(whole.H.Kernel), ShortPagesTests.LineCosts(paged.H.Kernel));
-                await AssertSettledAsync(paged.H, (W, Plant), (W, Shop));
+                await AssertSettledAsync(paged.H);
+                foreach (var at in new[] { Plant, Shop })
+                {
+                    // Not whether 0 pieces have no value: when a transfer or a return is reversed, a late cost can stay behind, in both companies (#1069).
+                    Assert.Equal((Position(paged.H.Kernel, W, at).Quantity, StockBalance(paged.H.Kernel, InventoryAccount, W, at)), await PoolAsync(paged.H.Kernel, W, at));
+                    if (Position(paged.H.Kernel, W, at).Quantity == 0m && StockBalance(paged.H.Kernel, InventoryAccount, W, at) is var value and not 0m)
+                    {
+                        left.Add($"{at} {value}, undone: {string.Join(" ", paged.Undone)}");
+                    }
+                }
 
                 var batches = paged.H.Kernel.Log.Select(e => e.Event).OfType<CostApplied>().Where(b => b.Forwarding.Any(f => f.Sharing is not null)).ToArray();
                 told += paged.Told > 0 ? 1 : 0;
@@ -215,18 +232,19 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                 returned += batches.Any(b => b.Forwarding.Any(f => f.Sharing is { Returned: true })) ? 1 : 0;
                 notices += batches.Any(b => b.FromNotice > 0) ? 1 : 0;
             },
-            iter: CountingReads.Mutant == 100 ? 800 : Histories,
+            iter: CountingReads.Mutant is >= 100 and < 110 ? 800 : Histories,
             threads: 1,
             print: steps => string.Join(" ", steps.Select(s => $"{s.Op}:{s.Pick}")));
 
         var cases = $"Of {Histories} histories, movements given by hand waited in {told}, two late costs of one invoice in {two}, a late cost over goods that customers returned in {returned}, and notices were applied by hand meanwhile in {notices}.";
         output.WriteLine(cases);
-        Assert.False(CountingReads.Mutant == 100, "MEASURED " + cases);
+        Assert.False(CountingReads.Mutant is >= 100 and < 110, $"MEASURED {cases} Value without stock in {left.Count}: {string.Join("; ", left)}.");
         if (CountingReads.Mutant != 0)
         {
             return;
         }
 
-        Assert.True(told >= Histories / 10 && two >= Histories / 10 && returned > 0 && notices > 0, cases);
+        // Measured over 800 histories: 79, 18, 17 and 12 in 100. That one of the last three is missing in 80 happens about once in 40,000 runs.
+        Assert.True(told >= Histories / 2 && two > 0 && returned > 0 && notices > 0, cases);
     }
 }

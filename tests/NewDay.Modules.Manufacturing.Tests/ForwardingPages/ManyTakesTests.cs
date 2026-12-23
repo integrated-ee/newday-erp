@@ -663,8 +663,9 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
             Assert.InRange(MostNames(log, a => a is { Shares.Count: > 100, Lines.Count: <= 1 }), 0, 2_520);
             Assert.InRange(MostNames(log, a => a.Lines.Count > 1), 0, 4_950);
 
+            // The audit leaves out the row of each line that is costed (inventory.cost-movement), which the kernel counts too.
             int MostNames(IReadOnlyList<RecordedEvent> all, Func<CostApplied, bool> these) =>
-                all.Where(e => e.Event is CostApplied applied && these(applied)).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count).DefaultIfEmpty().Max();
+                all.Where(e => e.Event is CostApplied applied && these(applied)).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count + ((CostApplied)e.Event).Lines.Count).DefaultIfEmpty().Max();
         }
     }
 
@@ -691,7 +692,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     {
         if (CountingReads.Mutant == 100 && world.Kernel is InMemoryKernel measured)
         {
-            var batches = measured.Log.Where(e => e.Event is CostApplied).Select(e => (A: (CostApplied)e.Event, Names: PageKit.AuditNames(measured, e.CommandId).Count)).ToArray();
+            var batches = measured.Log.Where(e => e.Event is CostApplied).Select(e => (A: (CostApplied)e.Event, Names: PageKit.AuditNames(measured, e.CommandId).Count + ((CostApplied)e.Event).Lines.Count)).ToArray();
             string Most(IEnumerable<(CostApplied A, int Names)> of) =>
                 of.ToArray() is { Length: > 0 } some ? $"{some.Length} batches, at most {some.Max(b => b.A.Lines.Count)} lines, {some.Max(b => b.A.Shares.Count)} takes, {some.Max(b => b.Names)} names" : "none";
             throw new InvalidOperationException(

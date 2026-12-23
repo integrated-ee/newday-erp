@@ -8,17 +8,44 @@ namespace NewDay.Modules.Manufacturing.Tests;
 public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelper output) : IClassFixture<ManufacturingPostgres>
 {
     [Theory]
+    [InlineData(0, "later issue")]
+    [InlineData(0, "by hand")]
+    [InlineData(0, "thousand orders")]
+    [InlineData(0, "old books")]
+    [InlineData(0, "returned")]
+    [InlineData(0, "same day")]
+    [InlineData(0, "same day, average")]
+    [InlineData(0, "returns reversed")]
+    [InlineData(0, "several lines")]
+    [InlineData(0, "cycle")]
+    [InlineData(0, "nothing left")]
+    [InlineData(0, "notices by hand")]
+    [InlineData(0, "property")]
     [InlineData(0, "random days")]
-    [InlineData(100, "random days")]
+    [InlineData(1, "later issue")]
+    [InlineData(2, "by hand")]
+    [InlineData(3, "thousand orders")]
+    [InlineData(4, "later issue")]
+    [InlineData(5, "old books")]
+    [InlineData(6, "old books")]
+    [InlineData(7, "returned")]
+    [InlineData(8, "later issue")]
+    [InlineData(9, "returns reversed")]
+    [InlineData(10, "several lines")]
+    [InlineData(11, "cycle")]
+    [InlineData(12, "by hand")]
+    [InlineData(13, "nothing left")]
+    [InlineData(14, "notices by hand")]
+    [InlineData(15, "notices by hand")]
     [InlineData(1, "random days")]
     [InlineData(2, "random days")]
     [InlineData(7, "random days")]
     [InlineData(8, "random days")]
     [InlineData(10, "random days")]
     [InlineData(14, "random days")]
-    [InlineData(0, "notices by hand")]
-    [InlineData(15, "notices by hand")]
-    [InlineData(14, "notices by hand")]
+    [InlineData(100, "random days")]
+    [InlineData(101, "random days")]
+    [InlineData(102, "random days")]
     public async Task Is_noticed(int mutant, string test)
     {
         CountingReads.Mutant = mutant;
@@ -45,7 +72,7 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
                 _ => throw new ArgumentOutOfRangeException(nameof(test)),
             });
             output.WriteLine($"{mutant} {test}: {failed?.GetType().Name} {failed?.Message}");
-            Assert.False(mutant is 100 or 115, failed?.Message);
+            Assert.False(mutant >= 100, failed?.Message);
             Assert.True(mutant == 0 ? failed is null : failed is not null, $"{(mutant == 0 ? "Without a mutant this fails" : $"Mutant {mutant} is not noticed by")}: {test}. {failed}");
         }
         finally

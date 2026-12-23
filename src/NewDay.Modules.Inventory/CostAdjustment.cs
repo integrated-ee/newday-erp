@@ -33,8 +33,9 @@ internal static class CostAdjustment
     public const int MinForwardNames = 500;
 
     /// <summary>
-    /// The most names that costing one line touches: the reversal of a FIFO item's customer return, each of a shipment of its own. A
-    /// further movement is costed only while that many for each of its lines still fit, with the names for passing late costs on.
+    /// The most names that costing a line with one layer touches: the reversal of a FIFO item's customer return, when return and shipment
+    /// are documents of their own. A further movement is costed only while that many for each of its lines still fit, with the names for
+    /// passing late costs on. A line that takes from many layers needs two for each of them, which is not counted (#1020).
     /// </summary>
     private const int NamesPerLine = 11;
 
