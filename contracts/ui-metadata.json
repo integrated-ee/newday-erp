@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f984de6a7a26c198",
+  "version": "sha256:de0e2a0e22172162",
   "languages": [
     "en",
     "et"
@@ -55702,12 +55702,12 @@
         "type": "object",
         "properties": {
           "category": {
-            "title": "Category",
+            "title": "Tax category",
             "type": "string",
             "x-reference": "tax-category",
             "x-labels": {
-              "en": "Category",
-              "et": "Kategooria"
+              "en": "Tax category",
+              "et": "Maksukategooria"
             }
           },
           "validFrom": {
@@ -55759,8 +55759,8 @@
           "required": true,
           "nullable": false,
           "labels": {
-            "en": "Category",
-            "et": "Kategooria"
+            "en": "Tax category",
+            "et": "Maksukategooria"
           },
           "hints": {},
           "scale": null,
@@ -65432,11 +65432,11 @@
             }
           },
           "fromVersion": {
-            "title": "From version",
+            "title": "Previous version",
             "type": "integer",
             "x-labels": {
-              "en": "From version",
-              "et": "Alates versioonist"
+              "en": "Previous version",
+              "et": "Eelmine versioon"
             }
           },
           "added": {
@@ -65474,14 +65474,14 @@
             }
           },
           "held": {
-            "title": "Waiting for a person",
+            "title": "Steps waiting for a person's decision",
             "type": "array",
             "items": {
               "type": "string"
             },
             "x-labels": {
-              "en": "Waiting for a person",
-              "et": "Ootab inimest"
+              "en": "Steps waiting for a person's decision",
+              "et": "Inimese otsust ootavad sammud"
             }
           }
         },
@@ -84340,11 +84340,11 @@
                   }
                 },
                 "chargedTax": {
-                  "title": "VAT charged",
+                  "title": "VAT on the invoice",
                   "type": "number",
                   "x-labels": {
-                    "en": "VAT charged",
-                    "et": "Arvestatud käibemaks"
+                    "en": "VAT on the invoice",
+                    "et": "Käibemaks arvel"
                   }
                 },
                 "selfAssessedTax": {
@@ -84521,11 +84521,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Receipt line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Receipt line no.",
+                        "et": "Vastuvõtu rea nr"
                       }
                     },
                     "quantity": {
@@ -84537,11 +84537,11 @@
                       }
                     },
                     "cleared": {
-                      "title": "Goods received cleared",
+                      "title": "Goods received not invoiced, cleared",
                       "type": "number",
                       "x-labels": {
-                        "en": "Goods received cleared",
-                        "et": "Suletud saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced, cleared",
+                        "et": "Saabunud arveteta kaupade vähendus"
                       }
                     },
                     "difference": {
@@ -84553,11 +84553,11 @@
                       }
                     },
                     "grniAccount": {
-                      "title": "Goods received not invoiced",
+                      "title": "Goods received not invoiced account",
                       "type": "string",
                       "x-labels": {
-                        "en": "Goods received not invoiced",
-                        "et": "Saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced account",
+                        "et": "Saabunud arveteta kaupade konto"
                       }
                     },
                     "priceDifferenceAccount": {
@@ -84851,7 +84851,7 @@
             }
           },
           "vendor": {
-            "title": "Vendor",
+            "title": "Vendor details",
             "type": [
               "object",
               "null"
@@ -85001,8 +85001,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Vendor",
-              "et": "Hankija"
+              "en": "Vendor details",
+              "et": "Hankija andmed"
             }
           },
           "postingGroup": {
@@ -85272,11 +85272,11 @@
                   }
                 },
                 "chargedTax": {
-                  "title": "VAT charged",
+                  "title": "VAT on the invoice",
                   "type": "number",
                   "x-labels": {
-                    "en": "VAT charged",
-                    "et": "Arvestatud käibemaks"
+                    "en": "VAT on the invoice",
+                    "et": "Käibemaks arvel"
                   }
                 },
                 "selfAssessedTax": {
@@ -85453,11 +85453,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Receipt line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Receipt line no.",
+                        "et": "Vastuvõtu rea nr"
                       }
                     },
                     "quantity": {
@@ -85469,11 +85469,11 @@
                       }
                     },
                     "cleared": {
-                      "title": "Goods received cleared",
+                      "title": "Goods received not invoiced, cleared",
                       "type": "number",
                       "x-labels": {
-                        "en": "Goods received cleared",
-                        "et": "Suletud saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced, cleared",
+                        "et": "Saabunud arveteta kaupade vähendus"
                       }
                     },
                     "difference": {
@@ -85485,11 +85485,11 @@
                       }
                     },
                     "grniAccount": {
-                      "title": "Goods received not invoiced",
+                      "title": "Goods received not invoiced account",
                       "type": "string",
                       "x-labels": {
-                        "en": "Goods received not invoiced",
-                        "et": "Saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced account",
+                        "et": "Saabunud arveteta kaupade konto"
                       }
                     },
                     "priceDifferenceAccount": {
@@ -85783,7 +85783,7 @@
             }
           },
           "vendor": {
-            "title": "Vendor",
+            "title": "Vendor details",
             "type": [
               "object",
               "null"
@@ -85933,8 +85933,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Vendor",
-              "et": "Hankija"
+              "en": "Vendor details",
+              "et": "Hankija andmed"
             }
           },
           "postingGroup": {
@@ -86371,11 +86371,11 @@
                   }
                 },
                 "chargedTax": {
-                  "title": "VAT charged",
+                  "title": "VAT on the invoice",
                   "type": "number",
                   "x-labels": {
-                    "en": "VAT charged",
-                    "et": "Arvestatud käibemaks"
+                    "en": "VAT on the invoice",
+                    "et": "Käibemaks arvel"
                   }
                 },
                 "selfAssessedTax": {
@@ -86552,11 +86552,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Receipt line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Receipt line no.",
+                        "et": "Vastuvõtu rea nr"
                       }
                     },
                     "quantity": {
@@ -86568,11 +86568,11 @@
                       }
                     },
                     "cleared": {
-                      "title": "Goods received cleared",
+                      "title": "Goods received not invoiced, cleared",
                       "type": "number",
                       "x-labels": {
-                        "en": "Goods received cleared",
-                        "et": "Suletud saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced, cleared",
+                        "et": "Saabunud arveteta kaupade vähendus"
                       }
                     },
                     "difference": {
@@ -86584,11 +86584,11 @@
                       }
                     },
                     "grniAccount": {
-                      "title": "Goods received not invoiced",
+                      "title": "Goods received not invoiced account",
                       "type": "string",
                       "x-labels": {
-                        "en": "Goods received not invoiced",
-                        "et": "Saabunud arveteta kaubad"
+                        "en": "Goods received not invoiced account",
+                        "et": "Saabunud arveteta kaupade konto"
                       }
                     },
                     "priceDifferenceAccount": {
@@ -86882,7 +86882,7 @@
             }
           },
           "vendor": {
-            "title": "Vendor",
+            "title": "Vendor details",
             "type": [
               "object",
               "null"
@@ -87032,8 +87032,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Vendor",
-              "et": "Hankija"
+              "en": "Vendor details",
+              "et": "Hankija andmed"
             }
           },
           "postingGroup": {
@@ -90643,11 +90643,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Shipment line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Shipment line no.",
+                        "et": "Lähetuse rea nr"
                       }
                     },
                     "quantity": {
@@ -90895,7 +90895,7 @@
             }
           },
           "customer": {
-            "title": "Customer",
+            "title": "Customer details",
             "type": [
               "object",
               "null"
@@ -91045,8 +91045,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Customer",
-              "et": "Klient"
+              "en": "Customer details",
+              "et": "Kliendi andmed"
             }
           },
           "postingGroup": {
@@ -91484,11 +91484,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Shipment line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Shipment line no.",
+                        "et": "Lähetuse rea nr"
                       }
                     },
                     "quantity": {
@@ -91736,7 +91736,7 @@
             }
           },
           "customer": {
-            "title": "Customer",
+            "title": "Customer details",
             "type": [
               "object",
               "null"
@@ -91886,8 +91886,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Customer",
-              "et": "Klient"
+              "en": "Customer details",
+              "et": "Kliendi andmed"
             }
           },
           "postingGroup": {
@@ -92621,7 +92621,7 @@
             "type": "string",
             "x-labels": {
               "en": "Net currency",
-              "et": "Neto valuuta"
+              "et": "Netosumma valuuta"
             }
           }
         },
@@ -93019,11 +93019,11 @@
                       }
                     },
                     "lineNo": {
-                      "title": "Line no.",
+                      "title": "Shipment line no.",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Line no.",
-                        "et": "Rea nr"
+                        "en": "Shipment line no.",
+                        "et": "Lähetuse rea nr"
                       }
                     },
                     "quantity": {
@@ -93271,7 +93271,7 @@
             }
           },
           "customer": {
-            "title": "Customer",
+            "title": "Customer details",
             "type": [
               "object",
               "null"
@@ -93421,8 +93421,8 @@
             "additionalProperties": false,
             "default": null,
             "x-labels": {
-              "en": "Customer",
-              "et": "Klient"
+              "en": "Customer details",
+              "et": "Kliendi andmed"
             }
           },
           "quoteId": {
@@ -99706,11 +99706,11 @@
         "type": "object",
         "properties": {
           "category": {
-            "title": "Category",
+            "title": "Tax category",
             "type": "string",
             "x-labels": {
-              "en": "Category",
-              "et": "Kategooria"
+              "en": "Tax category",
+              "et": "Maksukategooria"
             }
           },
           "version": {
@@ -122845,7 +122845,7 @@
           "required": true,
           "label": {
             "en": "Net currency",
-            "et": "Neto valuuta"
+            "et": "Netosumma valuuta"
           },
           "hints": {
             "hidden": true

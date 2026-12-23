@@ -148,7 +148,7 @@ public sealed record UpdateTaxCategory(
 [Label("et", "Määra maksumäär")]
 public sealed record SetTaxRate(
     Guid CommandId,
-    [Label("en", "Category"), Label("et", "Kategooria"), Reference(FinanceReadNames.TaxCategory)] string Category,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria"), Reference(FinanceReadNames.TaxCategory)] string Category,
     [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
     [Label("en", "Rate %"), Label("et", "Määr %")] decimal Percent) : Command(CommandId);
 
@@ -210,7 +210,7 @@ public sealed record TaxCategoryUpdated(
 [ContractName("tax.rate-set")]
 [Label("et", "Maksumäär määratud")]
 public sealed record TaxRateSet(
-    [Label("en", "Category"), Label("et", "Kategooria")] string Category,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string Category,
     [Label("en", "Version"), Label("et", "Versioon")] long Version,
     [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
     [Label("en", "Rate %"), Label("et", "Määr %")] decimal Percent) : Event;

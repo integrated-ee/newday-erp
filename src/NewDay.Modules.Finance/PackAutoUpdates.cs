@@ -126,9 +126,9 @@ public sealed record CountryPackAdditionsApplied(
     [Label("en", "Pack"), Label("et", "Pakett")] string PackCode,
     [Label("en", "Version"), Label("et", "Versioon")] int Version,
     [Label("en", "Country"), Label("et", "Riik")] string? Country,
-    [Label("en", "From version"), Label("et", "Alates versioonist")] int FromVersion,
+    [Label("en", "Previous version"), Label("et", "Eelmine versioon")] int FromVersion,
     [Label("en", "Added"), Label("et", "Lisatud")] IReadOnlyList<PackStepCount> Added,
-    [Label("en", "Waiting for a person"), Label("et", "Ootab inimest")] IReadOnlyList<string> Held) : Event;
+    [Label("en", "Steps waiting for a person's decision"), Label("et", "Inimese otsust ootavad sammud")] IReadOnlyList<string> Held) : Event;
 
 /// <summary>How many steps of one command a run adds, e.g. <c>account.create</c> × 9; in the order of first appearance in the pack.</summary>
 /// <param name="Command">The command's contract name.</param>

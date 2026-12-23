@@ -117,7 +117,7 @@ public sealed record SalesInvoiceDraftSaved(
     [Label("en", "Custom fields"), Label("et", "Lisaväljad")] [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] CustomValues? Custom,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
     [Label("en", "Net"), Label("et", "Neto")] decimal Net,
-    [Label("en", "Net currency"), Label("et", "Neto valuuta")] string NetCurrency) : Event;
+    [Label("en", "Net currency"), Label("et", "Netosumma valuuta")] string NetCurrency) : Event;
 
 /// <summary>A sales invoice draft was discarded; it cannot be opened again.</summary>
 /// <param name="DraftId">The draft.</param>

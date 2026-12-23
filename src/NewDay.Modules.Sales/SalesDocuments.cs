@@ -265,7 +265,7 @@ public sealed record PostedSalesLine(
 /// <param name="ReturnLineNo">The return line.</param>
 public sealed record PostedShipmentMatch(
     [Label("en", "Shipment no."), Label("et", "Lähetuse nr")] string ShipmentNo,
-    [Label("en", "Line no."), Label("et", "Rea nr")] int LineNo,
+    [Label("en", "Shipment line no."), Label("et", "Lähetuse rea nr")] int LineNo,
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
     [Label("en", "Return no."), Label("et", "Tagastuse nr")] string? ReturnReceiptNo = null,
     [Label("en", "Return line no."), Label("et", "Tagastuse rea nr")] int? ReturnLineNo = null);
@@ -344,7 +344,7 @@ public sealed record SalesInvoicePosted(
     [Label("en", "Receivables account"), Label("et", "Nõuete konto")] string ReceivablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedSalesLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedTaxLine> TaxLines,
-    [Label("en", "Customer"), Label("et", "Klient")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
+    [Label("en", "Customer details"), Label("et", "Kliendi andmed")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
     [Label("en", "Quote"), Label("et", "Pakkumine")] Guid? QuoteId = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
     [Label("en", "Payment terms (days)"), Label("et", "Maksetähtaeg (päeva)")] int? PaymentTermsDays = null,
@@ -395,7 +395,7 @@ public sealed record SalesCreditMemoPosted(
     [Label("en", "Receivables account"), Label("et", "Nõuete konto")] string ReceivablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedSalesLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedTaxLine> TaxLines,
-    [Label("en", "Customer"), Label("et", "Klient")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
+    [Label("en", "Customer details"), Label("et", "Kliendi andmed")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
     [Label("en", "Reason"), Label("et", "Põhjus")] string? Reason = null,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo = null,
@@ -514,7 +514,7 @@ public sealed record SalesCreditMemoReversed(
     [Label("en", "Receivables account"), Label("et", "Nõuete konto")] string ReceivablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedSalesLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedTaxLine> TaxLines,
-    [Label("en", "Customer"), Label("et", "Klient")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
+    [Label("en", "Customer details"), Label("et", "Kliendi andmed")] [PersonalData("customer", nameof(CustomerId), Document = true)] PartySnapshot? Customer = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo = null) : Event;
 

@@ -173,7 +173,7 @@ public sealed record PostedPurchaseLine(
     [Label("en", "Account"), Label("et", "Konto")] string Account,
     [Label("en", "Tax category"), Label("et", "Maksukategooria")] string TaxCategory,
     [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal TaxRate,
-    [Label("en", "VAT charged"), Label("et", "Arvestatud käibemaks")] decimal ChargedTax,
+    [Label("en", "VAT on the invoice"), Label("et", "Käibemaks arvel")] decimal ChargedTax,
     [Label("en", "Self-assessed VAT"), Label("et", "Pöördmaksustatud käibemaks")] decimal SelfAssessedTax,
     [Label("en", "Tax date"), Label("et", "Maksukuupäev")] DateOnly TaxDate,
     [Label("en", "Dimensions"), Label("et", "Dimensioonid")] Dimensions Dimensions,
@@ -199,11 +199,11 @@ public sealed record PostedPurchaseLine(
 /// <param name="IsCharge">True for a landed-cost charge on the receipt line (docs/specs/manufacturing.md MF123): <paramref name="Cleared"/> is 0 and the whole amount is <paramref name="Difference"/>.</param>
 public sealed record PostedReceiptMatch(
     [Label("en", "Receipt no."), Label("et", "Vastuvõtu nr")] string ReceiptNo,
-    [Label("en", "Line no."), Label("et", "Rea nr")] int LineNo,
+    [Label("en", "Receipt line no."), Label("et", "Vastuvõtu rea nr")] int LineNo,
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
-    [Label("en", "Goods received cleared"), Label("et", "Suletud saabunud arveteta kaubad")] decimal Cleared,
+    [Label("en", "Goods received not invoiced, cleared"), Label("et", "Saabunud arveteta kaupade vähendus")] decimal Cleared,
     [Label("en", "Price difference"), Label("et", "Hinnavahe")] decimal Difference,
-    [Label("en", "Goods received not invoiced"), Label("et", "Saabunud arveteta kaubad")] string GrniAccount,
+    [Label("en", "Goods received not invoiced account"), Label("et", "Saabunud arveteta kaupade konto")] string GrniAccount,
     [Label("en", "Price difference account"), Label("et", "Hinnavahe konto")] string PriceDifferenceAccount,
     [Label("en", "Dimensions of the receipt"), Label("et", "Vastuvõtu dimensioonid")] Dimensions GrniDimensions,
     [Label("en", "Return"), Label("et", "Tagastus")] bool IsReturn = false,
@@ -285,7 +285,7 @@ public sealed record PurchaseInvoicePosted(
     [Label("en", "Payables account"), Label("et", "Võlgade konto")] string PayablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [Label("en", "Vendor"), Label("et", "Hankija")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
     [Label("en", "Payment terms (days)"), Label("et", "Maksetähtaeg (päeva)")] int? PaymentTermsDays = null,
     [Label("en", "Inbound e-invoice"), Label("et", "Saabunud elektrooniline arve")] Guid? InboundEInvoiceId = null,
@@ -334,7 +334,7 @@ public sealed record PurchaseCreditMemoPosted(
     [Label("en", "Payables account"), Label("et", "Võlgade konto")] string PayablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [Label("en", "Vendor"), Label("et", "Hankija")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
     [Label("en", "Original invoice no."), Label("et", "Algse arve nr")] string? OriginalInvoiceNo = null,
     [Label("en", "Original invoice date"), Label("et", "Algse arve kuupäev")] DateOnly? OriginalInvoiceDate = null) : Event;
@@ -409,7 +409,7 @@ public sealed record PurchaseCreditMemoReversed(
     [Label("en", "Payables account"), Label("et", "Võlgade konto")] string PayablesAccount,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
     [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [Label("en", "Vendor"), Label("et", "Hankija")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
     [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null) : Event;
 
 /// <summary>The state of a posted purchase credit memo (stream <see cref="PurchaseStreams.CreditMemo"/>).</summary>

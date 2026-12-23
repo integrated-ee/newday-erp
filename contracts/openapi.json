@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:f984de6a7a26c198",
+    "version": "sha256:de0e2a0e22172162",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -92997,12 +92997,12 @@
         "type": "object",
         "properties": {
           "category": {
-            "title": "Category",
+            "title": "Tax category",
             "type": "string",
             "x-reference": "tax-category",
             "x-labels": {
-              "en": "Category",
-              "et": "Kategooria"
+              "en": "Tax category",
+              "et": "Maksukategooria"
             }
           },
           "validFrom": {
