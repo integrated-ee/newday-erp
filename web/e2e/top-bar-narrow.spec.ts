@@ -37,6 +37,7 @@ for (const width of [320, 360]) {
           const what = `${path}: ${(await button.getAttribute('aria-label')) ?? (await button.textContent())}`;
           expect(box.x + box.width, `${what} ends inside the screen`).toBeLessThanOrEqual(width);
           expect(box.width, `${what} is wide enough to touch`).toBeGreaterThanOrEqual(24);
+          expect(box.height, `${what} is high enough to touch`).toBeGreaterThanOrEqual(24);
         }
         // The Menu button keeps its name when it shows only its icon.
         await expect(bar.getByRole('button', { name: menu, exact: true })).toBeVisible();

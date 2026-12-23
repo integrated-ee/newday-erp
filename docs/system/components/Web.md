@@ -220,7 +220,8 @@ today `CommandResult`, which types the steps of the approval card's effect. It r
    journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`). In a lines grid
    (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
    removes the line. The cursor moves in the commit that draws the new line (a layout effect, #901), so a render that was
-   already under way cannot take the request. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
+   already under way cannot take the request. Removing a line, with Ctrl+Delete or its trash button, puts the cursor in
+   the line that takes its place, or the last one, and on Add line when none is left. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
    optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
    category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
    moves on, so the first optional cell is always reached.
@@ -400,6 +401,17 @@ Report, bank, VAT, annual report and system pages load lazily, so the first load
 switch, palette, language, user), the grouped sidebar and the page.
 On a phone (below 768 px) the sidebar is behind a Menu button and the bar shows its menus as icons; below 360 px the Menu
 button is an icon too, with its text kept as its accessible name, so the bar fits a 320 px screen in a wide font (#931).
+**No page scrolls sideways on a phone (#935).** The last block of `styles/app.css` (screens below 768 px only, not print; it
+stays the last one, so new styles go above it) keeps the layout grids
+as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
+table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
+the two. In a lines table the option list of a picker is placed against the lines editor, outside the box that scrolls, so it
+is as wide as the screen and never cut off. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
+every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
+languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
+or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
+and records the mock has no data for are made up from the contract.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
