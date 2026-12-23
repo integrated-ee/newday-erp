@@ -162,7 +162,9 @@ internal static partial class StockPosting
             {
                 var stream = streams[l.Item.No];
                 var lineNo = stream.Add(new StockMovementLine(l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Quantity, moved, StockValuation.Stated, l.Offset, l.Dimensions.Dimensions, null) { LotAttributes = l.Attributes });
-                posted.Add(new StockReceiptPostedLine(l.Item.No, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Offset, l.DimensionValues, l.Dimensions.Dimensions ?? Dimensions.None, stream.Version, lineNo));
+                posted.Add(new StockReceiptPostedLine(
+                    l.Item.No, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Offset, l.DimensionValues, l.Dimensions.Dimensions ?? Dimensions.None, stream.Version, lineNo,
+                    MovedValue: stream.Standard is null ? null : moved));
                 journal.Inventory(l.Setup.InventoryAccount, moved, new StockRef(l.Item.No, c.LocationCode), l.Item.Description);
                 journal.Offset(l.Offset, -l.Value, l.Dimensions.Dimensions ?? Dimensions.None, InventoryRules.AccountName(company, l.Offset, reads));
                 if (l.Value != moved)
@@ -449,7 +451,7 @@ internal static partial class StockPosting
             if (inbound)
             {
                 // A standard receipt's PPV (stated − moved) is reversed exactly; the rule difference goes to adjustment.
-                var moved = stream.Standard is not null ? MovedValue(company, paired, reads) : line.Value;
+                var moved = stream.Standard is null ? line.Value : line.MovedValue ?? MovedValue(company, paired, reads);
                 stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions, paired));
                 journal.Inventory(setup.InventoryAccount, -value, stock, item.Description);
                 journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
@@ -458,14 +460,14 @@ internal static partial class StockPosting
                     journal.Offset(setup.PurchasePriceVarianceAccount!, moved - line.Value, Dimensions.None, InventoryRules.AccountName(company, setup.PurchasePriceVarianceAccount!, reads));
                 }
 
-                journal.Offset(setup.AdjustmentAccount, value - moved, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                journal.Offset(setup.AdjustmentAccount, value - moved, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
             }
             else
             {
                 stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, line.Quantity, value, StockValuation.Follows, line.OffsetAccount, line.OffsetDimensions, paired));
                 journal.Inventory(setup.InventoryAccount, value, stock, item.Description);
                 journal.Offset(line.OffsetAccount, -line.Value, line.OffsetDimensions, offsetName);
-                journal.Offset(setup.AdjustmentAccount, line.Value - value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                journal.Offset(setup.AdjustmentAccount, line.Value - value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
             }
         }
 
@@ -906,7 +908,10 @@ internal static partial class StockPosting
         return streams;
     }
 
-    /// <summary>The value a movement line moved (its stock movement row's line), for a reversal of a standard line.</summary>
+    /// <summary>
+    /// The value a movement line moved (its stock movement row's line), for the reversal of a standard line whose document does
+    /// not say it. Each row is a name of the plan, so a reversal that reads them needs more names than its posting (#922).
+    /// </summary>
     internal static decimal MovedValue(CompanyId company, StockLineRef line, IReadContext reads) =>
         reads.Use<StockMovementRow, decimal?>(
             InventoryStreams.Movement(company, line.ItemNo, line.LocationCode, line.Version),
@@ -1198,7 +1203,7 @@ internal static partial class StockPosting
     internal sealed class JournalLines(string no, DateOnly date, Currency currency)
     {
         private readonly List<JournalLine> _inventory = [];
-        private readonly List<(string Account, Dimensions Dimensions, string Name)> _offsetOrder = [];
+        private readonly List<(string Account, Dimensions Dimensions, Func<string> Name)> _offsetOrder = [];
         private readonly Dictionary<(string Account, Dimensions Dimensions), decimal> _offsets = [];
 
         public void Inventory(string account, decimal amount, StockRef stock, string description)
@@ -1209,7 +1214,13 @@ internal static partial class StockPosting
             }
         }
 
-        public void Offset(string account, decimal amount, Dimensions dimensions, string name)
+        public void Offset(string account, decimal amount, Dimensions dimensions, string name) => Offset(account, amount, dimensions, () => name);
+
+        /// <summary>
+        /// The same with a name that is read once the line is made, so never for a zero line. A reversal gives the adjustment account
+        /// this way: its posting need not have read that name, and each name read counts for the plan's limit (#922).
+        /// </summary>
+        public void Offset(string account, decimal amount, Dimensions dimensions, Func<string> name)
         {
             var key = (account, dimensions);
             if (!_offsets.ContainsKey(key))
@@ -1227,7 +1238,7 @@ internal static partial class StockPosting
                 .Concat(_offsetOrder
                     .Select(o => (o, Amount: _offsets[(o.Account, o.Dimensions)]))
                     .Where(x => x.Amount != 0)
-                    .Select(x => new JournalLine(x.o.Account, new Money(x.Amount, currency), x.o.Dimensions, Description: $"{no} {x.o.Name}")))
+                    .Select(x => new JournalLine(x.o.Account, new Money(x.Amount, currency), x.o.Dimensions, Description: $"{no} {x.o.Name()}")))
                 .ToArray();
             return lines.Length == 0 ? null : new JournalEntry(date, lines, no);
         }

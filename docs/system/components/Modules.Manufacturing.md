@@ -328,6 +328,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
+  The interval is zero or from 100 ms to one day, and `ProductionCosting:PollInterval` is at most a day; with any other value
+  the server does not start (#951, [Host](Host.md), *How long the background services wait*).
   The pending orders are read through the `manufacturing.production-variance-pending-open` list index
   (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
@@ -372,7 +374,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   corrections whose returns are all 0 needs no settlement. `FixedOverheadSettled` records `AbsorptionAccount` so undos
   and returns always post against the originally credited account (#651), and `production.reverse-posting` refuses
   dating a reversal before a closed month that already settled returns for the same order and original month
-  (`production.reversal-before-closed-return-month`, #650). A re-settlement of the original month
+  (`production.reversal-before-closed-return-month`, #650). It looks only at months after the reversal's with hours of the
+  posting's own rules, and reads two rows of each (#922). A re-settlement of the original month
   that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
   month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
   corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual
