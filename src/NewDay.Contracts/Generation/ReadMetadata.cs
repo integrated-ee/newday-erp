@@ -110,14 +110,24 @@ internal static class ReadMetadata
     /// <summary>
     /// The lookups (<c>GET /lookup/{entity}</c>) and their filters, in registration order (docs/specs/ui-polish.md U30,
     /// U39): a view's <c>lookupFilter</c> may name only these filters, and any other parameter but <c>q</c> and
-    /// <c>limit</c> is refused with <c>query.unknown-filter</c>.
+    /// <c>limit</c> is refused with <c>query.unknown-filter</c>. A lookup of standard codes says what they are codes of
+    /// (<see cref="LookupDefinition.CodesOf"/>).
     /// </summary>
     internal static JsonArray Lookups(ModuleCatalog catalog) =>
         new(catalog.Lookups
-            .Select(l => (JsonNode)new JsonObject
+            .Select(l =>
             {
-                ["entity"] = l.Entity,
-                ["filters"] = new JsonArray(l.Filters.Select(f => (JsonNode)f).ToArray()),
+                var lookup = new JsonObject
+                {
+                    ["entity"] = l.Entity,
+                    ["filters"] = new JsonArray(l.Filters.Select(f => (JsonNode)f).ToArray()),
+                };
+                if (l.CodesOf is { } codes)
+                {
+                    lookup["codesOf"] = codes;
+                }
+
+                return (JsonNode)lookup;
             })
             .ToArray());
 

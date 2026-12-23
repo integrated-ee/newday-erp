@@ -118,6 +118,7 @@ describe('#698 a tenant with no company', () => {
   it('the administrator creates the first company and the app opens with it', async () => {
     const client = newClient('admin@dev');
     let created: Company | null = null;
+    client.lookup.mockImplementation(async (entity) => (entity === 'country' ? [{ id: 'EE', label: 'EE' }] : []));
     client.execute.mockImplementation(async (name, payload) => {
       if (name !== 'company.create') throw new Error(`unexpected command ${name}`);
       const id = String(payload['companyId']);
@@ -131,7 +132,7 @@ describe('#698 a tenant with no company', () => {
     await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Saare Kala OÜ');
     await user.type(screen.getByRole('textbox', { name: /^Registration number/ }), '16000001');
     await user.type(screen.getByRole('textbox', { name: /^Base currency(?! decimals)/ }), 'EUR');
-    await user.type(screen.getByRole('textbox', { name: /^Country/ }), 'EE');
+    await user.type(screen.getByRole('combobox', { name: /^Country/ }), 'EE');
     await user.type(screen.getByRole('textbox', { name: /^Fiscal year start/ }), '2027-01-01');
     await user.click(screen.getByRole('button', { name: 'Create company' }));
 

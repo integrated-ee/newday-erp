@@ -30,6 +30,7 @@ import { columnHeader } from '../widgets/Grid';
 import { WarningList, warningFieldLabel } from '../widgets/WarningList';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { CheckboxGroupWidget, DateListWidget } from '../widgets/ListWidgets';
+import { CodeLookup } from './CodeLookup';
 import { ExactLookup } from './ExactLookup';
 import { QueryPreviewPanel } from './QueryPreviewPanel';
 import { widgetFor } from './catalog';
@@ -1281,6 +1282,9 @@ export function FormRenderer({
                 search={search}
               />
             );
+          }
+          if (field.reference?.codesOf) {
+            return <CodeLookup {...common} value={value} onChange={onChange} codesOf={field.reference.codesOf} load={() => client.lookup(entity, '', companyId)} placeholder={cell?.placeholder} />;
           }
           if (field.lookupInteger) {
             // A line-number picker (production-web.md mechanism 6, PW116): a prefilled number shows as the option whose

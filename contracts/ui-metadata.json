@@ -1,5 +1,5 @@
 {
-  "version": "sha256:751fbb0771a00f60",
+  "version": "sha256:d95c120044e5695b",
   "languages": [
     "en",
     "et"
@@ -5267,10 +5267,16 @@
           },
           "country": {
             "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "fiscalYearStart": {
@@ -5394,9 +5400,13 @@
             "en": "Country",
             "et": "Riik"
           },
-          "hints": {},
+          "hints": {
+            "en": "Two-letter ISO 3166 country code.",
+            "et": "Kahetäheline ISO 3166 riigikood."
+          },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "fiscalYearStart",
@@ -11078,6 +11088,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -11385,7 +11396,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -12037,6 +12049,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -12388,6 +12401,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -57175,6 +57189,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -57497,7 +57512,8 @@
             "et": "Kahetäheline ISO 3166 riigikood."
           },
           "scale": null,
-          "options": null
+          "options": null,
+          "reference": "country"
         },
         {
           "path": "languageCode",
@@ -58693,6 +58709,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -59015,6 +59032,7 @@
           },
           "scale": null,
           "options": null,
+          "reference": "country",
           "nullClears": true
         },
         {
@@ -139318,6 +139336,11 @@
     {
       "entity": "currency",
       "filters": []
+    },
+    {
+      "entity": "country",
+      "filters": [],
+      "codesOf": "region"
     },
     {
       "entity": "customer",
