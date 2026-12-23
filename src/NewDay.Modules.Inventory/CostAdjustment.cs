@@ -39,6 +39,9 @@ internal static class CostAdjustment
     /// </summary>
     private const int NamesPerLine = 11;
 
+    /// <summary>The names for each layer that goods are taken from: its row and the take's.</summary>
+    private const int NamesPerLayer = 2;
+
     public static Decision Adjust(AdjustCost c, IReadContext context, CostingOptions options)
     {
         // Every read goes through the counter, so that a batch stops passing late costs on before the plan is too large.
@@ -181,7 +184,7 @@ internal static class CostAdjustment
         for (var version = from; version <= max; version++)
         {
             var row = version == from ? first : reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, c.LocationCode, version));
-            if (row is null || row.PostingDate != first.PostingDate || (version != from && (work.LineCount + row.Lines.Count > MaxBatchLines || !work.HasRoomFor(row.Lines.Count))))
+            if (row is null || row.PostingDate != first.PostingDate || (version != from && (work.LineCount + row.Lines.Count > MaxBatchLines || !work.HasRoomFor(row))))
             {
                 break;
             }
@@ -650,7 +653,30 @@ internal static class CostAdjustment
         private int Names => _reads.Count + _unread;
 
         /// <summary>False when costing a further movement of so many lines could leave no room to pass late costs on.</summary>
-        public bool HasRoomFor(int lines) => Names + (lines * NamesPerLine) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+        public bool HasRoomFor(StockMovementRow row) =>
+            Names + (row.Lines.Count * NamesPerLine) + (LayersFor(row) * NamesPerLayer) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+
+        /// <summary>
+        /// The most open layers that the goods leaving with a movement can come from: the oldest ones, or for a specific item, whose lines
+        /// name their goods, the smallest ones.
+        /// </summary>
+        private int LayersFor(StockMovementRow row)
+        {
+            var left = row.Lines.Sum(l => Math.Max(-l.Quantity, 0m));
+            var layers = 0;
+            foreach (var layer in _specific ? _layers.OrderBy(l => l.QuantityLeft) : _layers.AsEnumerable())
+            {
+                if (left <= 0m)
+                {
+                    break;
+                }
+
+                left -= layer.QuantityLeft;
+                layers++;
+            }
+
+            return layers;
+        }
 
         public string ItemNo => _item.No;
 
