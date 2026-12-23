@@ -52,7 +52,7 @@ public static class CostNotices
         ArgumentNullException.ThrowIfNull(reads);
         var inboxStream = InventoryM2Streams.CostInbox(company, target);
         var inbox = reads.Get<CostInboxState>(inboxStream) ?? new CostInboxState(target, 0, 0, null);
-        foreach (var (date, lines) in runs.OrderBy(r => r.Date).SelectMany(r => r.Lines.Chunk(CostAdjustment.MaxBatchLines), (r, part) => (r.Date, part)))
+        foreach (var (date, lines) in runs.OrderBy(r => r.Date).SelectMany(r => r.Lines.Chunk(CountingReads.Mutant == 7 ? int.MaxValue : CostAdjustment.MaxBatchLines), (r, part) => (r.Date, part)))
         {
             var n = inbox.Counter + 1;
             decision = decision.AndSave(InventoryM2Streams.CostNotice(company, target, n), new CostNoticeState(target, n, source, date, lines));

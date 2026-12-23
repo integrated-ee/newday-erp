@@ -277,9 +277,13 @@ internal static class CostAdjustment
         var first = notices[0];
         var done = inbox.AppliedLines ?? 0;
         var left = first.Lines.Count - done;
-        if (done > 0 || left > MaxBatchLines)
+        if (CountingReads.Mutant == 5)
         {
-            notices = [first with { Lines = [.. first.Lines.Skip(done).Take(MaxBatchLines)] }, .. notices.Skip(1)];
+            left = 0;
+        }
+        else if (done > 0 || left > MaxBatchLines)
+        {
+            notices = [first with { Lines = [.. first.Lines.Skip(CountingReads.Mutant == 6 ? 0 : done).Take(MaxBatchLines)] }, .. notices.Skip(1)];
         }
 
         // It reads the notices that are left, so it goes before the late costs are passed on, which stops at a number of names.
@@ -1757,7 +1761,7 @@ internal static class CostAdjustment
                     }
 
                     pass = pass with { Version = version, Line = number, OnHand = onHand, Search = null };
-                    if (left-- == 0 || Full)
+                    if (left-- == 0 || (CountingReads.Mutant != 3 && Full))
                     {
                         Pass(pass);
                         return;
@@ -1950,7 +1954,7 @@ internal static class CostAdjustment
         }
 
         /// <summary>True when the batch passes no more late cost on: it has reached its number of takes or of names.</summary>
-        private bool Full => _takesLeft == 0 || _reads.Count + _unread >= _mostNames;
+        private bool Full => _takesLeft == 0 || (CountingReads.Mutant != 2 && _reads.Count + _unread >= _mostNames);
 
         /// <summary>
         /// Forwards the queued layers' revaluations to their takes (and on to followers' layers), one layer after another, until the batch
@@ -1979,10 +1983,15 @@ internal static class CostAdjustment
                 return;
             }
 
+            if (CountingReads.Mutant == 1)
+            {
+                _takesLeft = MaxForwardTakes;
+            }
+
             var j = row.Cursor <= 0 ? 1 : row.Cursor;
             for (; j <= row.Takes && !Full; j++)
             {
-                _takesLeft--;
+                _takesLeft -= CountingReads.Mutant == 4 ? 0 : 1;
                 if (TakeRow(version, line, j) is not { } take)
                 {
                     continue;
@@ -2019,7 +2028,7 @@ internal static class CostAdjustment
             if (cursor != 0)
             {
                 // The takes left get what they have not had yet, so it is dated no earlier than what waited here or this late cost (#976).
-                _pending.Add(new CostForwarding(version, line, waited is not null && waited.Date > date ? waited.Date : date) { Note = _notes.GetValueOrDefault((version, line)) });
+                _pending.Add(new CostForwarding(version, line, waited is not null && waited.Date > date ? waited.Date : date) { Note = CountingReads.Mutant == 12 ? null : _notes.GetValueOrDefault((version, line)) });
             }
         }
 

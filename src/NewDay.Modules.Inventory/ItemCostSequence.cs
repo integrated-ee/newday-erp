@@ -79,13 +79,13 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
             }
 
             if (Notice(n) is not { } notice
-                || (run.Count > 0 && (notice.Date != run[0].Date || lines + notice.Lines.Count > CostAdjustment.MaxBatchLines || (untilOneWaits && WaitsFor(notice) is not null))))
+                || (run.Count > 0 && (notice.Date != run[0].Date || (CountingReads.Mutant != 8 && lines + notice.Lines.Count > CostAdjustment.MaxBatchLines) || (untilOneWaits && WaitsFor(notice) is not null))))
             {
                 break;
             }
 
             run.Add(notice);
-            lines += notice.Lines.Count;
+            lines += CountingReads.Mutant == 8 ? 1 : notice.Lines.Count;
         }
 
         return run;
