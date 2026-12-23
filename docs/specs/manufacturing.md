@@ -351,6 +351,9 @@ compensating command **`item.reverse-costing-method-change`** (`[RequiresReason]
 the restatement entry** exactly, while no stream of the item has moved since (`item.moved-since-method-change`). This lets an item that has already moved as `average` become an actual-cost
 output.
 
+A late cost that is booked after the change, for goods received before it, is shared as for an average item up to the change; the part of
+the goods on hand then goes to the layer the change opened (`costing.md`, erratum #932).
+
 **Cost versions.** **`standard-cost.create-version`** (`CreateCostVersion`): `code`, `description`, `effectiveDate`.
 Record `cost-version/{company}:{code}`. Scope `standard-cost.manage`.
 

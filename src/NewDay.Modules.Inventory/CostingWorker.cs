@@ -357,8 +357,8 @@ public sealed partial class CostingWorker
                 string[] page = [Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.Cursor)];
                 if (forward.Origin is not null)
                 {
-                    // A pass over an average item's movements can wait at the same line again, e.g. while it searches for the quantity on hand
-                    // there; every page is one more event of the item's cost (#923).
+                    // A pass over movements can come to the same line again: it waits there while it searches for the quantity on hand (#923), or
+                    // the next late cost goes over it (#932). Every page is one more event of the item's cost.
                     page = [.. page, Text(work.Version)];
                 }
 
