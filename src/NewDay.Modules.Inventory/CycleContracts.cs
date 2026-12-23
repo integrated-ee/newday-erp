@@ -10,7 +10,7 @@ namespace NewDay.Modules.Inventory;
 /// Settles a production cycle for a period (<c>cost.settle-cycle</c>, scope <c>cost.adjust</c>): solves the member
 /// streams' periodic unit costs exactly and posts the differences in a <c>CA</c> entry dated the period's last day.
 /// </summary>
-/// <param name="CommandId">The idempotency key (the worker derives it from company, key, period, fingerprint and cursor).</param>
+/// <param name="CommandId">The idempotency key (the worker derives it from company, key, period, fingerprint, cursor and settlements so far).</param>
 /// <param name="CycleKey">The cycle's key: its lowest member item no.</param>
 /// <param name="Period">The month's first day, as <c>production.settle-variances</c> (erratum E60).</param>
 /// <param name="UseFixedValues">The fallback; absent = the basis of the current settlement (<c>false</c> if there is none).</param>
@@ -233,7 +233,7 @@ public sealed record CostCycleSystemRow(
 /// <param name="Company">The company.</param>
 /// <param name="CycleKey">The cycle.</param>
 /// <param name="Period">The month, <c>yyyy-MM</c>.</param>
-/// <param name="CommandId">The derived command id (company, key, period, fingerprint, cursor).</param>
+/// <param name="CommandId">The derived command id (company, key, period, fingerprint, cursor, settlements so far).</param>
 /// <param name="Outcome">Committed, duplicate, up to date or refused.</param>
 /// <param name="Error">The refusal, if any.</param>
 public sealed record CycleSettlementAttempt(CompanyId Company, string CycleKey, string Period, Guid CommandId, CostBatchOutcome Outcome, TypedError? Error = null);

@@ -2991,7 +2991,8 @@ The co-product settlement errata of the PR #520 re-review (M3) continue at E53.
 - **E61 (the worker's period-end send).** Workers have no clock: the costing worker's `SettleCyclesAsync(today)` is called
   by the host on its schedule; for every cycle with activity in an ended, open period (oldest first) that is missing,
   stale, posting, or `fixed` for reason `previous`, it sends `cost.settle-cycle` with a command id derived from company,
-  key, period, fingerprint and cursor, so a redelivery is a duplicate.
+  key, period, fingerprint, cursor and the number of settlements of the cycle and month so far, so a redelivery is a
+  duplicate. The number is there because the inputs can return to what an earlier settlement had (#1031, as decision 96).
 - **E62 (`fixedReason: requested`).** A person's `useFixedValues: true` run on a regular, non-negative system with no
   earlier period left records `fixedReason: requested`. On G-CYC: c = 2.00 for both members, no member line changes,
   MO-51's pool 30.00 goes to 4059 (MO-51).
