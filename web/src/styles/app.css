@@ -1500,6 +1500,12 @@ kbd {
   grid-column: 1 / -1;
   min-width: 0;
   padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/* In half a card the name of a price rule goes on on the next line. */
+.line-cards .line-marker {
+  white-space: normal;
 }
 
 .line-cards .line-card-short {

@@ -28,6 +28,13 @@ const TABS = 4;
 
 async function signIn(page: Page, locale: 'en' | 'et') {
   await page.addInitScript((l) => window.localStorage.setItem('newday.locale', l), locale);
+  // On the smallest phone the wide font of page-width.spec.ts (F45).
+  await page.addInitScript(() => {
+    const style = document.createElement('style');
+    style.media = '(max-width: 400px)';
+    style.textContent = `* { font-family: Verdana, 'DejaVu Sans' !important; }`;
+    document.addEventListener('DOMContentLoaded', () => document.head.append(style));
+  });
   page.on('dialog', (dialog) => void dialog.accept().catch(() => {})); // a form with a new line asks before it is left
   await page.goto('/');
   await page.getByRole('button', { name: /admin@dev/ }).click();
@@ -92,6 +99,8 @@ const measure = (page: Page) =>
       const { left: from, right: to } = place(card);
       const out = [...card.querySelectorAll('input, textarea, select, button, label')].map(place).filter(({ left, right, width }) => width > 0 && (left < from || right > to));
       if (out.length > 0) faults.push(`${out.length} controls or names stand out of their card`);
+      const narrow = [...card.querySelectorAll('input:not([type=checkbox]), textarea, select')].map(place).filter(({ width }) => width > 0 && width < 72);
+      if (narrow.length > 0) faults.push(`${narrow.length} fields of a card are narrower than 72 px`);
     }
     for (const editor of document.querySelectorAll('.lines-editor')) {
       const table = editor.querySelector('table')!;
@@ -235,12 +244,18 @@ test('#1072 a date in a line is seen whole (F46)', async ({ page }) => {
   expect(await date.evaluate((input) => input.scrollWidth - input.clientWidth)).toBe(0);
 });
 
-test('#1072 printed, no box cuts the lines off (F50)', async ({ page }) => {
+test('#1072 printed, no box cuts the lines off (F50), and a phone prints the table (#950)', async ({ page }) => {
   await signIn(page, 'en');
   await open(page, '/commands/purchase.post-invoice');
-  await resize(page, 1280);
   const overflow = () => page.locator('.lines-grid').evaluate((table) => getComputedStyle(table.parentElement!).overflowX);
+  await resize(page, 1280);
   expect(await overflow()).toBe('auto');
   await page.emulateMedia({ media: 'print' });
+  expect(await overflow()).toBe('visible');
+  await page.emulateMedia({ media: 'screen' });
+  await resize(page, 390);
+  await expect(page.locator('.line-cards')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.line-cards')).toHaveCount(0);
   expect(await overflow()).toBe('visible');
 });

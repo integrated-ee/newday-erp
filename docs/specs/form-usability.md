@@ -132,24 +132,25 @@ nothing changes.
 **In view** are, in the contract's order: the first five cells of the line (one that the contract marks tertiary, #478, does
 not count); every cell that this line must have; and every cell with a value or a mistake in it. The other cells are behind
 *More line fields* / *Rohkem reavälju* of that card. So what a line holds is never hidden, and a cell that has been in view
-stays there: none vanishes under the cursor. A button never hides just one cell: that one is in view too.
+for one of these reasons stays there: none vanishes under the cursor. A button never hides just one cell: that one is in view
+too.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | F33 | A 320 px screen | Open *New sales invoice* | One card, *Line 1* / *Rida 1*, with Description, Quantity beside Unit price, Product posting group and Tax category, a star at the four that are required, and *More line fields*. EUR stands at the end of the row with the price's name, so the whole price is seen. Neither the page nor the lines scroll sideways, in English and in Estonian |
 | F34 | The same line, empty, then filled in; simulate answers its `amount` 300.00 | The simulation arrives | *Amount* / *Summa* 300.00 at the foot of the card (F25). Before that no amount is named |
-| F35 | Two cards | *More line fields* of line 1 | Line 1 also shows Shipment no., Shipment line no. and Supply date, and the button says *Fewer line fields* / *Vähem reavälju*. Line 2 is as before. The button pressed again hides the three; one that got a value stays |
+| F35 | Two cards | *More line fields* of line 1 | Line 1 also shows Shipment no., Shipment line no. and Supply date, and the button says *Fewer line fields* / *Vähem reavälju*. Line 2 is as before. The button pressed again hides the three; one that got a value stays. An open card keeps its button; pressed with nothing left to hide, it goes, and the cursor is on the card's title |
 | F36 | An invoice draft whose line 1 has a supply date | Open it | The card shows Supply date without a press; emptied, the field stays |
-| F37 | Two complete lines | Post is refused with an error on `lines[1].shipmentNo` | Line 2 shows Shipment no. with the message, and the cursor is in it (F30) |
+| F37 | Two complete lines | Post is refused with an error on `lines[1].shipmentNo` | Line 2 shows Shipment no. with the message, and the cursor is in it (F30). It is the same for an attribute of a lot (`lines[1].lotAttributes.width`), and an error on `lines[1].lotAttributes` shows them all. Text there that is no number stays in view too, and nothing is sent |
 | F38 | *New purchase invoice* | Open | In view: Description, Quantity, Unit price, Account, Tax category; behind the button: Product posting group, the receipt, the return and the charge |
 | F39 | *New general journal* | Open | All cells are in view, without a button: Account, Debit beside Credit, Description. The totals are under the cards |
 | F40 | Cursor in a card | Enter; Tab; Ctrl+Delete | As F26 and F27 over the cells in view. After the last one Tab goes to *More line fields*, then to the next card; the trash button is no Tab stop |
 | F41 | Two cards | *Add line* | A third card, on the screen, with the cursor in its first field |
 | F42 | Two cards | The trash button of line 1 | Line 2 becomes *Line 1*, with the cursor in its first field (F27); without any line: *No lines yet.*, and the cursor is on *Add line* |
-| F43 | "12x" typed in Quantity, the message under it, and the cursor in Unit price | Turn the phone to 844 px, and back | The table, then the cards. The values, the text with its message and the cursor stay |
+| F43 | "12x" typed in Quantity, the message under it, and the cursor in Unit price | Turn the phone to 844 px, and back | The table, then the cards. The values, the text with its message and the cursor stay; so does what is being typed in a cell that only one of the two shows, such as Supply date on an open card |
 | F44 | A screen reader | Go through the lines | Each card is a group with a heading, *Line 1*; each field keeps the name it has in the table, *Quantity, Line 1*, and the button is *More line fields, Line 1*. No table is announced |
-| F45 | A 320 px screen and a wide font, both languages | Open every command's form (#935) | No box of lines scrolls, no control is outside the screen or cut, and no text field is narrower than 72 px |
-| F51 | A form with several lists of lines, such as *Lines* and *Outputs* of a bill of materials | Open it | Each list has its name above its cards. In the table the column headers tell them apart |
+| F45 | A 320 px screen and a wide font, both languages | Open every command's form (#935) | No box of lines scrolls, no control is outside the screen or cut, and no text field is narrower than 72 px. A long text under a field, such as the rule of its price or the code of an error, goes on on the next line |
+| F51 | A form with several lists of lines, such as *Lines* and *Outputs* of a bill of materials | Open it | Each list has its name above its cards, unless its section has the same one. In the table the column headers tell them apart |
 | F52 | A picker of a card, with a long name in its list | Open the list | It is as wide as the picker and stands under it. The code of each option is seen whole, and a long name goes on below it |
 
 ## 8. Lines wider than their place (#1072)

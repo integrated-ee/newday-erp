@@ -1,5 +1,5 @@
 import type { FieldMeta } from '../contracts/types';
-import { lineCard } from './lineColumns';
+import { lineCard, lineColumns } from './lineColumns';
 
 // Spec docs/specs/form-usability.md section 7, "In view" (#950), written with the implementation: which cells of a line its card
 // shows on a phone, and which are behind its button.
@@ -36,6 +36,25 @@ it('shows every cell that the line must have, or that has a value or a mistake',
 
 it('takes no notice of a mistake in another line, in another list or on the line as a whole', () => {
   expect(card({}, { errors: ['lines[0].f', 'lines[11].g', 'otherLines[1].t', 'lines[1]', 'f'] })).toEqual(['abcde', 'tfgi']);
+});
+
+it('finds the cell of a mistake by its whole name, which may have a dot; one in the object itself shows all its cells', () => {
+  const cells = [...CELLS.slice(0, 7), cell('o.w'), cell('o.l'), cell('ow')];
+  const shown = (...errors: string[]) => card({}, { cells, errors })[0];
+  expect(shown()).toBe('abcde');
+  expect(shown('lines[1].o.w')).toBe('abcdeo.w');
+  expect(shown('lines[1].o')).toBe('abcdeo.wo.l');
+  expect(shown('lines[1].ow[2].x')).toBe('abcdeow');
+  expect(shown('lines[1].o.x', 'lines[1].w')).toBe('abcde');
+});
+
+it('the table finds them the same way, in any line', () => {
+  const cells = ['o.w', 'o.l', 'ow'].map((name) => cell(name, { importance: 'tertiary' }));
+  const shown = (error: string) => lineColumns('lines', cells, [{}, {}], [error], false, new Set()).shown.map(({ name }) => name);
+  expect(shown('lines[1].o.w')).toEqual(['o.w']);
+  expect(shown('lines[0].o')).toEqual(['o.w', 'o.l']);
+  expect(shown('lines[0].ow#credit')).toEqual(['ow']);
+  expect(shown('otherLines[0].ow')).toEqual([]);
 });
 
 it('keeps a cell that has been in view', () => {

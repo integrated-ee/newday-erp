@@ -100,6 +100,14 @@ function usePreviewStacked(enabled: boolean, mainRef: RefObject<HTMLDivElement |
 }
 
 const domId = (command: string, path: string) => `f-${command}-${path}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+const lineKey = (row: FormValues, index: number) => String(row[ROW_KEY] ?? index);
+
+/** The path of the line cell of this form that has the cursor, e.g. `lines[0].supplyDate`. */
+function focusedCell(form: HTMLElement | null): string | null {
+  const cell = document.activeElement?.closest<HTMLElement>('td[data-field]');
+  const line = cell?.closest<HTMLElement>('tr[data-lines]');
+  return cell && line && form?.contains(line) ? `${line.dataset.lines}[${line.dataset.index}].${cell.dataset.field}` : null;
+}
 
 interface PreviewState {
   running: boolean;
@@ -330,6 +338,10 @@ export function FormRenderer({
   const phone = usePhone();
   const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
   const seenInCards = useRef(new Map<string, Set<string>>());
+  /** When the phone is turned: the line cell with the cursor. The other layout has it in view too, so what is typed there stays (F43). */
+  const laidOutOn = useRef(phone);
+  const turnedIn = laidOutOn.current === phone ? null : focusedCell(containerRef.current);
+  laidOutOn.current = phone;
   const simulateSeq = useRef(0);
   const simulateTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const simulateAbort = useRef<AbortController | null>(null);
@@ -500,10 +512,15 @@ export function FormRenderer({
     if (firstInvalid === undefined) return true;
     // After the click has finished moving focus to the button.
     setTimeout(() => {
-      // Safety net: an invalid line cell that is not rendered (a tertiary cell behind the toggle) is shown first.
+      // Safety net: an invalid line cell that is not rendered (behind the toggle, or the button of its card) is shown first.
       const id = domId(command.name, firstInvalid);
-      const grid = /^([^[.]+)\[\d+\]\./.exec(firstInvalid)?.[1];
-      if (!document.getElementById(id) && grid) flushSync(() => setLineFieldsOpen((o) => ({ ...o, [grid]: true })));
+      const [, grid, index] = /^([^[.]+)\[(\d+)\]\./.exec(firstInvalid) ?? [];
+      if (!document.getElementById(id) && grid) {
+        flushSync(() => {
+          setLineFieldsOpen((o) => ({ ...o, [grid]: true }));
+          setOpenCards((o) => ({ ...o, [lineKey(lines(grid)[Number(index)] ?? {}, Number(index))]: true }));
+        });
+      }
       document.getElementById(id)?.focus();
     }, 0);
     return false;
@@ -1360,7 +1377,7 @@ export function FormRenderer({
     const open = lineFieldsOpen[field.name] === true;
     if (!revealedLineFields.current.has(field.name)) revealedLineFields.current.set(field.name, new Set());
     // Text that does not parse reveals its cell like an error does: it can never be hidden with the toggle (#479 review).
-    const problemPaths = [...Object.keys(errorMap.byPath), ...invalidInputs.current];
+    const problemPaths = [...Object.keys(errorMap.byPath), ...invalidInputs.current, ...(turnedIn ? [turnedIn] : [])];
     const columns = lineColumns(field.name, field.fields ?? [], rows, problemPaths, open, revealedLineFields.current.get(field.name)!);
     const addLineId = domId(command.name, `${field.name}-add-line`);
     const children = columns.shown;
@@ -1374,17 +1391,18 @@ export function FormRenderer({
       if (widget === 'text') return child.type === 'text' ? 'lines-cell-wide' : undefined;
       return widget === 'number' || widget === 'money' || widget === 'date' ? 'line-card-short' : undefined;
     };
-    const keyOf = (row: FormValues, index: number) => String(row[ROW_KEY] ?? index);
     // On a phone each line has its own cells and its own button for the rest.
     const cards = phone
       ? rows.map((row, i) => {
-          const key = keyOf(row, i);
+          const key = lineKey(row, i);
           if (!seenInCards.current.has(key)) seenInCards.current.set(key, new Set());
           return lineCard(field.name, i, field.fields ?? [], row, problemPaths, (child) => cellRequired(child, row), openCards[key] === true, seenInCards.current.get(key)!);
         })
       : null;
-    // Cards have no column headers, which tell two lists of one form apart: there each list has its name above its cards.
-    const named = phone && layout.sections.flatMap((section) => section.items).filter((i) => i.widget === 'grid').length > 1;
+    // Cards have no column headers, which tell two lists of one form apart: there each list has its name above its cards,
+    // unless its section has it already.
+    const section = layout.sections.find(({ items }) => items.includes(item));
+    const named = phone && layout.sections.flatMap(({ items }) => items).filter((i) => i.widget === 'grid').length > 1 && !(section?.title && text(section.title) === label);
     const CardTitle = named ? 'h3' : 'h2';
     const cellsOf = (index: number) => cards?.[index]?.shown ?? children;
     const known = new Set(rows.flatMap((_, i) => cellsOf(i).map((c) => `${field.name}[${i}].${c.name}`)));
@@ -1429,21 +1447,29 @@ export function FormRenderer({
     );
     /** The foot of a line's card: the button for its other cells, and the amount once it is known. */
     const cardFoot = (row: FormValues, index: number) => {
-      const key = keyOf(row, index);
+      const key = lineKey(row, index);
       const isOpen = openCards[key] === true;
-      const hasRest = (cards?.[index]?.rest.length ?? 0) > 0;
+      // An open card keeps its button, also when a value has left nothing to hide: the cursor may be on its way there.
+      const hasButton = isOpen || (cards?.[index]?.rest.length ?? 0) > 0;
       const total = amounts?.[index];
-      if (!hasRest && !total) return null;
+      if (!hasButton && !total) return null;
       return (
         <td className="line-card-foot">
-          {hasRest && (
+          {hasButton && (
             <button
               type="button"
               className="button button-small button-quiet"
               aria-expanded={isOpen}
               aria-controls={`${gridId}-${index}`}
               aria-label={`${isOpen ? t('form.fewerLineFields') : t('form.moreLineFields')}, ${t('form.line', { n: index + 1 })}`}
-              onClick={() => setOpenCards((o) => ({ ...o, [key]: !isOpen }))}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                // Safari leaves the cursor in a field when a button is pressed: what is typed there is taken first.
+                button.focus();
+                flushSync(() => setOpenCards((o) => ({ ...o, [key]: !isOpen })));
+                // With nothing to hide the button goes: the focus goes to the card's title, not to the page.
+                if (!button.isConnected) document.getElementById(`${gridId}-${index}-title`)?.focus({ preventScroll: true });
+              }}
             >
               {isOpen ? <IconChevronUp size={14} stroke={1.75} aria-hidden="true" /> : <IconChevronDown size={14} stroke={1.75} aria-hidden="true" />}
               {isOpen ? t('form.fewerLineFields') : t('form.moreLineFields')}
@@ -1516,14 +1542,14 @@ export function FormRenderer({
               )}
               {rows.map((row, index) => (
                 <tr
-                  key={keyOf(row, index)}
+                  key={lineKey(row, index)}
                   data-lines={field.name}
                   data-index={index}
                   {...(phone ? { id: `${gridId}-${index}`, role: 'group', 'aria-labelledby': `${gridId}-${index}-title` } : {})}
                 >
                   {phone ? (
                     <td className="line-card-head">
-                      <CardTitle id={`${gridId}-${index}-title`} className="line-card-title">
+                      <CardTitle id={`${gridId}-${index}-title`} className="line-card-title" tabIndex={-1}>
                         {t('form.line', { n: index + 1 })}
                       </CardTitle>
                       {removeButton(index)}
