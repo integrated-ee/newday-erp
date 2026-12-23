@@ -1428,6 +1428,10 @@ kbd {
   min-width: var(--lines-amount-min-width);
 }
 
+.lines-grid .input-date {
+  min-width: var(--lines-date-min-width);
+}
+
 /* Long column titles wrap rather than widen the lines table past the form column (#222). */
 .lines-grid thead th {
   white-space: normal;

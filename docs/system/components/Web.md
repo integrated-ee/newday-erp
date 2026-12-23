@@ -423,9 +423,10 @@ below the form first; then the table scrolls in its `.table-scroll` box; and a f
 `.form-main`, `.form` and `.lines-editor` are flex columns and the columns of `.form-grid` are in percent: a grid counts a part
 that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
 `.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
-(`placeList`), again whenever something scrolls or the window changes. The list of any other picker stays in the window the
-same way. On a phone a cell is as wide as its input too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every
-form with lines at 320 px and from 768 to 1920 px in both languages.
+(`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
+the window changes. The list of any other picker stays in the window the same way. On a phone a cell is as wide as its input
+too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in
+both languages.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label

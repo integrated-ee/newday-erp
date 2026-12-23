@@ -33,14 +33,17 @@ const EDGE = 8;
 /**
  * Puts an open list at the left edge of its field, or as far left of it as it needs to stay in the window (#218). It is
  * measured, because in a lines table the styles cannot place it: there the list stands outside the box that scrolls (#1072).
+ * When the field is scrolled out of that box to the left, the list stays at the edge of the box.
  */
-function placeList(field: HTMLElement, list: HTMLElement) {
+function placeList(field: HTMLElement | null, list: HTMLElement | null) {
+  if (!field || !list) return;
   const at = field.getBoundingClientRect();
+  const from = Math.max(at.left, field.closest('.table-scroll')?.getBoundingClientRect().left ?? 0);
   list.style.minWidth = `${at.width}px`;
   list.style.marginLeft = '0';
   const { left, width } = list.getBoundingClientRect();
   const most = document.documentElement.clientWidth - EDGE - width;
-  list.style.marginLeft = `${Math.max(EDGE, Math.min(at.left, most)) - left}px`;
+  list.style.marginLeft = `${Math.max(EDGE, Math.min(from, most)) - left}px`;
 }
 
 type Problem = { kind: 'none' | 'ambiguous'; text: string };
@@ -73,19 +76,19 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   const listId = `${id}-listbox`;
   const activeRef = useRef<HTMLLIElement>(null);
 
-  useLayoutEffect(() => {
+  // An open list goes along with its picker: after every render, since an answer of the simulation may move the columns, and
+  // when the page or the box around the lines scrolls, or the window changes.
+  useLayoutEffect(() => placeList(inputRef.current, listRef.current));
+  useEffect(() => {
     if (!open) return;
-    const place = () => {
-      if (inputRef.current && listRef.current) placeList(inputRef.current, listRef.current);
-    };
-    place();
+    const place = () => placeList(inputRef.current, listRef.current);
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true); // of the page or of the box around the lines
+    window.addEventListener('scroll', place, true);
     return () => {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open, options, loading]);
+  }, [open]);
 
   // A long list scrolls: the option the arrow keys are on stays in view (#1014).
   useEffect(() => {
