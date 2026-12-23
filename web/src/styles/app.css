@@ -1502,9 +1502,9 @@ kbd {
   grid-column: auto;
 }
 
-/* The star is no higher than the name, so that the two fields of a row are level. */
+/* The star is as large as the name, so that the two fields of a row are level, also when only one of them has a star. */
 .line-cards .field-required {
-  line-height: 1;
+  font-size: var(--font-size-sm);
 }
 
 .line-cards .input-suffix {
@@ -1538,7 +1538,9 @@ kbd {
   font-weight: var(--font-weight-semibold);
 }
 
+/* Smaller than the title of the section or of the list above the cards. */
 .line-card-title {
+  font-size: var(--font-size-base);
   font-weight: var(--font-weight-semibold);
 }
 
