@@ -754,7 +754,9 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
   binding read, the built-in rule (the slot's initial value), the ordinary refinements, the bound provider (when the
   binding names one other than `built-in`; an uninstalled one is `kernel.rule-provider-missing`), then the statutory
-  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). Any other
+  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). A fault of the platform
+  (`PlatformFaults`: a database error or timeout, a lost key, a cancellation, #1044) leaves the step as it leaves a handler,
+  so a conflict runs the plan again and the caller may retry. Any other
   exception from a step (its prefetch or provider), or a null answer, becomes `kernel.rule-provider-failed`, without
   the exception's text; a check that throws counts as an invalid result. The exception is recorded on the current trace
   (`Activity.Current?.AddException`, RB43), never in the refusal. `PlanRunner` turns a

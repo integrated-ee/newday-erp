@@ -107,9 +107,9 @@
 time, a person's key is lost, or the call is cancelled. Such a fault comes out of the plugin call as it is, so it is retried
 and reported like the same fault in one of our own modules, and nobody is told to repair an extension that did nothing
 wrong. It still never crosses the native boundary: the host keeps it and throws it again after the call. Every other failure
-of a read stays `plugin.host-function-failed`. Two limits: a plugin whose own time runs out while a slow read is answered
-still gets `plugin.timeout`; and a decision rule reports a database error or a lost key as the failure of its provider
-(`kernel.rule-provider-failed`), for a plugin as for a module of ours.
+of a read stays `plugin.host-function-failed`. The same holds for a
+plugin's decision rule ([rule-bindings](rule-bindings.md) RB46, #1044). One limit: a plugin whose own time runs out while a
+slow read is answered still gets `plugin.timeout` (#1046).
 
 - **WPH46 — A fault of the platform stays what it is.** Given a read (`read_stream`, `read_stream_with_version`, `read_record_version`) that meets a database error, a timeout, a lost key or a cancellation, when the plugin calls it, then the same exception comes out of the call and the host stays alive. A later read of the same call is answered as not found without asking the store.
 - **WPH47 — A read the plugin asks wrongly stays its error.** Given a category that is not declared or an empty key, when the plugin reads it, then `plugin.read-not-permitted` or `plugin.host-function-failed`, as before. A pattern that takes too long to match (`RegexMatchTimeoutException`) is no fault of the platform either.
