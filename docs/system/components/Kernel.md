@@ -319,7 +319,9 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 (`CustomFieldRules.CheckValues`) before validators run.
 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
-else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
+else `personal-data.erasure-log-missing`; other refusals `personal-data.*`; a module that cannot say what it knows about a person refuses both, and
+`FindSubjectsAsync`, with `personal-data.provider-failed`, which names it and holds nothing of the person:
+`PersonalDataSubjectFactsReader`, #969; a `PlatformFaults` exception passes through as it is), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
 keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
 they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
@@ -807,7 +809,9 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
   binding read, the built-in rule (the slot's initial value), the ordinary refinements, the bound provider (when the
   binding names one other than `built-in`; an uninstalled one is `kernel.rule-provider-missing`), then the statutory
-  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). Any other
+  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). A fault of the platform
+  (`PlatformFaults`: a database error or timeout, a lost key, a cancellation, #1044) leaves the step as it leaves a handler,
+  so a conflict runs the plan again and the caller may retry. Any other
   exception from a step (its prefetch or provider), or a null answer, becomes `kernel.rule-provider-failed`, without
   the exception's text; a check that throws counts as an invalid result. The exception is recorded on the current trace
   (`Activity.Current?.AddException`, RB43), never in the refusal. `PlanRunner` turns a
@@ -919,7 +923,8 @@ Spec: [policy-order-totals](../../specs/policy-order-totals.md); reference: [pol
   step; the derivation's reads join the step's read set. A derivation that throws refuses the step
   `kernel.policy-facts-failed` (rule `policy-facts-derivable`, args `command`, `facts`; the exception goes to the
   trace, `Activity.Current?.AddException`, never into the refusal); a `RuleRefusedException` or
-  `MissingProviderException` refuses with the rule's error. Follow-ups are derived like submitted commands, from the
+  `MissingProviderException` refuses with the rule's error, and a fault of the platform (`PlatformFaults`, #1049) leaves
+  the kernel as from a handler. Follow-ups are derived like submitted commands, from the
   decided follow-up (decision 9).
 - **Judging.** A rule that names `derived` is not a candidate for a step whose command declares facts but has none
   (refused, refused by its sync reactor, or not reached; facts are set on the lineage only once the step ran). On a

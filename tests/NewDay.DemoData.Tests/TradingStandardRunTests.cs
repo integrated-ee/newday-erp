@@ -24,6 +24,9 @@ public sealed class StandardTradingRunFixture : IAsyncLifetime
 
     internal TimeSpan Elapsed { get; private set; }
 
+    /// <summary>The machine's load during the run (#916).</summary>
+    internal string Load { get; private set; } = "machine load: not read";
+
     /// <inheritdoc />
     public async ValueTask InitializeAsync()
     {
@@ -35,10 +38,12 @@ public sealed class StandardTradingRunFixture : IAsyncLifetime
         await _postgres.InitializeAsync();
         _db = await DevDatabase.CreateAsync(_postgres);
         var target = _db.Target();
+        await using var load = MachineLoad.Watch();
         var watch = Stopwatch.StartNew();
         _run = await TargetRun.RunAsync(Trading.StandardRun(DemoTargetKind.Local, _db.ConnectionString), target, Demo.Settings(), cancellationToken: CancellationToken.None);
         watch.Stop();
         Elapsed = watch.Elapsed;
+        Load = await load.StopAsync();
     }
 
     /// <inheritdoc />
@@ -99,6 +104,8 @@ public sealed class TradingStandardRunTests(StandardTradingRunFixture fixture, I
         {
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  stage {stage.Name}: {stage.Elapsed.TotalSeconds:0.0} s"));
         }
+
+        output.WriteLine("  " + fixture.Load);
 
         Assert.True(fixture.Elapsed < TimeSpan.FromMinutes(10), $"The standard trading run took {fixture.Elapsed.TotalMinutes:0.0} min.");
         Assert.All(Run.Plans, p => Assert.True(p.Plan.Commands.Count <= 250, $"Plan {p.Key} has {p.Plan.Commands.Count} steps."));

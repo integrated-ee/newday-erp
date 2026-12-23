@@ -55,7 +55,7 @@ public sealed class CostFailurePostgresTests(ManufacturingPostgres postgres) : I
 
         var (costing, production) = (new CostingWorker(pg, pg, Ctx.Tenant), new ProductionCostingWorker(pg, pg, Ctx.Tenant));
         var delivered = 0;
-        for (var log = await pg.ReadLogAsync(Ct); delivered < log.Count; log = await pg.ReadLogAsync(Ct))
+        for (var (log, round) = (await pg.ReadLogAsync(Ct), 1); delivered < log.Count; (log, round) = (await pg.ReadLogAsync(Ct), NextRound(round)))
         {
             for (; delivered < log.Count; delivered++)
             {

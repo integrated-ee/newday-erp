@@ -95,8 +95,8 @@
     offers the commands of its modules and partner modules, and those of the kernel that a module offers.
   - **WPH39** — the command is about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what
     (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides
-    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company
-    (`company.archive`, `company.unarchive`): rule `reserved-command`, whether this server has the command or not. People and our
+    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`), archiving a company
+    (`company.archive`, `company.unarchive`) or correcting its country (`company.set-country`, #1017): rule `reserved-command`, whether this server has the command or not. People and our
     own modules decide about these. As a follow-up it is refused as above; as the target of a defaulter see WPH37. No extension
     takes an id of these families (`extensions.invalid-manifest`). The other `company.*` commands (`company.create`,
     `company.open-fiscal-year` and the rest) stay open only because nothing has asked to close them, not because a plugin needs
@@ -162,3 +162,17 @@
   - `extensions.uninstall` removes an installed extension from `extensions.registry/{tenant}`, marks `extensions.package/{tenant}:{id}` uninstalled, and frees its slots/fields so another extension can claim them. Uninstalling a missing extension refuses with `extensions.not-installed`.
   - `record.restore-version` on `extensions.package` or `extensions.registry` is refused (`extensions.restore-not-supported`).
 - **WPH32 — Reproducible Rust fixture without host path leakage (#655).** Committed `.wasm` test fixtures built with `sdk/rust/newday-plugin-sdk` contain no local machine/user paths (`C:\Users\`, `/Users/`, `/home/`).
+
+### 5. Faults of the platform inside a plugin's read (#1026)
+
+*Erratum to WPH7.* A host read can fail for a reason that is not the plugin's: the database fails or does not answer in
+time, a person's key is lost, or the call is cancelled. Such a fault comes out of the plugin call as it is, so it is retried
+and reported like the same fault in one of our own modules, and nobody is told to repair an extension that did nothing
+wrong. It still never crosses the native boundary: the host keeps it and throws it again after the call. Every other failure
+of a read stays `plugin.host-function-failed`. The same holds for a
+plugin's decision rule ([rule-bindings](rule-bindings.md) RB46, #1044). One limit: a plugin whose own time runs out while a
+slow read is answered still gets `plugin.timeout` (#1046).
+
+- **WPH46 — A fault of the platform stays what it is.** Given a read (`read_stream`, `read_stream_with_version`, `read_record_version`) that meets a database error, a timeout, a lost key or a cancellation, when the plugin calls it, then the same exception comes out of the call and the host stays alive. A later read of the same call is answered as not found without asking the store.
+- **WPH47 — A read the plugin asks wrongly stays its error.** Given a category that is not declared or an empty key, when the plugin reads it, then `plugin.read-not-permitted` or `plugin.host-function-failed`, as before. A pattern that takes too long to match (`RegexMatchTimeoutException`) is no fault of the platform either.
+- **WPH48 — Through the kernel.** Given a plugin's validator, enforcing or advisory, whose read meets a fault of the platform, when the command is simulated or executed, then the same exception leaves the kernel, never a refusal or a warning, and nothing is written; the same plan sent again when the fault is gone commits.

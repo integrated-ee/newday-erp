@@ -663,7 +663,7 @@ public sealed class PlanRunner
     /// Derives the policy facts of a decided command on <paramref name="state"/>: every declaration on it, or, when
     /// <paramref name="stored"/> is given (an approval's run), the declarations its stored entries name, compared with them.
     /// Pure: each derivation reads only through its read context. A rule slot asked inside a derivation refuses as it does
-    /// inside a handler; <see cref="StreamNotLoadedException"/> and cancellation escape (rule-bindings decision 11).
+    /// inside a handler; the faults of the platform (<see cref="PlatformFaults"/>, #1049) escape (rule-bindings decision 11).
     /// </summary>
     private FactsOutcome DeriveFacts(CommandContext context, Command command, IStateView state, IReadOnlyList<RegisteredPolicyFacts> declarations, IReadOnlyList<PolicyFactsEntry>? stored, PlanFootprint footprint)
     {
@@ -698,7 +698,7 @@ public sealed class PlanRunner
             {
                 return new FactsOutcome(null, new TypedError(KernelErrorCodes.NoProvider, e.Message, rule: "provider-installed"), null, reads.Reads);
             }
-            catch (Exception e) when (e is not (StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or OutOfMemoryException))
+            catch (Exception e) when (!PlatformFaults.Is(e) && e is not OutOfMemoryException)
             {
                 // The exception goes to the trace only, never into the refusal (as RuleEngine, RB43).
                 System.Diagnostics.Activity.Current?.AddException(e);

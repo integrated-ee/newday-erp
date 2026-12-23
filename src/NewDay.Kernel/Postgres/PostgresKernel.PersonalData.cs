@@ -219,23 +219,9 @@ public sealed partial class PostgresKernel
             new CommandContext(tenant, company, KernelActor),
             new PgStateView(connection, snapshot, Catalog, company, keyring),
             Catalog);
-        var found = new HashSet<PersonalDataSubject>();
-        foreach (var subject in matches)
-        {
-            if (reads.Provide(PersonalDataSlots.Subjects, subject) is not { } facts)
-            {
-                continue;
-            }
-
-            found.Add(subject);
-            foreach (var linked in facts.Linked.Where(l => reads.Provide(PersonalDataSlots.Subjects, l) is not null))
-            {
-                found.Add(linked);
-            }
-        }
-
+        var known = PersonalDataSubjectFactsReader.Known(reads, matches);
         await snapshot.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return [.. found.OrderBy(s => s.ToString(), StringComparer.Ordinal)];
+        return known;
     }
 
     /// <inheritdoc />

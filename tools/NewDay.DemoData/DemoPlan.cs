@@ -116,4 +116,11 @@ public sealed record DemoRunSettings
     /// be called from several lanes at once.
     /// </summary>
     public Action<DateOnly>? OnPlanningRead { get; init; }
+
+    /// <summary>
+    /// Test seam (#916): called with the streams of every read of the database that V5 makes on <c>local</c>, before it is
+    /// made, as <c>{category}/{key}</c> in stream order: a page of up to 1,000 rebuilt streams, or one stream when a page
+    /// is compared again one at a time. Null for none. It may be called from several lanes at once.
+    /// </summary>
+    public Action<IReadOnlyList<string>>? OnReplayRead { get; init; }
 }

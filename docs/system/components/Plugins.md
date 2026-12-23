@@ -16,10 +16,10 @@
   creates a **fresh instance per call** (disposed in `finally`), guaranteeing zero state leakage and deterministic
   instruction fuel counts across runs and replays. Enforces `PluginLimits` (fuel, memory pages, wall-clock timeout,
   cancellation) and catches all host-function exceptions so no managed exception ever crosses the native FFI boundary.
-  Pass-through kernel exceptions (`StreamNotLoadedException`, `OperationCanceledException`, and since #318
-  `PlanFootprintExceededException`, so a plugin's read past the plan footprint limit gives the kernel's
-  `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
-  after leaving native FFI.
+  Faults of the platform (`PlatformFaults`: `StreamNotLoadedException`, `OperationCanceledException`, a database error or
+  timeout, a lost key (#1026), and since #318 `PlanFootprintExceededException`, so a plugin's read past the plan footprint
+  limit gives the kernel's `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
+  after leaving native FFI; once one is kept, later reads of the same call are answered as not found without asking the store.
 - **Host functions (`extism:host/user`):**
   - `get_context` — tenant, company, actor and correlation id; never exposes `Provenance` (design rule 7).
   - `read_stream` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.
@@ -69,7 +69,7 @@
   the kernel asks the first two rules again of everything it writes.
 - **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
   `approval.`, `notice.`, `policy.`, `identity.`, `person-data.`, `schedule.`, `extensions.`, `rule-binding.`, `feature.`,
-  `release-ring.` and `schema.`, nor `company.archive` and `company.unarchive`, and none has an id of these families.
+  `release-ring.` and `schema.`, nor `company.archive`, `company.unarchive` and `company.set-country`, and none has an id of these families.
   `ExtensionPackageVerifier` checks the manifest (`extensions.defaulter-not-allowed`), so it holds offline, at install and when
   the server mounts a package. `PluginCommandsTests` sorts every family of commands of the shipped server and lists the commands
   of these (and of `company.`) one by one; a new family or command fails until someone decides about it.

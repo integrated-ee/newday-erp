@@ -109,9 +109,17 @@ snapshot. Checks:
   across streams as `memory` replays (#581; stream by stream, a list fed by several streams such as `projects.unbilled`
   came out in recording order instead of approval order), and compared with what the database serves; a
   company stream of a category no module projects, or whose events the company's history does not hold in full
-  (versions 1 to n), fails V5 with the count and the first such stream; V5 never throws on it. The comparison
-  reads 8 streams at a time, 64 before it looks at the results (#786), and gives the first problem in stream order; a
-  stream that cannot be read counts at its place, so it never hides an earlier difference.
+  (versions 1 to n), fails V5 with the count and the first such stream; V5 never throws on it. The comparison takes
+  the rebuilt streams in stream order (ordinal order of `{category}/{key}`) a page of 1,000 at a time (#916; it read 8
+  at a time, #786): one committed read per page (`PostgresKernel.ReadCommittedAsync`) prefetches the page's rows at once
+  (`IReadContext.Prefetch`, at most `IReadContext.MaxPrefetch`, ADR 0047) and opens each as `GetStateAsync` does, with
+  the tenant's keys for personal data; unlike `GetStateAsync`, which fetches a stream's keys together, the read looks
+  the keys up one at a time and keeps each for the rest of the page. Eight pages are read side by side, then looked at
+  in order. It gives the first
+  problem in stream order; a stream that cannot be read counts at its place, so it never hides an earlier difference:
+  a page whose read throws is compared again one stream at a time. In the #902 trial, reading 1,000 at a time made 76 %
+  fewer database calls after the stages. `DemoRunSettings.OnReplayRead` is told the streams of every read V5 makes,
+  before it is made (a test seam, #916).
 - **V6** statements chain, the bank G/L balance is the last closing balance less the open lines, and open lines are
   only recent or unidentified.
 - **V7** the closed months are those of 2.4; the reopened month was reopened once and closed again.
@@ -156,7 +164,12 @@ For a scenario that moves stock (`trading-company`, later `manufacturing-company
 
 The run report (`--report`) is JSON: status, error, counts, lanes, stage and lane timings, plans and steps per second,
 the ten slowest plans, the fingerprints, recent and unidentified bank lines, the token substitutions and vendors left
-pending on `api`, and the verification.
+pending on `api`, and the verification. The stage timings are `Prepare`, the stages of the run, `Costing` when it ran,
+then `Snapshot` (reading back what the commands wrote, with the fingerprints) and `Verify` (the checks), so that the
+time after the stages has a place to look too (#916, after #902). The standard run tests DD60, DD99 and DD114 print
+every stage's time and the machine's load during the run (the 1-minute load average at the start, its mean, highest
+and value at the end, with the cores; `tests/NewDay.DemoData.Tests/Kit/MachineLoad.cs`), so that a slow run can be
+told from a loaded machine; `tools/main-ci.sh` waits for a quiet machine before them (docs/process.md).
 
 ## Extension points
 

@@ -1385,7 +1385,7 @@ export function FormRenderer({
 
     return (
       <div className="lines-editor" role="group" aria-label={label}>
-        {/* On a phone the table scrolls in this box (#935). */}
+        {/* A table that is wider than its place scrolls in this box (#935, #1072). */}
         <ScrollBox className="table-scroll">
           <table id={gridId} className="grid lines-grid">
             <caption className="visually-hidden">{label}</caption>

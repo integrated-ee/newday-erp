@@ -107,7 +107,11 @@ internal sealed class DemoSnapshot
     }
 
     /// <summary>The local target's database, read through the kernel's history in pages.</summary>
-    public static async Task<DemoSnapshot> OfAsync(LocalTarget target, DemoRun run, CancellationToken cancellationToken)
+    /// <param name="target">The local target.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="onReplayRead">Told the streams of each read of the database V5 makes (<see cref="DemoRunSettings.OnReplayRead"/>); null for none.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    public static async Task<DemoSnapshot> OfAsync(LocalTarget target, DemoRun run, Action<IReadOnlyList<string>>? onReplayRead, CancellationToken cancellationToken)
     {
         var services = target.Services;
         var kernel = target.Kernel;
@@ -168,7 +172,7 @@ internal sealed class DemoSnapshot
             kernel.Catalog,
             target.Clock,
             today => new ReadScope(run.Tenant, run.Company, kernel, readModels, explain) { Today = today, Committed = kernel, Services = services },
-            ct => ReplayAsync(kernel, run, log, ct));
+            ct => ReplayAsync(kernel, run, log, onReplayRead, ct));
     }
 
     /// <summary>
@@ -176,9 +180,9 @@ internal sealed class DemoSnapshot
     /// one in log position order across streams (as <see cref="ReplayAssert"/> replays the memory target, #581), and
     /// compared with the state the database serves. A company stream of a category no module projects, or whose events the
     /// company's history does not hold in full (versions 1 to n), cannot be rebuilt; any such stream fails V5, naming how
-    /// many and the first.
+    /// many and the first. <paramref name="onRead"/> is told the streams of each read of the database the comparison makes.
     /// </summary>
-    private static async Task<string?> ReplayAsync(PostgresKernel kernel, DemoRun run, IReadOnlyList<RecordedEvent> log, CancellationToken cancellationToken)
+    private static async Task<string?> ReplayAsync(PostgresKernel kernel, DemoRun run, IReadOnlyList<RecordedEvent> log, Action<IReadOnlyList<string>>? onRead, CancellationToken cancellationToken)
     {
         var replay = new InMemoryKernel(kernel.Catalog);
         var streams = log.Where(e => OfCompany(e.Stream, run.Company)).GroupBy(e => e.Stream).ToArray();
@@ -208,25 +212,27 @@ internal sealed class DemoSnapshot
             replay.Seed(recorded.Stream, recorded.Event);
         }
 
-        // Each stream is one read of the database, so they are compared a chunk at a time side by side (#786). A comparison
-        // that throws keeps its place: the first problem in stream order is the one reported or thrown, as one by one.
+        // The rebuilt streams in stream order, a page of ComparePage at a time: one read of the database per page, its rows
+        // fetched together (ADR 0047), several pages side by side (#786, #916). A page that has a problem or throws keeps its
+        // place: the first problem in stream order is the one reported or thrown, as one by one.
         var rebuilt = replay.Streams();
-        foreach (var chunk in rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal).Chunk(CompareChunk))
+        var compared = rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal).ToArray();
+        foreach (var wave in compared.Chunk(ComparePage).Chunk(CompareLanes))
         {
-            var problems = new string?[chunk.Length];
-            var failures = new ExceptionDispatchInfo?[chunk.Length];
-            await Parallel.ForAsync(0, chunk.Length, new ParallelOptions { MaxDegreeOfParallelism = CompareLanes, CancellationToken = cancellationToken }, async (i, ct) =>
+            var problems = new string?[wave.Length];
+            var failures = new ExceptionDispatchInfo?[wave.Length];
+            await Parallel.ForAsync(0, wave.Length, new ParallelOptions { MaxDegreeOfParallelism = CompareLanes, CancellationToken = cancellationToken }, async (i, ct) =>
             {
                 try
                 {
-                    problems[i] = await CompareAsync(kernel, run, chunk[i].Key, chunk[i].Value, ct).ConfigureAwait(false);
+                    problems[i] = await ComparePageAsync(kernel, run, wave[i], onRead, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {
                     failures[i] = ExceptionDispatchInfo.Capture(e);
                 }
             }).ConfigureAwait(false);
-            for (var i = 0; i < chunk.Length; i++)
+            for (var i = 0; i < wave.Length; i++)
             {
                 failures[i]?.Throw();
                 if (problems[i] is { } problem)
@@ -239,15 +245,69 @@ internal sealed class DemoSnapshot
         return null;
     }
 
-    /// <summary>How many rebuilt streams V5 compares before it looks for a problem, and how many at once.</summary>
-    private const int CompareChunk = 64;
+    /// <summary>How many rebuilt streams V5 reads from the database at once: as many as one prefetch hint loads (ADR 0047).</summary>
+    private const int ComparePage = IReadContext.MaxPrefetch;
 
+    /// <summary>How many pages V5 reads side by side before it looks for a problem.</summary>
     private const int CompareLanes = 8;
 
-    /// <summary>What differs between a rebuilt stream and the state the database serves; null when nothing does.</summary>
-    private static async Task<string?> CompareAsync(PostgresKernel kernel, DemoRun run, StreamId stream, StreamSnapshot snapshot, CancellationToken cancellationToken)
+    /// <summary>The actor of V5's reads; a read checks no permission.</summary>
+    private static readonly Actor Verifier = new("demo-verify", ActorKind.System);
+
+    /// <summary>
+    /// The first problem of a page of rebuilt streams, in stream order; null when none. The page is one read of committed
+    /// state: its rows fetched together, then each stream read as <see cref="CompareAsync"/> reads one (the same row, opened
+    /// with the tenant's keys) and compared the same way. When that read throws (a stored state that does not deserialize,
+    /// say), the page is compared again one stream at a time, so the problem or failure that comes first in stream order is
+    /// the one given or thrown, as one by one.
+    /// </summary>
+    private static async Task<string?> ComparePageAsync(PostgresKernel kernel, DemoRun run, KeyValuePair<StreamId, StreamSnapshot>[] page, Action<IReadOnlyList<string>>? onRead, CancellationToken cancellationToken)
     {
-        var stored = await kernel.GetStateAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false);
+        StateRow?[] stored;
+        onRead?.Invoke([.. page.Select(s => s.Key.ToString())]);
+        try
+        {
+            stored = await kernel.ReadCommittedAsync(
+                new CommandContext(run.Tenant, run.Company, Verifier),
+                reads =>
+                {
+                    reads.Prefetch([.. page.Select(s => s.Key)]);
+                    return page.Select(s => reads.GetWithVersion<object>(s.Key) is ({ } state, var version) ? new StateRow(s.Key, version, state) : null).ToArray();
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            foreach (var (stream, snapshot) in page)
+            {
+                onRead?.Invoke([stream.ToString()]);
+                if (await CompareAsync(kernel, run, stream, snapshot, cancellationToken).ConfigureAwait(false) is { } problem)
+                {
+                    return problem;
+                }
+            }
+
+            return null;
+        }
+
+        for (var i = 0; i < page.Length; i++)
+        {
+            if (Difference(page[i].Key, page[i].Value, stored[i]) is { } problem)
+            {
+                return problem;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What differs between a rebuilt stream and the state the database serves, read alone; null when nothing does.</summary>
+    private static async Task<string?> CompareAsync(PostgresKernel kernel, DemoRun run, StreamId stream, StreamSnapshot snapshot, CancellationToken cancellationToken) =>
+        Difference(stream, snapshot, await kernel.GetStateAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false));
+
+    /// <summary>What differs between a rebuilt stream and <paramref name="stored"/>, the state the database serves (null: none); null when nothing does.</summary>
+    private static string? Difference(StreamId stream, StreamSnapshot snapshot, StateRow? stored)
+    {
         if (stored is null || stored.Version != snapshot.Version)
         {
             return $"Replaying {stream} gives version {snapshot.Version}; the database serves {stored?.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}.";
