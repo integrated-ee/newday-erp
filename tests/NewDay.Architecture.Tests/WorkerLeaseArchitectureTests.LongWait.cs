@@ -25,4 +25,21 @@ public sealed partial class WorkerLeaseArchitectureTests
         static bool MakesOne(MethodBase method) =>
             !method.IsAbstract && Il.Instructions(method).Any(i => i.Token != 0 && Resolve(method, i.Token) is ConstructorInfo made && made.DeclaringType == typeof(LongWait));
     }
+
+    [Fact]
+    public void WL40_whoever_follows_the_log_the_shared_way_gives_its_long_wait_along()
+    {
+        // [SCENARIO] WL40: the parameter may be left out, and a worker that made one would then never use it.
+        var source = Path.Combine(Repo.Root, "src");
+        var calls = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(f => Following().Matches(File.ReadAllText(f)).Select(m => (File: Path.GetFileName(f), Call: m.Value)))
+            .ToArray();
+
+        Assert.NotEmpty(calls);
+        Assert.Empty(calls.Where(c => !c.Call.Contains("held, wait)", StringComparison.Ordinal)).Select(c => c.File));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\blease\.FollowAsync\([^;]*")]
+    private static partial System.Text.RegularExpressions.Regex Following();
 }

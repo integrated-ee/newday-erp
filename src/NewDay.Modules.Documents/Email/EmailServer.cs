@@ -186,6 +186,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// </summary>
     private async Task FollowAsync(Loop loop, EventSubscriber subscriber, CancellationToken held)
     {
+        _wait?.LeaseTaken();
         var failures = 0;
         var begun = false;
         while (!held.IsCancellationRequested)

@@ -17,7 +17,7 @@ namespace NewDay.Host;
 /// <param name="logger">The worker's log.</param>
 /// <param name="waitsFor">
 /// The failures that the worker waits for without a limit; <see cref="SubscriberFailures.Passes"/> when null. Any other one is not
-/// told and ends the hour: it uses up attempts, or it is a wait that the other side asked for.
+/// told and ends the hour: it uses up attempts, or the worker logs it as an error each time, or the other side asked for the wait.
 /// </param>
 /// <param name="time">The time that really passes; the system's when null.</param>
 public sealed partial class LongWait(string worker, ILogger logger, Func<Exception, bool>? waitsFor = null, TimeProvider? time = null)
@@ -30,6 +30,13 @@ public sealed partial class LongWait(string worker, ILogger logger, Func<Excepti
     private RecordedEvent? _waiting;
     private long _since;
     private int _told;
+    private bool _seen;
+
+    /// <summary>
+    /// The worker has the lease anew. Another instance may have done the event meanwhile, so it still waits only when it is delivered
+    /// here again.
+    /// </summary>
+    public void LeaseTaken() => _seen = false;
 
     /// <summary>The work failed and comes again. Logs that when the same event has waited for another hour.</summary>
     /// <param name="recorded">The event; null when the failure came before one was delivered, so that the last one still waits.</param>
@@ -47,12 +54,16 @@ public sealed partial class LongWait(string worker, ILogger logger, Func<Excepti
             return;
         }
 
-        if (recorded is not null && !IsWaiting(recorded))
+        if (recorded is not null)
         {
-            (_waiting, _since, _told) = (recorded, _time.GetTimestamp(), 0);
+            _seen = true;
+            if (!IsWaiting(recorded))
+            {
+                (_waiting, _since, _told) = (recorded, _time.GetTimestamp(), 0);
+            }
         }
 
-        if (_waiting is not { } waiting)
+        if (!_seen || _waiting is not { } waiting)
         {
             return;
         }

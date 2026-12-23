@@ -86,6 +86,22 @@ public sealed class LongWaitTests
     }
 
     [Fact]
+    public void WL40_under_a_new_lease_an_event_waits_only_when_it_is_delivered_again()
+    {
+        // [SCENARIO] WL40: another server may have done it meanwhile. When it comes again, its wait goes on.
+        var wait = Wait();
+        wait.Failed(At(7), Failure());
+        _clock.Pass(TimeSpan.FromHours(72));
+        wait.LeaseTaken();
+        wait.Failed(null, Failure());
+        Assert.Empty(_log.Lines);
+
+        wait.Failed(At(7), Failure());
+
+        Assert.Contains("72 h", Assert.Single(_log.Lines).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WL40_a_failure_that_the_worker_does_not_wait_for_without_a_limit_is_not_told_and_ends_the_hour()
     {
         // [SCENARIO] WL40: a bug uses up attempts, and a wait that the other side asks for is a normal one.

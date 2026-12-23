@@ -156,11 +156,11 @@ public sealed class EInvoiceOutboundWorker
         + ArrivalUnknown + " Ask the operator or the buyer before sending it again.";
 
     /// <summary>
-    /// Why a pending request that lost its waiting row is not sent again a day or more after it was asked for (spec
+    /// Why a pending request without a waiting row is not sent again a day or more after it was asked for (spec
     /// e-invoice-channel-seams, decision 11a as changed on 23 Dec 2026).
     /// </summary>
     private const string LostRow =
-        "The request had lost its waiting row and was found more than 24 hours after it was made. A try of it may have reached the channel, so it was not sent again by itself"
+        "The request was made more than 24 hours ago and could not be completed. A try of it may have reached the channel, so it was not sent again by itself"
         + ArrivalUnknown + " Ask the operator or the buyer before sending it again.";
 
     /// <summary>Creates the worker.</summary>
@@ -838,7 +838,7 @@ public sealed class EInvoiceOutboundWorker
 
             throw;
         }
-        catch (Exception e) when (SubscriberFailures.Passes(e))
+        catch (Exception e) when (SubscriberFailures.Passes(e) && !cancellationToken.IsCancellationRequested)
         {
             // It looks like a failure of our database, which is waited for without a limit. This is the channel's own.
             throw new EInvoiceCallFailedException(channel.Code, e);
@@ -1710,7 +1710,7 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         }
         catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
-            if (IsOfTheMoment(e) || _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) < MaxAttempts)
+            if (IsOfTheMoment(e) || !UsesUpTheLast(recorded))
             {
                 throw;
             }
@@ -1721,6 +1721,10 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         Forget(recorded);
         return outcome;
     }
+
+    /// <summary>Counts a failure of the event; true when that was its last try.</summary>
+    /// <param name="recorded">The event.</param>
+    internal bool UsesUpTheLast(RecordedEvent recorded) => _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) >= MaxAttempts;
 
     /// <summary>A failure of the moment that is ours, not the channel's.</summary>
     internal static bool IsOfTheMoment(Exception failure) => failure is not EInvoiceCallFailedException && SubscriberFailures.Passes(failure);

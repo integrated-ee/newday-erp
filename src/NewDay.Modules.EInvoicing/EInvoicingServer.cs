@@ -332,6 +332,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// </summary>
     private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, LongWait wait, TaskCompletionSource caughtUp, CancellationToken held)
     {
+        wait.LeaseTaken();
         var failures = 0;
         RecordedEvent? handling = null;
         var deliverable = false;

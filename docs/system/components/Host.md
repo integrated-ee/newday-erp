@@ -509,7 +509,9 @@ waits for without a limit (by default what `Passes`; rendering and e-mail also c
 (4641) with the worker, the event's contract name, log position and command id, and the types of the exceptions with the database's
 code; never a message, a stream key or anything of the event. It comes again each hour. `SubscriberLease.FollowAsync` takes one, and
 the e-mail and e-invoicing workers, which follow the log their own way, have one too. It lives as long as the worker, also over a
-lease that is lost and taken again; a restart begins the hour anew.
+lease that is lost and taken again, but then an event waits only when it is delivered here again (`LeaseTaken`), since another server
+may have done it; a restart begins the hour anew. A failure that the worker does not expect is an error in the log each time already.
+While the database is away altogether nobody has a lease: then there is only the warning of each try to get one (4640).
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most

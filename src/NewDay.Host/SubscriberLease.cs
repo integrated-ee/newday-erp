@@ -186,6 +186,7 @@ public sealed partial class SubscriberLease : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(subscriber);
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(failed);
+        wait?.LeaseTaken();
         var failures = 0;
         while (!held.IsCancellationRequested)
         {

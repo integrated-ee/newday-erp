@@ -264,6 +264,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       fails, of the tenants or of one tenant's requests, is logged the first time since that listing last worked, also when
       the search was unfinished already *(23 Dec, review of #1010)*.
     - **The log goes by the same 24 hours** *(#1061)* when it delivers a request again that has no row, because none could be written.
+      When the content store fails and so cannot say whether a try may have reached the channel, that uses up the 5 tries of
+      decision 13, and then counts as "may have".
     - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
       receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
@@ -293,12 +295,15 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       operator has answered, so this holds after a restart and while the operator is out for longer than a day. It holds for a
       refusal that could not be stored as well. Only the rounds try such a row: its failures have no limit, and a delivery from
       the log that fails without a limit would block the log *(open points)*.
+    - **After the 24 hours the channel is called only when the database takes a row** *(#1061)*, which is tried right before the
+      call. While nothing can be stored there is no call; then the one try that is left tells what became of the document. When
+      the log delivers a request again whose row has waited 24 hours, the row is left to the rounds.
     - **Every text of a send that was given up after the channel was called** says that the document may have arrived
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
       read is another matter: the row stays.
 13. **Other failures keep their limits:** 5 tries for an unexpected error, and for whatever the channel's call throws. A failure of
-    the moment that is ours, such as a database that is away, is no try *(#1061)*. A PDF that is not there yet gets a row at its
+    the moment that is ours, such as a database that is away, is no try *(#1061)*, also not the last one after 24 hours. A PDF that is not there yet gets a row at its
     first delivery (decision 14a; it used to fail, #907; the 30 deliveries were dropped on 23 Dec, see the erratum). Outside a
     round the event is delivered again as today. What is given up is always visible:
     - An automatic send that used up its 5 tries becomes `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`.
@@ -689,7 +694,7 @@ that it was not done.
 | `number-series.index` | Waited for | 3 attempts, then an error in the log. The pass over the companies goes on with the next one and comes back to those that failed, with 3 attempts for each. A round that the database ended is none | The next pass: at the next start, or when the lease is taken again. Or the company's next number series |
 | `documents.render` | Waited for | 5 attempts, then `documents.document-render-failed` with `document.render-error` (D23a) | A person, on the document: *Render again* |
 | `documents.email` | Waited for | The message waits by itself, at most 15 minutes between two tries, and the others go on. After 5 attempts `email.failed` with `email.send-failed`. A message that the mail server took is never failed (E58): its record is tried until it is stored. While two records are missing, nothing new is sent (below) | A person, on the document; the worker, for a message that was taken |
-| `bank.inbox`, `e-invoicing.inbox` | Waited for *(#1061)*. A content store that cannot be read counts as an attempt | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
+| `bank.inbox`, `e-invoicing.inbox` | Waited for *(#1061)*. A content store that cannot be read counts as an attempt, unless a time limit ran out | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
 | `e-invoicing.send` | Waited for *(#1061)*, for at most 24 hours when the request may have reached the operator (WL41). What the operator's call throws counts as an attempt | 5 attempts, then `e-invoice.send-failed`, or `e-invoice.auto-send-refused` for a document that is sent by itself | A person, on the document |
 | `inventory.costing`, `manufacturing.costing` | 3 attempts, then an error in the log | The same for an error of the database; at the first attempt for any other | The next pass over the pending items (#924); the order's next event. The close shows both as pending |
 | `tax-returns.filing` | Waited for | **Waited for too.** A return that is left out would never be filed, and nobody would know | #444 is to give it another way |
@@ -718,6 +723,8 @@ too, for every tenant. So that somebody sees it, the log has an error when one e
 the worker, the event and the types of the failure, nothing of its content (WL40). A wait that the other side asks for is a normal
 one and gives no such error: a tax authority that is still at work on a return. A failed tick of the pack updates is an error in
 the log each time.
+A failure that no worker expected is an error in the log each time already. While the database is away altogether, no worker has a
+lease, and the log has a warning at each try to get one.
 The pass of the number series index does not wait: it ends its round there, and gives up after five rounds. The companies behind that
 one then get their index at the next start, under the next lease, or with their next number series.
 
@@ -752,8 +759,8 @@ PostgreSQL, WL22 and WL39 on both.
 | WL37 | A send request, new or with a waiting row; the database fails before the call, more often than a request has tries | It comes again from the log, or in rounds; then the database can again | It is sent once. No `e-invoice.send-failed`, and no row for the one from the log |
 | WL38 | The channel's call for SI-1, a send or a receiver check, throws a time limit or an error of a database each time, plain or inside another | The log delivers SI-1; then SI-2 | SI-1 is given up after 5 tries, as `e-invoice.channel-rejected`. SI-2 goes on |
 | WL39 | An inbox item, or a send request; failures of the moment and bugs, mixed | It comes again | Only the bugs use up the attempts: it is given up at the tenth, or at the fifth |
-| WL40 | A worker that waits for one event | An hour passes; another; the event is done and another one fails; the log itself cannot be read meanwhile; or it waits because a tax authority is still at work, or it fails on a bug | One error in the log for each full hour, with the worker, the event and the types of the failure, and nothing of its content. The hour begins anew with another event, not with a log that cannot be read. None for the authority at work or the bug; an authority that cannot be asked gives it. Every worker under a lease has this |
-| WL41 | SI-1 requested; the operator accepts it, and for 25 hours neither the answer nor a row can be stored. Or rows can be stored again after 23 hours, and the operator cannot be reached. Or SI-1 is 30 hours old and never reached the operator. Or nobody can say whether it did | The log delivers SI-1 each hour | No call after 24 hours; then `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and it is not known whether it arrived. Or a row whose 24 hours count from the request. Or it is sent. Or it fails as in the first case |
+| WL40 | A worker that waits for one event | An hour passes; another; the event is done and another one fails; the log itself cannot be read meanwhile; or it waits because a tax authority is still at work, or it fails on a bug | One error in the log for each full hour, with the worker, the event and the types of the failure, and nothing of its content. The hour begins anew with another event, not with a log that cannot be read. Under a new lease an event waits only when it is delivered again. None for the authority at work or the bug; an authority that cannot be asked gives it. Every worker under a lease has this |
+| WL41 | SI-1 requested; the operator accepts it, and for 25 hours neither the answer nor a row can be stored. Or rows can be stored again after 23 hours, and the operator cannot be reached. Or SI-1 is 30 hours old and never reached the operator. Or nobody can say whether it did. Or the operator is away at first, so SI-1 has a row, and then it accepts while nothing can be stored for 30 hours | The log delivers SI-1 each hour, and the rounds try the row | No call after 24 hours; then `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and it is not known whether it arrived. Or a row whose 24 hours count from the request. Or it is sent. Or it fails as in the first case. Or, with the row, no call after 24 hours while nothing can be stored; then one, and `e-invoice.sent` |
 
 ### Erratum, 23 Dec 2026: whose event it is (#998)
 

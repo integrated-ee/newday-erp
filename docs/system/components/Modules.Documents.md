@@ -352,7 +352,7 @@ as an `unreadable` item. The mail subject and body are never read (design rule 7
 
 **`InboxHandOnService`**: per registered subscriber, under the lease of that name, hands new items of its kind to the reading
 module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. A failure of the moment, such
-as a database that is away, is no attempt (#1061); a content store that cannot be read is one. After the last attempt
+as a database that is away, is no attempt (#1061); a content store that cannot be read is one, unless a time limit ran out. After the last attempt
 it records `inbox.hand-on-failed` on the item and goes on. If the database cannot record that at the moment, or the server
 stops or loses its lease just then, it does not go on: the event comes again (#906). The attempts are counted in memory, so
 they still count while the server runs. An error that the database would give each time, such as a value it refuses, is

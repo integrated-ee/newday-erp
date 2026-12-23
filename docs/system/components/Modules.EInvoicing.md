@@ -411,7 +411,11 @@ loop knows this when a poll finds nothing after every event the log had could be
 - **The log keeps the same limit** (`EInvoiceDeliveries.DeliverAsync`, #1061, WL41). A request that comes again from the log has no
   row when that could not be written. Before the call the worker looks whether its attempt is pinned: then it fails in the same way
   once it is 24 hours old, and a row that it gets later counts from the request. When the content store cannot say, that counts as
-  pinned; one that is away for the moment is waited for.
+  pinned, for an old request after 5 tries; one that is away for the moment is waited for. A row that has waited 24 hours is left to
+  the rounds.
+- **After the 24 hours no call without a database that takes a row** (`EnsureWritableAsync`, WL41): the row is saved as it is right
+  before the call. Else each round would call the channel anew, while it need not know the key any longer. What is left is the
+  moment between that write and the storing of the answer.
 - Each request is handled in turn with the log and the rounds. Before its row is written the worker asks again whether it has
   one and whether it is still pending. Two servers that start at once give each request one row (ES29w6).
 - Only two requests are left out until the server starts again, each logged once (4924): one whose stream has no send

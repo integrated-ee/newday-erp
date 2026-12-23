@@ -392,9 +392,10 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     {
         // An event that is delivered again may have a row from before. One that does not concern e-invoicing never has.
         var row = EInvoiceOutboundWorker.DocumentOf(recorded).No is null ? null : await waiting.FindAsync(tenant, recorded.Stream, recorded.Version, cancellationToken).ConfigureAwait(false);
-        if (row is { Answered: true })
+        if (row is { Answered: true } || (row is not null && time.GetUtcNow() - row.FirstFailureAt >= GiveUpAfter))
         {
             // Tried by the rounds until the answer is recorded. Here its failures would hold up the log, for they have no limit.
+            // A row that has waited its 24 hours has one try left, and the rounds make it (#1061).
             return Waits(recorded);
         }
 
@@ -475,6 +476,11 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 return null;
             }
 
+            if (waitedLong)
+            {
+                await EnsureWritableAsync(row, cancellationToken).ConfigureAwait(false);
+            }
+
             // Once the channel has answered, failures are not counted: they are no failures to send.
             var outcome = row.Answered
                 ? await worker.HandleAsync(recorded, mayCall: true, row.Environment, mayAskForPdf: true, cancellationToken).ConfigureAwait(false)
@@ -505,10 +511,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// <summary>
     /// The try of a row that has waited <see cref="GiveUpAfter"/>: it works, or it is given up on the document. When the round
     /// is over for the channel the checks before the call are still made, so what is finished already is not given up. An
-    /// answer that cannot be recorded is thrown on: it is no failure to send.
+    /// answer that cannot be recorded is thrown on: it is no failure to send. So is a failure of the moment that is ours
+    /// (<see cref="EInvoiceRetries.IsOfTheMoment"/>): the channel did not fail, and this try comes later (#1061).
     /// </summary>
     private async Task<EInvoiceOutcome> LastTryAsync(EInvoiceWaiting row, RecordedEvent recorded, string? channel, bool isOver, Dictionary<string, string?> over, CancellationToken cancellationToken)
     {
+        if (!isOver)
+        {
+            await EnsureWritableAsync(row, cancellationToken).ConfigureAwait(false);
+        }
+
         EInvoiceOutcome outcome;
         try
         {
@@ -527,7 +539,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             };
             outcome = await worker.GiveUpWithoutPdfAsync(recorded, cause, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && !EInvoiceRetries.IsOfTheMoment(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             var cause = EInvoiceCause.Of(e);
             if (channel is not null && e is EInvoiceChannelUnavailableException)
@@ -584,8 +596,15 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     }
 
     /// <summary>
+    /// Fails when the database takes no row now. The channel need not know the key after 24 hours and one more try, so a call then is
+    /// only made when what comes of it can be stored; else each round would call it anew (#1061).
+    /// </summary>
+    private Task EnsureWritableAsync(EInvoiceWaiting row, CancellationToken cancellationToken) => waiting.SaveAsync(row, cancellationToken);
+
+    /// <summary>
     /// Whether an earlier try of a request may have reached the channel. When the content store, which knows, fails in a way that does
-    /// not pass, nobody can say, and that counts as yes.
+    /// not pass, nobody can say, and that counts as yes. For a request whose key may be forgotten that is the end, so there the store
+    /// gets the attempts of any other failure first.
     /// </summary>
     private async Task<bool> MayHaveBeenCalledBeforeAsync(RecordedEvent recorded, CancellationToken cancellationToken)
     {
@@ -598,8 +617,13 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         {
             return await worker.MayHaveBeenCalledAsync(recorded, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException && !SubscriberFailures.Passes(e))
+        catch (Exception e) when (!SubscriberFailures.Passes(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
+            if (IsKeyForgotten(recorded, time.GetUtcNow()) && !retries.UsesUpTheLast(recorded))
+            {
+                throw;
+            }
+
             return true;
         }
     }
