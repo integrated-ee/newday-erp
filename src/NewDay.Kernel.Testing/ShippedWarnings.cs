@@ -97,6 +97,9 @@ public static class ShippedWarnings
         // knows. The warning names nobody: the document says who the customer is.
         new("e-invoice.buyer-country-missing", []),
 
+        // Correcting a company's country (spec parties section 9, #1017): posted documents keep the old one.
+        new("company.posted-documents-keep-country", [A("previousCountry", WarningArgKind.Code)]),
+
         // A simulation's warning only (an execution refuses); its args are the refusal's: none.
         new(KernelErrorCodes.ReasonRequired, []),
     ];
