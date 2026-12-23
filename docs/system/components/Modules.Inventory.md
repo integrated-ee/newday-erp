@@ -295,8 +295,8 @@ postings of the same item and location serialise.
     by hand are applied, since they change the late part only.
     *A reversed transfer or customer return* takes its own goods back, so it is no take of the receipt. But when some of them have left,
     it takes others, and these can be the receipt's (costing.md, erratum #1069; COST144–COST149). `CostWork.TakenOfReceipt` therefore counts the location's
-    other goods in the order of the bookings: `Sharing.Others` came since the receipt, `Sharing.Before` was there before it. The second is
-    read only when the first runs out. In books of before #923 it has to be searched for, at most 500 lines a batch (`Sharing.Search`,
+    other goods in the order of the bookings (`Sharing.Others`, a `CostOtherGoods`): `Since` came after the receipt, `Before` was there before it.
+    The second is read only when the first runs out. In books of before #923 it has to be searched for, at most 500 lines a batch (`Search`,
     `CostWork.OnHandBefore`, the same search as the pass has). What is missing then is the receipt's, and the line gets its part of the late cost: for a transfer
     a notice brings it to the location the goods went back to, for a return it is on the item's adjustment account. If that location
     costs the goods only afterwards, it reads the part from the reversal's line and counts it as late part, as the notice would

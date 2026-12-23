@@ -1043,7 +1043,7 @@ internal static class CostAdjustment
                 {
                     // The pool gets all of it, and gives what left its share of it afterwards (ShareCharges).
                     _poolValue += d;
-                    _charges.Add(new CostForwarding(movement.Version, lineNo, movement.PostingDate) { Sharing = new CostSharing(receipt.Version + 1, 1, 0m) { Others = 0m } });
+                    _charges.Add(new CostForwarding(movement.Version, lineNo, movement.PostingDate) { Sharing = new CostSharing(receipt.Version + 1, 1, 0m) { Others = new CostOtherGoods(0m) } });
                     return d;
                 }
 
@@ -1225,10 +1225,11 @@ internal static class CostAdjustment
                             with { ReturnedFrom = at.ReturnedFrom ?? (returned.Length > 0 ? at.Version : null) };
                     }
                 }
-                else if (!at.Returned && at.Others is not null)
+                else if (!at.Returned && at.Others is { } others)
                 {
-                    (at, var taken) = TakenOfReceipt(receipt, row.Version, at, movement, line);
-                    if (at.Search is not null)
+                    (others, var taken) = TakenOfReceipt(receipt, row.Version, others, movement, line);
+                    at = at with { Others = others };
+                    if (others.Search is not null)
                     {
                         return at;
                     }
@@ -1248,7 +1249,7 @@ internal static class CostAdjustment
             }
 
             return !at.Returned && at.Quantity < received && at.ReturnedFrom is { } first
-                ? ShareOut(row, charge, at with { Version = first, Line = 1, Returned = true, Others = null, Before = null })
+                ? ShareOut(row, charge, at with { Version = first, Line = 1, Returned = true, Others = null })
                 : null;
         }
 
@@ -1273,24 +1274,26 @@ internal static class CostAdjustment
 
         /// <summary>
         /// How many units of the receipt a line that is no take has taken (#1069): a reversed transfer or return takes the location's other goods
-        /// first, those that came since the receipt and those that were there before it. The latter are looked up when they are needed. When the
-        /// batch has no line left to look through for them, the search goes on in the next one (<see cref="CostSharing.Search"/>).
+        /// first, those that came since the receipt and those that were there before it. The latter are looked up when they are needed: in books
+        /// of before #923 by a search up to version <paramref name="last"/>, and when the batch has no line left for it, the line comes again in the
+        /// next one (<see cref="CostOtherGoods.Search"/>).
         /// </summary>
-        private (CostSharing At, decimal Units) TakenOfReceipt(StockLineRef receipt, long last, CostSharing at, StockMovementRow movement, StockMovementLine line)
+        private (CostOtherGoods Others, decimal Units) TakenOfReceipt(StockLineRef receipt, long last, CostOtherGoods others, StockMovementRow movement, StockMovementLine line)
         {
-            var others = at.Others!.Value + ChangeOfOthers(receipt, movement, line);
-            if (others >= 0m)
+            var since = others.Since + ChangeOfOthers(receipt, movement, line);
+            if (since >= 0m)
             {
-                return (at with { Others = others }, 0m);
+                return (others with { Since = since }, 0m);
             }
 
-            var search = at.Search;
-            if ((at.Before ?? BeforeReceipt(receipt, last, ref search)) is not { } before)
+            var search = others.Search;
+            if ((others.Before ?? BeforeReceipt(receipt, last, ref search)) is not { } before)
             {
-                return (at with { Search = search }, 0m);
+                return (others with { Search = search }, 0m);
             }
 
-            return (at with { Others = 0m, Before = Math.Max(before + others, 0m), Search = null }, Math.Max(-(before + others), 0m));
+            var left = before + since;
+            return (new CostOtherGoods(0m) { Before = Math.Max(left, 0m) }, Math.Max(-left, 0m));
         }
 
         /// <summary>
