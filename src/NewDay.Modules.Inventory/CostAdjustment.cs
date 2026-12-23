@@ -2583,7 +2583,7 @@ internal static class CostAdjustment
 
         /// <summary>
         /// Forwards the queued layers' revaluations to their takes (and on to followers' layers), one layer after another, until the batch
-        /// is <see cref="Full"/>. The first take is always reached; the takes left wait in the state for the next batch (#1005).
+        /// is <see cref="Full"/>. The first take is reached unless the batch was full before; the takes left wait in the state for the next batch (#1005).
         /// </summary>
         public void ForwardAll()
         {

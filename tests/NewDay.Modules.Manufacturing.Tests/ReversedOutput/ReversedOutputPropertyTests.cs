@@ -56,7 +56,8 @@ public sealed class ReversedOutputPropertyTests(ITestOutputHelper output)
     public void Property_a_production_worker_that_was_behind_ends_with_the_same_balances()
     {
         // [PROPERTY] MF364, independence of timing: the production worker works off everything at the end, or never stops.
-        // Exact, except for a known fault, #1066: see AssertSameBalances. About 1 of 500 histories has it.
+        // Exact, except for a known fault, #1066: see AssertSameBalances. About 1 of 500 histories has it, so more than 2 of 40 would be something else.
+        var cents = 0;
         ReversedOutputHistory.Steps.Sample(
             all =>
             {
@@ -67,10 +68,12 @@ public sealed class ReversedOutputPropertyTests(ITestOutputHelper output)
 
                 behind.AssertAtRest();
                 AssertSameBalances(never.Balances(), behind.Balances(), PartOfACostlierLayerTaken(world));
+                cents += never.Balances().SequenceEqual(behind.Balances()) ? 0 : 1;
             },
             iter: 40,
             threads: 1,
             print: Print);
+        Assert.InRange(cents, 0, 2);
     }
 
     [Fact]

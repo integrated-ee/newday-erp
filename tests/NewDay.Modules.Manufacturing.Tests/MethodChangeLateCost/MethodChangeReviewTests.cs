@@ -289,6 +289,18 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
     private static readonly Gen<History> AnyHistory = Gen.Select(
         Gen.Bool, Gen.Int[1, 2], Gen.Bool, Gen.Frequency((1, AnySteps), (1, ReturnReversedLater)), (fifo, rule, twice, steps) => new History(fifo, rule, twice, steps.Before, steps.After));
 
+    /// <summary>
+    /// 5 to 7 single pieces taken from PLANT one by one, then a late cost for the first receipt, and after the change another one for it. Late-cost rule 2,
+    /// so both go over the same takings. What the steps between do is random.
+    /// </summary>
+    private static readonly Gen<History> SameTakingsTwice = Gen.Select(
+        Gen.Select(Gen.Bool, Gen.Int[0, 249], (ship, pick) => new Step(ship ? Op.PlantShip : Op.PlantIssue, pick * 4)).Array[5, 7], Gen.Int[0, 499].Array[2], Steps(0, 2), Steps(0, 3), Steps(0, 3),
+        Gen.Select(Gen.Bool, Gen.Bool),
+        (takings, picks, before, first, last, change) => new History(
+            change.Item1, 2, change.Item2,
+            [.. takings, .. before, new(Op.Freight, picks[0] * 2)],
+            [.. first, new(Op.Freight, picks[1] * 2), .. last]));
+
     private static string Text(History x) =>
         $"fifo opening {x.FifoOpening}, rule {x.Rule}, twice {x.Twice}: " + string.Join(" ", x.Before.Select(s => $"{s.Op}:{s.Pick}")) + " | " + string.Join(" ", x.After.Select(s => $"{s.Op}:{s.Pick}"));
 
@@ -519,7 +531,7 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
         // shared out over what left the average pool, and after the change one for the same goods waits while it goes back over the same
         // lines. Every balance is that of a company that gets each late cost through in one batch.
         var (before, after, both) = (0, 0, 0);
-        await AnyHistory.SampleAsync(
+        await Gen.Frequency((1, AnyHistory), (1, SameTakingsTwice)).SampleAsync(
             async history =>
             {
                 var (never, lines, _) = Book(history);
@@ -540,7 +552,7 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
 
         var text = $"Of {Histories} companies {before} had a late cost wait before the change, {after} after it, and {both} on both sides.";
         output.WriteLine(text);
-        Assert.True(before >= Histories / 10 && after >= Histories / 5 && both >= Histories / 20, text);
+        Assert.True(before >= Histories / 5 && after >= Histories / 5 && both >= Histories / 5, text);
     }
 
     [Theory]

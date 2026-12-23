@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4e68cb92042e2203",
+  "version": "sha256:e46bce6c4d14ce36",
   "languages": [
     "en",
     "et"
@@ -65073,6 +65073,139 @@
                     "en": "Note"
                   }
                 },
+                "earlier": {
+                  "title": "Earlier",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "before": {
+                      "title": "Before",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Before"
+                      }
+                    },
+                    "after": {
+                      "title": "After",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "After"
+                      }
+                    },
+                    "charge": {
+                      "title": "Charge",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "itemNo": {
+                          "title": "Item no",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Item no"
+                          }
+                        },
+                        "locationCode": {
+                          "title": "Location code",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Location code"
+                          }
+                        },
+                        "version": {
+                          "title": "Version",
+                          "type": "integer",
+                          "x-labels": {
+                            "en": "Version"
+                          }
+                        },
+                        "line": {
+                          "title": "Line",
+                          "type": "integer",
+                          "x-labels": {
+                            "en": "Line"
+                          }
+                        }
+                      },
+                      "required": [
+                        "itemNo",
+                        "locationCode",
+                        "version",
+                        "line"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Charge"
+                      }
+                    },
+                    "units": {
+                      "title": "Units",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Units"
+                      }
+                    },
+                    "arrived": {
+                      "title": "Arrived",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Arrived"
+                      }
+                    },
+                    "taken": {
+                      "title": "Taken",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Taken"
+                      }
+                    },
+                    "onHand": {
+                      "title": "On hand",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "On hand"
+                      }
+                    },
+                    "balance": {
+                      "title": "Balance",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Balance"
+                      }
+                    },
+                    "ahead": {
+                      "title": "Ahead",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Ahead"
+                      }
+                    },
+                    "given": {
+                      "title": "Given",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Given"
+                      }
+                    }
+                  },
+                  "required": [
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Earlier"
+                  }
+                },
                 "onHand": {
                   "title": "On hand",
                   "type": [
@@ -65218,6 +65351,56 @@
             ],
             "x-labels": {
               "en": "Back listed from"
+            }
+          },
+          "layerValues": {
+            "title": "Layer values",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "layerVersion": {
+                  "title": "Layer version",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Layer version"
+                  }
+                },
+                "layerLine": {
+                  "title": "Layer line",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Layer line"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Quantity"
+                  }
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Value"
+                  }
+                }
+              },
+              "required": [
+                "layerVersion",
+                "layerLine",
+                "quantity",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Layer values"
             }
           },
           "shares": {
