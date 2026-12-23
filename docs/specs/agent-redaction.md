@@ -245,6 +245,7 @@ Decisions 1 and 9 touch security; Villem approved both on 5 Dec 2026 (*Villem's 
    the Message-ID's UTF-8}`, or `sha256:{raw message hash}` as today when there is none. Stored provenance is
    immutable: for sources recorded before the change, the read side (`ActivityReads` and the explain wire) maps an
    `email` id that does not start with `sha256:` to the hashed form, for every reader, so old and new look the same.
+   The history of an approval, whose state holds the provenance of its request, does the same (#977).
    The raw Message-ID stays on the inbox item (`MessageId`, untrusted) for persons. `email` is a vouched source kind
    (`Activity.cs`): only the system attaches it, so no command resolves it by id.
 

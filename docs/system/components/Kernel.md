@@ -920,7 +920,8 @@ attempt's keys (an erasure committed between the phases is then seen; IL22d).
 
 Spec [agent-redaction](../../specs/agent-redaction.md). `ActivityRow.Sources` is now a list of `ActivitySource(kind, id, label)` objects (the label untrusted,
 the id through `SourceIds.Shown`), and `ActivityRow.Reason` is untrusted. Both are filled for every reader; the read
-surface nulls them for a redacted reader, so the read model no longer checks the reader's kind.
+surface nulls them for a redacted reader, so the read model no longer checks the reader's kind. An approval's history
+shows the ids of its provenance's sources the same way, to every reader (`ExplainService`, #977).
 
 ## Known limits and follow-ups
 

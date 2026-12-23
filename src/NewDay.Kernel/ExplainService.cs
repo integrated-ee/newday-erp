@@ -535,12 +535,13 @@ public sealed class ExplainService : IExplainService, IRecordHistory
     /// <summary>
     /// A change as its reader asked for it. An approval keeps the provenance of the plan it holds, and that reason and those
     /// source labels are free text like an audit record's: they too are given only when free text is asked for (ADR 0005
-    /// decision 2). A field left out keeps its name, without its text (spec agent-redaction decision 6).
+    /// decision 2). A field left out keeps its name, without its text (spec agent-redaction decision 6). The source ids are
+    /// <see cref="SourceIds.Shown"/> for every reader, as in the activity log (decision 8, #977).
     /// </summary>
     private static RecordChange Shown(bool includeFreeText, RecordChange change)
     {
-        var (before, after) = (WithoutFreeText(change.Before), WithoutFreeText(change.After));
-        if (includeFreeText || (ReferenceEquals(before, change.Before) && ReferenceEquals(after, change.After)))
+        var (before, after) = (Shown(includeFreeText, change.Before), Shown(includeFreeText, change.After));
+        if (ReferenceEquals(before, change.Before) && ReferenceEquals(after, change.After))
         {
             return change;
         }
@@ -555,9 +556,17 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         };
     }
 
-    private static object? WithoutFreeText(object? state) =>
+    private static object? Shown(bool includeFreeText, object? state) =>
         state is ApprovalState { Provenance: { } given } approval
-            ? approval with { Provenance = new Provenance(null, WithoutLabels(given.Sources)) { Vouched = given.Vouched } }
+            ? approval with
+            {
+                Provenance = new Provenance(
+                    includeFreeText ? given.Reason : null,
+                    [.. given.Sources.Select(s => s with { Id = SourceIds.Shown(s.Kind, s.Id), Label = includeFreeText ? s.Label : null })])
+                {
+                    Vouched = given.Vouched,
+                },
+            }
             : state;
 
     private static FieldChange[] Diff(object? before, object? after)
