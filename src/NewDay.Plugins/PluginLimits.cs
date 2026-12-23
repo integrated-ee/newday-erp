@@ -2,11 +2,11 @@ namespace NewDay.Plugins;
 
 /// <summary>
 /// Per-call sandbox resource limits for a WebAssembly plugin (spec <c>docs/specs/wasm-plugin-host.md</c> decision 4).
-/// Fuel counts WebAssembly instructions deterministically; timeout is a wall-clock backstop; memory is capped in
-/// 64 KiB WebAssembly pages.
+/// Fuel counts WebAssembly instructions deterministically; timeout is a wall-clock backstop for the time the plugin itself
+/// runs, without the time the store takes for its reads (#1046); memory is capped in 64 KiB WebAssembly pages.
 /// </summary>
 /// <param name="Fuel">Maximum WebAssembly instructions per call, or null for unbounded fuel (tests only).</param>
-/// <param name="Timeout">Wall-clock backstop per call, or null for no wall-clock timeout.</param>
+/// <param name="Timeout">Wall-clock backstop per call for the plugin's own running time, or null for no wall-clock timeout.</param>
 /// <param name="MaxMemoryPages">Maximum WebAssembly linear memory in 64 KiB pages, or null for runtime default.</param>
 public sealed record PluginLimits(long? Fuel, TimeSpan? Timeout, int? MaxMemoryPages)
 {
@@ -15,6 +15,12 @@ public sealed record PluginLimits(long? Fuel, TimeSpan? Timeout, int? MaxMemoryP
 
     /// <summary>Hard ceiling a manifest cannot exceed: 200,000,000 instructions, 10 seconds, 512 pages (32 MiB).</summary>
     public static PluginLimits Ceiling { get; } = new(200_000_000, TimeSpan.FromSeconds(10), 512);
+
+    /// <summary>
+    /// The most the store may take for all reads of one call together: 30 seconds, as long as one statement of the database
+    /// may take. It is no limit of the plugin, so no manifest changes it, and a call over it ends as a fault of the platform (#1046).
+    /// </summary>
+    public static TimeSpan StoreTime { get; } = TimeSpan.FromSeconds(30);
 
     /// <summary>No limits (for targeted timeout or cancellation tests).</summary>
     public static PluginLimits None { get; } = new(null, null, null);
