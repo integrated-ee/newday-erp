@@ -1,5 +1,5 @@
 {
-  "version": "sha256:fc791d1b5f38cb66",
+  "version": "sha256:f984de6a7a26c198",
   "languages": [
     "en",
     "et"
@@ -5262,7 +5262,7 @@
             "type": "string",
             "x-labels": {
               "en": "Base currency",
-              "et": "Arvestusvaluuta"
+              "et": "Põhivaluuta"
             }
           },
           "country": {
@@ -5288,7 +5288,7 @@
             "default": 2,
             "x-labels": {
               "en": "Base currency decimals",
-              "et": "Arvestusvaluuta komakohad"
+              "et": "Põhivaluuta komakohad"
             }
           },
           "timeZone": {
@@ -5379,7 +5379,7 @@
           "nullable": false,
           "labels": {
             "en": "Base currency",
-            "et": "Arvestusvaluuta"
+            "et": "Põhivaluuta"
           },
           "hints": {},
           "scale": null,
@@ -5418,7 +5418,7 @@
           "nullable": false,
           "labels": {
             "en": "Base currency decimals",
-            "et": "Arvestusvaluuta komakohad"
+            "et": "Põhivaluuta komakohad"
           },
           "hints": {},
           "scale": null,
@@ -126247,7 +126247,7 @@
           "required": true,
           "label": {
             "en": "Amount (base currency)",
-            "et": "Summa (arvestusvaluutas)"
+            "et": "Summa (põhivaluutas)"
           }
         },
         {
@@ -126256,7 +126256,7 @@
           "required": true,
           "label": {
             "en": "Open (base currency)",
-            "et": "Avatud (arvestusvaluutas)"
+            "et": "Avatud (põhivaluutas)"
           }
         },
         {
@@ -126329,7 +126329,7 @@
               "required": true,
               "label": {
                 "en": "Amount (base currency)",
-                "et": "Summa (arvestusvaluutas)"
+                "et": "Summa (põhivaluutas)"
               }
             },
             {

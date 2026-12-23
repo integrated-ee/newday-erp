@@ -40,10 +40,10 @@ public sealed record CreateCompany(
     [Label("en", "Company"), Label("et", "Ettevõte"), NewId] Guid CompanyId,
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
     [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNo,
-    [Label("en", "Base currency"), Label("et", "Arvestusvaluuta")] string BaseCurrency,
+    [Label("en", "Base currency"), Label("et", "Põhivaluuta")] string BaseCurrency,
     [Label("en", "Country"), Label("et", "Riik")] string Country,
     [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
-    [Label("en", "Base currency decimals"), Label("et", "Arvestusvaluuta komakohad")] int BaseCurrencyDecimals = 2,
+    [Label("en", "Base currency decimals"), Label("et", "Põhivaluuta komakohad")] int BaseCurrencyDecimals = 2,
     [Label("en", "Time zone"), Label("et", "Ajavöönd")] string? TimeZone = null) : Command(CommandId), ICreatesCompany;
 
 /// <summary>

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:fc791d1b5f38cb66",
+    "version": "sha256:f984de6a7a26c198",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -67284,7 +67284,7 @@
             "type": "string",
             "x-labels": {
               "en": "Base currency",
-              "et": "Arvestusvaluuta"
+              "et": "Põhivaluuta"
             }
           },
           "country": {
@@ -67310,7 +67310,7 @@
             "default": 2,
             "x-labels": {
               "en": "Base currency decimals",
-              "et": "Arvestusvaluuta komakohad"
+              "et": "Põhivaluuta komakohad"
             }
           },
           "timeZone": {
