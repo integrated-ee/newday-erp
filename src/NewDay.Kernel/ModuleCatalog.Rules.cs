@@ -107,6 +107,13 @@ public sealed partial class ModuleCatalog
             return;
         }
 
+        if (slot.KeepsEarlierAnswers)
+        {
+            // A rule's bound provider replaces the answer, and the rule engine does not ask CheckKept (period-close erratum #909).
+            _problems.Add($"Module '{module}' declares slot '{slot.Name}' a decision rule, but its providers must keep the earlier answers; a slot is one or the other.");
+            return;
+        }
+
         var problems = new List<string>();
         CheckRuleType(typeof(TRequest), "request", problems);
         CheckRuleType(typeof(TResult), "result", problems);

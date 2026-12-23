@@ -154,7 +154,8 @@ postings of the same item and location serialise.
   next batch of one item and location: from the cost position + 1, movements of the same posting date, at most 500
   lines (`CostAdjustment.MaxBatchLines`; the first movement always, so a 500-line document is a batch of its own; was
   1,000 before [manufacturing decision 101](../../specs/manufacturing.md), #788, so a batch touches about 2,000 names
-  and stays under half the plan footprint limit; the worker's `toVersion` is at most `fromVersion` + 499), up to `toVersion` or, without it, until a movement row is missing. Each line is
+  and stays under half the plan footprint limit; the worker's `toVersion` is at most `fromVersion` + 499), up to `toVersion` or, without it, until a movement row is missing. It ends
+  earlier before a movement for which there may be too few names left (`CostWork.HasRoomFor`: 11 for each of its lines, and 600 for the rest of the batch, #943; the layers a line takes from are not counted, #1020). Each line is
   valued by the item's method: average from the pool (a same-stream `fixed` line capped at its paired line's actual
   cost), FIFO by takes from the oldest layers (a `fixed` line first from its own layer); `stated` lines open a layer or
   add to the pool; a cross-stream `follows` line takes its source line's actual cost from the source's cost movement
@@ -215,9 +216,10 @@ postings of the same item and location serialise.
 - Movement kinds `consumption`, `output` and `method-change`; every stock line and `StockPostings` input line may carry
   a **cost object** (`CostObjectRef`, kind `production-order`), copied to the movement line.
 - `cost.adjust` puts the cost object on the offset line of a line that has one, so WIP adjustments carry the
-  production reference, and sends one **cost notice** per production order per batch (`CostNotices.Send`): the notice
-  row `inventory.cost-notice/{company}:{target}:{n}` and the inbox `inventory.cost-inbox/{company}:{target}` (counter,
-  applied number, earliest unapplied date). `cost.applied` lists the inboxes it notified (`Notified`).
+  production reference, and sends the production order a **cost notice** (`CostNotices.SendAll`, one per date and 500
+  lines in a batch): the notice row `inventory.cost-notice/{company}:{target}:{n}` and the inbox
+  `inventory.cost-inbox/{company}:{target}` (counter, applied number, earliest unapplied date, and the lines applied of a
+  long notice). `cost.applied` lists the inboxes it notified (`Notified`).
 - **Specific costing's provisional values** (spec manufacturing.md, "Costing part C"): `stock.movement-posted` carries
   `specific` for a specific item, and the stock fold then keeps `StockState.Units`, the quantity and base value of each
   lot and serial on hand (an inbound serial line's value split over its serials by the cumulative rule; bin moves
@@ -246,7 +248,7 @@ postings of the same item and location serialise.
     (the output layers) and from another stock stream (a transfer-in layer). `cost.adjust` with `sources`
     (`CostNoticeRun`: from and to notice number; refused `cost.stale-batch` unless it starts at the inbox's next, and
     `cost.up-to-date` when the stream has no inbox or nothing unapplied in it, MF273) or
-    with no versions applies the unapplied notices of one date, at most 500 (the same limit): each line's delta is R on the named layer (the sender
+    with no versions applies the unapplied notices of one date, with at most 500 lines (the same limit): each line's delta is R on the named layer (the sender
     already posted it to this stream's inventory; a notice naming no layer is a bug and throws, unless its line is of before a
     change of the costing method), or, for an average stream, goes to the pool's
     late part (*Late costs on average*, below). Which goes first, movements or notices, is the next point.
@@ -277,8 +279,22 @@ postings of the same item and location serialise.
     as a notice on the reversal's line (review M3, MF270). A follower's part is dated no earlier than the follower's own
     posting date, so the order never hears of a line before it costed it (review N1). Followers are listed also when
     they were reversed: one that a listed line reverses no longer counts as back (`Split`). At
-    most 1,000 takes per layer per batch: the rest waits in `CostState.Forwarding` and the next `cost.adjust` with no
-    versions continues it first. `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
+    most 1,000 takes per batch, over all its layers (`CostAdjustment.MaxForwardTakes`), and no more once the batch has touched
+    2,500 names (`ForwardFootprint`, half of what a plan may; at least 500 of them for the forwarding, `MinForwardNames`; #1005).
+    The names are counted, not estimated: what was read (`CountingReads`, a public wrapper of the kernel's read context that
+    the cycle settlement uses too) plus the rows the batch writes without reading them. (`CostingOptions.PageBudget`, a registration
+    option for tests only, sets another number of names, so that a short history has many pages.) The rest waits in
+    `CostState.Forwarding`, a layer the batch did not get to as well, and the next `cost.adjust` with no versions continues it
+    first. The note of a layer that waits (`CostForwarding.Note`) goes with it, for explain. A batch given by hand, with versions or sources, leaves what waits in the state (#976);
+    when it brings a waiting layer another late cost, the pages start again at its first take and the takes left get what
+    they have not had yet, dated no earlier than either late cost.
+    *An average item where it was received* (late cost rule 2, #943; `CostWork.ShareCharges`, `ShareOut`): the lines after the
+    receipt get their shares within the same limits. Until all have theirs the late cost waits in `CostState.Forwarding` too, with
+    `Sharing`: the line to go on with and how much of the received quantity has its share. The pool holds the whole late cost less
+    the shares that are out, so no later movement of the item and location is costed meanwhile: the costing loop ends there, and a
+    `cost.adjust` with versions goes on with the late cost and answers with the warning `cost.late-cost-first`. Notices given
+    by hand are applied, since they change the late part only.
+    `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
   - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST95). A same-stream `follows` line (the
     reversal of an issue, count shortage, shipment, consumption or purchase return, or a customer's return) costs base +
@@ -305,16 +321,12 @@ postings of the same item and location serialise.
       and rows are read as they are: `CostFollowed.Share` null means its `Actual` includes a part of the source's early share, and
       an average outbound line's row without `Later` holds only what came later.
       A reversed transfer and a reversed return are not listed with the average line they undo, so a late cost
-      looks for them among the movements between the receipt and the charge (`CostWork.PoolTakes`, COST93). It normally
-      stops where the received goods are used up. For a transfer-out with nothing listed, or a return of before #911, it reads
-      on, but only to `CostState.BackListedFrom`: the first version costed since #911, so books begun after #911 never read
-      on. What it finds is listed with the lines it undoes, and `BackListedFrom` moves down to the receipt, so each old
-      movement is read on for once per item and location (COST95). *Limit:* that one read can pass the plan footprint limit
-      when thousands of old movements lie between the receipt and the first movement costed since #911.
-      `cost.adjust` is then refused `kernel.plan-too-large` and the item stays pending. An administrator raises
-      `Kernel:MaxPlanFootprint` for one `cost.adjust` of that item and location, and sets it back.
-      Not changed by #911: while the received goods are not used up, the walk reads every movement up to the charge, so the
-      same limit applies to a late cost on goods still in stock.
+      looks for them among the movements between the receipt and the charge (`CostWork.ShareOut`, COST93). It normally
+      stops where the received goods are used up. For a transfer-out with nothing listed, or a return of before #911, it first
+      looks the movements through from the receipt on (`CostWork.ListBack`), but only to `CostState.BackListedFrom`: the first version costed since
+      #911, so books begun after #911 are never looked through. What it finds is listed with the lines it undoes. At the end `BackListedFrom` moves
+      down to the receipt, so each old movement is read for this once per item and location (COST95). When a batch has its number of
+      names, `CostSharing.Listing` says where the next one goes on (#943), and the sharing goes on when all of them are looked through.
       Average items have two limits, because the old rows do not say more: when a part of a shipment was returned
       before #911 without its share, the return of the rest brings that share too; and a customer return that got a late
       cost in the pool before #911 is reversed without it.
@@ -327,12 +339,13 @@ postings of the same item and location serialise.
     - the reversal of an arrival takes that line's late part, at most what is left, and the last unit all of it;
     - a transfer, also one sent back, passes its late part on in a notice, never inside its base cost.
     `CostAppliedLine` and `CostMovementRow` record `Late`, `PoolLate` and `OnHand` of each line; `CostLineState.Late` and
-    `PoolLate` hold the later values. A late cost at the receipt's own location (decision 26) is still shared by the receipt's
-    batch and stays base value.
+    `PoolLate` hold the later values. A late cost at the receipt's own location (decision 26) stays base value and is shared out as
+    *Forwarding* says.
     - *The pass* (`CostWork.ShareLate`). A notice changes the late part of the line it names, and the lines from there on are worked
       out again until the late part is what it was. Each changed line is one entry in `Shares`, posted against its own
-      account and dated max(notice, movement). At most 500 lines per batch; the next line waits in `CostState.Forwarding`,
-      and the item is pending until it is done. A movement or notice given by hand meanwhile joins the pass.
+      account and dated max(notice, movement). At most 500 lines per batch, and no more once it has touched 2,500 names (as in
+      *Forwarding*; a line of an order costs five); the next line waits in `CostState.Forwarding`, and the item is pending
+      until it is done. A movement or notice given by hand meanwhile joins the pass.
     - *A reversed customer return* gives the shipment's account its cost and share; only what it takes beyond that, as the
       last goods in stock, goes to the item's adjustment account (`CostLineState.LateBeyond`, #929). The same holds after a change to FIFO (next point).
     - *Unchanged:* late cost rule 1, standard items, and members of a production cycle, whose settlement works out
@@ -343,7 +356,7 @@ postings of the same item and location serialise.
       the next batch, and the quantity found stays in it (`CostForwarding.OnHand`). The next late cost on such a receipt searches again.
     - *A line changed after it was costed.* `CostState.ChangedTo` is the last movement with such a line, so that the cycle settlement
       reads `CostLineState` only up to there. Null for changes made before #923.
-  - **Late costs for goods of before a change to FIFO** (costing.md, erratum #932; COST124–COST134). A line costed on average opened no
+  - **Late costs for goods of before a change to FIFO** (costing.md, erratum #932; COST124–COST134, COST139–COST143; a known limit of the `fifo` opening value is #1075). A line costed on average opened no
     layer. A late cost that names one, by its revalue line or by a notice, is shared up to the change as for an average item, and
     what the goods on hand had of it goes to the change's layer as R (`CostWork.AddToChangedLayer`), from where *Forwarding*
     takes it on. The change is found in `inventory.method-change` (`MethodChangeState`); only such a late cost, or the
@@ -362,9 +375,10 @@ postings of the same item and location serialise.
       price difference for what is left of it (`CostApplied.LayerValues`).
     - *Where nothing was on hand at the change,* what no taking had goes to the item's adjustment account.
     - *Batches:* at most 500 lines, a movement never split. The rest waits in `CostState.Forwarding` with `CostForwarding.Earlier`, and
-      the movements after a revalue line wait for it. The lines read back, the search for a quantity on hand and the takings of the layer
-      share that limit: a batch that read lines forwards at most two takes for each line it has left, over all its layers.
-      The worker's command id for a pass has the version of the item's cost stream in it, since a pass can come to the same movement twice.
+      the movements after a revalue line wait for it. The lines read back and the search for a quantity on hand share that limit
+      (`CostWork.MayRead`). The names are those of *Forwarding*, one budget for all that a batch passes on: a movement for which too few
+      are left waits for the next batch. A batch that costed nothing else reads one movement at least. Receipts whose late cost is still
+      being shared out (#943, `Sharing`) go first; the change itself waits for them, as it does for all pending costs.
     - *By hand,* `cost.adjust` for the next movements is refused, `cost.source-pending`, while a price difference under rule 1 waits: the
       layer gets it for what was left when it was booked. `cost.adjust` without versions goes on with the pass.
     - *A customer's return of before the change that is reversed after it:* its goods leave from a layer. The shipment's account gets what
@@ -379,8 +393,12 @@ postings of the same item and location serialise.
       layers do not, so the two differ by that amount.
     - *Books of before #932:* such a late cost stayed on the price-difference account, and nothing is corrected. A credit of it
       booked now is shared, so the stock is then too low by the credit; the spec says how a person corrects it.
-  - **Notice numbering.** Several notices to one inbox in one command (one per date) are numbered together
-    (`CostNotices.SendAll`); production costing uses it too, so two output dates no longer share a number.
+  - **Notice numbering.** Several notices to one inbox in one command (one per date and 500 lines, #1005) are numbered
+    together (`CostNotices.SendAll`); production costing uses it too, so two output dates no longer share a number.
+    `CostNotices.Send` writes one notice of any length: only to an order, which reads nothing for a line.
+  - **A long notice from before #1005** is applied in parts of 500 lines. It is a run of its own, and `CostInboxState.AppliedLines`
+    says how many lines are in; it is null otherwise and then not stored, so other rows are as before. `Applied` moves on with
+    the last part. The notice itself is not changed, and later ones are numbered behind it.
 - **Close and pending.** `cost.pending` also blocks for an unapplied notice in the stream's inbox (args `item`,
   `location`, `date` of `pendingMinDate`, `notice`, the first unapplied notice of that date; MF109) and for a pending
   forwarding page; the `cost.pending` read shows the earliest of the next row, the inbox's `pendingMinDate` and the
@@ -512,8 +530,8 @@ errata E22, E29, E30, E34), decision 64.
   adjustment D − provisional posts against the line's price-difference account and vendor. On average under rule 2
   the receipt's units are a virtual layer: the stream's outbound and fixed lines after the receipt, cumulative up to
   the received quantity, net of what was brought back (a reversed shipment or, since #911, a reversed transfer gets no
-  share; the goods of a reversed customer return count as out with their shipment again), are its takes (`PoolTakes`), each forwarded round(D × T_j / q) − round(D × T_{j−1} / q) (COGS, WIP with a
-  notice, or a transfer's destination); the rest stays in the pool. A share forwarded to a sold-out average destination
+  share; the goods of a reversed customer return count as out with their shipment again), are its takes (`ShareOut`), each forwarded round(D × T_j / q) − round(D × T_{j−1} / q) (COGS, WIP with a
+  notice, or a transfer's destination), in several batches when there are many (*Forwarding*); the rest stays in the pool. A share forwarded to a sold-out average destination
   stays as that pool's residue (E30). Rule 1 on average keeps the on-hand share only, as before.
 - **One entry per date.** A cost batch's forwarded shares dated on the batch's own date join its movement entry, so
   each `CA` number posts one entry per date (MF168).
@@ -583,7 +601,7 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   `ScanVersion`, `LaterVersions`, `ScanNotice` and `LaterNotices` of decision 100, #788: where its run's scan of
   movement rows and applied notices ended, so the next period's build starts there; null on a row written before #788)
   and
-  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CostCycleRow` and
+  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CycleChangedMemberRow` (`cost.cycle-changed-members`, #983; Manufacturing fills it), `CostCycleRow` and
   `CostCycleSystemRow`, the error codes (`CycleErrors`, en and et texts) and the notice conventions (source
   `cycle:{key}:{period}`, notes `{kind}@{item}|{location}`). Manufacturing registers the handler, records and reads.
 - **Slots.** `inventory.cycle-members` (`InventorySlots.CycleMembers`, chained, default false): is an item a member of a
@@ -596,8 +614,8 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   into K.
 - **Worker.** `CostingWorker.SettleCyclesAsync(today)`: for each company the worker has seen (from the
   `stock.movement-posted` and `cost.applied` events it handled) it asks `inventory.cycle-plans` and sends each
-  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint and cursor, so a redelivery is a
-  duplicate; it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
+  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint, cursor and the number of
+  settlements so far (`CyclePlan.Settlements`), so a redelivery is a duplicate and inputs that return to earlier values are settled again (#1031); it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
   no clock: an internal overload takes the host's instant and works out each company's today in its time zone
   (`CompanyTime.Zone`, `CompanyTime.Today`), and takes more companies to settle.
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
@@ -673,7 +691,7 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 | `inventory.registered` (`InventorySlots.Registered`, chained) | inventory | false | Inventory: true. A pack skips its inventory steps without the module |
 | `company.member` (`KernelSlots.CompanyMember`, chained) | kernel | null | Host identity: active or revoked membership. Read by `stock.post-count` for `countedBy` |
 | `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It finds them by the close rows (ADR 0064). It reads by version the directory, the costing's own rows and, unless a listed item and location moved only after the period, its cost stream and inbox; it reads by value what postings write (which items and locations are pending, and the date of the first pending movement). So a batch, a new stream or a posting that makes an item and location pending reruns the close, and a posting to one that is pending already does not |
-| `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`) |
+| `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`). A later provider keeps the command (#909) |
 | `inventory.document-records` (`InventorySlots.DocumentRecords`, chained, `StockDocumentRecordRequest`) | inventory | null | Inventory first: a reversal of an existing stock document → `stock-document`; then Orders (`LedgerDocumentRecords`): a reversal → `purchase-receipt`, `sales-shipment`, `purchase-return` or `sales-return`, a price difference → `purchase-invoice` or `purchase-credit-memo`, whichever stream exists. Asked by the stock ledger over committed reads (spec operations-web, erratum M1) |
 | `inventory.party-names` (`InventorySlots.PartyNames`, chained, `StockPartyNameRequest`) | inventory | null | Orders (`TracePartyNames`): a customer or vendor name for `lot.trace` rows (M5) |
 
@@ -706,17 +724,20 @@ quantity or value as `0` (not `0.00`), so replaying gives identical state text.
 **Costing worker** (`CostingWorker`, run by the hosted `CostingService` that `InventoryServer` registers through
 `IHostedModule` when the PostgreSQL kernel runs). An `EventSubscriber` named `inventory.costing`, one instance at a time
 under the `SubscriberLease` of the same name, polls the log (`Costing:PollInterval`, default 100 ms) and hands each
-event to the worker of the tenant whose command committed it (from the audit record). For `stock.movement-posted` past
+event to the worker of the tenant whose command committed it (`PostgresKernel.FindTenantAsync`, which does not restore the
+command, so one that this version cannot read holds up nothing, #998). For `stock.movement-posted` past
 the position it costs that item and location; for `cost.applied` it continues it and wakes its dependants; for
 `period.opened`, `period.soft-closed` and `period.reopened` it retries every pending item and location. Each batch is
 `cost.adjust(position + 1, newest row, at most + 999)` under a derived id
 (`DerivedIds.For(tenant, "inventory.cost-batch", company, item, location, from, to)`), sent as the system actor
 `inventory.costing`; it continues on committed, duplicate and `cost.stale-batch`, and stops on any other refusal
 (logged; the item stays pending). Part C: before the rows it sends a pending forwarding page (`cost.adjust` with no
-versions, id from `inventory.cost-forward`, position, applied notice, layer and cursor; for the pass over an
-average item's movements also the version of the item's cost stream, because the pass can wait at one line for several pages), then the inbox's next
-run of notices when `ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
-`inventory.cost-notices` and the run, which ends with its date and before a notice that waits for a movement). An event that
+versions, id from `inventory.cost-forward` and the version of the item's cost stream), then the inbox's next run of notices when
+`ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
+`inventory.cost-notices`, the run, which ends with its date and before a notice that waits for a movement, and the same version).
+Every batch is one more event of the item's cost, so that version tells a batch from the one before, also when it goes on at the
+same place: a layer that waits again at the same take (#976), an average item's pass that still searches for the quantity on hand
+(#923), the next 500 lines of a long notice (#1005). An event that
 implements `ICostDependants` (a `production.cost-applied` that sent notices to output streams) wakes the streams it
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
@@ -754,7 +775,7 @@ does not start; the failure names the setting (a number alone counts days, so `6
 the event loop and both passes have ended.
 
 The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
-none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
+none), archived ones too; each one's tenant is that of the command that created it (found the same way), and only the tenants that
 `TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event 5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
 another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed

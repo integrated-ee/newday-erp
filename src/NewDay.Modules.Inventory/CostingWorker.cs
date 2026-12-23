@@ -251,7 +251,7 @@ public sealed partial class CostingWorker
     /// The period-end pass (docs/specs/manufacturing.md, "Cyclic production (M3b)", erratum E61): for every company the
     /// worker has seen and every cycle with activity in a period whose last day is before <paramref name="today"/>, oldest
     /// period first, it sends <c>cost.settle-cycle</c> when the settlement is missing, stale or has a page left (one per
-    /// cycle per call), under an id derived from company, key, period, fingerprint and cursor, so a repeated pass is a
+    /// cycle per call), under an id derived from company, key, period, fingerprint, cursor and settlements so far, so a repeated pass is a
     /// duplicate. Workers have no clock: the host calls it on its schedule.
     /// </summary>
     /// <param name="today">The host's day.</param>
@@ -300,7 +300,7 @@ public sealed partial class CostingWorker
             foreach (var plan in plans)
             {
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-                var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-");
+                var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-", Text(plan.Settlements));
                 if (BeforeStep is { } before)
                 {
                     await before(cancellationToken).ConfigureAwait(false);
@@ -351,24 +351,19 @@ public sealed partial class CostingWorker
             eventVersion = null;
             CostBatchAttempt attempt;
             ExecutionResult? rows = null;
-            if (work.Forward is { } forward)
-            {
-                // A layer with more than 1,000 takes: its next forwarding page goes first (part C).
-                string[] page = [Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.Cursor)];
-                if (forward.Origin is not null)
-                {
-                    // A pass over movements can come to the same line again: it waits there while it searches for the quantity on hand (#923), or
-                    // the next late cost goes over it (#932). Every page is one more event of the item's cost.
-                    page = [.. page, Text(work.Version)];
-                }
 
-                var id = DerivedIds.For(_tenant, "inventory.cost-forward", page);
+            // Every batch is one more event of the item's cost. So that stream's version tells one batch from the next, also when both go on at
+            // the same place: the next page of a forwarding (#976) or of a pass (#923), or the next part of a long notice (#1005).
+            if (work.Forward is not null)
+            {
+                // Takes or movement lines that earlier batches did not get to: the next forwarding page goes first (part C).
+                var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(work.Version));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Forwarding = true };
             }
             else if (work.Notices is { } run && (newest <= position || work.NoticesFirst))
             {
-                var id = DerivedIds.For(_tenant, "inventory.cost-notices", Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice));
+                var id = DerivedIds.For(_tenant, "inventory.cost-notices", Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice), Text(work.Version));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location, Sources: run), position + 1, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Notices = run };
             }
@@ -473,21 +468,20 @@ public sealed partial class CostingWorker
     private static Pending Work(CompanyId company, string item, string location, long? eventVersion, IReadContext reads)
     {
         List<StreamId> soon = [InventoryStreams.Cost(company, item, location), InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location))];
-        if (eventVersion is { } version)
+        if (eventVersion is { } posted)
         {
-            soon.Add(InventoryStreams.Movement(company, item, location, version));
-            soon.Add(InventoryStreams.Movement(company, item, location, version + 1));
+            soon.Add(InventoryStreams.Movement(company, item, location, posted));
+            soon.Add(InventoryStreams.Movement(company, item, location, posted + 1));
         }
 
         reads.Prefetch(soon);
         var (position, newest) = Range(company, item, location, reads);
-        var (state, costVersion) = reads.GetWithVersion<CostState>(InventoryStreams.Cost(company, item, location));
+        var (state, version) = reads.GetWithVersion<CostState>(InventoryStreams.Cost(company, item, location));
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
         var forward = state?.Forwarding is { Count: > 0 } forwarding ? forwarding[0] : null;
-        var cursor = forward is null ? 0 : reads.Get<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, forward.Version, forward.Line))?.Cursor ?? 0;
         if (inbox is null || inbox.Applied >= inbox.Counter)
         {
-            return new Pending(position, newest, forward, costVersion, cursor, inbox?.Applied ?? 0, null, false);
+            return new Pending(version, position, newest, forward, null, false);
         }
 
         var sequence = new ItemCostSequence(company, inbox.Target, position, inbox, reads);
@@ -496,10 +490,10 @@ public sealed partial class CostingWorker
 
         // The run's notices are read only when it is sent. While the movements go first it is all that is left.
         var last = first && forward is null && sequence.NextRun() is { Count: > 0 } run ? run[^1].N : inbox.Counter;
-        return new Pending(position, newest, forward, costVersion, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
+        return new Pending(version, position, newest, forward, new CostNoticeRun(inbox.Applied + 1, last), first);
     }
 
-    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, long Version, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);
+    private sealed record Pending(long Version, long Position, long Newest, CostForwarding? Forward, CostNoticeRun? Notices, bool NoticesFirst);
 
     private CommandContext Context(CompanyId company) => new(_tenant, company, Actor);
 

@@ -10,6 +10,7 @@ namespace NewDay.Modules.Banking;
 /// </summary>
 /// <param name="Iban">The IBAN, without spaces, upper case.</param>
 /// <param name="BankAccount">The bank account's code.</param>
+[Label("en", "Bank account IBAN"), Label("et", "Pangakonto IBAN")]
 public sealed record BankAccountIbanState(string Iban, string BankAccount);
 
 /// <summary>

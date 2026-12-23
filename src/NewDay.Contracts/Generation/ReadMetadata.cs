@@ -110,14 +110,24 @@ internal static class ReadMetadata
     /// <summary>
     /// The lookups (<c>GET /lookup/{entity}</c>) and their filters, in registration order (docs/specs/ui-polish.md U30,
     /// U39): a view's <c>lookupFilter</c> may name only these filters, and any other parameter but <c>q</c> and
-    /// <c>limit</c> is refused with <c>query.unknown-filter</c>.
+    /// <c>limit</c> is refused with <c>query.unknown-filter</c>. A lookup of standard codes says what they are codes of
+    /// (<see cref="LookupDefinition.CodesOf"/>).
     /// </summary>
     internal static JsonArray Lookups(ModuleCatalog catalog) =>
         new(catalog.Lookups
-            .Select(l => (JsonNode)new JsonObject
+            .Select(l =>
             {
-                ["entity"] = l.Entity,
-                ["filters"] = new JsonArray(l.Filters.Select(f => (JsonNode)f).ToArray()),
+                var lookup = new JsonObject
+                {
+                    ["entity"] = l.Entity,
+                    ["filters"] = new JsonArray(l.Filters.Select(f => (JsonNode)f).ToArray()),
+                };
+                if (l.CodesOf is { } codes)
+                {
+                    lookup["codesOf"] = codes;
+                }
+
+                return (JsonNode)lookup;
             })
             .ToArray());
 
@@ -448,11 +458,11 @@ internal static class ReadMetadata
             }
             else
             {
-                // Not the commands no client surface offers (internal ones; but approval.request, whose rows the log shows
-                // for every plan that waits for a person) nor those of preview features, which a tenant's view hides: their
-                // rows show the contract name.
+                // Not the commands no client surface offers (internal ones; but approval.request and schedule.record-run, whose
+                // rows the log shows for every plan that waits for a person and every run of a schedule) nor those of preview
+                // features, which a tenant's view hides: their rows show the contract name.
                 options = [.. catalog.Commands.Concat(catalog.KernelCommands)
-                    .Where(c => (!InternalCommandAttribute.IsOn(c.Key) || c.Key == typeof(RequestApproval)) && catalog.FeatureOf(c.Key) is null)
+                    .Where(c => (!InternalCommandAttribute.IsOn(c.Key) || c.Key == typeof(RequestApproval) || c.Key == typeof(RecordScheduleRun)) && catalog.FeatureOf(c.Key) is null)
                     .OrderBy(c => c.Value, StringComparer.Ordinal)
                     .SelectMany(c => SchemaGenerator.TypeLabels(c.Key).Select(l => new OptionAttribute(c.Value, l.Key, l.Value)))];
             }

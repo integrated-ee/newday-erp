@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Generates web/src/api/generated/openapi.ts and reads.ts from contracts/openapi.json with openapi-typescript (MIT, a dev
-// dependency that never ships), so the web app's types of the module routes, and of the generic reads named in READS, come
-// from the C# records like every other contract (design rule 5; spec docs/specs/generated-module-routes.md GR27-GR28).
+// Generates web/src/api/generated/openapi.ts, reads.ts and results.ts from contracts/openapi.json with openapi-typescript
+// (MIT, a dev dependency that never ships), so the web app's types of the module routes, of the generic reads named in READS
+// and of the answers named in RESULTS come from the C# records like every other contract (design rule 5; spec
+// docs/specs/generated-module-routes.md GR27-GR28).
 //
 //   node scripts/generate-contracts.mjs           writes the files (npm run contracts:generate)
 //   node scripts/generate-contracts.mjs --check   exits 1 when a checked-in file is not what the generator makes
@@ -45,15 +46,18 @@ const HEADER = [
 /** The generic reads whose answers the web app types from the contract, not by hand (spec approval-review-card, A1). */
 const READS = ['/approvals/{approvalId}'];
 
+/** What a command and a simulation answer, which the approval card shows step by step (spec approval-review-card, A2). */
+const RESULTS = ['CommandResult'];
+
 /** A module route: declared with a route operation (`x-operation`). */
 const declared = (_path, item) => Object.values(item ?? {}).some((operation) => typeof operation?.['x-operation'] === 'string');
 
 /**
- * Only the paths `keep` takes and the schemas they reach through `$ref`. openapi.ts holds the routes modules declare (spec
- * GR28, open question 6 as amended): the commands and the generic surface have their own clients, and a command change must
- * not touch these files. reads.ts holds the generic reads of READS.
+ * Only the paths `keep` takes, and the schemas that `names` or those paths reach through `$ref`. openapi.ts holds the routes
+ * modules declare (spec GR28, open question 6 as amended): the commands and the generic surface have their own clients, and a
+ * command change must not touch these files. reads.ts holds the generic reads of READS, results.ts the answers of RESULTS.
  */
-function only(document, keep) {
+function only(document, keep, names) {
   const paths = Object.fromEntries(Object.entries(document.paths ?? {}).filter(([path, item]) => keep(path, item)));
   const all = document.components?.schemas ?? {};
   const reached = new Set();
@@ -70,24 +74,26 @@ function only(document, keep) {
       } else visit(value);
     }
   };
-  visit(paths);
+  visit([paths, names.map((name) => ({ $ref: `#/components/schemas/${name}` }))]);
   const schemas = Object.fromEntries(Object.entries(all).filter(([name]) => reached.has(name)));
   return { ...document, paths, components: { schemas } };
 }
 
 const openApi = JSON.parse(readFileSync(source, 'utf-8'));
-const missing = READS.filter((path) => !openApi.paths?.[path]);
+const missing = [...READS.filter((path) => !openApi.paths?.[path]), ...RESULTS.filter((name) => !openApi.components?.schemas?.[name])];
 if (missing.length > 0) {
-  console.error(`contracts/openapi.json has no ${missing.join(', ')}; correct READS in web/scripts/generate-contracts.mjs.`);
+  console.error(`contracts/openapi.json has no ${missing.join(', ')}; correct READS and RESULTS in web/scripts/generate-contracts.mjs.`);
   process.exit(1);
 }
 
-for (const [name, keep] of [
-  ['openapi.ts', declared],
-  ['reads.ts', (path) => READS.includes(path)],
+for (const { name, keep, names = [], ...options } of [
+  { name: 'openapi.ts', keep: declared },
+  { name: 'reads.ts', keep: (path) => READS.includes(path) },
+  // A member with a default may be missing: the server keeps answers, also from before there was such a member.
+  { name: 'results.ts', keep: () => false, names: RESULTS, defaultNonNullable: false },
 ]) {
   const target = resolve(generatedFolder, name);
-  const ast = await openapiTS(only(openApi, keep), { alphabetize: false, defaultNonNullable: true });
+  const ast = await openapiTS(only(openApi, keep, names), { alphabetize: false, defaultNonNullable: true, ...options });
   const generated = (HEADER + '\n' + astToString(ast)).replace(/\r\n/g, '\n').replace(/\n*$/, '\n');
   if (process.argv.includes('--check')) {
     const current = existsSync(target) ? readFileSync(target, 'utf-8').replace(/\r\n/g, '\n') : '';

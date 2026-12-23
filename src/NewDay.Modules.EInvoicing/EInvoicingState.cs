@@ -8,6 +8,7 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="AutoSend">Whether postings are sent automatically.</param>
 /// <param name="Receive">Whether the channel is polled for received e-invoices.</param>
 /// <param name="Version">1 after the first save, plus one per change.</param>
+[Label("en", "E-invoicing setup"), Label("et", "Elektrooniliste arvete seadistus")]
 public sealed record EInvoicingSetup(string Channel, string Format, bool AutoSend, bool Receive, long Version);
 
 /// <summary>Where an outgoing e-invoice stands.</summary>
@@ -42,7 +43,10 @@ public enum OutboundEInvoiceStatus
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
 /// <param name="Detail">The channel's delivery detail, or null.</param>
-/// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>), once sent; null when recorded before it was kept.</param>
+/// <param name="Environment">
+/// The environment of the channel it is for (<see cref="EInvoiceEnvironments"/>): the one it was asked in from its request on,
+/// then the one it was sent to; null when recorded before it was kept.
+/// </param>
 public sealed record OutboundEInvoiceAttempt(
     int Attempt,
     string Channel,
@@ -510,9 +514,12 @@ public static class EInvoiceErrors
     [Text("et", "Kanal ei tunne ostjat vastuvõtjana.")]
     public const string ReceiverNotRegistered = "e-invoice.receiver-not-registered";
 
-    /// <summary>The channel needs a PDF with the e-invoice.</summary>
-    [Text("en", "The channel needs a PDF with the electronic invoice.")]
-    [Text("et", "Kanal nõuab elektroonilise arvega koos PDF-i.")]
+    /// <summary>
+    /// The e-invoice is not sent without its PDF: the channel needs one with it, or the PDF could not be made within 24 hours
+    /// (spec e-invoice-channel-seams, decision 14a, #907).
+    /// </summary>
+    [Text("en", "The electronic invoice is not sent without its PDF.")]
+    [Text("et", "Elektroonilist arvet ei saadeta ilma PDF-ita.")]
     public const string PdfRequired = "e-invoice.pdf-required";
 
     /// <summary>The channel stayed unreachable; the attempt was given up.</summary>

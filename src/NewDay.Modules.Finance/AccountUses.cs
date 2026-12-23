@@ -24,10 +24,14 @@ public static partial class FinanceSlots
     /// accounts of its posting groups, general posting setup and tax categories; other modules append theirs (Payments its
     /// payment setup, Inventory its inventory accounts). Finance refuses <c>account.update</c> turning direct posting back
     /// on for a <see cref="AccountUse.NoDirectPosting"/> use, and its setups refuse an account another module lists, both
-    /// with <see cref="FinanceErrors.AccountInUse"/>. Providers read one row each, never every setup.
+    /// with <see cref="FinanceErrors.AccountInUse"/>. Providers read one row each, never every setup. A later provider keeps
+    /// every use (account, use, owner) and its <see cref="AccountUse.NoDirectPosting"/> (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<CompanyId, IReadOnlyList<AccountUse>> AccountUses =
-        ProviderSlot.Chained<CompanyId, IReadOnlyList<AccountUse>>("account.uses", _ => []);
+        ProviderSlot.Chained<CompanyId, IReadOnlyList<AccountUse>>(
+            "account.uses",
+            _ => [],
+            keeps: uses => uses.Select(u => new KeptAnswer($"account {u.Account} as {u.Use} of {u.Owner}", u.NoDirectPosting ? 1 : 0)));
 }
 
 /// <summary>One account a Finance setup names: the setup's stream, the account and its use.</summary>

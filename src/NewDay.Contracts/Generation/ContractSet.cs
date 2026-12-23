@@ -128,7 +128,7 @@ public sealed partial class ContractSet
                 c.Key,
                 SchemaGenerator.TypeLabels(c.Key),
                 SchemaGenerator.TypeHints(c.Key),
-                Root(CommandUiHints.Apply(ServerFilledMembers.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
+                Root(CommandUiHints.Apply(ServerFilledSchema.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
                 catalog.FeatureOf(c.Key)));
         var partnerCommands = catalog.PartnerCommands
             .Select(c => new CommandContract(
@@ -193,7 +193,11 @@ public sealed partial class ContractSet
         var queries = ReadMetadata.Queries(catalog, problems);
         var records = ReadMetadata.Records(catalog, problems);
         var lookups = ReadMetadata.Lookups(catalog);
-        var messages = MessageCatalog.Build(CodeAssemblies(catalog), problems).ToJsonString();
+        var texts = MessageCatalog.Build(CodeAssemblies(catalog), problems);
+        texts["commands"] = MessageCatalog.Labels(NamedOnly(catalog, commands));
+        texts["events"] = MessageCatalog.Labels(LabelsOf(catalog.KernelEvents));
+        texts["records"] = MessageCatalog.Labels(LabelsOf(NamedRecords(catalog)));
+        var messages = texts.ToJsonString();
         var rules = RuleContracts.Build(catalog, problems);
         var facts = PolicyFactsContracts.Build(catalog, problems);
         if (problems.Count > 0)
@@ -234,6 +238,47 @@ public sealed partial class ContractSet
             rules: rules,
             facts: facts);
     }
+
+    /// <summary>
+    /// The commands no surface offers but a person meets by name (#1022): the internal ones and the kernel's that no module
+    /// offers. A record's history, an approval and a notice name them, so the UI metadata has their labels
+    /// (<c>messages.commands</c>; the kernel's events are in <c>messages.events</c>) and nothing else of them. A preview
+    /// feature's command is left out, as it is from the command options of a list.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<Type, string>> NamedCommands(ModuleCatalog catalog)
+    {
+        var surfaced = catalog.SurfacedKernelCommands;
+        return catalog.Commands.Concat(catalog.KernelCommands)
+            .Where(c => InternalCommandAttribute.IsOn(c.Key) || (catalog.ModuleOf(c.Key) is null && !surfaced.ContainsKey(c.Key)))
+            .Where(c => catalog.FeatureOf(c.Key) is null);
+    }
+
+    /// <summary>
+    /// The record categories that are no kind of record of their own (#1027), so <c>records</c> does not describe them, but an
+    /// approval names: company settings, indexes, internal rows. Only those whose state type says what it is called.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<Type, string>> NamedRecords(ModuleCatalog catalog)
+    {
+        var described = catalog.RecordReads.Select(r => r.Category).ToHashSet(StringComparer.Ordinal);
+        return catalog.Records
+            .Where(r => !described.Contains(r.Key) && Attribute.IsDefined(r.Value, typeof(LabelAttribute), inherit: false))
+            .Select(r => KeyValuePair.Create(r.Value, r.Key));
+    }
+
+    /// <summary>The labels of <see cref="NamedCommands"/>, and of what a person approves and the operation that is the right to it.</summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> NamedOnly(ModuleCatalog catalog, IEnumerable<CommandContract> commands)
+    {
+        var labels = ApproverLabels(commands, catalog.Endpoints);
+        foreach (var (name, said) in LabelsOf(NamedCommands(catalog)))
+        {
+            labels.TryAdd(name, said);
+        }
+
+        return labels;
+    }
+
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> LabelsOf(IEnumerable<KeyValuePair<Type, string>> contracts) =>
+        contracts.ToDictionary(c => c.Value, c => SchemaGenerator.TypeLabels(c.Key), StringComparer.Ordinal);
 
     /// <summary>
     /// A tenant's view of these contracts, for an <see cref="ITenantContractOverlay"/>: each command whose
@@ -632,7 +677,7 @@ public sealed partial class ContractSet
         {
             ["version"] = Version,
             ["languages"] = new JsonArray(languages.Select(l => (JsonNode)l).ToArray()),
-            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)new JsonObject
+            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)WithPartner(c.CommandType, new JsonObject
             {
                 ["name"] = c.Name,
                 ["module"] = c.Module,
@@ -641,15 +686,15 @@ public sealed partial class ContractSet
                 ["hints"] = SchemaGenerator.ToJson(c.Hints),
                 ["schema"] = c.Schema(),
                 ["fields"] = new JsonArray(c.Fields.Select(f => (JsonNode)f.ToJson()).ToArray()),
-            }).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
-            ["events"] = new JsonArray(Events.Select(e => (JsonNode)new JsonObject
+            })).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
+            ["events"] = new JsonArray(Events.Select(e => (JsonNode)WithPartner(e.EventType, new JsonObject
             {
                 ["name"] = e.Name,
                 ["module"] = e.Module,
                 ["labels"] = SchemaGenerator.ToJson(e.Labels),
                 ["hints"] = SchemaGenerator.ToJson(e.Hints),
                 ["schema"] = e.Schema(),
-            }).ToArray()),
+            })).ToArray()),
         };
         metadata["rules"] = JsonNode.Parse(_rules)!["rules"]!.DeepClone();
 
@@ -674,7 +719,7 @@ public sealed partial class ContractSet
         }
 
         var messages = JsonNode.Parse(_messages)!.AsObject();
-        messages["scopes"] = MessageCatalog.Scopes(_scopeLabels);
+        messages["scopes"] = MessageCatalog.Labels(_scopeLabels);
         metadata["messages"] = messages;
         if (_tenant is { } tenant)
         {
@@ -687,6 +732,20 @@ public sealed partial class ContractSet
         // kernel's own number in its place.
         metadata["limits"] = new JsonObject { ["planMaxSteps"] = CommandPlan.DefaultMaxSteps };
         return metadata;
+    }
+
+    /// <summary>
+    /// Adds <c>"partner": true</c> to the UI metadata of a command or an event that a partner module declares (spec
+    /// approval-review-card RVA9): its labels are that module's words, which a client may say but not lend to the product's own.
+    /// </summary>
+    private static JsonObject WithPartner(Type type, JsonObject contract)
+    {
+        if (type == typeof(PartnerCommand) || type == typeof(PartnerEvent))
+        {
+            contract["partner"] = true;
+        }
+
+        return contract;
     }
 
     /// <summary>Adds <c>"feature"</c> to a command's UI metadata when it belongs to a preview feature.</summary>
@@ -835,6 +894,24 @@ public sealed partial class ContractSet
         }
 
         return root;
+    }
+
+    /// <summary>
+    /// What a text can name though no client can send it: the internal commands that a person approves, and the route operations
+    /// that say what they are called (spec docs/specs/approval-review-card.md RVA37).
+    /// </summary>
+    private static Dictionary<string, IReadOnlyDictionary<string, string>> ApproverLabels(IEnumerable<CommandContract> commands, IEnumerable<RegisteredEndpoint> endpoints)
+    {
+        var labels = commands.Where(c => c.ApproverOperation is not null).ToDictionary(c => c.Name, c => c.Labels, StringComparer.Ordinal);
+        foreach (var (_, route) in endpoints)
+        {
+            if (route is { Operation: { } operation, OperationLabels: { } said })
+            {
+                labels.TryAdd(operation, said);
+            }
+        }
+
+        return labels;
     }
 
     private static string Fingerprint(IReadOnlyList<CommandContract> commands, IReadOnlyList<EventContract> events, string? queries, string? records, string? lookups, string messages, DeclaredEndpoints? endpoints, IReadOnlyList<string> sourceKinds, string rules, string facts)

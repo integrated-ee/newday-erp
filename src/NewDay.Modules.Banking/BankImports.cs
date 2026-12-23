@@ -189,6 +189,7 @@ public sealed record BankImportStatementView(
 /// <param name="ContentSha256">The file's SHA-256.</param>
 /// <param name="Statements">The statements, in the file's order.</param>
 /// <param name="Reason">The rejection's reason, or null.</param>
+[Label("en", "Bank statement import"), Label("et", "Pangaväljavõtte import")]
 public sealed record BankImportProposalView(
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Statements"), Label("et", "Väljavõtted"), Importance(FieldImportance.Primary)] string Title,
     [Label("en", "Status"), Label("et", "Olek"), Importance(FieldImportance.Primary),

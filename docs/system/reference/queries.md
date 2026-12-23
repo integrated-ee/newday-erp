@@ -20,6 +20,7 @@
 | `contract.list` | Contracts / Lepingud | contract | `id`, `code`, `description`, `customerId`, `customerName`, `interval`, `startDate`, `endDate`, `currency` |
 | `cost-version.list` | Cost version list row | cost-version | `id`, `code`, `description`, `effectiveDate` |
 | `cost.cycle` | Production cycle / Tootmistsükkel | production-cycle | `id`, `kind`, `itemNo`, `locationCode`, `orderNo`, `quantity`, `knownValue`, `terms`, `unitCostFraction`, `unitCost`, `startValue`, `closingValue`, `droppedOut`, `value`, `standardUnitCost`, `variance`, `key`, `period` |
+| `cost.cycle-changed-members` | Cycle members with a changed costing method / Muudetud kulumeetodiga tsükliliikmed | item | `id`, `itemNo`, `locationCode`, `cycleKey`, `changedOn`, `accountValue`, `layerValue`, `difference`, `costPending` |
 | `cost.cycles` | Production cycles / Tootmistsüklid | production-cycle | `id`, `cycleKey`, `members`, `status`, `basis`, `period` |
 | `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost`, `laterCostsLeft` |
 | `cost.pending` | Cost pending / Kulu arvestamata | item | `id`, `itemNo`, `locationCode`, `version`, `date` |

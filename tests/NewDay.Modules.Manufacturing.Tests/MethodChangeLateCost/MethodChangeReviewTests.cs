@@ -2,6 +2,7 @@ using CsCheck;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 using NewDay.Modules.Orders;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
@@ -52,6 +53,52 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
         await AssertSettledAsync(h, (W, Plant));
     }
 
+    [Theory]
+    [InlineData(OpeningValueBasis.Carrying)]
+    [InlineData(OpeningValueBasis.Fifo)]
+    public async Task A_batch_stays_within_the_limit_when_every_taking_is_of_an_order_of_its_own(OpeningValueBasis basis)
+    {
+        // [SCENARIO] #932 with #1005. A taking of an order needs more names than a shipment's: the order gets a notice of its own. So a batch
+        // stops at its number of names, on both sides of the change, and what it did not get to waits.
+        const int Orders = 600;
+        var h = NewHarness([
+            CreateV4(), LateCostRule(2, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 2000m, 8.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 2000m)),
+            Item("GADGET", "Gadget", "PCS", Products, CostingMethod.Fifo), Bom("GADGET", V1Code, Nov(1), Line(W, 1m)), Certify("GADGET", V1Code)]);
+        void Use(DateOnly date)
+        {
+            for (var i = 0; i < Orders; i++)
+            {
+                var order = OrderNo(h.Run(CreateOrder("GADGET", 1m, date)));
+                h.Run(Release(order, date));
+                h.Run(Consume(order, date, Comp(1, 1m)));
+            }
+        }
+
+        Use(Nov(20));
+        h.Run(ToFifo(basis == OpeningValueBasis.Fifo ? Jan(1) : Nov(29), basis));
+        Use(basis == OpeningValueBasis.Fifo ? Jan(2) : Dec(2));
+        h.StopProduction();
+        h.Run(Freight(basis == OpeningValueBasis.Fifo ? Jan(5) : Dec(5), amount: 20.00m));
+
+        // Every order costs its notice, which is more events than the harness lets the two services add.
+        for (var i = 0; i < h.Kernel.Log.Count; i++)
+        {
+            await h.Production.HandleAsync(h.Kernel.Log[i], Ct);
+        }
+
+        h.MarkProductionDelivered();
+        h.Start();
+
+        // 0.01 a piece.
+        Assert.Equal(800 * 8.01m, StockBalance(h.Kernel, InventoryAccount, W, Plant));
+        Assert.Equal(2 * Orders * 8.01m, Balance(h.Kernel, Wip));
+        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { Shares.Count: > 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
+        output.WriteLine(string.Join(", ", names));
+
+        Assert.InRange(names.Max(), 2_490, 2_520);
+        await AssertSettledAsync(h, (W, Plant));
+    }
+
     /// <summary>What came on the adjustment account since the company's opening stock.</summary>
     private static decimal Adjusted(ManufacturingHarness h) => Balance(h.Kernel, Adjustment) - Balance(NewHarness().Kernel, Adjustment);
 
@@ -84,6 +131,94 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
             (90.00m, 0m, 0m, 0m),
             (StockBalance(h.Kernel, InventoryAccount, W, Plant), Balance(h.Kernel, Cogs), Balance(h.Kernel, ShippedNotInvoiced), Adjusted(h)));
         await AssertSettledAsync(h, (W, Plant));
+    }
+
+    [Theory]
+    [InlineData(OpeningValueBasis.Carrying, false, 0)]
+    [InlineData(OpeningValueBasis.Carrying, true, 0)]
+    [InlineData(OpeningValueBasis.Fifo, false, -0.24)]
+    [InlineData(OpeningValueBasis.Fifo, true, -0.24)]
+    public async Task Goods_of_two_prices_returned_reversed_and_returned_again(OpeningValueBasis basis, bool freight, decimal left)
+    {
+        // [SCENARIO] COST142. 10 at 8.00 and 10 at 6.00: the 4 are shipped at 7.00 each. With the FIFO opening the layer has 17 at 115.00 (the returned one at 7.00, 10 at
+        // 6.00 and 6 at 8.00), so the reversed return takes a piece of 6.76, and that is what the shipment gets for it. All 4 come back at 7.00.
+        // The 0.24 is the restatement of that piece: it stays on the shipment's account, with the opposite in the stock's value.
+        var h = Books([
+            .. Widgets(), StockIn(Nov(4), Plant, RLine(W, 10m, 6.00m)), .. Take("shipment", Plant, 20m, 4m, Nov(20)),
+            new PostSalesReturnReceipt(Id(), C1, Nov(23), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)]), ToFifo(Jan1, basis), new ReverseSalesReturnReceipt(Id(), "SRT-1", Jan(5)),
+            .. freight ? [Freight(Jan(6))] : (Command[])[], new PostSalesReturnReceipt(Id(), C1, Jan(7), [new SalesReturnReceiptLineInput("SH-1", 1, 4m)])]);
+
+        output.WriteLine($"COGS {Balance(h.Kernel, Cogs)}, 1510 {Balance(h.Kernel, ShippedNotInvoiced)}, 4000 {Adjusted(h)}, PLANT {StockBalance(h.Kernel, InventoryAccount, W, Plant)}, equity {Balance(h.Kernel, Equity)}");
+        Assert.Equal(left, Balance(h.Kernel, Cogs) + Balance(h.Kernel, ShippedNotInvoiced));
+        await AssertSettledAsync(h, (W, Plant));
+    }
+
+    [Theory]
+    [InlineData(2, 1, 8.00, 1.00, 0)]
+    [InlineData(2, 2, 8.50, 0, 0.50)]
+    [InlineData(1, 1, 0, 1.00, 0)]
+    [InlineData(1, 2, 0, 0, 1.00)]
+    public async Task With_the_fifo_value_the_last_line_of_a_receipt_came_last(int second, int charged, decimal stock, decimal adjusted, decimal sold)
+    {
+        // [SCENARIO] COST151. One receipt has WIDGET on two lines at 8.00, 1 piece and then 1 or 2. One piece is issued and then one shipped, FIFO at the FIFO value,
+        // freight of 1.00 on one of the lines. The piece of the first line left first, with the issue, and one of the second line with the shipment. What
+        // is on hand is of the second line, which is how the opening value counts it.
+        var h = Books([
+            CreateV4(), LateCostRule(2, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 1m, 8.00m), PoLine(W, second, 8.00m)), IssuePo("PO-4"),
+            ManufacturingTestData.Receive("PO-4", Nov(2), RcLine(1, 1m), RcLine(2, second)), Issue(Dec(10), 1m, Plant), .. Take("shipment", Plant, second, 1m, Dec(11)),
+            ToFifo(Jan1, OpeningValueBasis.Fifo), ChargeInvoice(V4, "F-1", Jan(5), Receipt, charged, 1.00m)]);
+
+        Assert.Equal((stock, 8.00m + adjusted, sold), (StockBalance(h.Kernel, InventoryAccount, W, Plant), Adjusted(h), Balance(h.Kernel, Cogs)));
+        await AssertSettledAsync(h, (W, Plant));
+    }
+
+    [Fact]
+    public async Task With_the_fifo_value_the_middle_line_of_a_receipt_left_second_also_with_short_pages()
+    {
+        // [SCENARIO] COST151 with three lines of 1, 1 and 2 pieces: the issue took the first line's piece and the shipment the middle one's. With short pages
+        // the way back over the receipt and the giving are batches of their own.
+        Command[] goods = [
+            CreateV4(), LateCostRule(2, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 1m, 8.00m), PoLine(W, 1m, 8.00m), PoLine(W, 2m, 8.00m)), IssuePo("PO-4"),
+            ManufacturingTestData.Receive("PO-4", Nov(2), RcLine(1, 1m), RcLine(2, 1m), RcLine(3, 2m)), Issue(Dec(10), 1m, Plant), .. Take("shipment", Plant, 3m, 1m, Dec(11)),
+            ToFifo(Jan1, OpeningValueBasis.Fifo), ChargeInvoice(V4, "F-1", Jan(5), Receipt, 2, 1.00m)];
+        foreach (var h in new[] { Books(goods), ShortPagesTests.Company([.. GStockM2(), .. goods]) })
+        {
+            Assert.Equal((16.00m, 8.00m, 1.00m), (StockBalance(h.Kernel, InventoryAccount, W, Plant), Adjusted(h), Balance(h.Kernel, Cogs)));
+            await AssertSettledAsync(h, (W, Plant));
+        }
+    }
+
+    [Theory]
+    [InlineData(490, 1000)]
+    [InlineData(300, 1000)]
+    [InlineData(1000, 1000)]
+    public async Task A_batch_stays_within_the_limit_for_goods_that_came_by_a_transfer(int before, int after)
+    {
+        // [SCENARIO] COST143. As COST140, at the location the goods were moved to. There a notice brings the freight: the pass over the late part goes over the
+        // shipments of before the change, and then the layer of the change passes the rest on to those after it.
+        var h = NewHarness([
+            CreateV4(), LateCostRule(2, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 5000m, 8.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 5000m)), Move(Plant, Shop, Nov(3), 5000m),
+            new CreateSalesOrder(Id(), C1, Nov(3), Shop, [new SalesOrderLineInput(W, 4000m, 100.00m)]), new ReleaseSalesOrder(Id(), "SO-1")]);
+        void Ship(int documents, DateOnly date)
+        {
+            for (var i = 0; i < documents; i++)
+            {
+                h.Run(new PostSalesShipment(Id(), "SO-1", date, [new SalesShipmentLineInput(1, 1m)]));
+            }
+        }
+
+        Ship(before, Nov(20));
+        h.Run(ToFifo(Nov(29)));
+        Ship(after, Dec(2));
+        h.Run(Freight(Dec(5), amount: 50.00m));
+
+        // 0.01 a piece.
+        Assert.Equal((5000m - before - after) * 8.01m, StockBalance(h.Kernel, InventoryAccount, W, Shop));
+        Assert.Equal((before + after) * 8.01m, Balance(h.Kernel, Cogs) + Balance(h.Kernel, ShippedNotInvoiced));
+        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Shares.Count: > 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
+        output.WriteLine(string.Join(", ", names));
+        Assert.InRange(names.Max(), 1, 2_520);
+        await AssertSettledAsync(h, (W, Plant), (W, Shop));
     }
 
     [Theory]
@@ -188,6 +323,18 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
 
     private static readonly Gen<History> AnyHistory = Gen.Select(
         Gen.Bool, Gen.Int[1, 2], Gen.Bool, Gen.Frequency((1, AnySteps), (1, ReturnReversedLater)), (fifo, rule, twice, steps) => new History(fifo, rule, twice, steps.Before, steps.After));
+
+    /// <summary>
+    /// 5 to 7 single pieces taken from PLANT one by one, then a late cost for the first receipt, and after the change another one for it. Late-cost rule 2,
+    /// so both go over the same takings. What the steps between do is random.
+    /// </summary>
+    private static readonly Gen<History> SameTakingsTwice = Gen.Select(
+        Gen.Select(Gen.Bool, Gen.Int[0, 249], (ship, pick) => new Step(ship ? Op.PlantShip : Op.PlantIssue, pick * 4)).Array[5, 7], Gen.Int[0, 499].Array[2], Steps(0, 2), Steps(0, 3), Steps(0, 3),
+        Gen.Select(Gen.Bool, Gen.Bool),
+        (takings, picks, before, first, last, change) => new History(
+            change.Item1, 2, change.Item2,
+            [.. takings, .. before, new(Op.Freight, picks[0] * 2)],
+            [.. first, new(Op.Freight, picks[1] * 2), .. last]));
 
     private static string Text(History x) =>
         $"fifo opening {x.FifoOpening}, rule {x.Rule}, twice {x.Twice}: " + string.Join(" ", x.Before.Select(s => $"{s.Op}:{s.Pick}")) + " | " + string.Join(" ", x.After.Select(s => $"{s.Op}:{s.Pick}"));
@@ -360,6 +507,28 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
         return (h, lines, had);
     }
 
+    /// <summary>The same bookings in another company, which stops costing where the history says.</summary>
+    private static void Replay(ManufacturingHarness h, List<Line> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (line.Command is { } command)
+            {
+                h.Run(command);
+            }
+            else if (line.Starts)
+            {
+                h.StartCosting();
+            }
+            else
+            {
+                h.StopCosting();
+            }
+        }
+
+        h.StartCosting();
+    }
+
     private static void AssertSeen(List<Had> seen, int histories, ITestOutputHelper output)
     {
         var text = $"Of {histories} histories {seen.Count(s => s.Late)} had a late cost after the change, {seen.Count(s => s.Behind)} with costing stopped, {seen.Count(s => s.Difference)} a price difference; "
@@ -379,23 +548,7 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
                 var (never, lines, had) = Book(history);
                 await AssertSettledAsync(never, (W, Plant), (W, Shop), (W, Store));
                 var stopping = NewHarness(TwoReceipts(history.Rule));
-                foreach (var line in lines)
-                {
-                    if (line.Command is { } command)
-                    {
-                        stopping.Run(command);
-                    }
-                    else if (line.Starts)
-                    {
-                        stopping.StartCosting();
-                    }
-                    else
-                    {
-                        stopping.StopCosting();
-                    }
-                }
-
-                stopping.StartCosting();
+                Replay(stopping, lines);
                 Assert.Equal(Balances(JournalOf(never)), Balances(JournalOf(stopping)));
                 await AssertSettledAsync(stopping, (W, Plant), (W, Shop), (W, Store));
                 seen.Add(had);
@@ -404,6 +557,69 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
             threads: 1,
             print: Text);
         AssertSeen(seen, Histories, output);
+    }
+
+    [Fact]
+    public async Task Property_with_short_pages_on_both_sides_of_the_change_every_balance_is_the_same()
+    {
+        // [PROPERTY] #932 with #943. A batch has only a few names to pass late costs on within, so that before the change a late cost waits while it is
+        // shared out over what left the average pool, and after the change one for the same goods waits while it goes back over the same
+        // lines. Every balance is that of a company that gets each late cost through in one batch.
+        var (before, after, both) = (0, 0, 0);
+        await Gen.Frequency((1, AnyHistory), (1, SameTakingsTwice)).SampleAsync(
+            async history =>
+            {
+                var (never, lines, _) = Book(history);
+                var paged = ShortPagesTests.Company([.. GStockM2(), .. TwoReceipts(history.Rule)]);
+                Replay(paged, lines);
+
+                Assert.Equal(Balances(JournalOf(never)), Balances(JournalOf(paged)));
+                await AssertSettledAsync(paged, (W, Plant), (W, Shop), (W, Store));
+                var waiting = paged.Kernel.Log.Select(e => e.Event).OfType<CostApplied>().SelectMany(b => b.Forwarding).ToArray();
+                var (shared, earlier) = (waiting.Any(f => f.Sharing is not null), waiting.Any(f => f.Earlier is not null));
+                before += shared ? 1 : 0;
+                after += earlier ? 1 : 0;
+                both += shared && earlier ? 1 : 0;
+            },
+            iter: Histories,
+            threads: 1,
+            print: Text);
+
+        var text = $"Of {Histories} companies {before} had a late cost wait before the change, {after} after it, and {both} on both sides.";
+        output.WriteLine(text);
+        Assert.True(before >= Histories / 5 && after >= Histories / 5 && both >= Histories / 5, text);
+    }
+
+    [Theory]
+    [InlineData(OpeningValueBasis.Carrying)]
+    [InlineData(OpeningValueBasis.Fifo)]
+    public async Task A_change_waits_until_a_late_cost_is_shared_out_and_the_next_one_goes_over_the_same_lines(OpeningValueBasis basis)
+    {
+        // [SCENARIO] #932 with #943. 10 WIDGET at 8.00, 6 issued one by one, then freight, costed as far as one batch goes. The item cannot become FIFO
+        // yet: the layer would open without what the lines left are still to get. After it is shared out it can, and a second freight for
+        // the same receipt goes over the same 6 lines, in several batches again.
+        Command[] goods = [.. Widgets(), .. Enumerable.Repeat(0, 6).Select(_ => Issue(Dec(5), 1m, Plant))];
+        var change = ToFifo(Jan1, basis);
+        var h = ShortPagesTests.Company([.. GStockM2(), .. goods]);
+        h.StopCosting();
+        h.Run(Freight(Dec(10), "F-1", 10.03m));
+        h.Run(new AdjustCost(Id(), W, Plant));
+        var cost = InventoryStreams.Cost(Company, W, Plant);
+        Assert.NotNull(Assert.Single(h.Kernel.State<CostState>(cost)!.Forwarding).Sharing);
+
+        Error(h.Refuse(change), InventoryErrors.CostPending);
+        h.StartCosting();
+        h.Run(change);
+        h.StopCosting();
+        h.Run(Freight(Jan(5), "F-2", 7.07m));
+        h.Run(new AdjustCost(Id(), W, Plant));
+        Assert.Contains(h.Kernel.State<CostState>(cost)!.Forwarding, f => f.Earlier is not null);
+        h.StartCosting();
+
+        var whole = Books([.. goods, Freight(Dec(10), "F-1", 10.03m), change, Freight(Jan(5), "F-2", 7.07m)]);
+        Assert.Equal(Balances(JournalOf(whole)), Balances(JournalOf(h)));
+        Assert.Equal(ShortPagesTests.LineCosts(whole.Kernel), ShortPagesTests.LineCosts(h.Kernel));
+        await AssertSettledAsync(h, (W, Plant));
     }
 
     [Fact]

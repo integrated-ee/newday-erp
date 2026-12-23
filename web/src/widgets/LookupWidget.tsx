@@ -2,6 +2,7 @@ import { IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n } from '../i18n';
 import { FieldShell } from './FieldShell';
+import { foldTyped, nameWithCode } from './foldTyped';
 import { NO_AUTOFILL } from './noAutofill';
 import type { LookupOption, LookupWidgetProps } from './types';
 
@@ -10,15 +11,18 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /**
  * The option a typed text stands for (#236, spec form-usability F6–F11): an option whose label or id equals
  * the text (any case); otherwise the only option whose label starts with it. Several options starting with
- * it is no match (open question 5: "ambiguous").
+ * it is no match (open question 5: "ambiguous"). Accents and the kind of apostrophe do not matter, but an exact match
+ * wins; the text a picked code shows, `name (code)`, stands for it too (#1014).
  */
 export function matchTyped(text: string, options: readonly LookupOption[]): LookupOption | 'ambiguous' | null {
   const typed = text.trim();
   if (typed === '') return null;
-  const exact = options.find((o) => same(o.label, typed) || same(o.id, typed));
+  const exact = options.find((o) => same(o.label, typed) || same(o.id, typed) || same(nameWithCode(o.label, o.id), typed));
   if (exact) return exact;
-  const lower = typed.toLowerCase();
-  const prefixed = options.filter((o) => o.label.toLowerCase().startsWith(lower));
+  const folded = foldTyped(typed);
+  const alike = options.filter((o) => foldTyped(o.label) === folded || foldTyped(nameWithCode(o.label, o.id)) === folded);
+  if (alike.length > 0) return alike.length === 1 ? alike[0]! : 'ambiguous';
+  const prefixed = options.filter((o) => foldTyped(o.label).startsWith(folded));
   if (prefixed.length === 1) return prefixed[0]!;
   return prefixed.length > 1 ? 'ambiguous' : null;
 }
@@ -50,6 +54,12 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   const valueRef = useRef(value);
   valueRef.current = value;
   const listId = `${id}-listbox`;
+  const activeRef = useRef<HTMLLIElement>(null);
+
+  // A long list scrolls: the option the arrow keys are on stays in view (#1014).
+  useEffect(() => {
+    if (open && active >= 0) activeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, active]);
 
   // The search's scope changed (another party): forget the previous searches and their options.
   const scope = useRef(searchKey);
@@ -287,6 +297,7 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
               {options.map((option, index) => (
                 <li
                   key={option.id}
+                  ref={index === active ? activeRef : undefined}
                   id={`${listId}-${index}`}
                   role="option"
                   aria-selected={index === active}

@@ -31,7 +31,9 @@ internal static class ReceiptMatching
             ArgumentNullException.ThrowIfNull(reads);
             var company = reads.Context.Company;
             var decimals = OrderRules.AccountingCurrency(reads)?.Decimals ?? 2;
-            var errors = new List<TypedError>();
+
+            // Chained: another provider's refusals stay.
+            var errors = new List<TypedError>(previous?.Errors ?? []);
             var matches = new List<ReceiptMatch>();
             var remaining = new Dictionary<(string Receipt, int Line), (decimal Quantity, decimal Value)>();
             var notCredited = new Dictionary<(string Return, int Line), (decimal Quantity, decimal Value)>();

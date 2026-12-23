@@ -64,7 +64,7 @@ public sealed record CreateVendor(
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "Contact person"), Label("et", "Kontaktisik")] string? ContactName = null,
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "Postal code"), Label("et", "Postiindeks")] string? PostalCode = null,
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "City"), Label("et", "Linn")] string? City = null,
-    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood.")] string? CountryCode = null,
+    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] string? CountryCode = null,
     [Label("en", "Language"), Label("et", "Keel"), Hint("en", "Two-letter ISO language code, e.g. en."), Hint("et", "Kahetäheline ISO keelekood, nt en.")] string? LanguageCode = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("vendor")] CustomValues? Custom = null,
     [Label("en", "Natural person"), Label("et", "Füüsiline isik"), Hint("en", "Left empty, a vendor without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader."), Hint("et", "Tühjaks jättes on registri- ja KMKR numbrita hankija füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale.")] bool? NaturalPerson = null) : Command(CommandId);
@@ -127,7 +127,7 @@ public sealed record UpdateVendor(
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "Contact person"), Label("et", "Kontaktisik")] Optional<string?>? ContactName = null,
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "Postal code"), Label("et", "Postiindeks")] Optional<string?>? PostalCode = null,
     [PersonalData("vendor", nameof(VendorId))] [Label("en", "City"), Label("et", "Linn")] Optional<string?>? City = null,
-    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood.")] Optional<string?>? CountryCode = null,
+    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] Optional<string?>? CountryCode = null,
     [Label("en", "Language"), Label("et", "Keel"), Hint("en", "Two-letter ISO language code, e.g. en."), Hint("et", "Kahetäheline ISO keelekood, nt en.")] Optional<string?>? LanguageCode = null,
     [Label("en", "Blocked"), Label("et", "Blokeeritud"), Hint("en", "A blocked vendor gets no new purchase invoices; credit memos and payments still work."), Hint("et", "Blokeeritud hankijalt ei saa uusi ostuarveid kirjendada; kreeditarved ja maksed toimivad.")] bool? Blocked = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("vendor", Partial = true)] CustomValues? Custom = null,
@@ -367,6 +367,7 @@ public sealed record VendorPendingChangeControl(
 /// <param name="VendorId">The vendor.</param>
 /// <param name="CallbackPhone">The number a bank account change is called back on (an optional <c>+</c> and digits, no spaces), set only by a person; null when none is on file.</param>
 /// <param name="Pending">The four-eyes data of the pending change; null when nothing is pending.</param>
+[Label("en", "Vendor bank account check"), Label("et", "Hankija pangakonto kontroll")]
 public sealed record VendorBankAccountControlState(
     Guid VendorId,
     [PersonalData("vendor", nameof(VendorId))] string? CallbackPhone,
@@ -379,6 +380,7 @@ public sealed record VendorBankAccountControlState(
 /// </summary>
 /// <param name="Iban">The IBAN, without spaces, upper case.</param>
 /// <param name="Vendors">The vendors with the IBAN in effect, in the order they got it; empty when none has it any more.</param>
+[Label("en", "Vendors by IBAN"), Label("et", "Hankijad IBANi järgi")]
 public sealed record VendorIbanIndexState(string Iban, IReadOnlyList<Guid> Vendors);
 
 /// <summary>Lookups of vendor bank accounts for other modules. Pure helpers over <see cref="IReadContext"/>.</summary>
@@ -415,4 +417,5 @@ public static class VendorBankAccountLookups
 /// </summary>
 /// <param name="VendorId">The vendor.</param>
 /// <param name="SetBy">The person who last set or cleared the callback phone.</param>
+[Label("en", "Callback phone set by"), Label("et", "Tagasihelistamise telefoni määraja")]
 public sealed record VendorCallbackPhoneSetterState(Guid VendorId, Actor SetBy);

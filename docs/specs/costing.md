@@ -167,7 +167,7 @@ CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.0
 | COST92 | C | *Found in the review.* G-F; WIDGET taken in COST83's ways on average, then `item.change-costing-method` to FIFO, or that and its reversal (no other change is allowed) | The goods brought back; without freight, or with it before the taking, before the change, after the change or after the reversal | Every balance is as if the goods had never been taken, with the same change. Without freight: stock 20.00 (the customer's return of 1 of 4: 14.00). 4 shipped, 1 returned, freight, the change, the return and then the shipment reversed: stock 25.00, COGS 0.00 |
 | COST93 | C | *Found in the review.* PostgreSQL, books written before the fix: all 10 WIDGET to SHOP and back; of 10 WIDGET-2, 4 shipped, 1 returned and 7 issued, 10 more received, the return reversed | After the upgrade, freight 5.00 on WIDGET, then on the first WIDGET-2 | WIDGET: PLANT 25.00, SHOP 0.00. WIDGET-2: COGS 2.00 (all 4), 4000 +3.00 (6 of the 7), stock 18.00 as before |
 | COST94 | C | *Found in the review.* G-F; WIDGET 4 shipped, 1 returned, freight 5.00; with and without the return reversed. COST84's KIT that came back | The effect of a method change at past dates; `cost.layers` | The carrying value counts the returned goods' share once: 7 at 17.50, after the return's reversal 6 at 15.00. Each layer: value left 0.80, later costs left 0.20; an average pool has no such amount |
-| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again |
+| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again (*at the product's limit of 5,000 names nothing is refused since #943: a batch ends at 2,500*) |
 
 COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
 changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
@@ -302,7 +302,8 @@ method.** All of it stayed on the price-difference account, although the goods w
    - *Goods that came back before the change* (case 11) count as if they had never left: the layer gets the share of the quantity that
      came back. What was issued and did not come back keeps its share where the issue put it.
    - *Two transfers to one location* (case 12): each names its own takings. Where the opening value cannot tell them apart, the
-     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs. A plain
+     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs, and for two
+     lines of one document with the item: the first line's goods left first, as the opening value counts them (COST151). A plain
      stock receipt can have no late cost and names none.
 4. **Late-cost rule 1:** goods that had left before the change get nothing and their part stays on the price-difference account, as for
    an average item. The rest follows FIFO under rule 1: freight goes to the whole layer and what was taken from it, a price difference
@@ -317,12 +318,15 @@ method.** All of it stayed on the price-difference account, although the goods w
    item's adjustment account. In #923's review example (10 at 2.00, 4 shipped, 6 issued, 1 returned, freight 5.00) that is 2.00 for the
    shipment and 15.00 on 4000, at every point of the freight and however far behind costing was. So #929's rule (#923, point 3) also
    holds across the change. If the customer returns those goods again, they bring back both parts, so the shipment keeps nothing of them.
+   *Exception:* with `openingValue: fifo` and goods bought at different prices the reversal takes them at the restated price, but they come
+   back again at the shipment's own cost. The difference per unit stays on the shipment's account, with the opposite in the stock's value
+   (COST142: 0.24). *Known limit, open: #1075.*
 8. **A transfer from before the change, sent back after it** (case 13): the share travels back with the goods to the layer they make, by
    quantity. What was issued at the other location in between keeps its share there. The freight can be booked before or after that.
    Sent back *before* the change, it follows the average rules (point 1): it has no share of a late cost that comes afterwards
    (#911, point 5; #923, point 7).
 9. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
-   What the layer's takings get counts towards the same batch. Under late-cost rule 1 the movements after a price difference wait until
+   What the layer's takings get counts towards the same batch, whose names are limited too (#943); the next batch goes on from there. Under late-cost rule 1 the movements after a price difference wait until
    it is shared: `cost.adjust` for them is refused, `cost.source-pending`.
 10. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
     booked after the fix is shared by the new rule, although its late cost never reached the stock: the stock is then too low by the
@@ -363,6 +367,9 @@ on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO 
 | COST139 | C | *Found in the review.* 10 WIDGET at PLANT at 8.00; 4 shipped, C1 returns 1; FIFO, or no change; the return reversed; C1 returns all 4 | Freight 10.00 before the change, after it, after the reversal, or at the end; costing keeping up, and behind | PLANT 90.00; COGS, 1510 and 4000 0.00 |
 | COST140 | C | *Found in the review.* 5,000 WIDGET at 8.00; 490, 300 or no shipments of 1, FIFO, then 1,000 more, each a document of its own | Freight 50.00 | Every `cost.adjust` stays within the limit; each piece has 0.01 |
 | COST141 | C | *Found in the review.* Late-cost rule 1, 800 of 1,200 issued before the change, a price difference after it, then an issue of 200 | `cost.adjust` by hand for the price difference, then for the issue | The second is refused, `cost.source-pending`, until the price difference is shared; the amounts are the worker's |
+| COST142 | C | *Found in the review.* 10 WIDGET at 8.00 and 10 at 6.00; 4 shipped at 7.00, C1 returns 1; FIFO from 1 Jan; the return reversed; C1 returns all 4 | With and without freight 10.00 after the reversal | `carrying`: nothing stays on the shipment. `fifo`: −0.24 stays (point 7, exception) |
+| COST143 | C | *Found in the review.* COST140 with the 5,000 moved to SHOP and shipped from there; 490, 300 or 1,000 before the change | Freight 50.00 | As COST140 |
+| COST151 | C | One receipt with WIDGET on two lines at 8.00, 1 piece and then 2, or 1 and then 1; 1 issued, then 1 shipped; FIFO from 1 Jan with `fifo` | Freight 1.00 on the first line, or on the second | On the first: 4000 has all of it. On the second: the shipment and the piece on hand have 0.50 each, or the shipment 1.00 where nothing is on hand |
 
 COST124, COST125 and COST133 also hold on PostgreSQL, case 2 with two workers at once.
 
@@ -423,6 +430,9 @@ same posting date as the first one. A movement is **never split**. The batch **e
 - the next movement with another posting date;
 - the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
   its own, and documents have at most 500 lines (*500 lines under `manufacturing.md` decision 101, #788*);
+- the next movement for which the batch may have too few names left (*`manufacturing.md`, C4, #943*);
+- a movement with a late cost of an average item that the batch does not share out to the end (*`manufacturing.md`,
+  Forwarding is paged, #943*);
 - a cross-stream `follows` line whose source is not yet costed.
 
 `cost.applied.toVersion` records where the batch really ended. The worker continues from there.
@@ -435,6 +445,7 @@ same posting date as the first one. A movement is **never split**. The batch **e
 | Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
 | The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
 | `sources` with a notice that names a movement not costed yet (*erratum of 22 Dec 2026, #889, below*) | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of that movement), suggesting `cost.adjust` for the item and location |
+| Movements given while a late cost of the average item is still shared out there (*`manufacturing.md`, Forwarding is paged, #943*) | Not refused. The batch goes on with the late cost and costs none of the movements, with the warning `cost.late-cost-first` (`fromVersion`, args `item`, `location`, `version` of the movement to cost next) |
 | Movements given while a cost notice is dated before them and the next notice can be applied (*the same erratum*) | `cost.source-pending` (`itemNo`, rule `notices-first`, args `item`, `location`, `date` of the earliest notice), suggesting the same |
 | An unknown item or location | `item.not-found`, `location.not-found` |
 
@@ -673,7 +684,7 @@ cost 35.00, so a location's costing posts 2.50 to its stock. "Missed" means that
 | COST114 | B | 15 move from MAIN to SHOP on 30 Nov; November soft-closed without `cost.adjust`, no period after | Three passes; later December opens, that event missed, and one more pass | MAIN waits for a period and SHOP for MAIN: at most 3 reads and one `cost.adjust` each a pass, nothing written, thrown or logged. Then both are costed on 1 Dec, MAIN +2.50 and SHOP −2.50 |
 | COST115 | B | Nothing pending; then 150 items missed, 3 of them throwing | A pass | One read and no command; then 147 costed, 3 reported, and at most 151 reads |
 | COST116 | B | COST110; for the stop also a `period.soft-closed` event without a pass, whose first item throws as the server stops | The database goes away after the first read; a command of MAIN times out; the server stops during the first item | The pass ends after at most one more call; SHOP and STORE are costed and MAIN is reported; the pass ends and sends no more. The event comes again to the next server, which costs all three |
-| COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws | At most three passes (a property) | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
+| COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws. Also FILTER moved SHOP → STORE → SHOP → MAIN → STORE → MAIN with every event missed | Passes until one costs nothing: at most one more than there were transfers, because each arrival waits for the location before it (a property); four for the FILTER moved back and forth | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
 | COST118 | B | PostgreSQL, the hosted service. A server whose costing of FILTER threw has skipped G-3's events | A new server without the pass; one with it; one with it on which MAIN still throws at first | Without it all three stay pending. With it they are costed after the start and November closes. MAIN's failure is logged, and a regular pass costs it once the fault is gone |
 | COST119 | B | The same, no pass. One location throws on a bug; another loses its connection twice; in both orders | `period.soft-closed` | The event is delivered three times and the second location is costed; the first stays pending |
 | COST120 | B | COST118 with two servers; and two passes at the same time over 40 items and locations, transfers among them | The first holds the lease, then stops; both passes run | The second sends nothing until it has the lease, then its pass costs all. No pass throws, and every movement is costed once, with the costs of one worker |
@@ -930,4 +941,5 @@ The spike's broken variants carry over as tests that must each fail a check:
 | `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
 | `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
 | `cost.source-pending` | The cost of {item} at {location} must be brought up to date in order first. | Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada. |
+| `cost.late-cost-first` | A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet. | Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata. |
 | `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

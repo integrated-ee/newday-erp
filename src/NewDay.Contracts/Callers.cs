@@ -150,6 +150,15 @@ public interface IReadAccessPolicy
     /// record.
     /// </param>
     TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) => null;
+
+    /// <summary>
+    /// Whether the caller may read the stored text of an error with this code: its message and why a next step was suggested. A
+    /// schedule run stored before #741 holds such texts (spec currencies §8, erratum #958). To anyone else the error is shown by
+    /// its codes. The default is true.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="code">The error's code.</param>
+    bool MayReadErrorText(Caller caller, string code) => true;
 }
 
 /// <summary>

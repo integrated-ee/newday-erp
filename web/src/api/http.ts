@@ -13,7 +13,9 @@ import {
   type AnnualReportPreview,
   type AnnualReportsClient,
 } from './annualReports';
-import { adaptCatalog, adaptError, adaptExplanation, adaptHistory, adaptPlanResult, adaptRecord, adaptResult, parseJsonExact } from './adapt';
+import type { Approval, ApprovalsClient, SimulatedApproval } from './approvals';
+import { adaptCatalog, adaptError, adaptExplanation, adaptHistory, adaptPlanResult, adaptRecord, adaptResult, parseJsonExact, stepCommands } from './adapt';
+import { parseJsonKept } from './exactJson';
 import type { PlanBody, PlanClient, PlanOutcome } from './plans';
 import type { ApiClient, CommandPayload, Company, Principal, QueryPage, QueueItem } from './client';
 import type { DocumentsClient, UploadedContent, UploadOutcome } from './documents';
@@ -105,12 +107,27 @@ const NO_LONGER_WAITING: ReadonlySet<string> = new Set(['approval.not-pending', 
 const FEATURE_NOT_ENABLED = 'feature.not-enabled';
 
 /** True for the commands that change the tenant's contract view when they commit: feature.* and release-ring.set (FF43). */
-function changesContracts(command: string): boolean {
+export function changesContracts(command: string): boolean {
   return command.startsWith('feature.') || command === 'release-ring.set';
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, VatReconciliationClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient, CompanyLogoClient {
+export class HttpApiClient
+  implements
+    ApiClient,
+    DocumentsClient,
+    ReportsClient,
+    BankClient,
+    DownloadClient,
+    VatReturnsClient,
+    VatReconciliationClient,
+    AnnualReportsClient,
+    KeyFiguresClient,
+    SystemClient,
+    PlanClient,
+    ApprovalsClient,
+    CompanyLogoClient
+{
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -118,7 +135,7 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     this.fetchImpl = options.fetch ?? ((...args) => fetch(...args));
   }
 
-  private async request(method: string, path: string, body?: string, companyId?: string, signal?: AbortSignal, exact = false): Promise<{ status: number; json: unknown; headers: Headers }> {
+  private async request(method: string, path: string, body?: string, companyId?: string, signal?: AbortSignal, exact = false): Promise<{ status: number; json: unknown; headers: Headers; text: string }> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     const token = await this.options.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -137,7 +154,7 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     } catch {
       throw new ApiError(`Unexpected response from ${path} (${response.status}).`, response.status);
     }
-    return { status: response.status, json, headers: response.headers };
+    return { status: response.status, json, headers: response.headers, text };
   }
 
   private async getJson(path: string, companyId?: string, exact = false): Promise<unknown> {
@@ -183,18 +200,26 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
   }
 
   private async run(kind: 'commands' | 'simulate', command: string, payload: CommandPayload, companyId: string, signal?: AbortSignal): Promise<CommandResult> {
+    return (await this.send(kind, command, payload, companyId, signal)).result;
+  }
+
+  /** Sends a command and adapts its answer; `text` is the answer as the server wrote it. */
+  private async send(kind: 'commands' | 'simulate', command: string, payload: CommandPayload, companyId: string, signal?: AbortSignal): Promise<{ result: CommandResult; text: string }> {
     const meta = (this.catalog ?? (await this.getContracts())).commands.find((c) => c.name === command);
     if (!meta) throw new ApiError(`Unknown command ${command}.`, 0);
     const body = serializeCommand(meta, payload);
     const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
     const path = kind === 'simulate' ? `/commands/${encodeURIComponent(command)}/simulate` : `/commands/${encodeURIComponent(command)}`;
-    const { status, json } = await this.request('POST', path, body, companyId, signal, true);
+    const { status, json, text } = await this.request('POST', path, body, companyId, signal, true);
     const fallback = kind === 'simulate' ? 'simulated' : 'committed';
     if (status >= 200 && status < 300) {
       const done = adaptResult(json, fallback, commandId);
+      if (kind === 'simulate' || done.status !== 'committed') return { result: done, text };
+      // What an approval carries out, and what runs along with a command, is committed with it (#116).
+      const alsoRan = stepCommands(json).filter((ran) => ran !== command);
       // Only a commit changes them: a command held for approval (#812) changed nothing yet.
-      if (kind === 'commands' && done.status === 'committed' && changesContracts(command)) await this.refreshContracts();
-      return done;
+      if ([command, ...alsoRan].some(changesContracts)) await this.refreshContracts();
+      return { result: alsoRan.length > 0 ? { ...done, alsoRan } : done, text };
     }
     const result = adaptResult(json, 'refused', commandId);
     if (result.errors.length > 0) {
@@ -203,7 +228,7 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
       // A 422 is the kernel's refusal, or the gateway's `approval.not-found` (#921), which is as sure an answer: an approval
       // never disappears, so nothing was committed under this id for one that does not exist. Any other status refused the
       // call before the kernel looked at the command id, so it says nothing of what is kept under it (review 3 of #871).
-      return { ...result, status: 'refused', ...(status !== 422 ? { gatewayStatus: status } : {}) };
+      return { result: { ...result, status: 'refused', ...(status !== 422 ? { gatewayStatus: status } : {}) }, text };
     }
     throw new ApiError(`POST ${path} failed (${status}).`, status);
   }
@@ -228,6 +253,23 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
 
   simulate(command: string, payload: CommandPayload, companyId: string, signal?: AbortSignal): Promise<CommandResult> {
     return this.run('simulate', command, payload, companyId, signal);
+  }
+
+  /** GET /approvals/{approvalId} (spec approval-review-card, A1): one request, waiting or answered. */
+  async getApproval(approvalId: string, companyId: string, signal?: AbortSignal): Promise<Approval | null> {
+    const path = `/approvals/${encodeURIComponent(approvalId)}`;
+    const { status, text } = await this.request('GET', path, undefined, companyId, signal);
+    if (status === 404) return null;
+    const body = parseJsonKept(text);
+    if (status < 200 || status >= 300 || typeof body !== 'object' || body === null) throw new ApiError(`GET ${path} failed (${status}).`, status, errorCode(body));
+    return body as Approval;
+  }
+
+  /** POST /commands/approval.approve/simulate, with the answer's steps as the server wrote them (spec approval-review-card, decisions 2 and 14). */
+  async simulateApproval(approval: { approvalId: string; commandId: string }, companyId: string, signal?: AbortSignal): Promise<SimulatedApproval> {
+    const { result, text } = await this.send('simulate', 'approval.approve', approval, companyId, signal);
+    const body = parseJsonKept(text) as { steps?: unknown } | null;
+    return { result, steps: result.status !== 'refused' && Array.isArray(body?.steps) ? (body.steps as SimulatedApproval['steps']) : [] };
   }
 
   /** POST /simulate (spec operations-web OW55): the plan as a dry run, the body exactly as given. */
