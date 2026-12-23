@@ -89,7 +89,7 @@ public sealed class CompanyDetailsTests
 
     private static InMemoryKernel Kernel(params Command[] given)
     {
-        var kernel = new InMemoryKernel(new FinanceModule(), new TestBankAccountsModule(), new SellerProbeModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries(), new TestBankAccountsModule(), new SellerProbeModule());
         Given(kernel, [NewCompany(), .. given]);
         return kernel;
     }

@@ -130,8 +130,8 @@ customer whose only address value is `address`. "The parts" are street (`address
    any address value besides the street, and a country alone is such a value (*decided by the orchestrator, 22 Dec 2026*).
 10. **E-invoices take the parts:** `Line1` = street and street 2, the non-blank ones joined by `", "`; `City`;
     `PostalCode`; country = the snapshot's country when it is two capital letters, else today's rule.
-    - The country is written as its ISO 3166 code. Greece writes `EL` in its VAT numbers, and a customer's country can be
-      entered so too, so `EL` becomes `GR` here as well, as today's rule does for the VAT number's prefix. No other code
+    - The country is written as its ISO 3166 code. Greece writes `EL` in its VAT numbers, and a customer's country may be
+      stored so too (it can no longer be entered since #903, [parties](slice-4/parties.md) section 8), so `EL` becomes `GR` here as well, as today's rule does for the VAT number's prefix. No other code
       is translated (*decided by the orchestrator, 22 Dec 2026*).
     - `Line1` is null, never empty text, when both street lines are blank.
     - **The buyer's address is null when street, street 2, postal code and city are all blank.** A country or region

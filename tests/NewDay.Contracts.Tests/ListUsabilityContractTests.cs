@@ -32,8 +32,8 @@ public sealed class ListUsabilityContractTests
 
     public static TheoryData<string, string[], string[], string?, string[], string[]> Lists => new()
     {
-        { "customer.list", ["name", "registrationNumber", "vatNumber"], ["name"], "name", [], [] },
-        { "vendor.list", ["name", "registrationNumber", "vatNumber"], ["name"], "name", [], [] },
+        { "customer.list", ["name", "registrationNumber", "vatNumber"], ["name"], "name", ["unknownCountry"], [] },
+        { "vendor.list", ["name", "registrationNumber", "vatNumber"], ["name"], "name", ["unknownCountry"], [] },
         // Amended by docs/specs/issued-numbers-and-annex-warnings.md IN62 (#409): the sales lists also search the issued number.
         { "sales.invoice-list", ["number", "customerName", "issuedNo"], ["number", "customerName", "postingDate", "dueDate"], "-postingDate", ["customerId", "status"], ["postingDate"] },
         { "sales.credit-memo-list", ["number", "invoiceNo", "customerName", "issuedNo"], ["number", "customerName", "postingDate"], "-postingDate", ["invoiceNo", "customerId"], ["postingDate"] },

@@ -28,7 +28,7 @@ public sealed class CompanyDetailsSecurityTests
 
     private static InMemoryKernel Kernel(params Command[] given)
     {
-        var kernel = new InMemoryKernel(new FinanceModule(), new TestBankAccountsModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries(), new TestBankAccountsModule());
         foreach (var command in new Command[] { NewCompany() }.Concat(given))
         {
             var result = kernel.Execute(Fresh(kernel), CommandPlan.Of(command));
