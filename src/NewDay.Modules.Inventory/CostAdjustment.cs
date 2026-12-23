@@ -39,6 +39,9 @@ internal static class CostAdjustment
     /// </summary>
     private const int NamesPerLine = 11;
 
+    /// <summary>The names for each layer that goods leave: its row and the take's.</summary>
+    private const int NamesPerLayer = 2;
+
     public static Decision Adjust(AdjustCost c, IReadContext context, CostingOptions options)
     {
         // Every read goes through the counter, so that a batch stops passing late costs on before the plan is too large.
@@ -181,7 +184,7 @@ internal static class CostAdjustment
         for (var version = from; version <= max; version++)
         {
             var row = version == from ? first : reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, c.LocationCode, version));
-            if (row is null || row.PostingDate != first.PostingDate || (version != from && (work.LineCount + row.Lines.Count > MaxBatchLines || !work.HasRoomFor(row.Lines.Count))))
+            if (row is null || row.PostingDate != first.PostingDate || (version != from && (work.LineCount + row.Lines.Count > MaxBatchLines || !work.HasRoomFor(row))))
             {
                 break;
             }
@@ -646,8 +649,37 @@ internal static class CostAdjustment
         /// <summary>The names the batch has touched so far.</summary>
         private int Names => _reads.Count + _unread;
 
-        /// <summary>False when costing a further movement of so many lines could leave no room to pass late costs on.</summary>
-        public bool HasRoomFor(int lines) => Names + (lines * NamesPerLine) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+        /// <summary>False when costing a further movement could leave no room to pass late costs on.</summary>
+        public bool HasRoomFor(StockMovementRow row) =>
+            Names + (row.Lines.Count * NamesPerLine) + NamesForLayers(row) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+
+        /// <summary>
+        /// The names that the layers of the goods leaving with a movement need at most, besides one layer for each of its lines (#1020). The goods leave
+        /// the oldest layers. The lines of an item with lots or serial numbers name them: then it can be the smallest layers, and the movement that opened
+        /// a layer is read for each that is open (<see cref="Matches"/>).
+        /// </summary>
+        private int NamesForLayers(StockMovementRow row)
+        {
+            var left = row.Lines.Sum(l => Math.Max(-l.Quantity, 0m));
+            if (left == 0m)
+            {
+                return 0;
+            }
+
+            var names = _specific ? _layers.Select(l => l.Opened.Version).Distinct().Count(v => !_rows.ContainsKey(v)) : 0;
+            foreach (var layer in _specific ? _layers.OrderBy(l => l.QuantityLeft) : _layers.AsEnumerable())
+            {
+                if (left <= 0m)
+                {
+                    break;
+                }
+
+                left -= layer.QuantityLeft;
+                names += NamesPerLayer;
+            }
+
+            return names;
+        }
 
         public string ItemNo => _item.No;
 
