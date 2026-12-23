@@ -97,6 +97,7 @@ public sealed class TaxReturnsModule : IHostedModule
             .Projection<TaxPeriodState>(TaxReturnStreams.PeriodCategory, TaxReturnFolds.ApplyPeriod)
             .Projection<TaxReturnStartState>(TaxReturnStreams.StartCategory, TaxReturnStartHandlers.Apply)
             .SyncProjection<TaxLateLinesRow>(TaxReturnStreams.LateLinesCategory, TaxLateLines.EventTypes, TaxLateLines.Key, TaxLateLines.Apply)
+            .SyncProjection<TaxFiledPeriods>(TaxReturnStreams.FiledCategory, TaxFiledPeriodsRow.Events, TaxFiledPeriodsRow.Key, TaxFiledPeriodsRow.Apply)
             .SyncProjection<TaxPendingReversals>(
                 TaxReturnStreams.PendingReversalsCategory,
                 [typeof(TaxSettlementReversalPending), typeof(TaxSettlementReversed)],
@@ -137,6 +138,8 @@ public sealed class TaxReturnsModule : IHostedModule
             .Contribute(new AmendmentDueContributor<PostBankEntryToAccount>())
             .Contribute(new AmendmentDueContributor<ReverseBankEntryPosting>())
             .Contribute(new FirstPeriodOnCompanyCreate())
+            .Validate(new CompanyCountryRules())
+            .Contribute(new CompanyCountryRules())
             .Contribute(new InternalCorrectionAmendmentDueContributor<MarkSalesInternalCorrection>())
             .Contribute(new InternalCorrectionAmendmentDueContributor<UnmarkSalesInternalCorrection>())
             .Contribute(new InternalCorrectionAmendmentDueContributor<MarkPurchaseInternalCorrection>())

@@ -48,7 +48,7 @@
   case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
-  `company.archive` or `company.unarchive` the session reads `/companies` again (`refreshingCompanies`). After
+  `company.set-country`, `company.archive` or `company.unarchive` the session reads `/companies` again (`refreshingCompanies`). After
   `company.archive` of the company the app is in, it moves to the first active company by name, remembers it and keeps
   the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with no other active
   company it stays there, on the same page, remembered, and the banner shows (CA54).
