@@ -115,6 +115,7 @@ tenant; `DerivedIds.IsReserved` lets the gateway refuse client-sent version 8 id
 ## Commands
 
 The project declares, but does not handle, the kernel's built-in commands and events. Handlers are in the kernel.
+Each has a `[Label]` in English and Estonian (#1022), also those no surface offers: a history or an approval names them.
 
 | Area | Commands | Events |
 |---|---|---|
@@ -295,6 +296,9 @@ closed list of slots only the host fills, `company.member` today: `IHostModule` 
 statement about trusted in-process code and not a protection against hostile .NET code. `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
 person-id fields (inventory counts' `countedBy`).
 
+A person's data export is read with `IPersonalDataExport` (`PersonalData.cs`): a `PersonalDataExportDocument` of
+`PersonalDataItem`s. `At` is set for the reason and source labels of a command only: the time it was committed (#815).
+
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
 `ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals` (may a schedule's principal, or via `RefusalOfAsync` whoever asked for a plan that approves another approval, run a command now, #921), `IScheduledInput` (its result
 `ScheduledInputResult`: a filled command, errors, or since planning P3 `Nothing(reason)` with the reason as `Skip`),
@@ -447,7 +451,8 @@ Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/004
 statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
 (`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
 every text member of a read type to carry one of them. `[StoredArguments(commandMember)]` marks a JSON member that holds the
-fields of the command named by that sibling (`ScheduledStep.Arguments`): a redacted reader gets them by that command's own
+fields of the command named by that sibling (`ScheduledStep.Arguments`), or a text member that holds them as JSON text
+(`ScheduleStepView.Arguments`): a redacted reader gets them by that command's own
 markers, or not at all. It says nothing about personal data, unlike `[PersonalDataCommand]`, which does the same for a
 whole stored command (`ProposedStep.Input`) and also tells what to seal. `ReadScope.SeesUntrustedText` and
 `QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
@@ -466,7 +471,8 @@ anyone but a person signed in now before the handler); the record state `Company
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
 `person-data.erase`, `person-data.export`; the answer to a waiting request to unarchive passes the gate without it, #885);
 `CompanyArchiveErrorCodes` (`company.archived`,
-`company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
+`company.unarchive-needs-person`, `company.archive-restore-not-supported`, `company.nobody-can-unarchive` and the warning
+`company.unarchive-depends-on-policy` (#994), with en/et texts and next steps). The
 static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
 inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler
 `ArchivedAsync` (every archived company of a tenant, paged), `IsArchivedAsync` and `LeaveArchivedOutAsync` (the one

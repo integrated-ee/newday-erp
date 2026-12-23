@@ -213,12 +213,14 @@ public sealed record FollowUpState(
 /// <summary>The sales account of a customer (record <c>sales-assistant.account/{company:D}:{customer:D}</c>, decision 2).</summary>
 /// <param name="OwnerId">The salesperson, or null.</param>
 /// <param name="Key">True when the sales manager made the customer key.</param>
+[Label("en", "Customer in the sales assistant"), Label("et", "Klient müügiabis")]
 public sealed record SalesAccountState(string? OwnerId, bool Key);
 
 /// <summary>The last run (record <c>sales-assistant.run/{company:D}</c>); saved only when it changes.</summary>
 /// <param name="AsOf">The last recorded day.</param>
 /// <param name="Source">The source that recorded it.</param>
 /// <param name="ExternalRef">The outside app's reference, or null.</param>
+[Label("en", "Last follow-up run"), Label("et", "Järelkontaktide viimane koostamine")]
 public sealed record FollowUpRunState(DateOnly AsOf, string Source, string? ExternalRef);
 
 /// <summary>A key's bookkeeping (record <c>sales-assistant.key/{company}:{keyId}</c>).</summary>
@@ -227,6 +229,7 @@ public sealed record FollowUpRunState(DateOnly AsOf, string Source, string? Exte
 /// <param name="Episodes">How many follow-ups the key has opened.</param>
 /// <param name="LastDoneOn">The day its newest follow-up was done, or null.</param>
 /// <param name="LastDismissedOn">The day its newest follow-up was dismissed, or null.</param>
+[Label("en", "Earlier follow-ups"), Label("et", "Varasemad järelkontaktid")]
 public sealed record FollowUpKeyState(Guid? OpenId, Guid LatestId, int Episodes, DateOnly? LastDoneOn, DateOnly? LastDismissedOn);
 
 /// <summary>One "not relevant" of a target and kind.</summary>
@@ -238,6 +241,7 @@ public sealed record DismissalEntry(Guid FollowUpId, Guid? SubjectId, string? Su
 
 /// <summary>The dismissals of a target and kind (record <c>sales-assistant.feedback/{company}:{targetId}:{kind}</c>).</summary>
 /// <param name="Dismissals">The dismissals in the 365 days up to the last writing command's date.</param>
+[Label("en", "Follow-ups not relevant"), Label("et", "Mitteasjakohased järelkontaktid")]
 public sealed record FollowUpFeedbackState(IReadOnlyList<DismissalEntry> Dismissals);
 
 /// <summary>An open follow-up of an open-set bucket.</summary>
@@ -247,4 +251,5 @@ public sealed record OpenEntry(Guid KeyId, Guid FollowUpId);
 
 /// <summary>One of the 16 open-set buckets of a company (record <c>sales-assistant.open/{company}:{bucket}</c>).</summary>
 /// <param name="Open">The open follow-ups whose key id's <c>D</c> form starts with the bucket's hex digit.</param>
+[Label("en", "Open follow-ups"), Label("et", "Avatud järelkontaktid")]
 public sealed record OpenFollowUpsState(IReadOnlyList<OpenEntry> Open);

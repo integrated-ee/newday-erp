@@ -321,6 +321,7 @@ public sealed record CustomFieldDefinition(
 /// <param name="Entity">The entity, e.g. <c>customer</c>.</param>
 /// <param name="Fields">Every field ever added, in the order added, removed ones included.</param>
 /// <param name="Version">The record version: 1 after the first field, plus one per change.</param>
+[Label("en", "Custom fields"), Label("et", "Lisaväljad")]
 public sealed record CustomFieldSet(string Entity, IReadOnlyList<CustomFieldDefinition> Fields, long Version)
 {
     /// <summary>The fields not removed, in the order added. Derived from <see cref="Fields"/>, so never stored.</summary>

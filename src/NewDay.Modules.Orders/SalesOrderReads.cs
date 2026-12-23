@@ -90,6 +90,7 @@ public sealed record SalesOrderVersionView(
 /// <param name="Invoices">The invoices that invoice its shipments and stand.</param>
 /// <param name="Versions">Every version.</param>
 /// <param name="Cancellable">True while <c>sales.cancel-order</c> is allowed: a draft, or a released order that never shipped.</param>
+[Label("en", "Sales order"), Label("et", "Müügitellimus")]
 public sealed record SalesOrderView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Customer"), Label("et", "Klient"), Reference(SalesReadNames.Customer)] Guid CustomerId,
@@ -151,6 +152,7 @@ public sealed record SalesShipmentLineView(
 /// <param name="Lines">The lines.</param>
 /// <param name="CanInvoice">True while a line is not invoiced and the shipment stands (offers Invoice).</param>
 /// <param name="InvoiceLines">The not-invoiced lines as sales invoice lines (Invoice prefills them).</param>
+[Label("en", "Shipment"), Label("et", "Lähetus")]
 public sealed record SalesShipmentView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Order no."), Label("et", "Tellimuse nr"), Reference(OrderReadNames.SalesOrder)] string OrderNo,

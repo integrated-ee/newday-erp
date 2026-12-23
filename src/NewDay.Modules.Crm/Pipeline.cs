@@ -28,6 +28,7 @@ public sealed record DefinePipeline(
 
 /// <summary>The company's pipeline: a versioned settings record. Has no version field, so the kernel's <c>record.restore-version</c> sets it back.</summary>
 /// <param name="Stages">The stages, in order.</param>
+[Label("en", "Sales pipeline"), Label("et", "Müügietapid")]
 public sealed record PipelineState(IReadOnlyList<PipelineStage> Stages);
 
 /// <summary>Defaults of the CRM module until a company sets its own.</summary>

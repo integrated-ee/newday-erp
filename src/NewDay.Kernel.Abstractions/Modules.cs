@@ -66,6 +66,8 @@ public interface IModuleBuilder
     /// <see cref="IReadContext.GetVersion{TState}"/>. Every version keeps the command that saved it, so
     /// the record's history lists actor, time, command, before and after, and
     /// <see cref="RestoreRecordVersion"/> sets it back. Events cannot be appended to a record category.
+    /// The state type says with <see cref="LabelAttribute"/> what a person calls the record, unless a
+    /// <see cref="RecordRead"/> of the category does: an approval names it (#1027).
     /// </summary>
     /// <typeparam name="TState">The state type: an immutable record that System.Text.Json can write and read.</typeparam>
     /// <param name="category">The category, e.g. <c>customer</c>; one registration per category across projections and records.</param>

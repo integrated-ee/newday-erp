@@ -372,10 +372,17 @@ export interface MessageCatalog {
   /** Per scope: what it allows, in words a person understands, e.g. `setup.admin` → Company setup. */
   scopes: Record<string, Partial<LocalizedText>>;
   /**
-   * What is called by a contract name that a text can say but the catalogue's `commands` do not list: a command nobody sends
-   * but a person approves, and the route operation that is the right to (`documents.upload-logo`, #116). Absent on an older server.
+   * What is called by a contract name that a text, a history or an approval can say but the catalogue's `commands` do not list:
+   * an internal command, the kernel's own (`period.open` → Open period, explain-palette-et E38), and the route operation that
+   * is the right to one that a person approves (`documents.upload-logo`, #116). Absent on an older server. The events' labels
+   * that come the same way are in `ContractCatalog.events`.
    */
   commands?: Record<string, LocalizedText>;
+  /**
+   * What a record is called that is no kind of record of its own, by its stream category: `finance.company-details` → Company
+   * details (explain-palette-et E42, #1027). Absent on an older server.
+   */
+  records?: Record<string, LocalizedText>;
 }
 
 /** The texts of one error code. */
