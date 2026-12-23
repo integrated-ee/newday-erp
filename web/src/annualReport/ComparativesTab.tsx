@@ -9,7 +9,7 @@ import { labelIn, money } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
-import { lineLabels, MessageList, SET_COMPARATIVES, takesAmounts } from './common';
+import { lineLabels, MessageList, SET_COMPARATIVES, takesAmounts, useUnsaved, type OnUnsaved } from './common';
 import { computeTotals } from './totals';
 
 /*
@@ -35,7 +35,7 @@ function yearBefore(date: string): string {
   return new Date(Date.UTC(y - 1, m - 1, d)).toISOString().slice(0, 10);
 }
 
-export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPreview; onSaved: () => void }) {
+export function ComparativesTab({ preview, onSaved, onUnsaved }: { preview: AnnualReportPreview; onSaved: () => void; onUnsaved: OnUnsaved }) {
   const { t, locale } = useI18n();
   const { client, company, permitted } = useSession();
   const id = useId();
@@ -52,6 +52,8 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
     ),
   );
   const [priorStart, setPriorStart] = useState(priorYear.start ?? yearBefore(fiscalYear.start));
+  /** The figures as last saved or sent for approval: other ones are lost when the page is left. An empty one counts as zero. */
+  const [kept, setKept] = useState({ entries, priorStart });
   const [refused, setRefused] = useState<readonly TypedError[]>([]);
   const [requestFailed, setRequestFailed] = useState(false);
   const [unanswered, setUnanswered] = useState(false);
@@ -89,6 +91,10 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
 
   /** True when the text of a field is not an amount; the text the field shows for its own number always is. */
   const unreadable = (entry: Entry) => parseDecimalInput(entry.text, locale) === null && entry.text !== money(entry.value, locale);
+
+  const amountOf = (from: Readonly<Record<string, Entry>>, code: string) => from[code]?.value || '0';
+  const changed = Object.entries(entries).some(([code, entry]) => unreadable(entry) || compareDecimals(amountOf(entries, code), amountOf(kept.entries, code)) !== 0);
+  useUnsaved('comparatives', changed || priorStart !== kept.priorStart, onUnsaved);
 
   /** Why the text of a field is not an amount. */
   function problemOf(entry: Entry): string {
@@ -142,6 +148,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
         // Held for approval (#812): nothing is saved, the figures stay entered. Saving the same figures again sends the
         // same command id, so it asks about the same approval (policy-engine PE30).
         setWaiting(result.approvalId ?? '');
+        setKept({ entries, priorStart });
         return;
       }
       if (result.status === 'refused') {
@@ -149,6 +156,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
         return;
       }
       setSaved(true);
+      setKept({ entries, priorStart });
       onSaved();
     } catch {
       if (sent) setUnanswered(true);
