@@ -14,7 +14,7 @@
 | Event | Label (en / et) | Members |
 |---|---|---|
 | `inbox.address-assigned` | Inbox address assigned / Sisendkausta aadress määratud | `company`, `address` |
-| `inbox.hand-on-refused` | Inbox hand on refused / Sisendkausta kirje edasisaatmisest keelduti | `itemId`, `target`, `errors`, `errorCount`? |
+| `inbox.hand-on-refused` | Inbox item hand-on refused / Sisendkausta kirje edasisaatmisest keelduti | `itemId`, `target`, `errors`, `errorCount`? |
 | `inbox.item-completed` | Inbox item completed / Sisendkausta kirje tehtud | `itemId`, `record` |
 | `inbox.item-dismissed` | Inbox item dismissed / Sisendkausta kirje kõrvale jäetud | `itemId`, `reason` |
 | `inbox.item-received` | Inbox item received / Sisendkausta kirje saabunud | `itemId`, `contentSha256`, `length`, `fileName`, `mediaType`, `kind`, `format`, `provenance` |

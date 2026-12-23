@@ -1,5 +1,5 @@
 {
-  "version": "sha256:82e0c90b69ac6f3c",
+  "version": "sha256:4283104ba92775af",
   "languages": [
     "en",
     "et"
@@ -63081,12 +63081,12 @@
       "name": "bom.version-certified",
       "module": "manufacturing",
       "labels": {
-        "en": "Bom version certified",
+        "en": "BOM version certified",
         "et": "Koosluse versioon kinnitatud"
       },
       "hints": {},
       "schema": {
-        "title": "Bom version certified",
+        "title": "BOM version certified",
         "x-contract": "bom.version-certified",
         "x-module": "manufacturing",
         "type": "object",
@@ -63120,7 +63120,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Bom version certified",
+          "en": "BOM version certified",
           "et": "Koosluse versioon kinnitatud"
         }
       }
@@ -63129,12 +63129,12 @@
       "name": "bom.version-closed",
       "module": "manufacturing",
       "labels": {
-        "en": "Bom version closed",
+        "en": "BOM version closed",
         "et": "Koosluse versioon suletud"
       },
       "hints": {},
       "schema": {
-        "title": "Bom version closed",
+        "title": "BOM version closed",
         "x-contract": "bom.version-closed",
         "x-module": "manufacturing",
         "type": "object",
@@ -63160,7 +63160,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Bom version closed",
+          "en": "BOM version closed",
           "et": "Koosluse versioon suletud"
         }
       }
@@ -63169,12 +63169,12 @@
       "name": "bom.version-saved",
       "module": "manufacturing",
       "labels": {
-        "en": "Bom version saved",
+        "en": "BOM version saved",
         "et": "Koosluse versioon salvestatud"
       },
       "hints": {},
       "schema": {
-        "title": "Bom version saved",
+        "title": "BOM version saved",
         "x-contract": "bom.version-saved",
         "x-module": "manufacturing",
         "type": "object",
@@ -63547,7 +63547,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Bom version saved",
+          "en": "BOM version saved",
           "et": "Koosluse versioon salvestatud"
         }
       }
@@ -67403,12 +67403,12 @@
       "name": "e-invoice.auto-send-refused",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice auto send refused",
+        "en": "E-invoice automatic send refused",
         "et": "Elektroonilise arve automaatne saatmine keelatud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice auto send refused",
+        "title": "E-invoice automatic send refused",
         "x-contract": "e-invoice.auto-send-refused",
         "x-module": "e-invoicing",
         "type": "object",
@@ -67488,7 +67488,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice auto send refused",
+          "en": "E-invoice automatic send refused",
           "et": "Elektroonilise arve automaatne saatmine keelatud"
         }
       }
@@ -67497,12 +67497,12 @@
       "name": "e-invoice.auto-send-requested",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice auto send requested",
+        "en": "E-invoice automatic send requested",
         "et": "Elektroonilise arve automaatne saatmine tellitud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice auto send requested",
+        "title": "E-invoice automatic send requested",
         "x-contract": "e-invoice.auto-send-requested",
         "x-module": "e-invoicing",
         "type": "object",
@@ -67536,7 +67536,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice auto send requested",
+          "en": "E-invoice automatic send requested",
           "et": "Elektroonilise arve automaatne saatmine tellitud"
         }
       }
@@ -67545,12 +67545,12 @@
       "name": "e-invoice.delivery-status-recorded",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice delivery status recorded",
+        "en": "E-invoice delivery status recorded",
         "et": "Elektroonilise arve kohaletoimetamise olek registreeritud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice delivery status recorded",
+        "title": "E-invoice delivery status recorded",
         "x-contract": "e-invoice.delivery-status-recorded",
         "x-module": "e-invoicing",
         "type": "object",
@@ -67606,7 +67606,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice delivery status recorded",
+          "en": "E-invoice delivery status recorded",
           "et": "Elektroonilise arve kohaletoimetamise olek registreeritud"
         }
       }
@@ -67615,12 +67615,12 @@
       "name": "e-invoice.duplicate-accepted",
       "module": "e-invoicing",
       "labels": {
-        "en": "Inbound e invoice duplicate accepted",
+        "en": "Duplicate inbound e-invoice accepted",
         "et": "Topelt elektrooniline arve siiski vastu võetud"
       },
       "hints": {},
       "schema": {
-        "title": "Inbound e invoice duplicate accepted",
+        "title": "Duplicate inbound e-invoice accepted",
         "x-contract": "e-invoice.duplicate-accepted",
         "x-module": "e-invoicing",
         "type": "object",
@@ -67658,7 +67658,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbound e invoice duplicate accepted",
+          "en": "Duplicate inbound e-invoice accepted",
           "et": "Topelt elektrooniline arve siiski vastu võetud"
         }
       }
@@ -67667,12 +67667,12 @@
       "name": "e-invoice.duplicate-received",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice duplicate received",
+        "en": "Duplicate e-invoice received",
         "et": "Topelt elektrooniline arve saabunud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice duplicate received",
+        "title": "Duplicate e-invoice received",
         "x-contract": "e-invoice.duplicate-received",
         "x-module": "e-invoicing",
         "type": "object",
@@ -68594,7 +68594,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice duplicate received",
+          "en": "Duplicate e-invoice received",
           "et": "Topelt elektrooniline arve saabunud"
         }
       }
@@ -68603,12 +68603,12 @@
       "name": "e-invoice.inbound-converted",
       "module": "e-invoicing",
       "labels": {
-        "en": "Inbound e invoice converted",
+        "en": "Inbound e-invoice converted",
         "et": "Saabunud elektrooniline arve kirjendatud"
       },
       "hints": {},
       "schema": {
-        "title": "Inbound e invoice converted",
+        "title": "Inbound e-invoice converted",
         "x-contract": "e-invoice.inbound-converted",
         "x-module": "e-invoicing",
         "type": "object",
@@ -68644,7 +68644,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbound e invoice converted",
+          "en": "Inbound e-invoice converted",
           "et": "Saabunud elektrooniline arve kirjendatud"
         }
       }
@@ -68653,12 +68653,12 @@
       "name": "e-invoice.inbound-discarded",
       "module": "e-invoicing",
       "labels": {
-        "en": "Inbound e invoice discarded",
+        "en": "Inbound e-invoice discarded",
         "et": "Saabunud elektrooniline arve kõrvale pandud"
       },
       "hints": {},
       "schema": {
-        "title": "Inbound e invoice discarded",
+        "title": "Inbound e-invoice discarded",
         "x-contract": "e-invoice.inbound-discarded",
         "x-module": "e-invoicing",
         "type": "object",
@@ -68685,7 +68685,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbound e invoice discarded",
+          "en": "Inbound e-invoice discarded",
           "et": "Saabunud elektrooniline arve kõrvale pandud"
         }
       }
@@ -68694,12 +68694,12 @@
       "name": "e-invoice.inbound-reopened",
       "module": "e-invoicing",
       "labels": {
-        "en": "Inbound e invoice reopened",
+        "en": "Inbound e-invoice reopened",
         "et": "Saabunud elektrooniline arve taasavatud"
       },
       "hints": {},
       "schema": {
-        "title": "Inbound e invoice reopened",
+        "title": "Inbound e-invoice reopened",
         "x-contract": "e-invoice.inbound-reopened",
         "x-module": "e-invoicing",
         "type": "object",
@@ -68726,7 +68726,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbound e invoice reopened",
+          "en": "Inbound e-invoice reopened",
           "et": "Saabunud elektrooniline arve taasavatud"
         }
       }
@@ -68813,12 +68813,12 @@
       "name": "e-invoice.received",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice received",
+        "en": "E-invoice received",
         "et": "Elektrooniline arve saabunud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice received",
+        "title": "E-invoice received",
         "x-contract": "e-invoice.received",
         "x-module": "e-invoicing",
         "type": "object",
@@ -69749,7 +69749,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice received",
+          "en": "E-invoice received",
           "et": "Elektrooniline arve saabunud"
         }
       }
@@ -69758,12 +69758,12 @@
       "name": "e-invoice.send-failed",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice send failed",
+        "en": "E-invoice sending failed",
         "et": "Elektroonilise arve saatmine ebaõnnestus"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice send failed",
+        "title": "E-invoice sending failed",
         "x-contract": "e-invoice.send-failed",
         "x-module": "e-invoicing",
         "type": "object",
@@ -69835,7 +69835,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice send failed",
+          "en": "E-invoice sending failed",
           "et": "Elektroonilise arve saatmine ebaõnnestus"
         }
       }
@@ -69844,12 +69844,12 @@
       "name": "e-invoice.send-requested",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice send requested",
+        "en": "E-invoice sending requested",
         "et": "Elektroonilise arve saatmine taotletud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice send requested",
+        "title": "E-invoice sending requested",
         "x-contract": "e-invoice.send-requested",
         "x-module": "e-invoicing",
         "type": "object",
@@ -70698,7 +70698,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice send requested",
+          "en": "E-invoice sending requested",
           "et": "Elektroonilise arve saatmine taotletud"
         }
       }
@@ -70707,12 +70707,12 @@
       "name": "e-invoice.sent",
       "module": "e-invoicing",
       "labels": {
-        "en": "E invoice sent",
+        "en": "E-invoice sent",
         "et": "Elektrooniline arve saadetud"
       },
       "hints": {},
       "schema": {
-        "title": "E invoice sent",
+        "title": "E-invoice sent",
         "x-contract": "e-invoice.sent",
         "x-module": "e-invoicing",
         "type": "object",
@@ -70797,7 +70797,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "E invoice sent",
+          "en": "E-invoice sent",
           "et": "Elektrooniline arve saadetud"
         }
       }
@@ -70806,12 +70806,12 @@
       "name": "e-invoice.vendor-assigned",
       "module": "e-invoicing",
       "labels": {
-        "en": "Inbound e invoice vendor assigned",
+        "en": "Vendor assigned to inbound e-invoice",
         "et": "Elektroonilisele arvele hankija määratud"
       },
       "hints": {},
       "schema": {
-        "title": "Inbound e invoice vendor assigned",
+        "title": "Vendor assigned to inbound e-invoice",
         "x-contract": "e-invoice.vendor-assigned",
         "x-module": "e-invoicing",
         "type": "object",
@@ -70839,7 +70839,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbound e invoice vendor assigned",
+          "en": "Vendor assigned to inbound e-invoice",
           "et": "Elektroonilisele arvele hankija määratud"
         }
       }
@@ -72284,12 +72284,12 @@
       "name": "inbox.hand-on-refused",
       "module": "inbox",
       "labels": {
-        "en": "Inbox hand on refused",
+        "en": "Inbox item hand-on refused",
         "et": "Sisendkausta kirje edasisaatmisest keelduti"
       },
       "hints": {},
       "schema": {
-        "title": "Inbox hand on refused",
+        "title": "Inbox item hand-on refused",
         "x-contract": "inbox.hand-on-refused",
         "x-module": "inbox",
         "type": "object",
@@ -72376,7 +72376,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Inbox hand on refused",
+          "en": "Inbox item hand-on refused",
           "et": "Sisendkausta kirje edasisaatmisest keelduti"
         }
       }
@@ -84116,12 +84116,12 @@
       "name": "project.wip-posted",
       "module": "projects",
       "labels": {
-        "en": "Project wip posted",
+        "en": "Project WIP posted",
         "et": "Projekti lõpetamata töö konteeritud"
       },
       "hints": {},
       "schema": {
-        "title": "Project wip posted",
+        "title": "Project WIP posted",
         "x-contract": "project.wip-posted",
         "x-module": "projects",
         "type": "object",
@@ -84181,7 +84181,7 @@
         ],
         "additionalProperties": false,
         "x-labels": {
-          "en": "Project wip posted",
+          "en": "Project WIP posted",
           "et": "Projekti lõpetamata töö konteeritud"
         }
       }
@@ -118345,7 +118345,8 @@
             {
               "value": "period.open",
               "label": {
-                "en": "Open period"
+                "en": "Open period",
+                "et": "Ava periood"
               }
             },
             {
@@ -118358,7 +118359,8 @@
             {
               "value": "period.soft-close",
               "label": {
-                "en": "Soft close period"
+                "en": "Soft-close period",
+                "et": "Sulge periood osaliselt"
               }
             },
             {
@@ -118812,7 +118814,8 @@
             {
               "value": "record.restore-version",
               "label": {
-                "en": "Restore record version"
+                "en": "Restore record version",
+                "et": "Taasta kirje versioon"
               }
             },
             {
@@ -119105,7 +119108,8 @@
             {
               "value": "schedule.record-run",
               "label": {
-                "en": "Record schedule run"
+                "en": "Record schedule run",
+                "et": "Salvesta ajakava käivitus"
               }
             },
             {
@@ -125271,7 +125275,8 @@
     {
       "entity": "tax-period",
       "label": {
-        "en": "Tax period view"
+        "en": "Tax return",
+        "et": "Maksudeklaratsioon"
       },
       "stream": "tax-returns.period",
       "titleField": "id",
@@ -125597,7 +125602,8 @@
     {
       "entity": "tax-return-start",
       "label": {
-        "en": "Tax return start view"
+        "en": "First VAT period",
+        "et": "Esimene deklareerimisperiood"
       },
       "stream": "tax-return-start",
       "titleField": "id",
@@ -127357,7 +127363,8 @@
     {
       "entity": "bank-import-proposal",
       "label": {
-        "en": "Bank import proposal view"
+        "en": "Bank statement import",
+        "et": "Pangaväljavõtte import"
       },
       "stream": "bank.import-proposal",
       "titleField": "title",
@@ -127574,7 +127581,8 @@
     {
       "entity": "company-bank-account",
       "label": {
-        "en": "Bank account view"
+        "en": "Bank account",
+        "et": "Pangakonto"
       },
       "stream": "bank.account",
       "titleField": "name",
@@ -127718,7 +127726,8 @@
     {
       "entity": "bank-statement",
       "label": {
-        "en": "Bank statement view"
+        "en": "Bank statement",
+        "et": "Pangaväljavõte"
       },
       "stream": "bank.statement",
       "titleField": "title",
@@ -127914,7 +127923,8 @@
     {
       "entity": "bank-entry",
       "label": {
-        "en": "Bank entry view"
+        "en": "Bank entry",
+        "et": "Pangakanne"
       },
       "stream": "bank.entry",
       "titleField": "title",
@@ -128475,7 +128485,8 @@
     {
       "entity": "payment-file",
       "label": {
-        "en": "Payment file view"
+        "en": "Payment file",
+        "et": "Maksefail"
       },
       "stream": "bank.payment-file",
       "titleField": "messageId",
@@ -129889,7 +129900,8 @@
     {
       "entity": "annual-report-year",
       "label": {
-        "en": "Annual report year view"
+        "en": "Annual report",
+        "et": "Majandusaasta aruanne"
       },
       "stream": "annual-report.year",
       "titleField": "id",
@@ -130025,7 +130037,8 @@
     {
       "entity": "inbox-item",
       "label": {
-        "en": "Inbox item view"
+        "en": "Inbox item",
+        "et": "Sisendkausta kirje"
       },
       "stream": "inbox.item",
       "titleField": "fileName",
@@ -131332,7 +131345,8 @@
     {
       "entity": "item",
       "label": {
-        "en": "Item view"
+        "en": "Item",
+        "et": "Kaup"
       },
       "stream": "inventory.item",
       "titleField": "description",
@@ -131614,7 +131628,8 @@
     {
       "entity": "location",
       "label": {
-        "en": "Location view"
+        "en": "Location",
+        "et": "Ladu"
       },
       "stream": "inventory.location",
       "titleField": "name",
@@ -131717,7 +131732,8 @@
     {
       "entity": "stock-document",
       "label": {
-        "en": "Stock document view"
+        "en": "Stock document",
+        "et": "Laodokument"
       },
       "stream": "inventory.document",
       "titleField": "no",
@@ -132043,7 +132059,8 @@
     {
       "entity": "inventory-posting-setup",
       "label": {
-        "en": "Inventory posting setup view"
+        "en": "Inventory posting setup",
+        "et": "Varude konteerimise seadistus"
       },
       "stream": "inventory.posting-setup",
       "titleField": "productGroup",
@@ -132140,7 +132157,8 @@
     {
       "entity": "cost-version",
       "label": {
-        "en": "Cost version view"
+        "en": "Cost version",
+        "et": "Kuluversioon"
       },
       "stream": "inventory.cost-version",
       "titleField": "description",
@@ -132227,7 +132245,8 @@
     {
       "entity": "standard-cost",
       "label": {
-        "en": "Standard cost view"
+        "en": "Standard cost",
+        "et": "Standardkulu"
       },
       "stream": "inventory.standard-cost",
       "titleField": "itemNo",
@@ -132604,7 +132623,8 @@
     {
       "entity": "stock-lot",
       "label": {
-        "en": "Stock lot view"
+        "en": "Lot",
+        "et": "Partii"
       },
       "stream": "inventory.lot",
       "titleField": "lot",
@@ -132828,7 +132848,8 @@
     {
       "entity": "order-posting-setup",
       "label": {
-        "en": "Order posting setup view"
+        "en": "Order posting setup",
+        "et": "Tellimuste konteerimise seadistus"
       },
       "stream": "order-posting-setup",
       "titleField": "productGroup",
@@ -132916,7 +132937,8 @@
     {
       "entity": "purchase-order",
       "label": {
-        "en": "Purchase order view"
+        "en": "Purchase order",
+        "et": "Ostutellimus"
       },
       "stream": "purchase-order",
       "titleField": "no",
@@ -133613,7 +133635,8 @@
     {
       "entity": "purchase-receipt",
       "label": {
-        "en": "Purchase receipt view"
+        "en": "Purchase receipt",
+        "et": "Kauba vastuvõtt"
       },
       "stream": "purchase-receipt",
       "titleField": "no",
@@ -134093,7 +134116,8 @@
     {
       "entity": "sales-order",
       "label": {
-        "en": "Sales order view"
+        "en": "Sales order",
+        "et": "Müügitellimus"
       },
       "stream": "sales-order",
       "titleField": "no",
@@ -134809,7 +134833,8 @@
     {
       "entity": "sales-shipment",
       "label": {
-        "en": "Sales shipment view"
+        "en": "Shipment",
+        "et": "Lähetus"
       },
       "stream": "sales-shipment",
       "titleField": "no",
@@ -135276,7 +135301,8 @@
     {
       "entity": "purchase-return",
       "label": {
-        "en": "Purchase return view"
+        "en": "Return to vendor",
+        "et": "Tagastus hankijale"
       },
       "stream": "purchase-return",
       "titleField": "no",
@@ -135509,7 +135535,8 @@
     {
       "entity": "sales-return",
       "label": {
-        "en": "Sales return view"
+        "en": "Customer return",
+        "et": "Kliendi tagastus"
       },
       "stream": "sales-return",
       "titleField": "no",
@@ -135743,7 +135770,8 @@
     {
       "entity": "bom",
       "label": {
-        "en": "Bom view"
+        "en": "BOM",
+        "et": "Kooslus"
       },
       "stream": "manufacturing.bom",
       "titleField": "itemNo",
@@ -136231,7 +136259,8 @@
     {
       "entity": "routing",
       "label": {
-        "en": "Routing view"
+        "en": "Routing",
+        "et": "Marsruut"
       },
       "stream": "manufacturing.routing",
       "titleField": "itemNo",
@@ -138138,7 +138167,8 @@
     {
       "entity": "work-center",
       "label": {
-        "en": "Work center view"
+        "en": "Work center",
+        "et": "Töökeskus"
       },
       "stream": "manufacturing.work-center",
       "titleField": "name",
@@ -138299,7 +138329,8 @@
     {
       "entity": "overhead-rule",
       "label": {
-        "en": "Overhead rule view"
+        "en": "Overhead rule",
+        "et": "Üldkulu reegel"
       },
       "stream": "manufacturing.overhead-rule",
       "titleField": "code",
@@ -150860,6 +150891,30 @@
       }
     },
     "commands": {
+      "approval.request": {
+        "en": "Request approval",
+        "et": "Taotle kinnitust"
+      },
+      "bank-import.propose": {
+        "en": "Propose bank statement import",
+        "et": "Paku välja pangaväljavõtte import"
+      },
+      "countrypack.apply-additions": {
+        "en": "Apply country pack additions",
+        "et": "Rakenda riigipaketi lisandused"
+      },
+      "countrypack.record-additions-refusal": {
+        "en": "Record country pack additions refusal",
+        "et": "Salvesta riigipaketi lisanduste tagasilükkamine"
+      },
+      "documents.record-render-failure": {
+        "en": "Record render failure",
+        "et": "Salvesta koostamise viga"
+      },
+      "documents.record-rendering": {
+        "en": "Record rendered document",
+        "et": "Salvesta koostatud dokument"
+      },
       "documents.set-company-logo": {
         "en": "Set company logo",
         "et": "Määra ettevõtte logo"
@@ -150867,6 +150922,454 @@
       "documents.upload-logo": {
         "en": "Upload company logo",
         "et": "Laadi üles ettevõtte logo"
+      },
+      "e-invoice.receive": {
+        "en": "Receive e-invoice",
+        "et": "Võta elektrooniline arve vastu"
+      },
+      "e-invoice.record-auto-send-refusal": {
+        "en": "Record refused automatic e-invoice",
+        "et": "Salvesta tagasi lükatud automaatne elektrooniline arve"
+      },
+      "e-invoice.record-delivery-status": {
+        "en": "Record e-invoice delivery",
+        "et": "Salvesta elektroonilise arve kohaletoimetamine"
+      },
+      "e-invoice.record-duplicate": {
+        "en": "Record duplicate e-invoice",
+        "et": "Salvesta topelt elektrooniline arve"
+      },
+      "e-invoice.record-send-failure": {
+        "en": "Record e-invoice failure",
+        "et": "Salvesta elektroonilise arve saatmise viga"
+      },
+      "e-invoice.record-sent": {
+        "en": "Record e-invoice sent",
+        "et": "Salvesta elektroonilise arve saatmine"
+      },
+      "email.record-delivery-status": {
+        "en": "Record email delivery status",
+        "et": "Salvesta e-kirja kohaletoimetamise olek"
+      },
+      "email.record-failure": {
+        "en": "Record email failure",
+        "et": "Salvesta e-kirja saatmise viga"
+      },
+      "email.record-sent": {
+        "en": "Record sent email",
+        "et": "Salvesta saadetud e-kiri"
+      },
+      "identity.accept-invitation": {
+        "en": "Accept invitation",
+        "et": "Võta kutse vastu"
+      },
+      "identity.issue-invitation-link": {
+        "en": "Create invite link",
+        "et": "Loo kutselink"
+      },
+      "inbox.assign-address": {
+        "en": "Assign inbox address",
+        "et": "Määra sisendkausta aadress"
+      },
+      "inbox.receive": {
+        "en": "Receive inbound file",
+        "et": "Võta sissetulev fail vastu"
+      },
+      "inbox.record-hand-on-refusal": {
+        "en": "Record hand-on refusal",
+        "et": "Salvesta edasisaatmise keeldumine"
+      },
+      "number-series.index-prefixes": {
+        "en": "Index number series prefixes",
+        "et": "Indekseeri numbriseeriate eesliited"
+      },
+      "period.open": {
+        "en": "Open period",
+        "et": "Ava periood"
+      },
+      "period.soft-close": {
+        "en": "Soft-close period",
+        "et": "Sulge periood osaliselt"
+      },
+      "person-data.erase": {
+        "en": "Erase personal data",
+        "et": "Kustuta isikuandmed"
+      },
+      "person-data.export": {
+        "en": "Export personal data",
+        "et": "Ekspordi isikuandmed"
+      },
+      "person-data.reapply-erasure": {
+        "en": "Apply an erasure again",
+        "et": "Rakenda kustutamine uuesti"
+      },
+      "person-data.shred-document-key": {
+        "en": "Shred document key",
+        "et": "Hävita dokumendivõti"
+      },
+      "record.restore-version": {
+        "en": "Restore record version",
+        "et": "Taasta kirje versioon"
+      },
+      "schedule.record-run": {
+        "en": "Record schedule run",
+        "et": "Salvesta ajakava käivitus"
+      },
+      "vat.post-settlement-reversal": {
+        "en": "Post settlement reversal",
+        "et": "Kirjenda maksudeklaratsiooni tulemuse kirjenduse tühistamine"
+      },
+      "vat.record-filing-result": {
+        "en": "Record filing result",
+        "et": "Salvesta esitamise tulemus"
+      },
+      "year-end.reverse-closing": {
+        "en": "Reverse closing entry",
+        "et": "Tühista sulgemiskanne"
+      }
+    },
+    "events": {
+      "approval.approved": {
+        "en": "Approved",
+        "et": "Kinnitatud"
+      },
+      "approval.rejected": {
+        "en": "Rejected",
+        "et": "Tagasi lükatud"
+      },
+      "approval.requested": {
+        "en": "Approval requested",
+        "et": "Kinnitust taotletud"
+      },
+      "notice.dismissed": {
+        "en": "Notice dismissed",
+        "et": "Teade suletud"
+      },
+      "notice.raised": {
+        "en": "Notice",
+        "et": "Teade"
+      },
+      "number-series.defined": {
+        "en": "Number series defined",
+        "et": "Numbriseeria määratud"
+      },
+      "period.closed": {
+        "en": "Period closed",
+        "et": "Periood suletud"
+      },
+      "period.opened": {
+        "en": "Period opened",
+        "et": "Periood avatud"
+      },
+      "period.reopened": {
+        "en": "Period reopened",
+        "et": "Periood uuesti avatud"
+      },
+      "period.soft-closed": {
+        "en": "Period soft-closed",
+        "et": "Periood osaliselt suletud"
+      },
+      "person-data.document-key-shredded": {
+        "en": "Document key shredded",
+        "et": "Dokumendivõti hävitatud"
+      },
+      "person-data.erased": {
+        "en": "Personal data erased",
+        "et": "Isikuandmed kustutatud"
+      },
+      "person-data.erasure-reapplied": {
+        "en": "Erasure of personal data applied again",
+        "et": "Isikuandmete kustutamine uuesti rakendatud"
+      },
+      "person-data.exported": {
+        "en": "Personal data exported",
+        "et": "Isikuandmed eksporditud"
+      },
+      "queue.item-opened": {
+        "en": "Queue item opened",
+        "et": "Järjekorda lisatud"
+      },
+      "schedule.run-recorded": {
+        "en": "Schedule run recorded",
+        "et": "Ajakava käivitus registreeritud"
+      }
+    },
+    "records": {
+      "annual-report.comparatives": {
+        "en": "Annual report comparatives",
+        "et": "Majandusaasta aruande võrdlusandmed"
+      },
+      "annual-report.mapping": {
+        "en": "Annual report mapping",
+        "et": "Majandusaasta aruande vastavused"
+      },
+      "bank.account-iban": {
+        "en": "Bank account IBAN",
+        "et": "Pangakonto IBAN"
+      },
+      "bank.posting": {
+        "en": "Posted bank entry",
+        "et": "Kirjendatud pangakanne"
+      },
+      "company-archive": {
+        "en": "Company archive status",
+        "et": "Ettevõtte arhiivi olek"
+      },
+      "crm.pipeline": {
+        "en": "Sales pipeline",
+        "et": "Müügietapid"
+      },
+      "documents.company-logo": {
+        "en": "Company logo",
+        "et": "Ettevõtte logo"
+      },
+      "documents.company-profile": {
+        "en": "Document profile",
+        "et": "Dokumendiprofiil"
+      },
+      "documents.party-template": {
+        "en": "Customer template",
+        "et": "Kliendi mall"
+      },
+      "documents.template": {
+        "en": "Document template",
+        "et": "Dokumendimall"
+      },
+      "documents.template-selection": {
+        "en": "Template in use",
+        "et": "Kasutatav mall"
+      },
+      "e-invoicing.setup": {
+        "en": "E-invoicing setup",
+        "et": "Elektrooniliste arvete seadistus"
+      },
+      "extensions.package": {
+        "en": "Extension",
+        "et": "Laiendus"
+      },
+      "extensions.registry": {
+        "en": "Installed extensions",
+        "et": "Paigaldatud laiendused"
+      },
+      "extensions.ui": {
+        "en": "UI extension",
+        "et": "Kasutajaliidese laiendus"
+      },
+      "feature-set": {
+        "en": "Features turned on",
+        "et": "Sisselülitatud funktsioonid"
+      },
+      "finance.company-details": {
+        "en": "Company details",
+        "et": "Ettevõtte andmed"
+      },
+      "identity.email": {
+        "en": "Email address of a person",
+        "et": "Isiku e-posti aadress"
+      },
+      "identity.invitation": {
+        "en": "Invitation",
+        "et": "Kutse"
+      },
+      "identity.linked-identity": {
+        "en": "Linked sign-in identity",
+        "et": "Seotud sisselogimise identiteet"
+      },
+      "identity.membership": {
+        "en": "Membership",
+        "et": "Liikmesus"
+      },
+      "identity.owner": {
+        "en": "Owner of an identity record",
+        "et": "Identiteedi kirje omanik"
+      },
+      "identity.permission-set": {
+        "en": "Permission set",
+        "et": "Õiguste komplekt"
+      },
+      "identity.role": {
+        "en": "Role",
+        "et": "Roll"
+      },
+      "inventory.cogs-adjustment": {
+        "en": "Cost of goods sold adjustment",
+        "et": "Müüdud kaupade kulu korrigeerimine"
+      },
+      "inventory.cost-cycle": {
+        "en": "Production cycle",
+        "et": "Tootmistsükkel"
+      },
+      "inventory.cost-cycle-line": {
+        "en": "Stock line in a production cycle",
+        "et": "Laoliikumise rida tootmistsüklis"
+      },
+      "inventory.cost-cycle-order": {
+        "en": "Order in a production cycle",
+        "et": "Tellimus tootmistsüklis"
+      },
+      "inventory.cost-cycle-stream": {
+        "en": "Item in a production cycle",
+        "et": "Kaup tootmistsüklis"
+      },
+      "inventory.cost-inbox": {
+        "en": "Cost changes to apply",
+        "et": "Rakendatavad kulumuudatused"
+      },
+      "inventory.cost-layer": {
+        "en": "Cost layer",
+        "et": "Kulukiht"
+      },
+      "inventory.cost-line": {
+        "en": "Cost of a stock line",
+        "et": "Laoliikumise rea kulu"
+      },
+      "inventory.cost-notice": {
+        "en": "Cost change notice",
+        "et": "Kulumuudatuse teade"
+      },
+      "inventory.cost-take": {
+        "en": "Use of a cost layer",
+        "et": "Kulukihi kasutus"
+      },
+      "ledger.journal-dimensions": {
+        "en": "Journal dimensions",
+        "et": "Kande dimensioonid"
+      },
+      "ledger.revaluation-accounts": {
+        "en": "Revaluation accounts",
+        "et": "Ümberhindluse kontod"
+      },
+      "ledger.setup": {
+        "en": "Ledger setup",
+        "et": "Pearaamatu seadistus"
+      },
+      "ledger.year-end-closing": {
+        "en": "Year-end closing",
+        "et": "Majandusaasta sulgemine"
+      },
+      "manufacturing.bom-where-used": {
+        "en": "BOM component use",
+        "et": "Koosluse komponendi kasutus"
+      },
+      "manufacturing.posting-setup": {
+        "en": "Manufacturing posting setup",
+        "et": "Tootmise konteerimisseadistus"
+      },
+      "manufacturing.production-absorption": {
+        "en": "Capitalised work center costs",
+        "et": "Töökeskuse kapitaliseeritud kulud"
+      },
+      "manufacturing.production-cost": {
+        "en": "Production order cost",
+        "et": "Tootmistellimuse kulu"
+      },
+      "manufacturing.production-graph-item": {
+        "en": "Item in the production structure",
+        "et": "Kaup tootmise struktuuris"
+      },
+      "manufacturing.production-movement": {
+        "en": "Production order movement",
+        "et": "Tootmistellimuse liikumine"
+      },
+      "manufacturing.production-overhead-hours": {
+        "en": "Fixed overhead hours",
+        "et": "Püsiüldkulude tunnid"
+      },
+      "manufacturing.production-pending": {
+        "en": "Released production order",
+        "et": "Vabastatud tootmistellimus"
+      },
+      "manufacturing.production-variance-pending": {
+        "en": "Production variance status",
+        "et": "Tootmise hälbe olek"
+      },
+      "manufacturing.settings": {
+        "en": "Manufacturing settings",
+        "et": "Tootmise seaded"
+      },
+      "number-series.prefixes": {
+        "en": "Number series prefixes",
+        "et": "Numbriseeriate eesliited"
+      },
+      "payments.setup": {
+        "en": "Payment setup",
+        "et": "Maksete seadistus"
+      },
+      "planning-cut-pattern": {
+        "en": "Cutting pattern",
+        "et": "Lõikemuster"
+      },
+      "planning-item": {
+        "en": "Planning parameters",
+        "et": "Planeerimise parameetrid"
+      },
+      "planning-sourcing": {
+        "en": "Sourcing",
+        "et": "Hankeallikas"
+      },
+      "policy": {
+        "en": "Policy",
+        "et": "Poliitika"
+      },
+      "projects.setup": {
+        "en": "Project posting setup",
+        "et": "Projektide konteerimisseadistus"
+      },
+      "projects.wip-accounts": {
+        "en": "Project WIP accounts",
+        "et": "Projekti lõpetamata tööde kontod"
+      },
+      "purchasing.vendor-bank-control": {
+        "en": "Vendor bank account check",
+        "et": "Hankija pangakonto kontroll"
+      },
+      "purchasing.vendor-callback-phone-setter": {
+        "en": "Callback phone set by",
+        "et": "Tagasihelistamise telefoni määraja"
+      },
+      "purchasing.vendor-iban": {
+        "en": "Vendors by IBAN",
+        "et": "Hankijad IBANi järgi"
+      },
+      "release-ring": {
+        "en": "Release ring",
+        "et": "Uuenduste laine"
+      },
+      "reporting.definition": {
+        "en": "Report definition",
+        "et": "Aruande vorm"
+      },
+      "rule-binding": {
+        "en": "Rule provider",
+        "et": "Reegli pakkuja"
+      },
+      "sales-assistant.account": {
+        "en": "Customer in the sales assistant",
+        "et": "Klient müügiabis"
+      },
+      "sales-assistant.feedback": {
+        "en": "Follow-ups not relevant",
+        "et": "Mitteasjakohased järelkontaktid"
+      },
+      "sales-assistant.key": {
+        "en": "Earlier follow-ups",
+        "et": "Varasemad järelkontaktid"
+      },
+      "sales-assistant.open": {
+        "en": "Open follow-ups",
+        "et": "Avatud järelkontaktid"
+      },
+      "sales-assistant.run": {
+        "en": "Last follow-up run",
+        "et": "Järelkontaktide viimane koostamine"
+      },
+      "sales-assistant.settings": {
+        "en": "Sales assistant settings",
+        "et": "Müügiabi seaded"
+      },
+      "schema.fields": {
+        "en": "Custom fields",
+        "et": "Lisaväljad"
       }
     },
     "scopes": {
