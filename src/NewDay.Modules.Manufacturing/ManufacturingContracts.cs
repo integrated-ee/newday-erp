@@ -247,18 +247,18 @@ public sealed record SetManufacturingPostingSetup(
 /// <param name="AbnormalLossAccount">Abnormal loss.</param>
 [Label("en", "Manufacturing posting setup"), Label("et", "Tootmise konteerimisseadistus")]
 public sealed record ManufacturingPostingSetupState(
-    string ProductGroup,
-    string WipAccount,
-    string MaterialUsageVarianceAccount,
-    string MaterialCostVarianceAccount,
-    string LabourRateVarianceAccount,
-    string LabourEfficiencyVarianceAccount,
-    string MachineRateVarianceAccount,
-    string MachineEfficiencyVarianceAccount,
-    string OverheadVarianceAccount,
-    string SubcontractingVarianceAccount,
-    string CostDifferenceAccount,
-    string AbnormalLossAccount);
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
+    [Label("en", "Work in progress"), Label("et", "Lõpetamata toodang")] string WipAccount,
+    [Label("en", "Material usage variance"), Label("et", "Materjali kasutuse hälve")] string MaterialUsageVarianceAccount,
+    [Label("en", "Material cost variance"), Label("et", "Materjali hinna hälve")] string MaterialCostVarianceAccount,
+    [Label("en", "Labour rate variance"), Label("et", "Tööjõu määra hälve")] string LabourRateVarianceAccount,
+    [Label("en", "Labour efficiency variance"), Label("et", "Tööjõu efektiivsuse hälve")] string LabourEfficiencyVarianceAccount,
+    [Label("en", "Machine rate variance"), Label("et", "Masinatöö määra hälve")] string MachineRateVarianceAccount,
+    [Label("en", "Machine efficiency variance"), Label("et", "Masinatöö efektiivsuse hälve")] string MachineEfficiencyVarianceAccount,
+    [Label("en", "Overhead variance"), Label("et", "Üldkulude hälve")] string OverheadVarianceAccount,
+    [Label("en", "Subcontracting variance"), Label("et", "Allhanke hälve")] string SubcontractingVarianceAccount,
+    [Label("en", "Cost difference"), Label("et", "Kuluvahe")] string CostDifferenceAccount,
+    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised kaod")] string AbnormalLossAccount);
 
 /// <summary>Sets the company's manufacturing settings (<c>manufacturing.set-settings</c>), one record per company.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -414,15 +414,25 @@ public sealed record CloseBomVersion(
 [ContractName("bom.version-saved")]
 [Label("en", "BOM version saved")]
 [Label("et", "Koosluse versioon salvestatud")]
-public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly ValidFrom, BomKind Kind, IReadOnlyList<BomLine> Lines, IReadOnlyList<BomOutput> Outputs, decimal OverOutputTolerancePercent = 0m) : Event
+public sealed record BomVersionSaved(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "BOM version"), Label("et", "Koosluse versioon")] string VersionCode,
+    [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
+    [Label("en", "Kind"), Label("et", "Liik")] BomKind Kind,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<BomLine> Lines,
+    [Label("en", "Outputs"), Label("et", "Väljundid")] IReadOnlyList<BomOutput> Outputs,
+    [Label("en", "Over-output tolerance %"), Label("et", "Ületoodangu lubatud %")] decimal OverOutputTolerancePercent = 0m) : Event
 {
     /// <summary>The BOM alternative; null means <c>1</c> (erratum E25).</summary>
+    [Label("en", "Alternative"), Label("et", "Alternatiiv")]
     public string? Alternative { get; init; }
 
     /// <summary>A co-product BOM's allocation (M3), or null.</summary>
+    [Label("en", "Allocation"), Label("et", "Jaotus")]
     public BomAllocation? Allocation { get; init; }
 
     /// <summary>A standard version's provisional unit cost of its item (M3b), or null.</summary>
+    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")]
     public decimal? ProvisionalUnitCost { get; init; }
 }
 
@@ -433,7 +443,10 @@ public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly
 [ContractName("bom.version-certified")]
 [Label("en", "BOM version certified")]
 [Label("et", "Koosluse versioon kinnitatud")]
-public sealed record BomVersionCertified(string ItemNo, string VersionCode, string CertifiedBy) : Event;
+public sealed record BomVersionCertified(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "BOM version"), Label("et", "Koosluse versioon")] string VersionCode,
+    [Label("en", "Certified by"), Label("et", "Kinnitaja")] string CertifiedBy) : Event;
 
 /// <summary>A BOM version was closed.</summary>
 /// <param name="ItemNo">The output item.</param>
@@ -441,7 +454,9 @@ public sealed record BomVersionCertified(string ItemNo, string VersionCode, stri
 [ContractName("bom.version-closed")]
 [Label("en", "BOM version closed")]
 [Label("et", "Koosluse versioon suletud")]
-public sealed record BomVersionClosed(string ItemNo, string VersionCode) : Event;
+public sealed record BomVersionClosed(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "BOM version"), Label("et", "Koosluse versioon")] string VersionCode) : Event;
 
 /// <summary>One version of a BOM.</summary>
 /// <param name="VersionCode">The version.</param>
@@ -549,7 +564,12 @@ public sealed record CloseRoutingVersion(
 /// <param name="Operations">The operations.</param>
 [ContractName("routing.version-saved")]
 [Label("et", "Marsruudi versioon salvestatud")]
-public sealed record RoutingVersionSaved(string ItemNo, string VersionCode, DateOnly ValidFrom, decimal StandardLotSize, IReadOnlyList<RoutingOperation> Operations) : Event;
+public sealed record RoutingVersionSaved(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Routing version"), Label("et", "Marsruudi versioon")] string VersionCode,
+    [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
+    [Label("en", "Standard lot size"), Label("et", "Standardpartii suurus")] decimal StandardLotSize,
+    [Label("en", "Operations"), Label("et", "Operatsioonid")] IReadOnlyList<RoutingOperation> Operations) : Event;
 
 /// <summary>A routing version was certified.</summary>
 /// <param name="ItemNo">The item.</param>
@@ -557,14 +577,19 @@ public sealed record RoutingVersionSaved(string ItemNo, string VersionCode, Date
 /// <param name="CertifiedBy">The actor id.</param>
 [ContractName("routing.version-certified")]
 [Label("et", "Marsruudi versioon kinnitatud")]
-public sealed record RoutingVersionCertified(string ItemNo, string VersionCode, string CertifiedBy) : Event;
+public sealed record RoutingVersionCertified(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Routing version"), Label("et", "Marsruudi versioon")] string VersionCode,
+    [Label("en", "Certified by"), Label("et", "Kinnitaja")] string CertifiedBy) : Event;
 
 /// <summary>A routing version was closed.</summary>
 /// <param name="ItemNo">The item.</param>
 /// <param name="VersionCode">The version.</param>
 [ContractName("routing.version-closed")]
 [Label("et", "Marsruudi versioon suletud")]
-public sealed record RoutingVersionClosed(string ItemNo, string VersionCode) : Event;
+public sealed record RoutingVersionClosed(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Routing version"), Label("et", "Marsruudi versioon")] string VersionCode) : Event;
 
 /// <summary>One version of a routing.</summary>
 /// <param name="VersionCode">The version.</param>

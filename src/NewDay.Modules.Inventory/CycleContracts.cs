@@ -80,7 +80,11 @@ public enum CycleStatus
 /// <param name="LocationCode">The location.</param>
 /// <param name="UnitCostFraction">c_s as a reduced fraction <c>n/d</c> (d &gt; 0; an integer as <c>n/1</c>).</param>
 /// <param name="UnitCost">round6(c_s).</param>
-public sealed record CostCycleSolution(string ItemNo, string LocationCode, string UnitCostFraction, decimal UnitCost);
+public sealed record CostCycleSolution(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Unit cost (fraction)"), Label("et", "Ühikukulu (murd)")] string UnitCostFraction,
+    [Label("en", "Unit cost"), Label("et", "Ühikukulu")] decimal UnitCost);
 
 /// <summary>A cycle was settled for a period (or one more page of it was posted).</summary>
 /// <param name="CycleKey">The cycle.</param>
@@ -95,20 +99,21 @@ public sealed record CostCycleSolution(string ItemNo, string LocationCode, strin
 [ContractName("cost.cycle-settled")]
 [Label("et", "Tootmistsükkel arveldatud")]
 public sealed record CostCycleSettled(
-    string CycleKey,
-    DateOnly Period,
-    IReadOnlyList<string> Members,
-    CycleBasis Basis,
-    CycleFixedReason? FixedReason,
+    [Label("en", "Cycle"), Label("et", "Tsükkel")] string CycleKey,
+    [Label("en", "Month"), Label("et", "Kuu")] DateOnly Period,
+    [Label("en", "Members"), Label("et", "Liikmed")] IReadOnlyList<string> Members,
+    [Label("en", "Basis"), Label("et", "Alus")] CycleBasis Basis,
+    [Label("en", "Reason for the fixed values"), Label("et", "Fikseeritud väärtuste põhjus")] CycleFixedReason? FixedReason,
     string Fingerprint,
-    IReadOnlyList<CostCycleSolution> Solution,
+    [Label("en", "Cycle unit costs"), Label("et", "Tsükli ühikukulud")] IReadOnlyList<CostCycleSolution> Solution,
     long? Cursor,
-    string? DocumentNo) : Event
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo) : Event
 {
     /// <summary>
     /// The equations the settlement solved, for explain: each member stream's (Q_s and its terms) and each cycle order
     /// output's (its share of the order's pool); empty on a page that continues an earlier run.
     /// </summary>
+    [Label("en", "Equations"), Label("et", "Võrrandid")]
     public IReadOnlyList<CostCycleEquation> Equations { get; init; } = [];
 }
 
@@ -118,7 +123,12 @@ public sealed record CostCycleSettled(
 /// <param name="OrderNo">The cycle order of an output's equation; null for a stream's.</param>
 /// <param name="Quantity">Q_s for a stream; the output quantity for an order output.</param>
 /// <param name="Terms">The known value and the terms, e.g. <c>80 c(SPENT/PLANT) + 30.00</c>.</param>
-public sealed record CostCycleEquation(string ItemNo, string LocationCode, string? OrderNo, decimal Quantity, string Terms);
+public sealed record CostCycleEquation(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string? OrderNo,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Terms"), Label("et", "Liikmed võrrandis")] string Terms);
 
 /// <summary>The record <c>cost-cycle/{company}:{key}:{period}</c>: the current settlement of a cycle in a period.</summary>
 /// <param name="CycleKey">The cycle.</param>

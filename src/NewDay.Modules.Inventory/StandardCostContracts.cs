@@ -42,7 +42,10 @@ public enum StandardCostSource
 /// <param name="ItemNo">The component.</param>
 /// <param name="QuantityPer">quantityPer × (1 + scrap% / 100).</param>
 /// <param name="UnitCost">The component's cost in the version (its entry, else its active standard).</param>
-public sealed record CostSheetComponent(string ItemNo, decimal QuantityPer, decimal UnitCost);
+public sealed record CostSheetComponent(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Quantity per"), Label("et", "Kogus ühiku kohta")] decimal QuantityPer,
+    [Label("en", "Unit cost"), Label("et", "Ühikukulu")] decimal UnitCost);
 
 /// <summary>An operation of a cost sheet.</summary>
 /// <param name="OperationNo">The operation.</param>
@@ -53,12 +56,22 @@ public sealed record CostSheetComponent(string ItemNo, decimal QuantityPer, deci
 /// <param name="MachineRate">The machine rate valid on the effective date.</param>
 /// <param name="OverheadRate">Σ <c>work-center-hour</c> rates of the work center valid on the effective date.</param>
 /// <param name="SubcontractPrice">The subcontract price, for a subcontract operation.</param>
-public sealed record CostSheetOperation(int OperationNo, string WorkCenterCode, decimal Hours, decimal CrewSize, decimal LabourRate, decimal MachineRate, decimal OverheadRate, decimal? SubcontractPrice);
+public sealed record CostSheetOperation(
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
+    [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
+    [Label("en", "Crew size"), Label("et", "Meeskonna suurus")] decimal CrewSize,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu määr")] decimal LabourRate,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö määr")] decimal MachineRate,
+    [Label("en", "Overhead rate"), Label("et", "Üldkulu määr")] decimal OverheadRate,
+    [Label("en", "Subcontract price"), Label("et", "Allhanke hind")] decimal? SubcontractPrice);
 
 /// <summary>What a rolled-up standard was built from; the variances are computed from it.</summary>
 /// <param name="Components">Per component, in BOM line order.</param>
 /// <param name="Operations">Per operation, in operation order.</param>
-public sealed record CostSheet(IReadOnlyList<CostSheetComponent> Components, IReadOnlyList<CostSheetOperation> Operations);
+public sealed record CostSheet(
+    [Label("en", "Components"), Label("et", "Komponendid")] IReadOnlyList<CostSheetComponent> Components,
+    [Label("en", "Operations"), Label("et", "Operatsioonid")] IReadOnlyList<CostSheetOperation> Operations);
 
 /// <summary>An item's entry in one cost version.</summary>
 /// <param name="VersionCode">The cost version.</param>
@@ -139,7 +152,10 @@ public sealed record ActivateStandardCost(
 [ContractName("cost-version.created")]
 [Label("et", "Kuluversioon loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record CostVersionCreated(string Code, string Description, DateOnly EffectiveDate) : Event;
+public sealed record CostVersionCreated(
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Effective date"), Label("et", "Kehtivuse kuupäev")] DateOnly EffectiveDate) : Event;
 
 /// <summary>An item's entry in a cost version was set by hand.</summary>
 /// <param name="ItemNo">The item.</param>
@@ -147,7 +163,10 @@ public sealed record CostVersionCreated(string Code, string Description, DateOnl
 /// <param name="Elements">The elements.</param>
 [ContractName("standard-cost.set")]
 [Label("et", "Standardkulu määratud")]
-public sealed record StandardCostSet(string ItemNo, string VersionCode, CostElements Elements) : Event;
+public sealed record StandardCostSet(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")] string VersionCode,
+    [Label("en", "Cost elements"), Label("et", "Kuluelemendid")] CostElements Elements) : Event;
 
 /// <summary>An item's entry in a cost version was rolled up (in <c>standard-cost/{company}:{itemNo}</c>).</summary>
 /// <param name="ItemNo">The item.</param>
@@ -158,7 +177,13 @@ public sealed record StandardCostSet(string ItemNo, string VersionCode, CostElem
 /// <param name="Unchanged">True when the entry is the same as before the roll-up.</param>
 [ContractName("standard-cost.rolled-up")]
 [Label("et", "Standardkulu arvutatud")]
-public sealed record StandardCostRolledUp(string ItemNo, string VersionCode, CostElements Elements, CostElements RolledUp, CostSheet Sheet, bool Unchanged) : Event;
+public sealed record StandardCostRolledUp(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")] string VersionCode,
+    [Label("en", "Cost elements"), Label("et", "Kuluelemendid")] CostElements Elements,
+    [Label("en", "Cost elements, rolled up"), Label("et", "Kuluelemendid, kokku")] CostElements RolledUp,
+    [Label("en", "Standard cost basis"), Label("et", "Standardkulu alus")] CostSheet Sheet,
+    [Label("en", "Not changed"), Label("et", "Ei muutunud")] bool Unchanged) : Event;
 
 /// <summary>A version became the item's active standard.</summary>
 /// <param name="ItemNo">The item.</param>
@@ -169,14 +194,24 @@ public sealed record StandardCostRolledUp(string ItemNo, string VersionCode, Cos
 /// <param name="Revaluations">Per stock stream with a non-zero revaluation.</param>
 [ContractName("standard-cost.activated")]
 [Label("et", "Standardkulu aktiveeritud")]
-public sealed record StandardCostActivated(string ItemNo, string VersionCode, string? PreviousVersion, DateOnly PostingDate, string? DocumentNo, IReadOnlyList<StandardRevaluationLine> Revaluations) : Event;
+public sealed record StandardCostActivated(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")] string VersionCode,
+    [Label("en", "Previous version"), Label("et", "Eelmine versioon")] string? PreviousVersion,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Revaluations"), Label("et", "Ümberhindlused")] IReadOnlyList<StandardRevaluationLine> Revaluations) : Event;
 
 /// <summary>The revaluation of one stock stream by an activation.</summary>
 /// <param name="LocationCode">The location.</param>
 /// <param name="Quantity">Q on hand.</param>
 /// <param name="ValueBefore">V before.</param>
 /// <param name="Value">round(Q × new) − V.</param>
-public sealed record StandardRevaluationLine(string LocationCode, decimal Quantity, decimal ValueBefore, decimal Value);
+public sealed record StandardRevaluationLine(
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Value before"), Label("et", "Väärtus enne muudatust")] decimal ValueBefore,
+    [Label("en", "Revaluation"), Label("et", "Ümberhindlus")] decimal Value);
 
 /// <summary>The standard cost streams and records of the inventory module.</summary>
 public static class StandardCostStreams

@@ -323,159 +323,232 @@ public sealed record ReleaseProductionReservation(
 
 // ---- events --------------------------------------------------------------------------------------------------------
 
-public sealed record ProductionComponent(int LineNo, string ItemNo, string LocationCode, decimal ExpectedQuantity, decimal ConsumedQuantity = 0m, bool Unplanned = false);
+public sealed record ProductionComponent(
+    [Label("en", "Line no."), Label("et", "Rea nr")] int LineNo,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Expected"), Label("et", "Oodatav")] decimal ExpectedQuantity,
+    [Label("en", "Consumed"), Label("et", "Kulutatud")] decimal ConsumedQuantity = 0m,
+    [Label("en", "Unplanned"), Label("et", "Plaaniväline")] bool Unplanned = false);
 
-public sealed record ProductionOperation(int OperationNo, string WorkCenterCode, decimal ExpectedHours, decimal CrewSize, decimal? SubcontractPrice, decimal ActualHours = 0m)
+public sealed record ProductionOperation(
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
+    [Label("en", "Expected hours"), Label("et", "Oodatavad tunnid")] decimal ExpectedHours,
+    [Label("en", "Crew size"), Label("et", "Meeskonna suurus")] decimal CrewSize,
+    [Label("en", "Subcontract price"), Label("et", "Allhanke hind")] decimal? SubcontractPrice,
+    [Label("en", "Actual hours"), Label("et", "Tegelikud tunnid")] decimal ActualHours = 0m)
 {
     /// <summary>What subcontract receipts did on the operation, net of their reversals (docs/specs/manufacturing.md MF140, MF146).</summary>
+    [Label("en", "Received from the subcontractor"), Label("et", "Alltöövõtjalt vastu võetud")]
     public decimal DoneQuantity { get; init; }
 }
 
-public sealed record ProductionOutput(int LineNo, string ItemNo, decimal PlannedQuantity, BomOutputRole Role, decimal Weight, decimal? FixedValue, decimal OutputQuantity = 0m)
+public sealed record ProductionOutput(
+    [Label("en", "Line no."), Label("et", "Rea nr")] int LineNo,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Planned quantity"), Label("et", "Plaanitud kogus")] decimal PlannedQuantity,
+    [Label("en", "Role"), Label("et", "Roll")] BomOutputRole Role,
+    [Label("en", "Weight"), Label("et", "Kaal")] decimal Weight,
+    [Label("en", "Fixed value"), Label("et", "Fikseeritud väärtus")] decimal? FixedValue,
+    [Label("en", "Output"), Label("et", "Toodetud")] decimal OutputQuantity = 0m)
 {
     /// <summary>A returned output's component item (M3b), or null.</summary>
+    [Label("en", "Returns component"), Label("et", "Tagastab komponendi")]
     public string? ReturnsComponent { get; init; }
 
     /// <summary>The BOM's provisional unit cost of the output (its own, else the version's; M3b), or null.</summary>
+    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")]
     public decimal? ProvisionalUnitCost { get; init; }
 }
 
 [ContractName("production.order-created")]
 [Label("et", "Tootmistellimus loodud")]
 public sealed record ProductionOrderCreated(
-    string OrderNo,
-    string ItemNo,
-    string LocationCode,
-    DateOnly StartDate,
-    DateOnly? DueDate,
-    decimal Quantity,
-    ProductionSharing Sharing,
-    string BomVersion,
-    string? RoutingVersion,
-    IReadOnlyList<ProductionComponent> Components,
-    IReadOnlyList<ProductionOperation> Operations,
-    IReadOnlyList<ProductionOutput> Outputs) : Event
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Start date"), Label("et", "Alguskuupäev")] DateOnly StartDate,
+    [Label("en", "Due date"), Label("et", "Tähtaeg")] DateOnly? DueDate,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Cost sharing"), Label("et", "Kulu jagamine")] ProductionSharing Sharing,
+    [Label("en", "BOM version"), Label("et", "Koosluse versioon")] string BomVersion,
+    [Label("en", "Routing version"), Label("et", "Marsruudi versioon")] string? RoutingVersion,
+    [Label("en", "Components"), Label("et", "Komponendid")] IReadOnlyList<ProductionComponent> Components,
+    [Label("en", "Operations"), Label("et", "Operatsioonid")] IReadOnlyList<ProductionOperation> Operations,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutput> Outputs) : Event
 {
     /// <summary>The BOM version's over-output tolerance in percent, copied to the order.</summary>
+    [Label("en", "Over-output tolerance %"), Label("et", "Ületoodangu lubatud %")]
     public decimal OverOutputTolerancePercent { get; init; }
 
     /// <summary>The BOM alternative the order uses; null means <c>1</c> (erratum E25).</summary>
+    [Label("en", "BOM alternative"), Label("et", "Koosluse alternatiiv")]
     public string? BomAlternative { get; init; }
 
     /// <summary>A co-product order's number of batches (erratum E24), or null.</summary>
+    [Label("en", "Batches"), Label("et", "Partiide arv")]
     public decimal? Batches { get; init; }
 
     /// <summary>The order's override of the BOM's allocation (erratum E24), or null.</summary>
+    [Label("en", "Allocation"), Label("et", "Jaotus")]
     public BomAllocation? Allocation { get; init; }
 
     /// <summary>The lots planned for its component lines (planning.md P3); empty for none.</summary>
+    [Label("en", "Planned lots"), Label("et", "Plaanitud partiid")]
     public IReadOnlyList<ProductionPlannedLot> PlannedLots { get; init; } = [];
 
     /// <summary>Display text naming where the order came from (planning.md P3), or null.</summary>
+    [Label("en", "Source"), Label("et", "Allikas")]
     public string? SourceRef { get; init; }
 }
 
 [ContractName("production.order-changed")]
 [Label("et", "Tootmistellimus muudetud")]
-public sealed record ProductionOrderChanged(string OrderNo, DateOnly PostingDate, decimal Quantity, IReadOnlyList<ProductionComponent> Components, IReadOnlyList<ProductionOperation> Operations, IReadOnlyList<ProductionOutput> Outputs) : Event
+public sealed record ProductionOrderChanged(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Components"), Label("et", "Komponendid")] IReadOnlyList<ProductionComponent> Components,
+    [Label("en", "Operations"), Label("et", "Operatsioonid")] IReadOnlyList<ProductionOperation> Operations,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutput> Outputs) : Event
 {
     /// <summary>The production movement row version the change wrote, or 0 for a draft order.</summary>
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")]
     public long MovementVersion { get; init; }
 
     /// <summary>A new start date, or null.</summary>
+    [Label("en", "Start date"), Label("et", "Alguskuupäev")]
     public DateOnly? StartDate { get; init; }
 
     /// <summary>A new due date, or null.</summary>
+    [Label("en", "Due date"), Label("et", "Tähtaeg")]
     public DateOnly? DueDate { get; init; }
 
     /// <summary>A co-product order's new number of batches (erratum E39), or null when unchanged.</summary>
+    [Label("en", "Batches"), Label("et", "Partiide arv")]
     public decimal? Batches { get; init; }
 
     /// <summary>
     /// The planned lots the changed order keeps (planning PE50), as the handler decided; null on events written before
     /// PE50, whose fold computes them from the components.
     /// </summary>
+    [Label("en", "Planned lots"), Label("et", "Plaanitud partiid")]
     public IReadOnlyList<ProductionPlannedLot>? PlannedLots { get; init; }
 }
 
 [ContractName("production.order-released")]
 [Label("et", "Tootmistellimus vabastatud")]
-public sealed record ProductionOrderReleased(string OrderNo, DateOnly PostingDate, CostSheet? CostSheet, string ProductGroup, string WipAccount) : Event
+public sealed record ProductionOrderReleased(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Standard cost basis"), Label("et", "Standardkulu alus")] CostSheet? CostSheet,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
+    [Label("en", "Work in progress"), Label("et", "Lõpetamata toodang")] string WipAccount) : Event
 {
     /// <summary>The manufacturing posting setup snapshot of the output's product group.</summary>
+    [Label("en", "Manufacturing posting setup"), Label("et", "Tootmise konteerimise seadistus")]
     public ManufacturingPostingSetupState? Setup { get; init; }
 
     /// <summary>The production movement row version the release wrote.</summary>
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")]
     public long MovementVersion { get; init; }
 
     /// <summary>The cost version whose cost sheet the release took (a standard item), or null.</summary>
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")]
     public string? CostVersion { get; init; }
 
     /// <summary>A co-product order's weight per unit of each output line, in line order, as the release took them (M3); null otherwise.</summary>
+    [Label("en", "Weights"), Label("et", "Kaalud")]
     public IReadOnlyList<decimal>? OutputWeights { get; init; }
 }
 
 [ContractName("production.order-cancelled")]
 [Label("et", "Tootmistellimus tühistatud")]
-public sealed record ProductionOrderCancelled(string OrderNo) : Event;
+public sealed record ProductionOrderCancelled(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo) : Event;
 
 [ContractName("production.order-closed")]
 [Label("et", "Tootmistellimus suletud")]
-public sealed record ProductionOrderClosed(string OrderNo, DateOnly PostingDate) : Event
+public sealed record ProductionOrderClosed(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate) : Event
 {
     /// <summary>The production movement row version the close wrote.</summary>
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")]
     public long MovementVersion { get; init; }
 }
 
 [ContractName("production.order-reopened")]
 [Label("et", "Tootmistellimus avatud uuesti")]
-public sealed record ProductionOrderReopened(string OrderNo, DateOnly PostingDate) : Event
+public sealed record ProductionOrderReopened(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate) : Event
 {
     /// <summary>The production movement row version the reopening wrote.</summary>
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")]
     public long MovementVersion { get; init; }
 }
 
 /// <summary>One line of a production posting as posted.</summary>
 public sealed record ProductionPostedLine(
-    int Line,
-    string? ItemNo,
-    int? ComponentLineNo,
-    int? OperationNo,
-    int? OutputLineNo,
-    decimal Quantity,
-    decimal Hours,
-    CostElements Value,
-    string? Lot,
-    IReadOnlyList<string>? Serials,
-    ProductionUnit? ForUnit)
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Item"), Label("et", "Kaup")] string? ItemNo,
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int? ComponentLineNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int? OperationNo,
+    [Label("en", "Output line"), Label("et", "Toodangu rida")] int? OutputLineNo,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
+    [Label("en", "Value"), Label("et", "Väärtus")] CostElements Value,
+    [Label("en", "Lot"), Label("et", "Partii")] string? Lot,
+    [Label("en", "Serial numbers"), Label("et", "Seerianumbrid")] IReadOnlyList<string>? Serials,
+    [Label("en", "For unit"), Label("et", "Ühikule")] ProductionUnit? ForUnit)
 {
     /// <summary>The labour hours of a time line (hours × crew size unless given).</summary>
+    [Label("en", "Labour hours"), Label("et", "Töötunnid")]
     public decimal LabourHours { get; init; }
 
     /// <summary>An output of a production cycle member (M3b): valued at a fixed value until the cycle is settled.</summary>
+    [Label("en", "Cycle output"), Label("et", "Tsükli väljund")]
     public bool CycleOutput { get; init; }
 }
 
 [ContractName("production.posted")]
 [Label("et", "Tootmiskanne tehtud")]
-public sealed record ProductionPosted(string DocumentNo, string OrderNo, ProductionPostingKind Kind, DateOnly PostingDate, long MovementVersion, IReadOnlyList<ProductionPostedLine> Lines) : Event;
+public sealed record ProductionPosted(
+    [Label("en", "Posting no."), Label("et", "Kande nr")] string DocumentNo,
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Kind"), Label("et", "Liik")] ProductionPostingKind Kind,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<ProductionPostedLine> Lines) : Event;
 
 [ContractName("production.posting-reversed")]
 [Label("et", "Tootmiskanne tühistatud")]
-public sealed record ProductionPostingReversed(string DocumentNo, string OrderNo, DateOnly PostingDate, long MovementVersion) : Event
+public sealed record ProductionPostingReversed(
+    [Label("en", "Posting no."), Label("et", "Kande nr")] string DocumentNo,
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event
 {
     /// <summary>The reversed lines (negated), so the order's totals fold without reading the posting.</summary>
+    [Label("en", "Lines"), Label("et", "Read")]
     public IReadOnlyList<ProductionPostedLine> Lines { get; init; } = [];
 
     /// <summary>The kind of the reversed posting.</summary>
+    [Label("en", "Kind"), Label("et", "Liik")]
     public ProductionPostingKind Kind { get; init; }
 }
 
 [ContractName("production.progress-reported")]
 [Label("et", "Tootmise valmidus teatatud")]
-public sealed record ProductionProgressReported(string OrderNo, DateOnly PostingDate, decimal Progress) : Event
+public sealed record ProductionProgressReported(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Progress"), Label("et", "Valmidusaste")] decimal Progress) : Event
 {
     /// <summary>The production movement row version the report wrote.</summary>
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")]
     public long MovementVersion { get; init; }
 }
 
@@ -501,19 +574,19 @@ public sealed record ProductionProgressReported(string OrderNo, DateOnly Posting
 [ContractName("production.cost-row-changed")]
 [Label("et", "Tootmise kulurida muudetud")]
 public sealed record ProductionCostRowChanged(
-    ProductionCostState Header,
-    bool DetailChanged,
-    ProductionMovementDetail? Detail,
-    int UnitPoolCount,
-    IReadOnlyList<ProductionUnitPoolAt> UnitPools,
-    int OutputCount,
-    IReadOnlyList<ProductionOutputCostAt> Outputs,
-    int LineCount,
-    IReadOnlyList<ProductionCostLineAt> Lines,
-    int MarkCount,
-    IReadOnlyList<ProductionPeriodMarkAt> Marks,
-    int ProgressCount,
-    IReadOnlyList<DatedProgressAt> Progresses) : Event
+    [Label("en", "Production cost row"), Label("et", "Tootmise kulurida")] ProductionCostState Header,
+    [Label("en", "Order details changed"), Label("et", "Tellimuse andmed muudetud")] bool DetailChanged,
+    [Label("en", "Order details"), Label("et", "Tellimuse andmed")] ProductionMovementDetail? Detail,
+    [Label("en", "Number of units"), Label("et", "Ühikute arv")] int UnitPoolCount,
+    [Label("en", "Cost by unit"), Label("et", "Kulu ühikute kaupa")] IReadOnlyList<ProductionUnitPoolAt> UnitPools,
+    [Label("en", "Number of output lines"), Label("et", "Toodangu ridade arv")] int OutputCount,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutputCostAt> Outputs,
+    [Label("en", "Number of lines"), Label("et", "Ridade arv")] int LineCount,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<ProductionCostLineAt> Lines,
+    [Label("en", "Number of months"), Label("et", "Kuude arv")] int MarkCount,
+    [Label("en", "Months"), Label("et", "Kuud")] IReadOnlyList<ProductionPeriodMarkAt> Marks,
+    [Label("en", "Number of progress reports"), Label("et", "Teatatud valmidusastmete arv")] int ProgressCount,
+    [Label("en", "Progress reported"), Label("et", "Teatatud valmidusastmed")] IReadOnlyList<DatedProgressAt> Progresses) : Event
 {
     /// <summary>The change from <paramref name="before"/> (null for a new row: the whole row) to <paramref name="after"/>.</summary>
     /// <param name="before">The row before.</param>
@@ -586,52 +659,70 @@ public sealed record ProductionCostRowChanged(
 /// <summary>A unit pool of a production cost row at its index (<see cref="ProductionCostRowChanged"/>).</summary>
 /// <param name="Index">The index, from 0.</param>
 /// <param name="Pool">The unit pool.</param>
-public sealed record ProductionUnitPoolAt(int Index, ProductionUnitPool Pool);
+public sealed record ProductionUnitPoolAt(
+    int Index,
+    [Label("en", "Cost by unit"), Label("et", "Kulu ühikute kaupa")] ProductionUnitPool Pool);
 
 /// <summary>An output line of a production cost row at its index (<see cref="ProductionCostRowChanged"/>).</summary>
 /// <param name="Index">The index, from 0.</param>
 /// <param name="Output">The output line.</param>
-public sealed record ProductionOutputCostAt(int Index, ProductionOutputCost Output);
+public sealed record ProductionOutputCostAt(
+    int Index,
+    [Label("en", "Output line"), Label("et", "Toodangu rida")] ProductionOutputCost Output);
 
 /// <summary>A cost line of a production cost row at its index (<see cref="ProductionCostRowChanged"/>).</summary>
 /// <param name="Index">The index, from 0.</param>
 /// <param name="Line">The cost line.</param>
-public sealed record ProductionCostLineAt(int Index, ProductionCostLine Line);
+public sealed record ProductionCostLineAt(
+    int Index,
+    [Label("en", "Line"), Label("et", "Rida")] ProductionCostLine Line);
 
 /// <summary>A period mark of a production cost row at its index (<see cref="ProductionCostRowChanged"/>).</summary>
 /// <param name="Index">The index, from 0.</param>
 /// <param name="Mark">The mark.</param>
-public sealed record ProductionPeriodMarkAt(int Index, ProductionPeriodMark Mark);
+public sealed record ProductionPeriodMarkAt(
+    int Index,
+    [Label("en", "Month"), Label("et", "Kuu")] ProductionPeriodMark Mark);
 
 /// <summary>A progress report of a production cost row at its index (<see cref="ProductionCostRowChanged"/>).</summary>
 /// <param name="Index">The index, from 0.</param>
 /// <param name="Progress">The progress report.</param>
-public sealed record DatedProgressAt(int Index, DatedProgress Progress);
+public sealed record DatedProgressAt(
+    int Index,
+    [Label("en", "Progress"), Label("et", "Valmidusaste")] DatedProgress Progress);
 
 /// <summary>The change of one output line's attributed value in a batch.</summary>
-public sealed record ProductionOutputChange(long Version, int Line, CostElements Attributed, decimal Change, DateOnly Date);
+public sealed record ProductionOutputChange(
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long Version,
+    [Label("en", "Posting line"), Label("et", "Kande rida")] int Line,
+    [Label("en", "Attributed to output"), Label("et", "Toodangule jaotatud")] CostElements Attributed,
+    [Label("en", "Change"), Label("et", "Muutus")] decimal Change,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date);
 
 [ContractName("production.cost-applied")]
 [Label("et", "Tootmise kulu korrigeeritud")]
 public sealed record ProductionCostApplied(
-    string OrderNo,
-    long FromVersion,
-    long ToVersion,
-    long? FromNotice,
-    long? ToNotice,
-    DateOnly BatchDate,
-    string? DocumentNo,
-    IReadOnlyList<ProductionOutputChange> Outputs,
-    decimal AbnormalLoss,
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "From row"), Label("et", "Alates reast")] long FromVersion,
+    [Label("en", "To row"), Label("et", "Kuni reani")] long ToVersion,
+    [Label("en", "From notice"), Label("et", "Alates teatest")] long? FromNotice,
+    [Label("en", "To notice"), Label("et", "Kuni teateni")] long? ToNotice,
+    [Label("en", "Cost batch date"), Label("et", "Kulupaketi kuupäev")] DateOnly BatchDate,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutputChange> Outputs,
+    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised tootmiskaod")] decimal AbnormalLoss,
     IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants
 {
     /// <summary>The change of the reversal difference the batch posted to the cost difference account (#910).</summary>
+    [Label("en", "Reversal difference"), Label("et", "Tühistamise kuluvahe")]
     public decimal ReversalDifference { get; init; }
 
     /// <summary>What the order has on the cost difference account after the batch.</summary>
+    [Label("en", "Reversal difference posted"), Label("et", "Konteeritud tühistamise kuluvahe")]
     public decimal ReversalDifferencePosted { get; init; }
 
     /// <summary>What <see cref="ReversalDifference"/> comes from, for explain; empty when the batch posted none.</summary>
+    [Label("en", "Reversed outputs"), Label("et", "Tühistatud toodang")]
     public IReadOnlyList<ProductionReversalCost> Reversals { get; init; } = [];
 }
 
@@ -641,27 +732,44 @@ public sealed record ProductionCostApplied(
 /// <param name="ReversedOn">The date of the reversal.</param>
 /// <param name="Posted">The value the output was posted at.</param>
 /// <param name="Actual">What the units the reversal took cost now.</param>
-public sealed record ProductionReversalCost(string DocumentNo, string ItemNo, DateOnly ReversedOn, decimal Posted, decimal Actual);
+public sealed record ProductionReversalCost(
+    [Label("en", "Posting no."), Label("et", "Kande nr")] string DocumentNo,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Reversed on"), Label("et", "Tühistatud kuupäeval")] DateOnly ReversedOn,
+    [Label("en", "Posted value"), Label("et", "Konteeritud väärtus")] decimal Posted,
+    [Label("en", "Actual cost"), Label("et", "Tegelik kulu")] decimal Actual);
 
-public sealed record VarianceAmount(VarianceType Type, decimal Amount);
+public sealed record VarianceAmount(
+    [Label("en", "Type"), Label("et", "Liik")] VarianceType Type,
+    [Label("en", "Amount"), Label("et", "Summa")] decimal Amount);
 
 /// <summary>A co-product's variance of one type a settlement posted (erratum E37).</summary>
 /// <param name="ItemNo">The co-product.</param>
 /// <param name="Type">The variance type.</param>
 /// <param name="Amount">The amount posted.</param>
-public sealed record ItemVarianceAmount(string ItemNo, VarianceType Type, decimal Amount);
+public sealed record ItemVarianceAmount(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Type"), Label("et", "Liik")] VarianceType Type,
+    [Label("en", "Amount"), Label("et", "Summa")] decimal Amount);
 
 [ContractName("production.variances-settled")]
 [Label("et", "Tootmise hälbed kantud")]
-public sealed record ProductionVariancesSettled(string OrderNo, DateOnly Period, string Fingerprint, string? DocumentNo, IReadOnlyList<VarianceAmount> Posted) : Event
+public sealed record ProductionVariancesSettled(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Month"), Label("et", "Kuu")] DateOnly Period,
+    string Fingerprint,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Variances by type"), Label("et", "Hälbed liikide kaupa")] IReadOnlyList<VarianceAmount> Posted) : Event
 {
     /// <summary>
     /// A co-product order's settlement (docs/specs/manufacturing.md MF130, erratum E37): what it posted per co-product and
     /// type, on that item's group's variance accounts; null on any other order and on settlements before M3 (one line per type).
     /// </summary>
+    [Label("en", "Variances by item and type"), Label("et", "Hälbed kaupade ja liikide kaupa")]
     public IReadOnlyList<ItemVarianceAmount>? ItemDeltas { get; init; }
 
     /// <summary>What the variances were computed from, for explain (MF178): the outputs, the cost sheet and the operations.</summary>
+    [Label("en", "Basis"), Label("et", "Alus")]
     public VarianceBasis? Basis { get; init; }
 }
 
@@ -669,7 +777,10 @@ public sealed record ProductionVariancesSettled(string OrderNo, DateOnly Period,
 /// <param name="Outputs">The documents of the standard outputs the variances come from.</param>
 /// <param name="CostVersion">The cost version of the order's cost sheet, or null.</param>
 /// <param name="Operations">Per operation of the sheet: actual hours and rates against the standard.</param>
-public sealed record VarianceBasis(IReadOnlyList<string> Outputs, string? CostVersion, IReadOnlyList<VarianceOperationBasis> Operations);
+public sealed record VarianceBasis(
+    [Label("en", "Output postings"), Label("et", "Toodangu kanded")] IReadOnlyList<string> Outputs,
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")] string? CostVersion,
+    [Label("en", "Operations"), Label("et", "Operatsioonid")] IReadOnlyList<VarianceOperationBasis> Operations);
 
 /// <summary>An operation's actual hours and rates against the cost sheet's.</summary>
 /// <param name="OperationNo">The operation.</param>
@@ -681,17 +792,20 @@ public sealed record VarianceBasis(IReadOnlyList<string> Outputs, string? CostVe
 /// <param name="MachineRate">The actual machine rate.</param>
 /// <param name="StandardMachineRate">The sheet's machine rate.</param>
 public sealed record VarianceOperationBasis(
-    int OperationNo,
-    string WorkCenterCode,
-    decimal LabourHours,
-    decimal? LabourRate,
-    decimal StandardLabourRate,
-    decimal MachineHours,
-    decimal? MachineRate,
-    decimal StandardMachineRate);
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
+    [Label("en", "Labour hours"), Label("et", "Töötunnid")] decimal LabourHours,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu määr")] decimal? LabourRate,
+    [Label("en", "Standard labour rate"), Label("et", "Standardne tööjõu määr")] decimal StandardLabourRate,
+    [Label("en", "Machine hours"), Label("et", "Masinatöö tunnid")] decimal MachineHours,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö määr")] decimal? MachineRate,
+    [Label("en", "Standard machine rate"), Label("et", "Standardne masinatöö määr")] decimal StandardMachineRate);
 
 /// <summary>An order's share of the excess taken back by a fixed overhead settlement.</summary>
-public sealed record FixedOverheadReduction(string OrderNo, decimal Hours, decimal Amount);
+public sealed record FixedOverheadReduction(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
+    [Label("en", "Amount"), Label("et", "Summa")] decimal Amount);
 
 /// <summary>
 /// A reversal, in a later month, of fixed overhead hours posted in an earlier month (#623, decision 97): kept on the
@@ -711,38 +825,52 @@ public sealed record FixedOverheadCorrection(string OrderNo, DateOnly OriginalPe
 /// <param name="OriginalPeriod">The first day of the month whose reduction is returned.</param>
 /// <param name="CorrectedHours">The settled month's corrected hours of that order and original month.</param>
 /// <param name="Amount">The settled month's return.</param>
-public sealed record FixedOverheadReturn(string OrderNo, DateOnly OriginalPeriod, decimal CorrectedHours, decimal Amount);
+public sealed record FixedOverheadReturn(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Original month"), Label("et", "Algkuu")] DateOnly OriginalPeriod,
+    [Label("en", "Corrected hours"), Label("et", "Korrigeeritud tunnid")] decimal CorrectedHours,
+    [Label("en", "Amount"), Label("et", "Summa")] decimal Amount);
 
 [ContractName("production.fixed-overhead-settled")]
 [Label("et", "Püsiüldkulu tasandatud")]
 public sealed record FixedOverheadSettled(
-    string RuleCode,
-    DateOnly Period,
-    decimal Hours,
-    decimal NormalCapacityHours,
-    decimal ActualFixedOverhead,
-    decimal Absorbed,
-    decimal Excess,
-    string? DocumentNo,
-    IReadOnlyList<FixedOverheadReduction> Reductions,
-    IReadOnlyList<FixedOverheadReturn>? Returns = null,
-    string? AbsorptionAccount = null) : Event;
+    [Label("en", "Overhead rule"), Label("et", "Üldkulu reegel")] string RuleCode,
+    [Label("en", "Month"), Label("et", "Kuu")] DateOnly Period,
+    [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
+    [Label("en", "Normal capacity hours"), Label("et", "Normaalvõimsuse tunnid")] decimal NormalCapacityHours,
+    [Label("en", "Actual fixed overhead"), Label("et", "Tegelikud püsiüldkulud")] decimal ActualFixedOverhead,
+    [Label("en", "Capitalised"), Label("et", "Kapitaliseeritud")] decimal Absorbed,
+    [Label("en", "Excess"), Label("et", "Ülejääk")] decimal Excess,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Reductions by order"), Label("et", "Vähendused tellimuste kaupa")] IReadOnlyList<FixedOverheadReduction> Reductions,
+    [Label("en", "Returned reductions"), Label("et", "Tagastatud vähendused")] IReadOnlyList<FixedOverheadReturn>? Returns = null,
+    [Label("en", "Absorption account"), Label("et", "Kapitaliseerimise konto")] string? AbsorptionAccount = null) : Event;
 
 [ContractName("production.material-reserved")]
 [Label("et", "Tootmise materjal reserveeritud")]
-public sealed record ProductionMaterialReserved(string OrderNo, int ComponentLineNo, string ItemNo, string LocationCode, decimal Quantity, string? Lot, decimal Shortage) : Event
+public sealed record ProductionMaterialReserved(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int ComponentLineNo,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Lot"), Label("et", "Partii")] string? Lot,
+    [Label("en", "Shortage"), Label("et", "Puudujääk")] decimal Shortage) : Event
 {
     /// <summary>
     /// The provider of <c>manufacturing.reserve-material</c> that decided the reservation when the company's binding names
     /// one other than <c>built-in</c> (docs/specs/reservation-due-date-numbering-rules.md decision 11); null for the
     /// built-in rule, when the rule was not asked, and on <c>production.reserve</c>.
     /// </summary>
+    [Label("en", "Rule"), Label("et", "Reegel")]
     public string? Rule { get; init; }
 }
 
 [ContractName("production.reservation-released")]
 [Label("et", "Tootmise reserveering vabastatud")]
-public sealed record ProductionReservationReleased(string OrderNo, int ComponentLineNo) : Event;
+public sealed record ProductionReservationReleased(
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int ComponentLineNo) : Event;
 
 // ---- states and rows -----------------------------------------------------------------------------------------------
 
@@ -908,34 +1036,39 @@ public sealed record ProductionMovementRow(string OrderNo, long Version, Product
 
 /// <summary>An output line as the production cost stream keeps it.</summary>
 public sealed record ProductionOutputCost(
-    long Version,
-    int Line,
-    string ItemNo,
-    decimal Quantity,
-    string? Lot,
-    string? Serial,
-    CostElements Direct,
-    CostElements Shared,
-    CostElements Attributed,
-    decimal Recognised,
-    CostElements? StandardCredit,
-    IReadOnlyList<VarianceAmount> Variances,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long Version,
+    [Label("en", "Posting line"), Label("et", "Kande rida")] int Line,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Lot"), Label("et", "Partii")] string? Lot,
+    [Label("en", "Serial number"), Label("et", "Seerianumber")] string? Serial,
+    [Label("en", "Direct cost"), Label("et", "Otsekulu")] CostElements Direct,
+    [Label("en", "Shared cost"), Label("et", "Jagatud kulu")] CostElements Shared,
+    [Label("en", "Attributed to output"), Label("et", "Toodangule jaotatud")] CostElements Attributed,
+    [Label("en", "Recognised"), Label("et", "Kajastatud")] decimal Recognised,
+    [Label("en", "Standard cost"), Label("et", "Standardkulu")] CostElements? StandardCredit,
+    [Label("en", "Variances by type"), Label("et", "Hälbed liikide kaupa")] IReadOnlyList<VarianceAmount> Variances,
     bool Frozen,
-    bool Reversed)
+    [Label("en", "Reversed"), Label("et", "Tühistatud")] bool Reversed)
 {
     /// <summary>The stock line the output put into stock, so its differences reach the output's layer.</summary>
+    [Label("en", "Stock movement line"), Label("et", "Laoliikumise rida")]
     public StockLineRef? Stock { get; init; }
 
     /// <summary>The value the output posted (its provisional value, or standard).</summary>
+    [Label("en", "Posted value"), Label("et", "Konteeritud väärtus")]
     public decimal Posted { get; init; }
 
     /// <summary>The output's posting date.</summary>
+    [Label("en", "Date"), Label("et", "Kuupäev")]
     public DateOnly? Date { get; init; }
 
     /// <summary>The date its posting was reversed, or null.</summary>
+    [Label("en", "Reversed on"), Label("et", "Tühistatud kuupäeval")]
     public DateOnly? ReversedOn { get; init; }
 
     /// <summary>A cycle output (M3b): kept at its fixed value, which only the cycle settlement changes.</summary>
+    [Label("en", "Cycle output"), Label("et", "Tsükli väljund")]
     public bool Cycle { get; init; }
 
     /// <summary>
@@ -943,45 +1076,55 @@ public sealed record ProductionOutputCost(
     /// that is not reversed, for a cycle or standard output, and when the order is closed with no good output (all of it is
     /// abnormal loss then, erratum E1).
     /// </summary>
+    [Label("en", "Reversal difference"), Label("et", "Tühistamise kuluvahe")]
     public decimal ReversalDifference { get; init; }
 }
 
 /// <summary>The cost pool of one named unit.</summary>
-public sealed record ProductionUnitPool(ProductionUnit Unit, CostElements Pool);
+public sealed record ProductionUnitPool(
+    [Label("en", "Unit"), Label("et", "Ühik")] ProductionUnit Unit,
+    [Label("en", "Cost per unit"), Label("et", "Ühiku kulu")] CostElements Pool);
 
 /// <summary>production-cost-row/{company}:{orderNo}, written only by production.adjust-cost.</summary>
 [Label("en", "Production order cost"), Label("et", "Tootmistellimuse kulu")]
 public sealed record ProductionCostState(
-    string OrderNo,
-    long Position,
-    long NoticesApplied,
-    CostElements SharedPool,
-    IReadOnlyList<ProductionUnitPool> UnitPools,
-    IReadOnlyList<ProductionOutputCost> Outputs,
-    decimal Charged,
-    decimal AbnormalLoss,
-    decimal Progress,
-    bool Closed)
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Last movement costed"), Label("et", "Viimane arvestatud liikumine")] long Position,
+    [Label("en", "Last notice costed"), Label("et", "Viimane arvestatud teade")] long NoticesApplied,
+    [Label("en", "Shared cost"), Label("et", "Jagatud kulu")] CostElements SharedPool,
+    [Label("en", "Cost by unit"), Label("et", "Kulu ühikute kaupa")] IReadOnlyList<ProductionUnitPool> UnitPools,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutputCost> Outputs,
+    [Label("en", "Charged"), Label("et", "Kantud kulu")] decimal Charged,
+    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised tootmiskaod")] decimal AbnormalLoss,
+    [Label("en", "Progress"), Label("et", "Valmidusaste")] decimal Progress,
+    [Label("en", "Closed"), Label("et", "Suletud")] bool Closed)
 {
     /// <summary>The cost lines and their current actual values.</summary>
+    [Label("en", "Lines"), Label("et", "Read")]
     public IReadOnlyList<ProductionCostLine> Lines { get; init; } = [];
 
     /// <summary>The latest order data from the movement rows.</summary>
+    [Label("en", "Order details"), Label("et", "Tellimuse andmed")]
     public ProductionMovementDetail? Detail { get; init; }
 
     /// <summary>The date of the last processed row or notice.</summary>
+    [Label("en", "Last date"), Label("et", "Viimane kuupäev")]
     public DateOnly? LastDate { get; init; }
 
     /// <summary>Per month, the last row and notice processed with dates in it (the fingerprints).</summary>
+    [Label("en", "Months"), Label("et", "Kuud")]
     public IReadOnlyList<ProductionPeriodMark> Marks { get; init; } = [];
 
     /// <summary>The date of the close row while the order is closed; null when open.</summary>
+    [Label("en", "Closed on"), Label("et", "Suletud kuupäeval")]
     public DateOnly? ClosedOn { get; init; }
 
     /// <summary>The progress reports, oldest first.</summary>
+    [Label("en", "Progress reported"), Label("et", "Teatatud valmidusastmed")]
     public IReadOnlyList<DatedProgress> Progresses { get; init; } = [];
 
     /// <summary>The reversal difference posted to the cost difference account; 0 while the order is open (#910).</summary>
+    [Label("en", "Reversal difference posted"), Label("et", "Konteeritud tühistamise kuluvahe")]
     public decimal ReversalDifferencePosted { get; init; }
 }
 
