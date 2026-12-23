@@ -118,10 +118,11 @@ Standard cost (scope `standard-cost.manage`):
   refused `standard-cost.version-active`. The events are `standard-cost.rolled-up`, in Inventory's standard cost
   streams. Co-product BOMs are not rolled in M1.
 
-`item.update` gets a validator from this module (`ProductionGraph.CycleMethodGuard`): a cycle member cannot become FIFO
-or specific (`item.cycle-method` on `costingMethod`, arg `cycle`), and a standard item with graph edges cannot leave
-standard (`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard
-item in no BOM may change.
+`item.update` and `item.change-costing-method` get a validator from this module (`ProductionGraph.CycleMethodGuard`): a
+cycle member cannot become FIFO or specific (`item.cycle-method` on `costingMethod`, or on `to` for the change, args `item`,
+`cycle`; #979). With `item.update` a standard item with graph edges cannot leave standard either
+(`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard item in no
+BOM may change.
 
 `record.restore-version` is refused `manufacturing.restore-not-allowed` (field `record`, arg `category`) for graph rows,
 where-used rows, posting setups, work centers and overhead rules (`ManufacturingModule.RestoreGuard`): they are derived
@@ -150,7 +151,10 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   opposites, output out as `fixed`; an output whose serial has left stock is refused `stock.insufficient` on
   `documentNo` with arg `serial`; when the fixed take's value V differs from the posted X, the difference X − V posts
   to WIP with the order's reference and is an extra cost line, no item and no output, on the reversal's movement row,
-  so the order's WIP stays charged minus attributed: review M4, spec erratum E18). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
+  so the order's WIP stays charged minus attributed: review M4, spec erratum E18; it is decided per line, so parts
+  that add up to zero are posted too: a standard item's line differs only by its own rounding, which goes to the item's
+  adjustment account (MF374); the row also says what
+  each stock line took, `StockValues`, #910). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
   (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
   record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and its
   `production-pending` row (no reader since #809, ADR 0046). It writes no production row that another order's posting writes,
@@ -171,10 +175,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   (`inventory.cost-inbox` / `inventory.cost-notice`, target `production:{order}`) of one date (a run given over several
   dates ends with its first), keeps every cost line at
   its current actual (posted value plus notice deltas), and recomputes each output's attributed value by the spec's
-  formula (shared total first, split by element cumulatively; unit pools by cumulative quantity; frozen reversed
-  outputs: a reversed output is frozen at the elements its reversal brings back, which return to the shared pool as a
-  line carrying the reversal's stock take, so the other outputs' attribution is unchanged and `Charged` leaves the
-  frozen value out; at close W_rem = 0 and the pools of units never output join the shared pool). Differences on actual-cost
+  formula (shared total first, split by element cumulatively; unit pools by cumulative quantity; a reversed output is
+  frozen at the elements its reversal brings back, and the reversal's stock take is a cost line of the order, so the other
+  outputs' attribution is unchanged and `Charged` leaves the frozen value out; what the units taken cost beyond that value
+  is the *Reversal difference* below, never part of a pool; at close W_rem = 0 and the pools of units never output join
+  the shared pool). Differences on actual-cost
   outputs post one `CA` entry per date (inventory against WIP with the production reference) and a notice to the output
   item's stream; an output's recognised value moves only with a change that posted, so one that could not post (no
   stock line or inventory setup) stays a change for the next batch. A notice that names a posting of the order not costed
@@ -198,6 +203,33 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   `production.stale-batch`, `production.cost-up-to-date`, `production.source-pending`, `production.posting-not-costed`, and `period.not-open` only when no
   period on or after a cost date accepts the command: like `cost.adjust`, each entry posts on its date or on the first
   later day a period (open, or soft-closed allowing it) accepts `production.adjust-cost`.
+- **Reversal difference** (#910; spec *Reversal difference*). The units an output reversal takes out of stock need not be
+  the ones that were put out, so they can cost something else than the value X the output was posted at. Before #910 that
+  difference joined the order's shared pool and went to its other outputs. When the reversal had taken those very units,
+  their new cost came back to the order on the reversal's stock line, and the two costing workers posted to each other
+  without end; two orders of one item could do it between them. Now the difference never enters a pool:
+  - `OutputReversals` (pure) is the one place that says which cost lines are kept apart. A reversal's cost line names the
+    output it takes back (`ProductionCostLine.Reverses`), and `Taken` adds up what those lines cost now, later cost notices
+    included. The costing (`ProductionCosting`), its view as of a month's end and the cycle settlement
+    (`CycleSystem.BuildOrder`) all leave these lines and the frozen X out of the pool. The stock lines each took are on
+    the movement row, so every output of a posting has its own difference.
+  - A batch compares the order's total with what is booked (`ProductionCostState.ReversalDifferencePosted`) and posts only
+    the change. While the order is open nothing is booked: the difference is in WIP. Closed with a good output, all of it
+    goes from WIP to `costDifferenceAccount`, both lines with the production reference; a reopen brings it back. Closed
+    with no good output, it is part of the abnormal loss (E1). The entry is dated the later of the batch's date and the
+    close date, so one batch can post two entries with one document number: the outputs' change on the date of the cost
+    notice, this one on the close date (MF358).
+  - A standard output has none, and a reversed cycle output keeps the rules of the cycle settlement
+    (`OutputReversals.HasDifference`).
+  - **Orders costed before #910.** Their reversal lines name no output, and a posting of several outputs has one line for
+    everything its takes cost beyond the posted values. `OutputReversals.Link` names them when the order is next costed, by
+    item, line, date and value, and gives that one line to the posting's first output: the split between the outputs of
+    one posting can then differ from a new order's, the order's total cannot (except with a cycle output in the same
+    posting, whose part counts as difference too). A reversal posted before and costed after is treated the same (MF372).
+    The order gets the new values with its next batch, also when it was going round at the moment the new version
+    started. Nothing of it changes before that, and its reads show a difference of 0.00 until then (MF363, MF370). A cycle
+    settled before #910 with such a reversal in it is stale in an open month, so the worker settles it again; a closed
+    month keeps its settlement.
 - **Fixed overhead at normal capacity** (IAS 2.13, decision 56): `overhead-rule.set` refuses two `fixed` rules that
   share an expense account unless both filter on the same dimension with different values
   (`overhead-rule.expense-accounts-invalid`, args `rule`); a set with the same `validFrom` as the latest version that
@@ -238,7 +270,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
   default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged; before every
   command it asks through `BeforeStep` whether its server still has the lease, and when that is gone it stops, also between
-  two orders, until it has the lease again, #906): on every order event and on `cost.applied` that
+  two orders, until it has the lease again, #906; for every event of a company, whatever its kind, the service finds the tenant with
+  `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore holds up nothing, and an event whose
+  command is not in the database is left out with a warning, 5409, #998): on every order event and on `cost.applied` that
   notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice
   run, in the sequence below; on `production.fixed-overhead-settled` it runs the
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
@@ -269,7 +303,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   whole actual overhead. A command committed during a pass is outside this contract: its line on an account added in the
   same pass waits for one of those three. On `production.order-closed` it runs the order's
   cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
-  and fingerprint).
+  and fingerprint), but only while the order is closed: a close that comes after the order was reopened (delivered again,
+  or read by a worker that was behind) settles nothing, and the order's months wait for the period-end pass or its next
+  close (#912).
 - **The sequence of rows and notices** (`ProductionCostSequence`, pure; spec erratum E14, #879). Notices are numbered and
   applied in the order they were sent, not by date. They go before the order's next movement row while any of them is
   dated before it (rows go first on the same date). The exception: while the *next* notice names a posting that is not
@@ -278,11 +314,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   answers the worker's and the order page's next batch (`ProductionCostingWorker.NextBatch`; `nextFromVersion` and
   `nextSources` of the production-order record) and the command's `production.source-pending` guard, so the command accepts
   every batch that is offered (unless no period takes it). The worker ends its notice run before a notice that waits. A
-  worker that was behind ends with the same totals per account and order as one that never was, unless an order took
-  what another order made and that consumption was reversed: a late cost that reached it before the reversal stays on it
-  (#911, open). Per month a rounding cent can differ, and more in two cases (#894, open): a late cost goes before a
-  waiting reversal that no notice names, or one backlog reverses two actual-cost outputs of an order. All of this is older
-  than #879's fix.
+  worker that was behind ends with the same totals per account and order as one that never was. Per month a rounding
+  cent can differ, and more in two cases (#894, open): a late cost goes before a waiting reversal that no notice names, or
+  one backlog reverses two actual-cost outputs of an order. Both are older than #879's fix.
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).
   Workers have no clock, so `ProductionCostingWorker.SettleEndedPeriodsAsync(today)` is called by the host. For every
   company the worker has handled an event of (plus, from the host, every company with a
@@ -298,6 +332,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
+  The interval is zero or from 100 ms to one day, and `ProductionCosting:PollInterval` is at most a day; with any other value
+  the server does not start (#951, [Host](Host.md), *How long the background services wait*).
   The pending orders are read through the `manufacturing.production-variance-pending-open` list index
   (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
@@ -342,7 +378,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   corrections whose returns are all 0 needs no settlement. `FixedOverheadSettled` records `AbsorptionAccount` so undos
   and returns always post against the originally credited account (#651), and `production.reverse-posting` refuses
   dating a reversal before a closed month that already settled returns for the same order and original month
-  (`production.reversal-before-closed-return-month`, #650). A re-settlement of the original month
+  (`production.reversal-before-closed-return-month`, #650). It looks only at months after the reversal's with hours of the
+  posting's own rules, and reads two rows of each (#922). A re-settlement of the original month
   that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
   month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
   corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual
@@ -539,7 +576,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
 - **Settlement** `cost.settle-cycle` (`CycleSettlement`, `CycleSystem`, scope `cost.adjust`). Per member stream
   (item and location) Q_s c_s = K_s + terms: receipts and charges are known values, cycle outputs, member transfers and
   follows lines are linear terms, a reversal of a period output cancels its source, and each cycle order's period pool
-  is shared by the attribution formula. Applied revaluation notices to a member stream dated inside the period count in
+  is shared by the attribution formula, without the reversal difference of its other outputs (#910). Applied revaluation notices to a member stream dated inside the period count in
   its K (E77). The order's abnormal loss (which the costing worker posts to the abnormal-loss account) leaves its pool,
   so it is never capitalised or counted twice (E75). The abnormal loss, the close and the progress are read as of the
   period's end (`ProductionCosting.PeriodEnd`), so a later abnormal hour or close never changes the period's system. The system is solved once per fingerprint in exact fractions (`Rational`, a
@@ -563,10 +600,24 @@ average items (a standard item cuts every loop through it); its key is the lowes
   build it this way; the fingerprint hashes the same text as before (a line valued `none` as 0), so no settlement
   committed before goes stale. `CycleSettlementOptions.ReadAllLineValues` (a registration option for tests only, MF339)
   reads every value as the build before #788 did.
+- **A line's current value and late costs** (`CycleSystem.ValueOf`, #923, COST135). The current value of goods that left is what they
+  took out of the pool: as costed, plus what late costs changed on the line since (`CostLineState`), plus the late part a transfer-out or a
+  transfer sent back passed on in a notice. Costing writes that part into the line's `CostLineState` too, so it is added only when that row was not read. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
+  the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
+  member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
+  other line already. The re-take takes a reversed arrival at its own value plus its late part.
+  *Goods sent back:* a transfer between member locations reversed in the same month enters no equation (role `SentBack` where the goods
+  came from, `Cancelled` where they went). All four lines get the value the goods arrived with: if goods left the other location in between
+  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back with its own cost and its late part, at most what is left of that there (of 2.00 on 20 of 30 pieces, 5 issued took 0.33: 41.67 of 42.00 come back), as an external arrival,
+  not at `q × c` of the location it leaves; that location may have dropped out, and the value was then written off as a rest.
+  *Books of before* (#995): an open month whose values come out differently is settled again. A closed month is not looked at, and
+  its stored closing value starts the next one, so a difference to the account stays (COST137): compare `cost.cycle`'s closing value with the
+  stock account at the month's end. A line of the settled month that a late cost changed before the upgrade is taken at its first cost,
+  because `ChangedTo` does not name it.
 - **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
   (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
   stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line
-  (`CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
+  (Inventory's `CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
   `CycleSettlementOptions.PageBudget` when a test set one at registration. `CycleSettlement.Page` covers lines from the
   cursor while their names fit, counted exactly before any value is read (`PageNames`: 2 per line for its two rows, 1
   per sale for its COGS record, 1 per distinct production order for its notice plus its inbox when the base does not
@@ -605,7 +656,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
   effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
 - **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
   periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
-  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending` (also while a member's long notice from before #1005 is applied in part, whatever its date: the re-take takes only whole notices back out of the pool; and while a late cost is passed on only in part in a member's stream, #943: its lines have only some of it), `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
   With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
   `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
   its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.
@@ -614,6 +665,15 @@ average items (a standard item cuts every loop through it); its key is the lowes
   oldest open month first (of the oldest 24), one plan per cycle; a fixed settlement made only because of an earlier
   month goes back to solved once that month is settled, and only when the solved system is regular and non-negative,
   so a run that would be refused is not sent again under the same id every pass.
+  A plan also says how often its month was settled so far (`CyclePlan.Settlements`, the version of the month's `cost-cycle` record). It
+  is part of the worker's command id, so inputs that return to earlier values are settled again (#1031).
+- **Changed members** (`cost.cycle-changed-members`, #983): the members that an earlier version let become FIFO, by location, with the
+  value on the account (`StockState.Value` + `CostState.AdjustmentTotal`) and that of the layers. A cycle settled after the change writes
+  to a pool the item no longer has, so the two can differ. An item is listed also when they agree: goods issued since
+  can have been charged too much. The read does not tell whether a period was settled after the change. While cost is pending
+  (a movement, a notice or a forwarding not costed yet) the difference is empty and `costPending` is true: the account has a movement at once,
+  the layers only when it is costed. While the item has not moved at any of its locations since the change, `item.reverse-costing-method-change`
+  puts it right; the next movement takes that way out away (`item.moved-since-method-change`), and nothing corrects the item after that yet.
 - **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
   settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
   start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a
@@ -706,8 +766,8 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
   consumed, the value of the material consumed (the cost lines' material element, actual), reserved (the order's
   reservation rows on the stock streams) and shortage (open − reserved while released), with a `reservation.short`
   warning per short line; operations with expected and actual hours; the outputs of the cost stream (document, lot or
-  serial, attributed by element, standard credit, variances by type); WIP by element (the cost lines less what the
-  outputs were attributed; unsettled standard variances stay on the outputs, `production.wip` has the ledger figure);
+  serial, attributed by element, standard credit, variances by type); WIP by element (the cost lines, less the values
+  reversed outputs were posted at, less what the outputs were attributed; unsettled standard variances stay on the outputs, `production.wip` has the ledger figure);
   the posting documents in order; the genealogy, inputs and outputs by item, lot and serial, net of reversals. It reads
   the order, its cost stream, its movement rows and its components' stock streams: O(lines of the order).
 - Production in the web (#517, docs/specs/production-web.md; reads and views only, no command or event changed):
@@ -730,8 +790,10 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     `production.cost-applied`, and adds up the variances each `production.variances-settled` posted, in a company
     partition and `closed:true/false` partitions: O(page), per row the cost stream and the pending reads (no read of
     the variance stream). Charged, attributed (actual-cost outputs at recognised value, standard outputs at posted value
-    plus the settled variances on the entry, plus abnormal loss) and WIP; a standard order closed without output
-    therefore shows its settled variances as attributed and no WIP (PW53, MF105).
+    plus the settled variances on the entry, plus abnormal loss, plus the reversal difference that is booked) and WIP; a
+    standard order closed without output therefore shows its settled variances as attributed and no WIP (PW53, MF105).
+    `reversalDifference` is the order's *Reversal difference* as of its last batch: part of WIP while the order is open,
+    of attributed once it is booked (#910, PW137).
   - Query `production.wip-reconciliation` (scope `cost.adjust`, filter `differenceOnly`): per order (the same orders as
     `production.wip`; one without a cost stream has charged and attributed 0.00, so its difference is its ledger WIP
     while it is pending), paged by order no. descending over the WIP index, the cost stream's WIP (attributed as `production.wip`, from the entry's settled
@@ -745,7 +807,9 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     orders that is one query per order of the company, not per order shown.
   - Query `production.unit-costs` (`orderNo` required, else `query.parameter-required`): per output line and unit, the
     document, posting date, serial or lot, direct, shared and attributed cost, standard credit, variance, recognised,
-    whether on hand, the shipment and the customer's name; `openField` `documentNo` (MF177).
+    whether on hand, the shipment and the customer's name; `openField` `documentNo` (MF177). A reversed output that leaves a
+    reversal difference keeps its row, with `reversedOn` and `reversalDifference`, no cost and not on hand (#910, PW137);
+    the other reversed outputs are not listed.
   - Query `production.absorption` (filters `workCenterCode` and `ruleCode` (pickers), range `period`, default the last
     12 months, at most 120): one row per work center and month (hours, labour, machine, overhead) and per fixed rule and
     month (normal capacity, F_actual, volume variance, `settlement`, plus `correctedHours`, `correctedOverhead`,
@@ -758,7 +822,8 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     rows of an order (order partition, by line, location and lot) or of an item (item partition, by location, creation sequence,
     lot), pickers `item` and `location`.
   - Record `production-order` (`ProductionOrderView`): header, components (expected, consumed, reserved, shortage,
-    open), operations, outputs (`produced`), inputs, cost by element, WIP, the posting documents and `[Warnings]`
+    open), operations, outputs (`produced`), inputs, cost by element, WIP, abnormal loss and reversal difference (the web app
+    says under the last one when it is not booked yet), the posting documents and `[Warnings]`
     `reservation.short` per short line (its next step is *Reserve material*, `production.reserve`, opened with the
     order filled in). Its actions follow the status and the hidden flags: *Change* and *Change lines*, *Release*,
     *Cancel order*, *Post consumption* (open lines prefilled), *Post time*, *Report progress*, *Post output*, *Reserve
@@ -791,6 +856,12 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
   order, its standard outputs' documents and the cost sheet's cost version, and per operation the hours and the actual
   rate against the sheet's (`production.variances-settled` carries this as `Basis`, `VarianceBasis`; the cost version
   comes from `production.order-released` `CostVersion` through the movement rows' detail).
+- Explain (`ReversalDifferenceExplainer`, #910): the cost difference line of a `production.adjust-cost` batch names, per
+  reversed output of the order, its posting, order, item and the day it was reversed (`production.reversed-output`), the
+  value it was posted at (`production.reversed-output-posted`) and what the units its reversal took cost now
+  (`production.reversed-output-cost`). When the line books only a change, `production.reversal-difference-before` says how
+  much was booked before. All of it comes from the batch's own `production.cost-applied` (`Reversals`,
+  `ReversalDifference`, `ReversalDifferencePosted`).
 
 **Record existence probe (#745).** Three records declare `RecordReadDefinition.Locate`: `bom` (a multi-stream record
 whose id is the item: alternative 1's stream, which the read puts first, by one row read; an item without alternative 1

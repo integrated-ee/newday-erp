@@ -623,7 +623,25 @@ public sealed record ProductionCostApplied(
     string? DocumentNo,
     IReadOnlyList<ProductionOutputChange> Outputs,
     decimal AbnormalLoss,
-    IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants;
+    IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants
+{
+    /// <summary>The change of the reversal difference the batch posted to the cost difference account (#910).</summary>
+    public decimal ReversalDifference { get; init; }
+
+    /// <summary>What the order has on the cost difference account after the batch.</summary>
+    public decimal ReversalDifferencePosted { get; init; }
+
+    /// <summary>What <see cref="ReversalDifference"/> comes from, for explain; empty when the batch posted none.</summary>
+    public IReadOnlyList<ProductionReversalCost> Reversals { get; init; } = [];
+}
+
+/// <summary>What a reversed output leaves on its order (docs/specs/manufacturing.md, "Reversal difference", #910).</summary>
+/// <param name="DocumentNo">The reversed output posting.</param>
+/// <param name="ItemNo">The output item.</param>
+/// <param name="ReversedOn">The date of the reversal.</param>
+/// <param name="Posted">The value the output was posted at.</param>
+/// <param name="Actual">What the units the reversal took cost now.</param>
+public sealed record ProductionReversalCost(string DocumentNo, string ItemNo, DateOnly ReversedOn, decimal Posted, decimal Actual);
 
 public sealed record VarianceAmount(VarianceType Type, decimal Amount);
 
@@ -865,6 +883,7 @@ public sealed record ProductionPostingState(string DocumentNo, string OrderNo, P
 }
 
 /// <summary>production-movement/{company}:{order}:{version}: what production.adjust-cost reads.</summary>
+[Label("en", "Production order movement"), Label("et", "Tootmistellimuse liikumine")]
 public sealed record ProductionMovementRow(string OrderNo, long Version, ProductionMovementKind Kind, DateOnly PostingDate, string? DocumentNo, IReadOnlyList<ProductionPostedLine> Lines)
 {
     /// <summary>The order's data the cost stream needs (release, change, progress, close and reopen rows).</summary>
@@ -872,6 +891,13 @@ public sealed record ProductionMovementRow(string OrderNo, long Version, Product
 
     /// <summary>A consumption's stock lines, per posted line, so notices find their cost line.</summary>
     public IReadOnlyList<StockLineRef?> StockLines { get; init; } = [];
+
+    /// <summary>
+    /// What each stock line of an output reversal took out of stock, per posted line, as far as the order's WIP carries it
+    /// (erratum E18): a standard item's line has the reversed value, for its rounding is not the order's. Empty on other rows
+    /// and on those written before #910.
+    /// </summary>
+    public IReadOnlyList<decimal> StockValues { get; init; } = [];
 
     /// <summary>The row a reversal row reverses, or 0.</summary>
     public long Reverses { get; init; }
@@ -911,12 +937,20 @@ public sealed record ProductionOutputCost(
 
     /// <summary>A cycle output (M3b): kept at its fixed value, which only the cycle settlement changes.</summary>
     public bool Cycle { get; init; }
+
+    /// <summary>
+    /// What the units its reversal took cost beyond the value it was posted at, as of the last batch (#910); 0 for an output
+    /// that is not reversed, for a cycle or standard output, and when the order is closed with no good output (all of it is
+    /// abnormal loss then, erratum E1).
+    /// </summary>
+    public decimal ReversalDifference { get; init; }
 }
 
 /// <summary>The cost pool of one named unit.</summary>
 public sealed record ProductionUnitPool(ProductionUnit Unit, CostElements Pool);
 
 /// <summary>production-cost-row/{company}:{orderNo}, written only by production.adjust-cost.</summary>
+[Label("en", "Production order cost"), Label("et", "Tootmistellimuse kulu")]
 public sealed record ProductionCostState(
     string OrderNo,
     long Position,
@@ -946,6 +980,9 @@ public sealed record ProductionCostState(
 
     /// <summary>The progress reports, oldest first.</summary>
     public IReadOnlyList<DatedProgress> Progresses { get; init; } = [];
+
+    /// <summary>The reversal difference posted to the cost difference account; 0 while the order is open (#910).</summary>
+    public decimal ReversalDifferencePosted { get; init; }
 }
 
 // ---- reads: ProductionWebContracts.cs (docs/specs/production-web.md) ------------------------------------------------

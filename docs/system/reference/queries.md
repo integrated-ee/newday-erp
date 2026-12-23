@@ -20,6 +20,7 @@
 | `contract.list` | Contracts / Lepingud | contract | `id`, `code`, `description`, `customerId`, `customerName`, `interval`, `startDate`, `endDate`, `currency` |
 | `cost-version.list` | Cost version list row | cost-version | `id`, `code`, `description`, `effectiveDate` |
 | `cost.cycle` | Production cycle / Tootmistsükkel | production-cycle | `id`, `kind`, `itemNo`, `locationCode`, `orderNo`, `quantity`, `knownValue`, `terms`, `unitCostFraction`, `unitCost`, `startValue`, `closingValue`, `droppedOut`, `value`, `standardUnitCost`, `variance`, `key`, `period` |
+| `cost.cycle-changed-members` | Cycle members with a changed costing method / Muudetud kulumeetodiga tsükliliikmed | item | `id`, `itemNo`, `locationCode`, `cycleKey`, `changedOn`, `accountValue`, `layerValue`, `difference`, `costPending` |
 | `cost.cycles` | Production cycles / Tootmistsüklid | production-cycle | `id`, `cycleKey`, `members`, `status`, `basis`, `period` |
 | `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost`, `laterCostsLeft` |
 | `cost.pending` | Cost pending / Kulu arvestamata | item | `id`, `itemNo`, `locationCode`, `version`, `date` |
@@ -27,7 +28,7 @@
 | `crm.opportunity-list` | Opportunities / Müügivõimalused | opportunity | `id`, `name`, `contactId`, `contactName`, `stage`, `stageName`, `amount`, `currency`, `expectedCloseDate`, `ownerId`, `status` |
 | `currency.list` | Currencies / Valuutad | currency | `id`, `code`, `name`, `decimals`, `rate`, `rateDate`, `source` |
 | `customer-posting-group.list` | Customer posting groups / Kliendi konteerimisgrupid | customer-posting-group | `id`, `code`, `description`, `receivablesAccount`, `receivablesAccountName` |
-| `customer.list` | Customers / Kliendid | customer | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked` |
+| `customer.list` | Customers / Kliendid | customer | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked`, `countryCode`, `unknownCountry` |
 | `e-invoice.inbound-list` | Inbound e-invoices / Saabunud elektroonilised arved | inbound-e-invoice | `id`, `status`, `seller`, `number`, `issueDate`, `dueDate`, `currency`, `total`, `vendor`, `purchaseInvoiceNo`, `receivedAt` |
 | `e-invoice.outbound-list` | E-invoices / Elektroonilised arved | outbound-e-invoice | `id`, `documentType`, `documentNo`, `status`, `attempt`, `channel`, `error` |
 | `email.list` | Email message row | email | `id`, `documentType`, `documentNo`, `to`, `subject`, `status`, `detail`, `requestedBy`, `requestedAt`, `updatedAt` |
@@ -64,8 +65,8 @@
 | `production.order-list` | Production orders / Tootmistellimused | production-order | `id`, `orderNo`, `itemNo`, `description`, `locationCode`, `status`, `startDate`, `dueDate`, `quantity`, `outputQuantity` |
 | `production.posting-list` | Production postings / Tootmiskanded | production-posting | `id`, `no`, `postingDate`, `kind`, `orderNo`, `value`, `reversed`, `itemNo` |
 | `production.subcontract-proposals` | Subcontract proposal row | production-order | `id`, `orderNo`, `itemNo`, `operationNo`, `workCenterCode`, `vendorId`, `quantity`, `unitPrice` |
-| `production.unit-costs` | Unit costs / Ühikute omahind | production-posting | `id`, `orderNo`, `version`, `line`, `documentNo`, `postingDate`, `itemNo`, `lot`, `serial`, `quantity`, `direct`, `shared`, `attributed`, `standard`, `variance`, `variances`, `recognised`, `onHand`, `shipmentNo`, `shipmentEntity`, `customerName`, `customerId` |
-| `production.wip` | Work in progress / Lõpetamata toodang | production-order | `id`, `orderNo`, `itemNo`, `description`, `status`, `charged`, `attributed`, `wip`, `costPending`, `closed` |
+| `production.unit-costs` | Unit costs / Ühikute omahind | production-posting | `id`, `orderNo`, `version`, `line`, `documentNo`, `postingDate`, `itemNo`, `lot`, `serial`, `quantity`, `direct`, `shared`, `attributed`, `standard`, `variance`, `variances`, `recognised`, `reversalDifference`, `reversedOn`, `onHand`, `shipmentNo`, `shipmentEntity`, `customerName`, `customerId` |
+| `production.wip` | Work in progress / Lõpetamata toodang | production-order | `id`, `orderNo`, `itemNo`, `description`, `status`, `charged`, `attributed`, `wip`, `reversalDifference`, `costPending`, `closed` |
 | `production.wip-reconciliation` | WIP reconciliation / Lõpetamata toodangu võrdlus | production-order | `id`, `orderNo`, `ledgerWip`, `charged`, `attributed`, `difference`, `differenceOnly` |
 | `project-entry.list` | Time and expenses / Aeg ja kulud | project-entry | `id`, `date`, `projectCode`, `taskCode`, `kind`, `resourceName`, `description`, `quantity`, `value`, `billable`, `status`, `invoiceNo` |
 | `project.billing-settings` | Project billing settings / Projektide arveldamise seaded | project-billing-settings | `id`, `personOnInvoiceLines` |
@@ -104,5 +105,5 @@
 | `tax-category.list` | Tax categories / Maksukategooriad | tax-category | `id`, `code`, `name`, `treatment`, `currentRate`, `currentRateValidFrom`, `payableAccount`, `deductibleAccount` |
 | `tax-treatment-mapping.list` | VAT treatment mappings / Käibemaksukohtlemise vastavused | tax-treatment-mapping | `id`, `treatment`, `rowCount`, `version` |
 | `vendor-posting-group.list` | Vendor posting groups / Hankija konteerimisgrupid | vendor-posting-group | `id`, `code`, `description`, `payablesAccount`, `payablesAccountName` |
-| `vendor.list` | Vendors / Hankijad | vendor | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked` |
+| `vendor.list` | Vendors / Hankijad | vendor | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked`, `countryCode`, `unknownCountry` |
 | `work-center.list` | Work center list row | work-center | `id`, `code`, `name`, `kind`, `vendorName`, `labourRate`, `machineRate`, `blocked` |

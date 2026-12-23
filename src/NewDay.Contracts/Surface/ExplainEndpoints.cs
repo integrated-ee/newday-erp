@@ -122,11 +122,10 @@ internal static class ExplainEndpoints
             return Refused(StatusCodes.Status400BadRequest, CommandGateway.Invalid(e.Message, "record", "stream-id"));
         }
 
-        if (http.RequestServices.GetService<IReadAccessPolicy>() is { } policy
-            && await policy.CheckHistoryAsync(caller, stream, cancellationToken).ConfigureAwait(false) is not null)
+        var policy = http.RequestServices.GetRequiredService<IReadAccessPolicy>();
+        if (await policy.CheckHistoryAsync(caller, stream, cancellationToken).ConfigureAwait(false) is not null)
         {
-            return Refused(StatusCodes.Status404NotFound, new TypedError(
-                ContractErrorCodes.ExplainNotFound, "There is no such record in this company.", "record", "record-exists"));
+            return NoSuchRecord();
         }
 
         if (HistoryOf(http.RequestServices) is not { } history)
@@ -136,18 +135,28 @@ internal static class ExplainEndpoints
 
         var freeText = FreeText(caller, requested);
         var result = await history.GetHistoryAsync(caller.Context, new HistoryRequest(stream, freeText), cancellationToken).ConfigureAwait(false);
-        if (!await InCompanyAsync(http.RequestServices, caller, result, cancellationToken).ConfigureAwait(false))
+        if (policy.CheckContents(caller, stream, StatesOf(result)) is not null
+            || !await InCompanyAsync(http.RequestServices, caller, result, cancellationToken).ConfigureAwait(false))
         {
-            // Not found rather than forbidden: whether another company's record exists is not the caller's to know.
-            return Refused(StatusCodes.Status404NotFound, new TypedError(
-                ContractErrorCodes.ExplainNotFound, "There is no such record in this company.", "record", "record-exists"));
+            // Not found rather than forbidden: whether a record exists that the caller may not read, or another company's, is
+            // not the caller's to know.
+            return NoSuchRecord();
         }
 
         var catalog = http.RequestServices.GetService<ModuleCatalog>();
         return Results.Json(
-            ExplainWire.From(result, freeText, redact: !caller.SeesUntrustedText, catalog is null ? null : catalog.CommandType),
+            ExplainWire.From(OldRunErrors.Shown(result, caller, policy), freeText, redact: !caller.SeesUntrustedText, catalog is null ? null : catalog.CommandType),
             ContractJson.Options);
     }
+
+    /// <summary>The one answer for a history the caller may not read and for one of a record that does not exist.</summary>
+    private static IResult NoSuchRecord() =>
+        Refused(StatusCodes.Status404NotFound, new TypedError(
+            ContractErrorCodes.ExplainNotFound, "There is no such record in this company.", "record", "record-exists"));
+
+    /// <summary>Every state a history shows, of every version.</summary>
+    private static object[] StatesOf(RecordHistory history) =>
+        [.. history.Changes.SelectMany(c => new[] { c.Before, c.After }).OfType<object>()];
 
     /// <summary>
     /// Streams and their history are per tenant (ADR 0002, audit and explain, §8), but a reader may see

@@ -44,6 +44,8 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
     /// <summary>The subscriber's name: its position in the event log is kept under it.</summary>
     public const string SubscriberName = "tax-returns.filing";
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), TaxFilingHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, TaxFilingWorker> _workers = new();
 
     /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
@@ -57,10 +59,9 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         }
 
         var channels = services.GetServices<ITaxFilingChannel>().ToArray();
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(TaxFilingHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -109,14 +110,12 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
             return;
         }
 
-        var tenant = audit[0].Tenant;
         var worker = _workers.GetOrAdd(tenant, t => new TaxFilingWorker(kernel, kernel, channels, t) { BeforeStep = EnsureLeaseAsync });
         var outcome = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
         if (outcome is { } recordedOutcome)

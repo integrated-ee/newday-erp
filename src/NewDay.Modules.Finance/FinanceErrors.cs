@@ -55,10 +55,40 @@ public static class FinanceErrors
     [Text("et", "Põhivaluuta kood peab koosnema kolmest suurtähest; komakohti 0–4.")]
     public const string CompanyCurrencyInvalid = "company.currency-invalid";
 
-    /// <summary>The country is not two uppercase letters.</summary>
-    [Text("en", "The country must be two uppercase letters.")]
-    [Text("et", "Riigikood peab koosnema kahest suurtähest.")]
+    /// <summary>The country is not an ISO 3166-1 code in upper case; arg <c>instead</c> is the code that is meant, when known (#903).</summary>
+    [Text("en", "The country must be a two-letter code of ISO 3166, in uppercase.")]
+    [Text("et", "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega.")]
+    [NextStep("en", "Enter the country's two-letter code[: {instead}].")]
+    [NextStep("et", "Sisesta riigi kahetäheline kood[: {instead}].")]
     public const string CompanyCountryInvalid = "company.country-invalid";
+
+    /// <summary>
+    /// The country cannot be corrected: a country pack is applied (spec parties P75). Field <c>country</c>, rule
+    /// <c>no-country-pack</c>, arg <c>packs</c>.
+    /// </summary>
+    [Text("en", "The country cannot be changed: the country pack {packs} has been applied to the company.")]
+    [Text("et", "Riiki ei saa muuta: ettevõttele on rakendatud riigipakett {packs}.")]
+    [NextStep("en", "Create a new company in the right country and archive this one.")]
+    [NextStep("et", "Loo õige riigiga uus ettevõte ja arhiveeri see.")]
+    public const string CompanyCountryPackApplied = "company.country-pack-applied";
+
+    /// <summary>
+    /// An agent or plugin tried to correct the country (spec parties P74), as with <c>company.set-details</c>. Rule
+    /// <c>person-required</c>.
+    /// </summary>
+    [Text("en", "Only a person can change the company's country.")]
+    [Text("et", "Ettevõtte riiki saab muuta ainult inimene.")]
+    public const string CompanyCountryNeedsPerson = "company.country-needs-person";
+
+    /// <summary>
+    /// Warning of every <c>company.set-country</c> that changes the country (spec parties P76): an e-invoice takes the
+    /// seller's country when it is built. Field <c>country</c>, rule <c>sent-e-invoices-stay</c>, arg <c>previousCountry</c>.
+    /// </summary>
+    [Text("en", "E-invoices already sent keep the country {previousCountry}; those made from now on, also for older invoices, get the new one.")]
+    [Text("et", "Juba saadetud elektroonilistele arvetele jääb riik {previousCountry}; edaspidi koostatavad, ka varasemate arvete omad, saavad uue.")]
+    [NextStep("en", "If an e-invoice channel is in use, check the company's address there.")]
+    [NextStep("et", "Kui elektrooniliste arvete kanal on kasutusel, kontrolli seal ettevõtte aadressi.")]
+    public const string SentEInvoicesKeepCountry = "company.sent-e-invoices-keep-country";
 
     /// <summary>The fiscal year does not start on the first day of a month, or (for a later year) not in the month the company's fiscal years start.</summary>
     [Text("en", "The fiscal year must start on the first day of the month the company's fiscal years start in.")]

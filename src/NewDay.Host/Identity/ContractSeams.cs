@@ -136,30 +136,38 @@ internal sealed class IdentityCompanyAccess(IHttpContextAccessor http) : ICompan
 /// <summary>
 /// Whether a caller may read (explain, record history) in the company of its request: its principal
 /// needs a grant for that company, as for any command there. Reads have no command, so the command
-/// policy cannot decide them.
+/// policy cannot decide them. What manages access and personal data (<see cref="ScopeCatalog.IsGuarded"/>)
+/// is read only with <c>identity.admin</c>.
 /// </summary>
 /// <param name="http">The current request.</param>
 /// <param name="services">The root services (the kernel's state, for record owners).</param>
-internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServiceProvider services) : IReadAccessPolicy
+/// <param name="scopes">Says which commands and records are guarded.</param>
+internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServiceProvider services, ScopeCatalog scopes) : IReadAccessPolicy
 {
     public TypedError? CheckRead(Caller caller) => IdentityCallerContext.DecideRead(http.HttpContext);
 
     /// <summary>
-    /// Who changed memberships, roles and permission sets (and the invitation link key hashes) is for people who manage
-    /// them: the history of an <c>identity.*</c> record needs <c>identity.admin</c> (security review of PR #261), and a
-    /// record another tenant owns is not found (re-review, major 2).
+    /// Who changed memberships, roles and permission sets (and the invitation link key hashes), and whose personal data was
+    /// exported or erased, is for people who manage them: the history of an <c>identity.*</c> or <c>person-data.*</c> record
+    /// needs <c>identity.admin</c> (security review of PR #261, spec identity I61), and an identity record another tenant
+    /// owns is not found (re-review, major 2).
     /// </summary>
     public async ValueTask<TypedError?> CheckHistoryAsync(Caller caller, StreamId record, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (!record.Category.StartsWith(IdentityModule.ModuleName + ".", StringComparison.Ordinal))
+        if (!scopes.IsGuarded(record.Category))
         {
             return null;
         }
 
-        if (!caller.Scopes.Contains(NewDayScopes.IdentityAdmin))
+        if (GuardedRefusal(caller) is { } refusal)
         {
-            return new TypedError(AccessErrorCodes.MissingScope, "The history of identity records needs the scope 'identity.admin'.", rule: NewDayScopes.IdentityAdmin);
+            return refusal;
+        }
+
+        if (!record.Category.StartsWith(IdentityModule.ModuleName + ".", StringComparison.Ordinal))
+        {
+            return null;
         }
 
         var tenant = caller.Context.Tenant;
@@ -178,6 +186,41 @@ internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServi
         var owner = (await state.GetStateAsync(tenant, ownerRecord, cancellationToken).ConfigureAwait(false))?.State as RecordOwnerState;
         return owner is null || owner.Tenant == tenant.Value ? null : notFound;
     }
+
+    /// <summary>
+    /// A guarded record is for who may read its history, also where its state is shown elsewhere. An approval or a schedule is
+    /// read by every member unless something of it that is shown carries a guarded command: then it is for who may read that
+    /// command's own history (spec identity I61). Asked with one step or follow-up of an approval, or with a command of a plan,
+    /// it answers for that one alone. To anyone else one that does not exist, or whose commands cannot be told, is refused as
+    /// well, so the refusal says nothing about the record.
+    /// </summary>
+    public TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(states);
+        if (GuardedRefusal(caller) is not { } refusal)
+        {
+            return null;
+        }
+
+        var open = !scopes.IsGuarded(record.Category)
+            && (!CarriedCommands.AreIn(record.Category)
+                || (states.Count > 0 && states.All(s => CarriedCommands.Of(s) is { } commands && !commands.Any(scopes.IsGuarded))));
+        return open ? null : refusal;
+    }
+
+    /// <summary>The stored text of an error about access or personal data is for who may read those commands' own history (spec identity I61).</summary>
+    public bool MayReadErrorText(Caller caller, string code)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return !scopes.IsGuardedError(code) || GuardedRefusal(caller) is null;
+    }
+
+    /// <summary>The one right that opens what is guarded; null when the caller has it.</summary>
+    private static TypedError? GuardedRefusal(Caller caller) =>
+        caller.Scopes.Contains(NewDayScopes.IdentityAdmin)
+            ? null
+            : new TypedError(AccessErrorCodes.MissingScope, "Records about access and personal data need the scope 'identity.admin'.", rule: NewDayScopes.IdentityAdmin);
 }
 
 /// <summary>
@@ -186,7 +229,8 @@ internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServi
 /// </summary>
 /// <param name="callers">The caller context that resolved the request.</param>
 /// <param name="http">The current request.</param>
-internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers, IHttpContextAccessor http) : ICommandAccessPolicy
+/// <param name="scopes">Says which commands are guarded.</param>
+internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers, IHttpContextAccessor http, ScopeCatalog scopes) : ICommandAccessPolicy
 {
     public TypedError? Check(Caller caller, CommandContract command)
     {
@@ -205,6 +249,9 @@ internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers,
 
     /// <inheritdoc />
     public bool RunsWithoutCompany(string command) => callers.RunsWithoutCompany(command);
+
+    /// <summary>A command about who may do what or about a person's data, as the scope catalogue says (spec identity I61).</summary>
+    public bool IsGuarded(string command) => scopes.IsGuarded(command);
 
     /// <summary>The same decision as <see cref="Check"/>, without logging a refusal: listing attempts nothing (spec ui-permissions U82).</summary>
     public bool Permits(Caller caller, CommandContract command)

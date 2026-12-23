@@ -730,7 +730,7 @@ public abstract class PersonalDataScenarios(IPdKernelFactory factory)
     public async Task PD42_the_export_lists_every_value_held_about_the_subjects_and_nothing_about_others()
     {
         // [SCENARIO] PD42: P and contact C (the same human): both record versions, the commands, the sale event (document
-        // data, not restricted yet); sorted by subject, source, location, version, member; nothing of Q.
+        // data, not restricted yet), the reason of the commands (PD101); sorted by subject, source, location, version, member; nothing of Q.
         var (kernel, registerP) = await GivenAsync();
         await using var _k = kernel;
         await kernel.Under.GivenAsync(new RegisterContact(PdData.Id(), PdData.C, "Mari M.", PdData.PNewEmail, [PdData.P]));
@@ -741,7 +741,7 @@ public abstract class PersonalDataScenarios(IPdKernelFactory factory)
 
         Assert.Equal([p, c], export.Subjects);
         Assert.Equal(
-            new[] { "Mari M.", PdData.PName, PdData.PEmail, PdData.PNewEmail, PdData.PPhone, PdData.PAddress }.Order(StringComparer.Ordinal),
+            new[] { "Mari M.", PdData.PName, PdData.PEmail, PdData.PNewEmail, PdData.PPhone, PdData.PAddress, TestContexts.Reason }.Order(StringComparer.Ordinal),
             export.Items.Select(i => i.Value).Distinct().Order(StringComparer.Ordinal));
         var person = PdModule.Person(PdData.P).ToString();
         Assert.Contains(new PersonalDataItem(p, PersonalDataSources.Record, person, 1, PdModule.PersonCategory, "email", PdData.PEmail), export.Items);

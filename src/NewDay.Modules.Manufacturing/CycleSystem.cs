@@ -132,6 +132,9 @@ internal sealed class CycleSystem
         FixedExternal,
         Cancelled,
         Charge,
+
+        /// <summary>Goods moved to another member location and sent back in the period: the two lines at the location they came from (#923).</summary>
+        SentBack,
     }
 
     internal sealed class StreamInput(string itemNo, string locationCode, int index)
@@ -164,6 +167,9 @@ internal sealed class CycleSystem
         /// <summary>The applied revaluation notices to the stream (an average pool's revaluations) dated inside the period: known values.</summary>
         public decimal Revaluations { get; set; }
 
+        /// <summary>Of <see cref="Revaluations"/>, what names an arrival of the period.</summary>
+        public List<(LineInput Line, decimal Delta)> Arrivals { get; } = [];
+
         /// <summary>The applied revaluation notices dated after the period, with their dates (the later re-take replays them).</summary>
         public List<(DateOnly Date, decimal Delta)> LaterRevaluations { get; } = [];
 
@@ -194,9 +200,9 @@ internal sealed class CycleSystem
     /// read only when something asks for it (decision 98, C1): the build reads it for the lines whose value is an input of
     /// the equations, a settlement page for its own lines and the final block for the lines it re-takes.
     /// </summary>
-    internal sealed class LineInput(StockMovementRow row, StockMovementLine line, int lineNo, DateOnly date, Func<decimal> current)
+    internal sealed class LineInput(StockMovementRow row, StockMovementLine line, int lineNo, DateOnly date, Func<LineValue> current)
     {
-        private decimal? _current;
+        private LineValue? _current;
 
         public StockMovementRow Row { get; } = row;
 
@@ -209,7 +215,18 @@ internal sealed class CycleSystem
         public decimal Quantity => Math.Abs(Line.Quantity);
 
         /// <summary>The line's current value, read on first use.</summary>
-        public decimal Current => _current ??= current();
+        public decimal Current => Value.Current + Noticed;
+
+        /// <summary>The part of <see cref="Current"/> that late costs gave the goods the line took (#923).</summary>
+        public decimal Late => Value.Late;
+
+        /// <summary>What notices gave an arrival whose value is no input: from another member, or cancelled (#923).</summary>
+        public decimal Noticed { get; set; }
+
+        /// <summary>True when the line's cost may have changed since it was costed: its <c>cost-line</c> row is one more name.</summary>
+        public bool Changed { get; init; }
+
+        private LineValue Value => _current ??= current();
 
         public Role Role { get; set; }
 
@@ -226,6 +243,10 @@ internal sealed class CycleSystem
 
         public StockLineRef Ref(StreamInput stream) => new(stream.ItemNo, stream.LocationCode, Row.Version, LineNo);
     }
+
+    /// <param name="Current">What the line changed the pool by, as costed, as late costs changed it, and as cycle settlements changed it.</param>
+    /// <param name="Late">Of an outgoing line: what late costs gave its goods.</param>
+    internal readonly record struct LineValue(decimal Current, decimal Late);
 
     internal sealed class OrderInput(string orderNo, ProductionCostState state)
     {
@@ -393,7 +414,9 @@ internal sealed class CycleSystem
     internal static bool IsInput(StreamInput stream, LineInput line) => line.Role switch
     {
         Role.External => line.Line.Valuation != StockValuation.None,
-        Role.FixedExternal or Role.Cancelled => true,
+        Role.FixedExternal => true,
+        // The reversal of a transfer from another member takes its value from the arrival.
+        Role.Cancelled => line.Source is null,
         Role.Outbound => stream.Dropped,
         _ => false,
     };
@@ -409,6 +432,7 @@ internal sealed class CycleSystem
         stream.Setup = item is null ? null : reads.Get<InventoryPostingSetupState>(InventoryStreams.PostingSetup(company, item.ProductGroup));
         var cost = reads.Get<CostState>(InventoryStreams.Cost(company, stream.ItemNo, stream.LocationCode));
         stream.Position = cost?.Position ?? 0;
+        var changedTo = cost?.ChangedTo ?? 0;
         var settled = reads.Get<CostCycleStreamState>(InventoryM3bStreams.CostCycleStream(company, stream.ItemNo, stream.LocationCode, previous));
         decimal startQuantity = 0m, startValue = 0m;
         long lastDue = 0;
@@ -458,7 +482,7 @@ internal sealed class CycleSystem
                     // block re-takes it, and reads its value only then.
                     if (_actual is null && version <= stream.Position)
                     {
-                        stream.Later.Add(new LineInput(row, line, lineNo, date, () => Current(company, stream, at, lineNo, reads)));
+                        stream.Later.Add(new LineInput(row, line, lineNo, date, () => ValueOf(company, row, lineNo, at <= changedTo, reads)) { Changed = at <= changedTo && MayChange(row, line) });
                     }
 
                     continue;
@@ -470,7 +494,8 @@ internal sealed class CycleSystem
                     // Its value counts in the start only without a previous row (decision 98); with one, the start is its closing.
                     if (settled is null)
                     {
-                        var (q, v) = Signed(line, Current(company, stream, version, lineNo, reads));
+                        // Books of before #923 do not say which lines a late cost changed, so each is looked at.
+                        var (q, v) = Signed(line, ValueOf(company, row, lineNo, changed: true, reads).Current);
                         startQuantity += q;
                         startValue += v;
                     }
@@ -481,7 +506,7 @@ internal sealed class CycleSystem
                 Activity = true;
                 var actual = _actual;
                 var stockRow = row;
-                stream.Lines.Add(new LineInput(row, line, lineNo, date, () => actual?.Invoke(stockRow, lineNo) ?? Current(company, stream, at, lineNo, reads)));
+                stream.Lines.Add(new LineInput(row, line, lineNo, date, () => actual?.Invoke(stockRow, lineNo) is { } value ? new LineValue(value, 0m) : ValueOf(company, stockRow, lineNo, at <= changedTo, reads)) { Changed = at <= changedTo && MayChange(row, line) });
             }
 
             if (after)
@@ -491,14 +516,17 @@ internal sealed class CycleSystem
         }
 
         stream.LaterVersions.Sort();
-        if (cost is null || cost.Position < lastDue)
+
+        // A late cost that is passed on in part (it came before the item was a member) is due whatever its date: the lines have only some of it.
+        if (cost is null || cost.Position < lastDue || cost.Forwarding.Count > 0)
         {
             Pending ??= (InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode), ContractNameAttribute.Of(typeof(AdjustCost))!);
         }
 
         var target = InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode);
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, target));
-        if (inbox is not null && inbox.Applied < inbox.Counter && inbox.PendingMinDate is { } due && due <= End)
+        // One that is applied in part (#1005) is due whatever its date: some of it is in the stream's pool, and below only whole ones count.
+        if (inbox is not null && inbox.Applied < inbox.Counter && (inbox.AppliedLines is not null || (inbox.PendingMinDate is { } due && due <= End)))
         {
             Pending ??= (target, ContractNameAttribute.Of(typeof(AdjustCost))!);
         }
@@ -511,6 +539,7 @@ internal sealed class CycleSystem
         IEnumerable<long> numbers = settled is { ScanNotice: { } noticeMark, LaterNotices: { } laterNotices }
             ? laterNotices.Concat(Range(noticeMark + 1, applied))
             : Range(1, applied);
+        Dictionary<(long, int), LineInput>? lines = null;
         foreach (var n in numbers)
         {
             if (reads.Get<CostNoticeState>(InventoryM2Streams.CostNotice(company, target, n)) is not { } notice)
@@ -527,6 +556,14 @@ internal sealed class CycleSystem
             {
                 stream.Revaluations += delta;
                 Activity |= delta != 0m;
+                lines ??= stream.Lines.ToDictionary(l => (l.Version, l.LineNo));
+                foreach (var named in notice.Lines)
+                {
+                    if (lines.TryGetValue((named.Version, named.Line), out var arrival))
+                    {
+                        stream.Arrivals.Add((arrival, named.Delta.Total));
+                    }
+                }
             }
             else
             {
@@ -584,12 +621,69 @@ internal sealed class CycleSystem
         _ => (Math.Abs(line.Quantity), value),
     };
 
-    /// <summary>A line's current actual: as costed, plus what cycle settlements changed.</summary>
-    internal static decimal Current(CompanyId company, StreamInput stream, long version, int line, IReadContext reads)
+    /// <summary>
+    /// What a line changed the pool by: as costed, plus what late costs changed since (#923) and what cycle settlements changed. Goods that
+    /// left take their late part along, also those of a transfer, which passes it on in a notice and does not have it in its actual
+    /// cost. What a notice brought an arrival is not here: the stream counts its notices itself. When no late cost
+    /// <paramref name="changed"/> the line since it was costed, its <c>cost-line</c> row is not read.
+    /// </summary>
+    internal static LineValue ValueOf(CompanyId company, StockMovementRow row, int lineNo, bool changed, IReadContext reads)
     {
-        var costed = reads.Get<CostMovementRow>(InventoryStreams.CostMovement(company, stream.ItemNo, stream.LocationCode, version, line))?.Actual ?? 0m;
-        var settled = reads.Get<CostCycleLineState>(CycleSettlementStreams.Line(company, stream.ItemNo, stream.LocationCode, version, line))?.Delta ?? 0m;
-        return costed + settled;
+        var line = row.Lines[lineNo - 1];
+        var settled = reads.Get<CostCycleLineState>(CycleSettlementStreams.Line(company, row.ItemNo, row.LocationCode, row.Version, lineNo))?.Delta ?? 0m;
+        if (reads.Get<CostMovementRow>(InventoryStreams.CostMovement(company, row.ItemNo, row.LocationCode, row.Version, lineNo)) is not { } costed)
+        {
+            return new LineValue(settled, 0m);
+        }
+
+        if (!MayChange(row, line))
+        {
+            return new LineValue(costed.Actual + settled, 0m);
+        }
+
+        var now = costed.Actual;
+        var held = false;
+        if (changed && reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, row.ItemNo, row.LocationCode, row.Version, lineNo)) is { } cost)
+        {
+            held = true;
+
+            // A row of before #911 has only what came later of an average item's outgoing line.
+            now = cost.Later is null && costed.Takes.Count == 0 && line.Valuation != StockValuation.Follows ? costed.Actual + cost.Actual.Total : cost.Actual.Total;
+        }
+
+        if (line.Valuation == StockValuation.Follows)
+        {
+            return new LineValue(now + settled, 0m);
+        }
+
+        // A transfer's costed actual leaves its late part out; its cost-line row, which costing writes with it, has it.
+        var late = costed.Late ?? 0m;
+        var passes = late != 0m && LeavesByTransfer(company, row, line, reads);
+        var value = passes && !held ? now + late : now;
+        return new LineValue(value + settled, value - (passes ? costed.Actual : costed.Actual - late));
+    }
+
+    /// <summary>True for a line whose cost a late cost can change after it was costed: goods that left, and goods of the same stream brought back.</summary>
+    private static bool MayChange(StockMovementRow row, StockMovementLine line) =>
+        line.Valuation is StockValuation.Outbound or StockValuation.Fixed || (line.Valuation == StockValuation.Follows && line.Paired is { } source && IsOf(row, source));
+
+    private static bool IsOf(StockMovementRow row, StockLineRef line) => line.ItemNo == row.ItemNo && line.LocationCode == row.LocationCode;
+
+    /// <summary>True for a transfer-out and for a transfer sent back: the other location gets the late part in a notice.</summary>
+    private static bool LeavesByTransfer(CompanyId company, StockMovementRow row, StockMovementLine line, IReadContext reads)
+    {
+        if (line.Paired is not { } paired)
+        {
+            return false;
+        }
+
+        if (line.Valuation == StockValuation.Outbound || !IsOf(row, paired))
+        {
+            return line.Valuation == StockValuation.Outbound && !IsOf(row, paired);
+        }
+
+        return reads.Get<StockMovementRow>(InventoryStreams.Movement(company, row.ItemNo, row.LocationCode, paired.Version))?.Lines.ElementAtOrDefault(paired.Line - 1)
+            is { Valuation: StockValuation.Follows, Paired: { } source } && !IsOf(row, source);
     }
 
     private void ReadOrder(CompanyId company, OrderInput order, IReadContext reads)
@@ -627,6 +721,7 @@ internal sealed class CycleSystem
             BuildOrder(order);
         }
 
+        SendBack();
         foreach (var stream in Streams)
         {
             var quantity = stream.StartQuantity;
@@ -636,6 +731,11 @@ internal sealed class CycleSystem
             {
                 var (q, _) = Signed(line.Line, 0m);
                 closing += q;
+                if (line.Role is Role.SentBack or Role.Cancelled)
+                {
+                    continue;
+                }
+
                 switch (line.Line.Valuation)
                 {
                     case StockValuation.Revalue:
@@ -675,11 +775,6 @@ internal sealed class CycleSystem
                         continue;
                 }
 
-                if (line.Role == Role.Cancelled)
-                {
-                    continue;
-                }
-
                 quantity += line.Quantity;
                 if (line.Row.Kind == StockMovementKind.Output && line.Line.CostObject is { Kind: CostObjectKinds.ProductionOrder } reference
                     && Orders.FirstOrDefault(o => o.OrderNo == reference.Id) is { } order
@@ -692,9 +787,11 @@ internal sealed class CycleSystem
                 }
 
                 if (line.Line.Paired is { } paired && StreamOf(paired.ItemNo, paired.LocationCode) is { } from && from != stream.Index
-                    && Find(paired) is { } pairedLine && pairedLine.Line.Date >= Start && line.Line.Valuation is StockValuation.Follows or StockValuation.Stated)
+                    && Find(paired) is { } pairedLine && pairedLine.Line.Date >= Start && pairedLine.Line.Line.Valuation != StockValuation.Fixed
+                    && line.Line.Valuation is StockValuation.Follows or StockValuation.Stated)
                 {
-                    // A transfer-in from, or a follows line of an outbound of, another member stream in the period.
+                    // A transfer-in from, or a follows line of an outbound of, another member stream in the period. Goods of an earlier
+                    // month sent back leave the other location at their own value, not at its unit cost, so they are external here (#923).
                     line.Role = Role.Member;
                     line.Source = from;
                     line.SourceLine = paired;
@@ -723,6 +820,18 @@ internal sealed class CycleSystem
             stream.Known = known;
         }
 
+        // An arrival from another member takes its value from there, late part included, and a cancelled one goes with its reversal: what a
+        // notice brought it is a part of its own value, not one more known value (#923).
+        foreach (var stream in Streams)
+        {
+            foreach (var (line, delta) in stream.Arrivals.Where(a => a.Line.Role is Role.Member or Role.Cancelled or Role.SentBack))
+            {
+                line.Noticed += delta;
+                stream.Revaluations -= delta;
+                stream.Known -= Rational.Of(delta);
+            }
+        }
+
         // The cycle outputs' terms, now that their streams are known.
         foreach (var order in Orders)
         {
@@ -730,6 +839,30 @@ internal sealed class CycleSystem
             {
                 Streams[output.Stream!.Value].Terms.Add(output.Value);
                 Streams[output.Stream.Value].TermTexts.Add(output.Cost.Quantity.ToString("0.######", CultureInfo.InvariantCulture) + " from " + order.OrderNo + ": " + output.Value.Text(Streams, Decimals));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A transfer between member streams reversed in the same period leaves nothing behind: its four lines enter no equation, and all
+    /// have the value the goods arrived with. What a late cost of theirs left on goods that went out in between so comes back too (#923).
+    /// </summary>
+    private void SendBack()
+    {
+        foreach (var stream in Streams)
+        {
+            foreach (var back in stream.Lines)
+            {
+                if (back.Line is { Valuation: StockValuation.Follows, Paired: { } left } && Find(left) is { } leaving && leaving.Stream != stream
+                    && leaving.Line.Date >= Start && leaving.Line.Line is { Valuation: StockValuation.Fixed, Paired: { } arrived }
+                    && Find(arrived) is { } arrival && arrival.Line.Date >= Start && arrival.Line.Line is { Valuation: StockValuation.Follows, Paired: { } sent }
+                    && Find(sent) is { } first && first.Stream == stream && first.Line.Date >= Start && first.Line.Line.Valuation == StockValuation.Outbound)
+                {
+                    arrival.Line.Role = Role.Cancelled;
+                    (leaving.Line.Role, leaving.Line.Source, leaving.Line.SourceLine) = (Role.Cancelled, leaving.Stream.Index, arrived);
+                    (back.Role, back.Source, back.SourceLine) = (Role.SentBack, leaving.Stream.Index, arrived);
+                    (first.Line.Role, first.Line.Source, first.Line.SourceLine) = (Role.SentBack, leaving.Stream.Index, arrived);
+                }
             }
         }
     }
@@ -760,9 +893,18 @@ internal sealed class CycleSystem
             reversals.Add((output.ItemNo, output.Version, output.Line));
         }
 
+        // What the output reversals left on the order is not in its pool, as in the costing worker's (#910); a cycle output's
+        // reversal keeps the rules below.
+        var costLines = OutputReversals.Link(state.Lines, state.Outputs);
+        var taken = OutputReversals.Taken(costLines, state.Outputs);
         var components = new Dictionary<string, (decimal Quantity, Lin Value)>(StringComparer.Ordinal);
-        foreach (var line in state.Lines)
+        foreach (var line in costLines)
         {
+            if (OutputReversals.IsApart(line, taken))
+            {
+                continue;
+            }
+
             if (line.Date > End || line.Kind == ProductionPostingKind.Output || line.Key.StartsWith(CycleSettlement.DifferenceKeyPrefix, StringComparison.Ordinal))
             {
                 if (line.Key.StartsWith(CycleSettlement.DifferenceKeyPrefix, StringComparison.Ordinal) && line.Date >= Start && line.Date <= End)
@@ -1066,6 +1208,7 @@ public static class CycleSettlementStreams
 /// <param name="Version">The movement row.</param>
 /// <param name="Line">The line.</param>
 /// <param name="Delta">The change.</param>
+[Label("en", "Stock line in a production cycle"), Label("et", "Laoliikumise rida tootmistsüklis")]
 public sealed record CostCycleLineState(string ItemNo, string LocationCode, long Version, int Line, decimal Delta);
 
 /// <summary>The cycle settlement log of a cycle (the stream <see cref="CostCycleSettled"/> is emitted on).</summary>

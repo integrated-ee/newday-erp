@@ -119,7 +119,7 @@ Nothing here posts to the ledger.
 ## Events
 
 Identity has no events of its own; its records are versioned and their history is readable at
-`GET /history/identity.*/…`, which needs `identity.admin` (`IdentityReadAccessPolicy`).
+`GET /history/identity.*/…`, which needs `identity.admin` ([below](#records-about-access-and-personal-data)).
 
 ## Read side
 
@@ -149,6 +149,37 @@ Identity has no events of its own; its records are versioned and their history i
   caller's company (only a role whose company list is null covers every company; an empty list covers none), id = the person's actor id (GUID, "D" format),
   label the display name, detail the email; other tenants' records are dropped. The picker for `stock.post-count`'s
   `countedBy`.
+
+### Records about access and personal data
+
+Spec [identity](../../specs/slice-2/identity.md), I61. One right, the scope `identity.admin`, opens the histories of
+`identity.*` and `person-data.*` records, and every approval and schedule that carries such a command. Anyone else gets
+the answer for a record that does not exist, on REST and through the MCP read tools.
+
+- **Which commands these are is said in one place**, `ScopeCatalog.IsGuarded`, from the patterns of that scope: a command put
+  under it is guarded with it, and so are the records of its family. `GuardedCommandTests` (architecture) fails when a new
+  tenant-level command is neither guarded nor listed as open, when a new type stores or shows commands the rule does not
+  read, and when an approval or a schedule gets a view it does not know.
+- **`IdentityReadAccessPolicy` asks it twice.** `CheckHistoryAsync` judges a record by its category before anything is read.
+  `CheckContents` judges what is about to be shown: every version of a history, the view of a record, a state or an event a
+  command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
+  the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
+  no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **An error about these commands is told by its code** (`ScopeCatalog.IsGuardedError`: `identity.*`, `personal-data.*`). Its text,
+  where a schedule run stored before #741 still holds one, is for the same readers (`MayReadErrorText`, [Contracts](Contracts.md)).
+- **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
+  what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
+  step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
+- **Approving such a plan needs the right to run the command**, scope and role at that moment, also when the plan carries it
+  as a follow-up or in a schedule it saves (`ICommandAccessPolicy.IsGuarded`, asked by the approver ceiling in
+  [Contracts](Contracts.md)). The same goes for whoever made a plan that approves it. An internal command is nobody's to
+  approve, unless it declares an approver operation: then the right is that operation. Rejecting needs none of this.
+- **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
+  ordinary now is open as a record, also when an earlier version closes its history.
+- **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. A WebAssembly plugin sends no
+  command of these families as a follow-up (`ReservedCommands`, [Plugins](Plugins.md)). One that a module in the server's own
+  process adds, or that an approval stored earlier holds, counts like any other.
 
 ## Extension points
 
@@ -223,7 +254,8 @@ Any GUID spelling is accepted and the answer carries the canonical id (`Guid.ToS
 active with a role covering the company (a null company list covers all) → `Active`; anything else (not a person id, unknown,
 another tenant's record, no role here) falls through to the previous provider. The host's own three-state
 `MembershipStatus` (active, suspended, revoked) lives in namespace `NewDay.Host` so it does not clash with the kernel's
-two-state `NewDay.Kernel.MembershipStatus` in files that import both.
+two-state `NewDay.Kernel.MembershipStatus` in files that import both. `IdentityModule` is the only `IHostModule`, so no
+other module or extension can answer this slot ([inventory](../../specs/inventory.md) erratum #945).
 
 **Scopes** are a fixed table in `ScopeCatalog.Default`, not a provider slot: a new module's commands stay closed until a
 scope pattern covers them. Commands deliberately without a scope (only workers run them): `documents.record-rendering`,
@@ -282,11 +314,11 @@ The hosted `CostingService` also runs the period-end cycle settlement pass (`Cos
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
 The same service tries the items and locations whose costs are pending, at the start and then every
 `Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
-tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
-two intervals is zero or from 100 ms to one day; any other value stops start-up.
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations").
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
+For the bounds of these three intervals see *How long the background services wait* below.
 
 ## Identity and access
 
@@ -437,6 +469,10 @@ worker's lease*, WL1 to WL16):
   the same, and nothing more is done.
 - What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
   to whoever has the lease then.
+- It asks the kernel whose event it has with `PostgresKernel.FindTenantAsync`, which reads the tenant of the command and
+  nothing else. A stored command that this version cannot restore therefore stops no worker (#998, *whose event it is*, WL28,
+  WL29). An event whose command is not in the database is left out with a warning. An event that itself cannot be read stops
+  them all.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
@@ -451,9 +487,44 @@ The answer about the lease is true for the moment it is given. In two rare cases
 A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
 side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
+**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL27).
+The log is one for all tenants and comes in order, so an event that comes again holds up everything behind it.
+`SubscriberFailures.Passes` is true for a failure that passes, also when it is inside another:
+- an error that Npgsql calls transient: a lost connection, a failover, too many connections, a full disk, its own time limit for
+  a statement;
+- two more answers of PostgreSQL: it is read-only (25006: a standby, or a server whose disk is nearly full), or it ended the
+  statement (57014: its time limit, or a person);
+- a conflict that outlasts the kernel's attempts (`KernelConflictException`);
+- a full lock table (`TransientResultException`).
+
+Any other failure, such as a value that the database refuses, may come each time. A worker then gives the event a number of
+attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
+rendering, e-mail and the inbox workers ask this method. Costing and e-invoice sending leave an event after a few attempts
+whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
+#444 is to give it another way. The spec has the table.
+
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
 one minute. The channels themselves are registered by [Server](Server.md).
+
+**How long the background services wait** (`PassInterval`; #951, MF373 of [manufacturing](../../specs/manufacturing.md)). A
+setting for the time between passes or polls is at most one day. A number alone counts days, so `60` is 60 days; no timer
+takes that long, and the work would fail or end. Each service reads its waits when the host makes it, so with a wait out of
+bounds, a negative one or no time at all the server does not start, and the failure names the setting. The one exception is
+`CountryPacks:CheckInterval`: a negative value or no time at all is logged, and the default applies. An architecture test
+finds a wait that is read in another way.
+
+| Setting | Default | Shortest |
+|---|---|---|
+| `Costing:CyclePassInterval`, `Costing:PendingPassInterval`, `ProductionCosting:PeriodEndPassInterval` | 15 min | 100 ms, or zero: no pass at all |
+| `CountryPacks:CheckInterval` | 1 h | 100 ms, or zero: no check at all |
+| `EInvoicing:PollInterval` | 10 min | 2 min; a shorter one counts as that |
+| `Inbox:PollInterval` | 1 min | 5 s; a shorter one counts as that |
+| `Documents:PollInterval`, `Email:PollInterval`, `EInvoicing:SubscriberInterval`, `Inbox:HandOnInterval`, `Inbox:HandOnRetryDelay`, `TaxFiling:PollInterval` | 2 s | zero |
+| `NumberSeries:IndexPollInterval` | 500 ms | zero |
+| `Costing:PollInterval`, `ProductionCosting:PollInterval` | 100 ms | zero |
+| `Scheduler:TickSeconds`, a whole number | 60 | 1; zero counts as that |
+| `PersonalData:MaintenanceHours`, a whole number | 24 | 1; zero counts as that |
 
 **Personal data**: the host opens the subject key store and, when `PersonalData:ErasureLogDirectory` is set, a
 `FilePersonalDataErasureLog` (one append-only, hash-chained JSON-lines file per tenant, outside the database; one writer
@@ -569,7 +640,8 @@ from ServiceDefaults.
   `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
   `EInvoiceTablesMigrationTests`; subscriber leases:
   `SubscriberLeaseTests`, `SubscriberLeaseFollowTests`, `WorkerLeaseLossTests` (every worker, with one and two servers) and
-  `WorkerLeaseArchitectureTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `WorkerLeaseArchitectureTests`; failures that a worker waits for: `SubscriberFailuresTests`,
+  `NumberSeriesIndexFailureTests`, `EmailRefusedRecordTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 

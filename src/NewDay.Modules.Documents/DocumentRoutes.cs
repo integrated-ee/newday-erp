@@ -11,8 +11,8 @@ namespace NewDay.Modules.Documents;
 /// <see cref="DocumentStatusResponse"/>. The status and the content are the member operation <c>documents.read</c>; a
 /// preview is the operation <c>documents.preview</c> (scope <c>documents.write</c>), and with a template code it also
 /// needs <c>documents.admin</c>, which the handler checks. <c>upload_attachment_content</c> (<see cref="AttachmentContentUpload"/>,
-/// operation <c>attachment.upload</c>) stores a file's bytes; the module registers it on its own, as it does <see cref="LogoUpload"/> and <see cref="Logo"/>
-/// (<see cref="CompanyLogoServer"/>), which are for persons only and no tools.
+/// operation <c>attachment.upload</c>) stores a file's bytes; the module registers it on its own, as it does <see cref="LogoUpload"/>, <see cref="Logo"/>
+/// and <see cref="WaitingLogo"/> (<see cref="CompanyLogoServer"/>), which are for persons only and no tools.
 /// </summary>
 public static class DocumentRoutes
 {
@@ -169,6 +169,7 @@ public static class DocumentRoutes
     {
         Query = typeof(LogoUploadQuery),
         Operation = LogoUploadOperation,
+        OperationLabels = new Dictionary<string, string> { ["en"] = "Upload company logo", ["et"] = "Laadi üles ettevõtte logo" },
         Upload = new EndpointUpload("file", CompanyLogoImages.MaxBytes, typeof(UploadReasonForm)),
     };
 
@@ -199,8 +200,37 @@ public static class DocumentRoutes
     };
 
     /// <summary>
+    /// <c>GET /documents/logo/approvals/{approvalId}</c> (spec invoice-logo-and-address CL39–CL44, #920): the picture of a logo
+    /// change that waits for approval, read by the hash its stored <see cref="SetCompanyLogo"/> holds, never the logo in use.
+    /// It is checked against <see cref="LogoUploadOperation"/>, so who may see it is who may approve it (erratum E2). For
+    /// persons only, like the logo in use, and no MCP tool.
+    /// </summary>
+    public static readonly EndpointContract WaitingLogo = new(
+        "GET",
+        "/documents/logo/approvals/{approvalId}",
+        "get_waiting_company_logo",
+        "A company logo that waits for approval",
+        "The stored bytes of the picture that a waiting approval would make the company's logo, under the media type decided from "
+            + "the bytes when it was uploaded; once the approval is approved or rejected there is none. For persons who may upload the logo.",
+        null,
+        null,
+        "The image.",
+        [new EndpointParameter("approvalId", typeof(Guid), "The approval, as the queue names it.")],
+        [
+            NoCompany,
+            SignedOut,
+            new EndpointRefusal(403, $"The caller may not upload the logo ({AccessErrorCodes.MissingScope}, {AccessErrorCodes.NotPermitted}), or is not a person ({ContractErrorCodes.ReadUntrustedContent})."),
+            new EndpointRefusal(404, $"The company has no such approval, or it does not change the logo ({ApprovalErrorCodes.NotFound}); or it was approved or rejected ({ApprovalErrorCodes.NotPending}, argument status)."),
+            new EndpointRefusal(500, $"The stored bytes are missing or damaged ({DocumentErrors.LogoContentDamaged})."),
+        ])
+    {
+        Operation = LogoUploadOperation,
+        Binary = new EndpointBinary([CompanyLogoImages.Png, CompanyLogoImages.Jpeg]),
+    };
+
+    /// <summary>
     /// The route operation of the logo upload, in the scope <c>documents.admin</c>; also what a person needs to approve a
-    /// waiting <see cref="SetCompanyLogo"/>.
+    /// waiting <see cref="SetCompanyLogo"/>, and to see its picture (<see cref="WaitingLogo"/>).
     /// </summary>
     public const string LogoUploadOperation = "documents.upload-logo";
 

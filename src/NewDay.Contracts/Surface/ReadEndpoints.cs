@@ -19,6 +19,9 @@ public static class ReadPaths
     /// <summary>The home queue of the caller's company (<see cref="QueueItemResponse"/>[]): pending approvals and open notices, newest first.</summary>
     public const string Queue = "/queue";
 
+    /// <summary>One request that waits, or waited, for a person: <see cref="ApprovalResponse"/> (spec approval-review-card, A1).</summary>
+    public const string Approval = "/approvals/{approvalId}";
+
     /// <summary>The installed modules' views: designed layouts and lists as JSON objects.</summary>
     public const string Views = "/views";
 
@@ -91,6 +94,7 @@ internal static partial class ReadEndpoints
         "get_principal" => (Delegate)PrincipalAsync,
         "get_history" => (Delegate)ExplainEndpoints.HistoryAsync,
         "search" => (Delegate)SearchAsync,
+        "get_approval" => (Delegate)ApprovalAsync,
         _ => throw new InvalidOperationException($"The read route {toolName} has no handler."),
     };
 
@@ -258,13 +262,7 @@ internal static partial class ReadEndpoints
         var items = page
             .Select(r => r.Row.State)
             .OfType<QueueItemState>()
-            .Select(o => new QueueItemResponse(
-                o.Id.ToString("D"),
-                Title(catalog, o.Commands),
-                o.Commands.Count > 0 ? o.Commands[0] : null,
-                new QueueActor(KernelJson.Serialize(o.Actor.Kind).Trim('"'), o.Actor.Id),
-                o.OpenedAt,
-                o.Status))
+            .Select(o => QueueItem(catalog, o))
             .ToList();
         if (after is null && sources.Length > 0)
         {
@@ -284,18 +282,27 @@ internal static partial class ReadEndpoints
             ContractJson.Options);
     }
 
-    /// <summary>A queue item's title: the first command's English label (its name when it has none), "+ n more" for the rest.</summary>
-    private static string Title(ModuleCatalog catalog, IReadOnlyList<string> commands)
+    /// <summary>
+    /// An open approval or notice as the queue lists it, with what it is and its title in each language (spec
+    /// approval-review-card, increment A1). A problem of an <see cref="IQueueSource"/> names no kind and no labels itself.
+    /// </summary>
+    private static QueueItemResponse QueueItem(ModuleCatalog catalog, QueueItemState item)
     {
-        if (commands.Count == 0)
-        {
-            return "";
-        }
-
-        var type = catalog.CommandType(commands[0]);
-        var label = type?.GetCustomAttributes(typeof(LabelAttribute), inherit: false).OfType<LabelAttribute>()
-            .FirstOrDefault(l => string.Equals(l.Language, "en", StringComparison.Ordinal))?.Text ?? commands[0];
-        return commands.Count == 1 ? label : string.Create(CultureInfo.InvariantCulture, $"{label} + {commands.Count - 1} more");
+        var labels = RequestTitles.Of(catalog, item.Commands);
+        return new QueueItemResponse(
+            item.Id.ToString("D"),
+            labels[ContractSet.DefaultLanguage],
+            item.Commands.Count > 0 ? item.Commands[0] : null,
+            new QueueActor(KernelJson.Serialize(item.Actor.Kind).Trim('"'), item.Actor.Id),
+            item.OpenedAt,
+            item.Status,
+            item.Status switch
+            {
+                QueueItemState.Waiting => QueueItemKind.Approval,
+                QueueItemState.Notice => QueueItemKind.Notice,
+                _ => QueueItemKind.Problem,
+            },
+            labels);
     }
 
     private static async Task<IResult> ViewsAsync(HttpContext http)
@@ -343,10 +350,13 @@ internal static partial class ReadEndpoints
             return TooManyRows(http, e);
         }
 
-        if (snapshot is null)
+        var policy = services.GetRequiredService<IReadAccessPolicy>();
+        if (snapshot is null || policy.CheckContents(caller, snapshot.Stream, [snapshot.Values]) is not null)
         {
             return RecordNotFound();
         }
+
+        snapshot = snapshot with { Values = OldRunErrors.Shown(snapshot.Values, caller, policy) };
 
         // The view, redacted by its type for a reader that does not see untrusted text (spec agent-redaction decisions 4, 10).
         var viewType = snapshot.Values.GetType();
@@ -547,7 +557,8 @@ internal static partial class ReadEndpoints
 
         if (caller.SeesUntrustedText)
         {
-            return Json(new JsonArray(page.Rows.Select(r => (JsonNode)Row(r)).ToArray()));
+            var policy = services.GetRequiredService<IReadAccessPolicy>();
+            return Json(new JsonArray(page.Rows.Select(r => (JsonNode)Row(OldRunErrors.Shown(r, caller, policy))).ToArray()));
         }
 
         // Each row redacted by its type; the header names the row type's hidden paths (spec agent-redaction decision 10).
@@ -591,20 +602,25 @@ internal static partial class ReadEndpoints
             return ContractEndpoints.Unauthenticated();
         }
 
-        if (ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
+        var services = http.RequestServices;
+        var lookup = services.GetRequiredService<ModuleCatalog>().Lookups.FirstOrDefault(l => l.Entity == entity);
+
+        // A lookup that says it holds no company's data is also answered to a member who names no company, as in the form that
+        // creates the first company. Every other refusal stands.
+        var needsNoCompany = lookup is { HoldsNoCompanyData: true }
+            && services.GetRequiredService<IReadAccessPolicy>().CheckRead(caller) is { Code: AccessErrorCodes.CompanyRequired };
+        if (!needsNoCompany && ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
         {
             return refusal;
         }
 
-        var services = http.RequestServices;
-        var lookup = services.GetRequiredService<ModuleCatalog>().Lookups.FirstOrDefault(l => l.Entity == entity);
         if (lookup is null)
         {
             return ExplainEndpoints.Refused(StatusCodes.Status404NotFound, new TypedError(
                 ContractErrorCodes.LookupNotFound, $"There is no lookup '{entity}'.", "entity", "lookup-exists"));
         }
 
-        var count = LookupDefinition.DefaultLimit;
+        var count = lookup.CodesOf is null ? LookupDefinition.DefaultLimit : int.MaxValue;
         if (limit is not null
             && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1 || count > LookupDefinition.MaxLimit))
         {

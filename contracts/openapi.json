@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:872cad5316e2cc52",
+    "version": "sha256:bdea3acc399041f5",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -5952,6 +5952,206 @@
             }
           }
         }
+      }
+    },
+    "/commands/company.set-country": {
+      "post": {
+        "operationId": "company_set_country",
+        "summary": "Correct company country",
+        "description": "Correct company country. Executes and commits the command. A reason is required: give provenance.reason.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.set-country"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/company.set-country/simulate": {
+      "post": {
+        "operationId": "company_set_country_simulate",
+        "summary": "Correct company country (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.set-country"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
       }
     },
     "/commands/company.set-details": {
@@ -56839,7 +57039,7 @@
       "get": {
         "operationId": "lookup",
         "summary": "Look up values",
-        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
+        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one. A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none.",
         "tags": [
           "read"
         ],
@@ -56866,7 +57066,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Options, 1 to 100 (default 20).",
+            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
             "schema": {
               "type": "integer"
             }
@@ -56901,7 +57101,7 @@
             }
           },
           "400": {
-            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required).",
+            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required; not for a lookup that holds no company's data, such as country).",
             "content": {
               "application/json": {
                 "schema": {
@@ -57197,6 +57397,89 @@
           },
           "403": {
             "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approvals/{approvalId}": {
+      "get": {
+        "operationId": "get_approval",
+        "summary": "Read a request",
+        "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "approvalId",
+            "in": "path",
+            "required": true,
+            "description": "The request's id, as get_queue writes it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required): send X-Company-Id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in this company (approval.not-found).",
             "content": {
               "application/json": {
                 "schema": {
@@ -58663,6 +58946,99 @@
           },
           "404": {
             "description": "The company has no logo (company-logo.not-set).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The stored bytes are missing or damaged (company-logo.content-damaged).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/documents/logo/approvals/{approvalId}": {
+      "get": {
+        "operationId": "get_waiting_company_logo",
+        "summary": "A company logo that waits for approval",
+        "description": "The stored bytes of the picture that a waiting approval would make the company's logo, under the media type decided from the bytes when it was uploaded; once the approval is approved or rejected there is none. For persons who may upload the logo.",
+        "tags": [
+          "documents"
+        ],
+        "x-operation": "documents.upload-logo",
+        "x-scope": "documents.admin",
+        "parameters": [
+          {
+            "name": "approvalId",
+            "in": "path",
+            "required": true,
+            "description": "The approval, as the queue names it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not upload the logo (auth.missing-scope, auth.not-permitted), or is not a person (read.untrusted-content).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such approval, or it does not change the logo (approval.not-found); or it was approved or rejected (approval.not-pending, argument status).",
             "content": {
               "application/json": {
                 "schema": {
@@ -63675,6 +64051,32 @@
             "x-labels": {
               "en": "Status"
             }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "approval",
+              "notice",
+              "problem"
+            ],
+            "default": "problem",
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "labels": {
+            "title": "Labels",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": null,
+            "x-labels": {
+              "en": "Labels"
+            }
           }
         },
         "required": [
@@ -63778,6 +64180,546 @@
           "name",
           "email",
           "onBehalfOf"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "status": {
+            "title": "Status",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "x-labels": {
+              "en": "Status"
+            }
+          },
+          "labels": {
+            "title": "Labels",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Labels"
+            }
+          },
+          "openedAt": {
+            "title": "Opened at",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-labels": {
+              "en": "Opened at"
+            }
+          },
+          "requestedBy": {
+            "title": "Requested by",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Requested by"
+            }
+          },
+          "onBehalfOf": {
+            "title": "On behalf of",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "On behalf of"
+            }
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Own"
+            }
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "commandId": {
+                  "title": "Command id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Command id"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
+                "input": {
+                  "title": "Input",
+                  "x-labels": {
+                    "en": "Input"
+                  }
+                },
+                "withheld": {
+                  "title": "Withheld",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
+                  }
+                },
+                "redacted": {
+                  "title": "Redacted",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Redacted"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "commandId",
+                "labels",
+                "partnerModule",
+                "input",
+                "withheld",
+                "withheldReason",
+                "redacted"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Steps"
+            }
+          },
+          "followUps": {
+            "title": "Follow ups",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
+                "input": {
+                  "title": "Input",
+                  "x-labels": {
+                    "en": "Input"
+                  }
+                },
+                "withheld": {
+                  "title": "Withheld",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
+                  }
+                },
+                "redacted": {
+                  "title": "Redacted",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Redacted"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "labels",
+                "partnerModule",
+                "input",
+                "withheld",
+                "withheldReason",
+                "redacted"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Follow ups"
+            }
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "object",
+            "properties": {
+              "rule": {
+                "title": "Rule",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Rule"
+                }
+              },
+              "policyVersion": {
+                "title": "Policy version",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Policy version"
+                }
+              },
+              "consequenceClass": {
+                "title": "Consequence class",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Consequence class"
+                }
+              },
+              "followUp": {
+                "title": "Follow up",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "command": {
+                    "title": "Command",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Command"
+                    }
+                  },
+                  "commandId": {
+                    "title": "Command id",
+                    "type": "string",
+                    "format": "uuid",
+                    "x-labels": {
+                      "en": "Command id"
+                    }
+                  },
+                  "followUpOf": {
+                    "title": "Follow up of",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Follow up of"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "commandId",
+                  "followUpOf"
+                ],
+                "additionalProperties": false,
+                "x-labels": {
+                  "en": "Follow up"
+                }
+              }
+            },
+            "required": [
+              "rule",
+              "policyVersion",
+              "consequenceClass",
+              "followUp"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Policy"
+            }
+          },
+          "reason": {
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Reason"
+            }
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "title": "Kind",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "id": {
+                  "title": "Id",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Id"
+                  }
+                },
+                "label": {
+                  "title": "Label",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Label"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Sources"
+            }
+          },
+          "vouched": {
+            "title": "Vouched",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Vouched"
+            }
+          },
+          "decidedBy": {
+            "title": "Decided by",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Decided by"
+            }
+          },
+          "rejectionReason": {
+            "title": "Rejection reason",
+            "enum": [
+              "incorrect",
+              "duplicate",
+              "not-needed",
+              "suspicious",
+              "other",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Rejection reason"
+            }
+          },
+          "note": {
+            "title": "Note",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Note"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "labels",
+          "openedAt",
+          "requestedBy",
+          "onBehalfOf",
+          "own",
+          "steps",
+          "followUps",
+          "policy",
+          "reason",
+          "sources",
+          "vouched",
+          "decidedBy",
+          "rejectionReason",
+          "note"
         ],
         "additionalProperties": false
       },
@@ -64426,6 +65368,28 @@
               "suspicious",
               "other"
             ],
+            "x-options": {
+              "incorrect": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              },
+              "duplicate": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              },
+              "not-needed": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              },
+              "suspicious": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              },
+              "other": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            },
             "x-labels": {
               "en": "Reason",
               "et": "Põhjus"
@@ -66608,10 +67572,16 @@
           },
           "country": {
             "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "fiscalYearStart": {
@@ -66754,6 +67724,64 @@
         "x-labels": {
           "en": "Restore company details version",
           "et": "Taasta ettevõtte andmete versioon"
+        }
+      },
+      "company.set-country": {
+        "title": "Correct company country",
+        "x-contract": "company.set-country",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "country": {
+            "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
+            "type": "string",
+            "x-reference": "country",
+            "x-labels": {
+              "en": "Country",
+              "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
+            }
+          },
+          "expectedVersion": {
+            "title": "Expected version",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Expected version",
+              "et": "Oodatav versioon"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "country",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Correct company country",
+          "et": "Paranda ettevõtte riik"
         }
       },
       "company.set-details": {
@@ -69653,6 +70681,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -70166,6 +71195,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -93184,6 +94214,7 @@
               "null"
             ],
             "default": null,
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -93976,6 +95007,7 @@
               "string",
               "null"
             ],
+            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"

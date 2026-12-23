@@ -62,16 +62,19 @@ public enum ReadTarget
 /// <param name="Type">Its JSON Schema type.</param>
 public sealed record ReadRouteParameter(string Name, string Description, string Type = "string");
 
-/// <summary>The eight generic read routes, in the table order of spec mcp-parity decision 3, then <c>search</c> (spec global-search).</summary>
+/// <summary>The seven generic read routes, in the table order of spec mcp-parity decision 3, then <c>search</c> (spec global-search) and <c>get_approval</c> (spec approval-review-card).</summary>
 public static class ReadRoutes
 {
     private const string ReadAccess = "The caller may not read the books of this company (auth.not-permitted).";
+    /// <summary>What a lookup with <see cref="LookupDefinition.CodesOf"/> answers, for both descriptions of the lookup route.</summary>
+    private const string StandardCodes = "A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none.";
+
     private const string CompanyRequired = "No company is named (auth.company-required): send X-Company-Id.";
     private const string NotSignedIn = "Not signed in (auth.unauthenticated).";
     private const string Unavailable = "No kernel is configured on this server (read.not-available).";
     private const string Redacted = " Members listed in `redacted` hold text from outside the company and are hidden from agents.";
 
-    /// <summary>Every generic read route, in decision 3's table order, then <c>search</c>.</summary>
+    /// <summary>Every generic read route, in decision 3's table order, then <c>search</c> and <c>get_approval</c>.</summary>
     public static IReadOnlyList<ReadRoute> All { get; } =
     [
         new("GET", ReadPaths.Companies, "list_companies", "Companies",
@@ -112,14 +115,14 @@ public static class ReadRoutes
             Refusals = [new(400, CompanyRequired), new(401, NotSignedIn), new(403, ReadAccess), new(404, "No such record in this company (record.not-found)."), new(503, Unavailable)],
         },
         new("GET", ReadPaths.Lookup, "lookup", "Look up values",
-            "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100.",
+            "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. " + StandardCodes,
             typeof(LookupReadInput), typeof(IReadOnlyList<LookupOptionResponse>))
         {
             Target = ReadTarget.Lookup,
-            RestDescription = "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
+            RestDescription = "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one. " + StandardCodes,
             Refusals =
             [
-                new(400, "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required)."),
+                new(400, "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required; not for a lookup that holds no company's data, such as country)."),
                 new(401, NotSignedIn),
                 new(403, ReadAccess),
                 new(404, "No such lookup (lookup.not-found)."),
@@ -157,6 +160,20 @@ public static class ReadRoutes
                 new(400, "The text is too short or too long (search.query-too-short, search.query-too-long), a type the caller cannot search (search.unknown-type), a bad limit (query.invalid-paging), a parameter given twice (query.repeated-filter) or not known (query.unknown-filter), or no company named (auth.company-required)."),
                 new(401, NotSignedIn),
                 new(403, ReadAccess),
+                new(503, Unavailable),
+            ],
+        },
+        new("GET", ReadPaths.Approval, "get_approval", "Read a request",
+            "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. It shows what the asker was shown then; to see what approving it does now, `simulate` `approval.approve`. Only a person can do that, approve it or reject it. A command with `withheld` true has no input here, and `withheldReason` says why: `not-permitted`, it is about access or personal data and the reader has no right to that; `outside-text-unknown`, nothing says which of its fields hold text from outside, so only a person who opens the request sees them." + Redacted,
+            typeof(ApprovalReadInput), typeof(ApprovalResponse))
+        {
+            RestDescription = "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
+            Refusals =
+            [
+                new(400, CompanyRequired),
+                new(401, NotSignedIn),
+                new(403, ReadAccess),
+                new(404, "No such request in this company (approval.not-found)."),
                 new(503, Unavailable),
             ],
         },
@@ -209,13 +226,18 @@ public sealed record RecordReadInput(
 public sealed record LookupReadInput(
     [Hint("en", "The referenced entity, e.g. customer-posting-group.")] string Entity,
     [Hint("en", "Search text.")] string? Q,
-    [property: Range(1, LookupDefinition.MaxLimit)] [Hint("en", "Options, 1 to 100 (default 20).")] int? Limit,
+    [property: Range(1, LookupDefinition.MaxLimit)] [Hint("en", "Options, 1 to 100 (default 20; a lookup with codesOf gives all).")] int? Limit,
     [Hint("en", "The lookup's filters by name, each once, e.g. {\"partyId\": [\"…\"]} on open-item; describe_read names them.")] IReadOnlyDictionary<string, IReadOnlyList<string>>? Params);
 
 /// <summary>The input of <c>get_principal</c> (<c>GET /principals/{id}</c>).</summary>
 /// <param name="Id">The principal's id.</param>
 public sealed record PrincipalReadInput(
     [Hint("en", "The principal id, as explain and history write actors.")] string Id);
+
+/// <summary>The input of <c>get_approval</c> (<c>GET /approvals/{approvalId}</c>).</summary>
+/// <param name="ApprovalId">The approval id.</param>
+public sealed record ApprovalReadInput(
+    [Hint("en", "The request's id, as get_queue writes it.")] string ApprovalId);
 
 /// <summary>The input of <c>get_history</c> (<c>GET /history/{category}/{key}</c>).</summary>
 /// <param name="Category">The record's stream category.</param>

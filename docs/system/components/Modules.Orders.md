@@ -323,7 +323,8 @@ line. Three contributors add, in the same commit:
 - `sales.reverse-return-receipt` (reason) — refused when not found, already reversed, dated before, or while a credit
   memo names it (`sales.return-credited`, suggesting `sales.reverse-credit-memo`). Stock leaves through
   `StockPostings.ReverseInbound` (`fixed`), SNI and COGS are given back, and what the stock no longer holds (the cap
-  difference) goes to the shipment line's COGS account, the movement's adjustment account. A shipment with standing
+  difference) goes to the item's inventory adjustment account; the stock movement itself carries the COGS account, where a later
+  change of its cost goes. A shipment with standing
   returns cannot be reversed (`sales.shipment-returned`). The refusal `sales.return-credited` names the credit memos
   (arg `creditMemos`); each return line keeps its credits per memo.
 - Credit memos of shipment-matched invoices (Sales S4, as amended by review M1/M2): `ShipmentMatching.CreditMemoContributor`
@@ -357,11 +358,13 @@ A standard item's stock takes the value rule of Inventory (round(Q × s)); what 
 purchase price variance (PPV):
 - A purchase receipt line carries `StandardCost`, `PurchasePriceVarianceAccount` and `PurchasePriceVariance` (value −
   the standard value added); the PPV is posted on that account with the vendor. Its reversal gives it back exactly
-  (MF43). A return shipment posts the rule's value minus the receipt's value as PPV with the vendor (MF48).
+  (MF43), and takes what the line moved into stock from these members (value − variance), so it reads no movement row (#922). A
+  return shipment posts the rule's value minus the receipt's value as PPV with the vendor (MF48).
 - A matched purchase invoice or credit memo sends a standard item's price difference to the PPV account
   (`ReceiptMatching.DifferenceAccount`), never to stock, and never through the on-hand share (MF42).
-- Shipments, sales return receipts and their reversals book a standard line's `Difference` on the inventory adjustment
-  account without a party (`OrderRules.StandardDifferences`).
+- Shipments, sales return receipts and the reversal of a shipment book a standard line's `Difference` on the inventory
+  adjustment account without a party (`OrderRules.StandardDifferences`). The reversal of a sales return receipt books there the
+  return's value minus what leaves the stock. It needs no `Difference` and asks for none, so it reads no movement row (#922).
 - The explain of a PPV line adds the fact `order.standard` (the standard and its stream).
 
 ## Manufacturing M2 (#151)
@@ -505,9 +508,11 @@ shipment line the same way (value at average cost, SNI account, dimensions). The
   `purchase.reverse-receipt`, shipment numbers → `sales.reverse-shipment`, `PRT` → `purchase.reverse-return-shipment`,
   `SRT` → `sales.reverse-return-receipt`),
   `FinanceSlots.AccountUses` (the setup's accounts) and declares `OrderSlots.Registered` (the Estonian pack asks it
-  before making the GOODS order setup).
+  before making the GOODS order setup). The receipt and shipment matches start from an earlier provider's errors: each
+  refuses its line, and the slot keeps it (#909, [Kernel](Kernel.md#extension-points)).
 - Fills `InventorySlots.PartyNames` (M5, above).
-- Declares `purchase.subcontract-link` (chained from null; Manufacturing's checks always run, M4 above).
+- Declares `purchase.subcontract-link` (chained from null; Manufacturing's checks always run, M4 above, and a later
+  provider keeps every error, #909).
 - Declares the decision rules `sales.price` and `purchase.price` (price rules, above). Planning registers the named
   provider `planning.sourcing-price` on `purchase.price`.
 - Contributors on Purchasing's and Sales' invoice, credit memo and credit memo reversal commands, and on

@@ -28,6 +28,7 @@ public sealed partial class ShippedWarningsTests
         "vendor.duplicate-vat-number",
         "payment.bank-rate-deviates",
         "count.approver-is-counter",
+        "company.unarchive-depends-on-policy", // company-archive erratum #994: the policy limits who can unarchive the company
         "follow-up.muted-ignored", // sales-assistant SA50: feedback mutes a signal; the count of ignored ones, never which
         "planning.proposal-skipped", // planning P3: a proposal without a vendor, or drawing only on one, is not saved
         "vat.annex-identifier-missing",
@@ -36,7 +37,9 @@ public sealed partial class ShippedWarningsTests
         "vat.first-period-hides-periods",
         "kernel.reason-required",
         "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
+        "company.sent-e-invoices-keep-country", // parties section 9 (#1017): correcting a company's country
         "e-invoice.buyer-country-missing", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
+        "cost.late-cost-first", // manufacturing "Forwarding is paged" (#943): movements given by hand wait for a late cost that is still shared out
     ];
 
     /// <summary>The codes specified without args.</summary>

@@ -263,6 +263,7 @@ public static partial class ExtensionPackageVerifier
             errors.Add(InvalidManifest($"Extension id '{manifest.Id}' must be in contract-name format (e.g. 'acme.invoice-guard')."));
         }
         else if (IsForbiddenCategory(manifest.Id)
+            || ReservedCommands.Contains(manifest.Id + ".")
             || string.Equals(manifest.Id, "kernel", StringComparison.Ordinal)
             || manifest.Id.StartsWith("kernel.", StringComparison.Ordinal))
         {
@@ -335,6 +336,16 @@ public static partial class ExtensionPackageVerifier
 
             if (hook.Kind == ExtensionHookKind.Defaulter)
             {
+                if (ReservedCommands.Contains(hook.Target))
+                {
+                    errors.Add(new TypedError(
+                        PluginErrorCodes.DefaulterNotAllowed,
+                        $"Extension '{manifest.Id}' registers a defaulter on '{hook.Target}', which no extension may change.",
+                        "hooks",
+                        ReservedCommands.Rule,
+                        args: ErrorArgs.Of(("command", hook.Target))));
+                }
+
                 foreach (var field in hook.Fields ?? [])
                 {
                     if (string.IsNullOrWhiteSpace(field))
@@ -342,6 +353,16 @@ public static partial class ExtensionPackageVerifier
                         errors.Add(InvalidManifest($"Defaulter on '{hook.Target}' declares a blank field name."));
                     }
                 }
+            }
+
+            if (hook.Kind is ExtensionHookKind.Provider or ExtensionHookKind.RuleProvider && HostSlots.Contains(hook.Target))
+            {
+                errors.Add(new TypedError(
+                    PluginErrorCodes.InvalidManifest,
+                    $"Extension '{manifest.Id}' answers slot '{hook.Target}', which only the host fills.",
+                    "hooks",
+                    HostSlots.Rule,
+                    args: ErrorArgs.Of(("slot", hook.Target))));
             }
 
             if (hook.Kind == ExtensionHookKind.RuleProvider)

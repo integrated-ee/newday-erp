@@ -860,6 +860,7 @@ public sealed class McpReadToolAuthorizationTests
     [InlineData("get_queue", "/queue", "{}")]
     [InlineData("get_history", "/history/customer/x", """{"category":"customer","key":"x"}""")]
     [InlineData("search", "/search?q=mari", """{"q":"mari"}""")]
+    [InlineData("get_approval", "/approvals/5a1e0000-0000-4000-8000-000000000116", """{"approvalId":"5a1e0000-0000-4000-8000-000000000116"}""")]
     public async Task MP20_a_call_the_read_check_refuses_is_the_read_policys_refusal_as_the_route_gives_it(string tool, string path, string arguments)
     {
         var reads = new RefusingReadAccess();

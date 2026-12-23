@@ -4,11 +4,13 @@ import { compareDecimals, isCanonicalDecimal } from '../format/decimal';
 import { todayIso } from '../format/date';
 import { useI18n } from '../i18n';
 import { Grid, RecordHeader } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { ExplainableAmount, formatAmount } from './ExplainableAmount';
 import { ExplainPanel } from './ExplainPanel';
 import { displayRows, fieldColumns, type OpenExplain } from './gridColumns';
 import { withPriceRuleMarker } from './PriceRuleMarker';
+import { withReversalDifferenceMarker, withReversalDifferenceMarkers } from './ReversalDifferenceMarker';
 import { withDueDateRuleMarker, withReservedByRuleMarker } from './RuleMarkers';
 import { ProposedByActorName, ProposedByText } from '../bank/proposedByDisplay';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE } from './AttachmentUpload';
@@ -174,8 +176,9 @@ function LoadedRecord({
   const statusField = meta.statusField ? meta.fields.find((f) => f.name === meta.statusField) : undefined;
   const statusText = statusField ? formatFieldValue(statusField, values[statusField.name], locale, words) : '';
 
-  /** One field's value with the marker of the rule that decided it, if any (the due date's, #626). */
-  const valueOf = (field: FieldMeta): ReactNode => withDueDateRuleMarker(field, meta.fields, values, plainValueOf(field));
+  /** One field's value with its marker, if any: the rule that decided a due date (#626), or when a reversal difference is booked (#910). */
+  const valueOf = (field: FieldMeta): ReactNode =>
+    withReversalDifferenceMarker(field, values, withDueDateRuleMarker(field, meta.fields, values, plainValueOf(field)));
 
   /** One field's value: an explainable amount, a link to a referenced record, or formatted text. */
   const plainValueOf = (field: FieldMeta): ReactNode => {
@@ -423,6 +426,7 @@ function LoadedRecord({
             <section key={field.name} className="record-section" aria-label={text(field.label)}>
               <Grid
                 caption={text(field.label)}
+                boxLabel={`${title} · ${text(field.label)}`}
                 columns={withReservedByRuleMarker(withPriceRuleMarker(fieldColumns(children, { text, ...(currency ? { currency } : {}), openRecord: onOpenRecord, records }), field.fields ?? []), field.fields ?? [])}
                 rows={displayRows(children, rows, text)}
                 rowKey={(row) => String(rows.indexOf(row)) + JSON.stringify(row)}
@@ -440,6 +444,8 @@ function LoadedRecord({
             key={`${related.id}:${refreshed}`}
             related={related}
             recordId={record.id}
+            title={title}
+            recordValues={values}
             client={client}
             companyId={companyId}
             queries={queries}
@@ -614,7 +620,7 @@ function JournalSection({
         const header = (label: string) => (currency ? `${label} (${currency})` : label);
         const document = entry.documentNo ?? documentNo;
         return (
-          <div key={entry.sequence} className="grid-scroll journal-entry">
+          <ScrollBox key={entry.sequence} className="grid-scroll journal-entry">
             <table className="grid">
               <caption className="grid-caption">{`${document} · ${formatAmountDate(entry.postingDate, locale)}`}</caption>
               <thead>
@@ -664,7 +670,7 @@ function JournalSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         );
       })}
       {explanation.truncated && (
@@ -734,6 +740,8 @@ function rowActivation(
 function RelatedList({
   related,
   recordId,
+  title,
+  recordValues,
   client,
   companyId,
   queries,
@@ -744,6 +752,10 @@ function RelatedList({
 }: {
   related: RelatedMeta;
   recordId: string;
+  /** The record's title: the box around the table is named by it and the list, the section by the list alone (#955). */
+  title: string;
+  /** The record's own values: an order's unit costs say what is not booked yet, which the order knows (#910). */
+  recordValues: Record<string, unknown>;
   client: RecordViewProps['client'];
   companyId: string;
   queries: RecordViewProps['queries'];
@@ -786,14 +798,18 @@ function RelatedList({
       {rows !== null && (
         <Grid
           caption={label}
-          columns={fieldColumns(fields, {
-            text,
-            ...(listCurrency ? { currency: listCurrency } : {}),
-            openExplain,
-            rowTitle: (row) => (titleField ? String(row[titleField.name] ?? '') : ''),
-            openRecord: onOpenRecord,
-            records,
-          })}
+          boxLabel={`${title} · ${label}`}
+          columns={withReversalDifferenceMarkers(
+            fieldColumns(fields, {
+              text,
+              ...(listCurrency ? { currency: listCurrency } : {}),
+              openExplain,
+              rowTitle: (row) => (titleField ? String(row[titleField.name] ?? '') : ''),
+              openRecord: onOpenRecord,
+              records,
+            }),
+            (row) => ({ ...row, status: recordValues.status, wip: recordValues.wip, costPending: recordValues.costPending }),
+          )}
           rows={displayRows(fields, rows, text)}
           rowKey={(row) => String(row.id ?? JSON.stringify(row))}
           {...(activate ? { onRowActivate: activate } : {})}

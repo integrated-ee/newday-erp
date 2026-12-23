@@ -46,7 +46,14 @@ public sealed record CyclePlanRequest(CompanyId Company, DateOnly Today);
 /// <param name="UseFixedValues">The basis to send: null for the current one.</param>
 /// <param name="Fingerprint">The input fingerprint (part of the derived command id).</param>
 /// <param name="Cursor">The page left, or null (part of the derived command id).</param>
-public sealed record CyclePlan(string CycleKey, DateOnly Period, bool? UseFixedValues, string Fingerprint, long? Cursor);
+public sealed record CyclePlan(string CycleKey, DateOnly Period, bool? UseFixedValues, string Fingerprint, long? Cursor)
+{
+    /// <summary>
+    /// How often this cycle and month was settled so far, pages counted (part of the derived command id): the inputs can return to
+    /// what an earlier settlement had, and that one's id would be taken for a repeat (#1031).
+    /// </summary>
+    public long Settlements { get; init; }
+}
 
 /// <summary>The provider slots the inventory module declares.</summary>
 public static class InventorySlots
@@ -70,10 +77,11 @@ public static class InventorySlots
     /// <summary>
     /// The command that reverses a document another module posted through the posting API (docs/specs/orders.md I3), e.g.
     /// <c>purchase.reverse-receipt</c> for a purchase receipt: chained, starting from null (no module owns the number).
-    /// <c>stock.reverse</c> of such a number is refused <c>stock.reverse-through-source</c>, suggesting the command.
+    /// <c>stock.reverse</c> of such a number is refused <c>stock.reverse-through-source</c>, suggesting the command. A later
+    /// provider keeps the command given: the document is reversed through its source (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<StockDocumentSourceRequest, string?> DocumentSources =
-        ProviderSlot.Chained<StockDocumentSourceRequest, string?>("inventory.document-sources", _ => null);
+        ProviderSlot.Chained<StockDocumentSourceRequest, string?>("inventory.document-sources", _ => null, keeps: command => [new KeptAnswer($"source command {command}")]);
 
     /// <summary>
     /// The record a stock ledger row of a reversal or a price difference opens, asked at read time: chained, starting from

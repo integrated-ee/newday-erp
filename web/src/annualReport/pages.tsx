@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   annualReportFilePath,
   filedFiles,
@@ -16,14 +16,16 @@ import { companyToday, formatDate } from '../format/date';
 import { useI18n } from '../i18n';
 import { saveBlob } from '../records/DocumentSections';
 import { REPORTING_READ } from '../reports/common';
+import { LeaveDialog, LeaveGuard } from '../shell/LeaveGuard';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
-import { ConfirmDialog, FailureNotice, failureOf, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, ForbiddenNotice, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction, type OnUnsaved } from './common';
 import { MappingTab, type FocusedAccount } from './MappingTab';
 import { StatementsTab } from './StatementsTab';
 
@@ -46,10 +48,9 @@ export function AnnualReportPage(): React.JSX.Element {
 }
 
 function NoPermission() {
-  const { t } = useI18n();
   return (
     <div className="page">
-      <p className="notice notice-warning">{t('annualReport.noPermission')}</p>
+      <ForbiddenNotice />
     </div>
   );
 }
@@ -65,7 +66,11 @@ function dayBefore(date: string): string {
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
-type Loaded<T> = { status: 'loading' } | { status: 'loaded'; value: T } | { status: 'failed'; failure: Failure };
+/** A read. What was loaded stays when reading it again fails (#959), with the `failure` of the last read. */
+type Loaded<T> = { status: 'loading' } | { status: 'loaded'; value: T; failure?: Failure } | { status: 'failed'; failure: Failure };
+
+const failureIn = (read: Loaded<unknown>): Failure | undefined => (read.status === 'loading' ? undefined : read.failure);
+const failed = <T,>(before: Loaded<T>, failure: Failure): Loaded<T> => (before.status === 'loaded' ? { ...before, failure } : { status: 'failed', failure });
 
 /** A report read, with the address it was read for: another year's report is never shown under this one's name. */
 interface PreviewRead {
@@ -75,6 +80,21 @@ interface PreviewRead {
 
 type Tab = 'statements' | 'mapping' | 'comparatives';
 
+interface Chosen {
+  definition?: string | undefined;
+  year?: string | undefined;
+}
+
+/** A list read again, with what it no longer has of the one before: the year and form shown stay, and so does the work on them. */
+function withEarlier(before: Loaded<AnnualReportList>, now: AnnualReportList): AnnualReportList {
+  if (before.status !== 'loaded') return now;
+  return {
+    ...now,
+    definitions: [...now.definitions, ...before.value.definitions.filter((d) => !now.definitions.some((n) => n.code === d.code))],
+    fiscalYears: [...now.fiscalYears, ...before.value.fiscalYears.filter((y) => !now.fiscalYears.some((n) => n.start === y.start))],
+  };
+}
+
 function Report({ client }: { client: AnnualReportsClient }) {
   const { t, locale } = useI18n();
   const { company } = useSession();
@@ -82,16 +102,42 @@ function Report({ client }: { client: AnnualReportsClient }) {
 
   const [list, setList] = useState<Loaded<AnnualReportList>>({ status: 'loading' });
   const [listReads, setListReads] = useState(0);
-  const [chosen, setChosen] = useState<{ definition?: string; year?: string }>({});
+  const [reading, setReading] = useState({ list: true, report: true });
+  const [chosen, setChosen] = useState<Chosen>({});
   const [preview, setPreview] = useState<PreviewRead | null>(null);
   const [reads, setReads] = useState(0);
   const [tab, setTab] = useState<Tab>('statements');
+  const [unsaved, setUnsaved] = useState({ mapping: false, comparatives: false });
+  const onUnsaved = useCallback<OnUnsaved>((work, value) => setUnsaved((before) => (before[work] === value ? before : { ...before, [work]: value })), []);
+  const dirty = unsaved.mapping || unsaved.comparatives;
+  /** The report form or fiscal year chosen while something is unsaved: it waits for the person's answer. */
+  const [asked, setAsked] = useState<Chosen | null>(null);
+  const choose = (next: Chosen) => (dirty ? setAsked(next) : move(next));
+  const move = (next: Chosen) => {
+    setAsked(null);
+    setChosen((c) => ({ ...c, ...next }));
+  };
+  // Saved while the question was open: nothing would be lost, so it goes on, as the guard of links does.
+  useEffect(() => {
+    if (asked !== null && !dirty) move(asked);
+  }, [asked, dirty]);
+  const question = { title: t('annualReport.leave.title'), message: t('annualReport.leave.message'), area: '.page' };
 
   useEffect(() => {
     const abort = new AbortController();
+    const put = (next: (before: Loaded<AnnualReportList>) => Loaded<AnnualReportList>) => {
+      if (abort.signal.aborted) return;
+      setReading((r) => ({ ...r, list: false }));
+      setList(next);
+    };
+    setReading((r) => ({ ...r, list: true }));
     client.listAnnualReports(company.id, abort.signal).then(
-      (value) => !abort.signal.aborted && setList({ status: 'loaded', value }),
-      (error: unknown) => !abort.signal.aborted && setList({ status: 'failed', failure: failureOf(error) }),
+      (value) => {
+        put((before) => ({ status: 'loaded', value: withEarlier(before, value) }));
+        // The year and form shown first are chosen: a list read again in another order does not move the page (#988).
+        if (!abort.signal.aborted) setChosen((c) => ({ definition: c.definition ?? value.definitions[0]?.code, year: c.year ?? byUse(value.fiscalYears)[0]?.start }));
+      },
+      (error: unknown) => put((before) => failed(before, failureOf(error))),
     );
     return () => abort.abort();
   }, [client, company.id, listReads]);
@@ -110,25 +156,66 @@ function Report({ client }: { client: AnnualReportsClient }) {
   useEffect(() => {
     if (definition === undefined || start === undefined) return;
     const abort = new AbortController();
-    const put = (state: Loaded<AnnualReportPreview>) => !abort.signal.aborted && setPreview({ key: `${definition}:${start}`, state });
-    // Read again for the same year (after a change): what was shown stays until the new answer is here.
-    setPreview((before) => (before?.key === `${definition}:${start}` && before.state.status === 'loaded' ? before : { key: `${definition}:${start}`, state: { status: 'loading' } }));
+    const address = `${definition}:${start}`;
+    const put = (next: (before: Loaded<AnnualReportPreview>) => Loaded<AnnualReportPreview>) => {
+      if (abort.signal.aborted) return;
+      setReading((r) => ({ ...r, report: false }));
+      setPreview((before) => ({ key: address, state: next(before?.key === address ? before.state : { status: 'loading' }) }));
+    };
+    setReading((r) => ({ ...r, report: true }));
+    // Read again for the same year (after a change, or a failed read): what was shown stays until the new answer is here.
+    setPreview((before) => (before?.key === address ? before : { key: address, state: { status: 'loading' } }));
     client.getAnnualReport(definition, start, on, company.id, abort.signal).then(
-      (value) => put({ status: 'loaded', value }),
-      (error: unknown) => put({ status: 'failed', failure: failureOf(error) }),
+      (value) => put(() => ({ status: 'loaded', value })),
+      (error: unknown) => put((before) => failed(before, failureOf(error))),
     );
     return () => abort.abort();
   }, [client, company.id, definition, start, on, reads]);
 
   const shown: Loaded<AnnualReportPreview> = preview?.key === key ? preview.state : { status: 'loading' };
-  if ((list.status === 'failed' && list.failure.kind === 'forbidden') || (shown.status === 'failed' && shown.failure.kind === 'forbidden')) return <NoPermission />;
+  const listFailure = failureIn(list);
+  const reportFailure = failureIn(shown);
+  // The heading stays whatever the page shows: the focus comes here when *Try again* has done its work.
+  const heading = (
+    <h1 className="page-title" tabIndex={-1}>
+      {t('annualReport.title')}
+    </h1>
+  );
+  if (listFailure?.kind === 'forbidden' || reportFailure?.kind === 'forbidden') {
+    return (
+      <div className="page">
+        {heading}
+        <ForbiddenNotice />
+      </div>
+    );
+  }
+  // One notice for both reads: *Try again* repeats the ones that failed.
+  const failure = listFailure ?? reportFailure;
+  const retry = () => {
+    if (listFailure !== undefined) setListReads((n) => n + 1);
+    if (reportFailure !== undefined) setReads((n) => n + 1);
+  };
   const empty = list.status === 'loaded' ? (definitions.length === 0 ? t('annualReport.none') : years.length === 0 ? t('annualReport.noYears') : null) : null;
 
   return (
     <div className="page">
-      <h1 className="page-title">{t('annualReport.title')}</h1>
+      {heading}
+      <LeaveGuard dirty={dirty} {...question} />
+      <LeaveDialog
+        open={asked !== null}
+        onStay={() => setAsked(null)}
+        onLeave={() => asked !== null && move(asked)}
+        {...question}
+      />
       {list.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
-      {list.status === 'failed' && <FailureNotice failure={list.failure} />}
+      {failure !== undefined && (
+        <FailureNotice
+          failure={failure}
+          reading={(listFailure !== undefined && reading.list) || (reportFailure !== undefined && reading.report)}
+          stale={shown.status === 'loaded' ? t('annualReport.stale') : undefined}
+          onRetry={retry}
+        />
+      )}
       {empty !== null && <p className="empty">{empty}</p>}
       {definition !== undefined && year !== undefined && (
         <>
@@ -138,29 +225,30 @@ function Report({ client }: { client: AnnualReportsClient }) {
                 label={t('annualReport.definition')}
                 value={definition}
                 options={definitions.map((d) => ({ value: d.code, text: labelIn(d.labels, locale, d.code) }))}
-                onChange={(code) => setChosen((c) => ({ ...c, definition: code }))}
+                onChange={(code) => choose({ definition: code })}
               />
             )}
             <SelectField
               label={t('annualReport.fiscalYear')}
               value={year.start}
               options={years.map((y) => ({ value: y.start, text: `${periodText(y.start, y.end, locale)}${y.ended ? '' : ` (${t('annualReport.notEnded')})`}` }))}
-              onChange={(value) => setChosen((c) => ({ ...c, year: value }))}
+              onChange={(value) => choose({ year: value })}
             />
           </div>
           {shown.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
-          {shown.status === 'failed' && <FailureNotice failure={shown.failure} />}
           {shown.status === 'loaded' && (
             <YearReport
               key={key}
               client={client}
               preview={shown.value}
               form={labelIn(definitions.find((d) => d.code === definition)?.labels ?? {}, locale, definition)}
+              stale={failure !== undefined}
               booksPrior={booksPrior}
               filings={year.filings.filter((f) => f.definition === definition)}
               tab={tab}
               onTab={setTab}
               onReread={() => setReads((n) => n + 1)}
+              onUnsaved={onUnsaved}
               onFiled={() => {
                 setListReads((n) => n + 1);
                 setReads((n) => n + 1);
@@ -211,17 +299,21 @@ function YearReport({
   client,
   preview,
   form,
+  stale,
   booksPrior,
   filings,
   tab,
   onTab,
   onReread,
+  onUnsaved,
   onFiled,
 }: {
   client: AnnualReportsClient;
   preview: AnnualReportPreview;
   /** The report form's name. */
   form: string;
+  /** The report or the list of filings shown is from before a read that failed: nothing is filed on it. */
+  stale: boolean;
   /** The fiscal year before this one in the books; null when there is none. */
   booksPrior: AnnualReportFiscalYear | null;
   /** The year's filings of this report form, oldest first. */
@@ -229,6 +321,7 @@ function YearReport({
   tab: Tab;
   onTab: (tab: Tab) => void;
   onReread: () => void;
+  onUnsaved: OnUnsaved;
   onFiled: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -253,6 +346,7 @@ function YearReport({
   const differs = latest !== undefined && file !== null && file.sha256 !== latest.sha256;
   const mayFile = permitted?.(RECORD_FILING) ?? true;
   const blockedId = `${id}-blocked`;
+  const filingBlocked = file === null || stale;
 
   const wasDownloaded = (sha256: string) => DOWNLOADED.get(client)?.has(sha256) ?? false;
   function remember(sha256: string) {
@@ -409,14 +503,14 @@ function YearReport({
             {t('annualReport.download')}
           </button>
           {mayFile && (
-            <button type="button" className="button button-primary" disabled={file === null || busy} aria-describedby={file === null ? blockedId : undefined} onClick={() => void startFiling()}>
+            <button type="button" className="button button-primary" disabled={filingBlocked || busy} aria-describedby={filingBlocked ? blockedId : undefined} onClick={() => void startFiling()}>
               {t('annualReport.filing.start')}
             </button>
           )}
         </div>
-        {file === null && (
+        {(file === null || (stale && mayFile)) && (
           <p id={blockedId} className="muted">
-            {t('annualReport.downloadBlocked')}
+            {t(file === null ? 'annualReport.downloadBlocked' : 'annualReport.filingBlocked')}
           </p>
         )}
       </div>
@@ -456,7 +550,7 @@ function YearReport({
         ))}
       </div>
       {TABS.map((name) => (
-        <div key={name} role="tabpanel" id={`${id}-panel-${name}`} aria-labelledby={`${id}-tab-${name}`} hidden={tab !== name} className="record-panel annual-report-panel">
+        <div key={name} role="tabpanel" tabIndex={-1} id={`${id}-panel-${name}`} aria-labelledby={`${id}-tab-${name}`} hidden={tab !== name} className="record-panel annual-report-panel">
           {name === 'statements' && (
             <>
               <MessageList tone="danger" messages={preview.errors} preview={preview} actionOf={actionOf} />
@@ -465,8 +559,8 @@ function YearReport({
               {filings.length > 0 && <Filings filings={filings} busy={busy} onDownload={(no) => void downloadFiled(no)} />}
             </>
           )}
-          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} booksPrior={booksPrior} focus={focusedAccount} onSaved={onReread} />}
-          {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} />}
+          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} booksPrior={booksPrior} focus={focusedAccount} onSaved={onReread} onUnsaved={onUnsaved} />}
+          {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} onUnsaved={onUnsaved} />}
         </div>
       ))}
 
@@ -534,7 +628,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
       <h2 id={titleId} className="section-title">
         {t('annualReport.filings')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -559,7 +653,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

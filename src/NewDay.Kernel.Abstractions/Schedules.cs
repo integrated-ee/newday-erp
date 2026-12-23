@@ -113,7 +113,8 @@ public sealed record Recurrence(
 [Label("et", "Samm")]
 public sealed record ScheduledStep(
     [Label("en", "Command"), Label("et", "Käsk")] string Command,
-    [AgentVisible("a schedule step's arguments a principal of the company saved")] [UnattributedPersonalData("free arguments of a scheduled command (spec personal-data PD62): any field of any command, so they can name a person, but they belong to no one subject; the command seals its own personal members when it runs")]
+    [AgentVisible("a stored command's arguments, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] [StoredArguments(nameof(Command))]
+    [UnattributedPersonalData("free arguments of a scheduled command (spec personal-data PD62): any field of any command, so they can name a person, but they belong to no one subject; the command seals its own personal members when it runs")]
     [Label("en", "Arguments"), Label("et", "Argumendid")] JsonElement Arguments);
 
 /// <summary>
@@ -203,6 +204,8 @@ public sealed record ResumeSchedule(
 /// <param name="Count">How many occurrences the record covers: the skipped ones of a Missed record; 1 otherwise.</param>
 /// <param name="Through">The last skipped occurrence of a Missed record (equal to <paramref name="Occurrence"/> when it covers one); null otherwise.</param>
 [ContractName("schedule.record-run")]
+[Label("en", "Record schedule run"), Label("et", "Salvesta ajakava käivitus")]
+[InternalCommand]
 public sealed record RecordScheduleRun(
     Guid CommandId,
     string Code,
@@ -246,6 +249,7 @@ public enum ScheduleRunOutcome
 /// <param name="Through">The last skipped occurrence of a Missed record; null otherwise.</param>
 /// <param name="ScheduleVersion">The version of the schedule record the handler read (spec currencies §8 decision 5); null (and left out of the JSON) in records stored before #740.</param>
 [ContractName("schedule.run-recorded")]
+[Label("en", "Schedule run recorded"), Label("et", "Ajakava käivitus registreeritud")]
 public sealed record ScheduleRunRecorded(
     string Code,
     DateTimeOffset Occurrence,

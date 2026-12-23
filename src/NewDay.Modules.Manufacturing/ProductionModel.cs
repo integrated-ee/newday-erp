@@ -85,6 +85,12 @@ public sealed record ProductionCostLine(
 {
     /// <summary>The notice deltas applied to the line, with their dates (the "as of" reads of the variance settlement).</summary>
     public IReadOnlyList<DatedDelta> Deltas { get; init; } = [];
+
+    /// <summary>
+    /// The key of the output line whose reversal took this line's units out of stock again; null on any other line, and on
+    /// the lines written before #910, which <see cref="OutputReversals.Link"/> links.
+    /// </summary>
+    public string? Reverses { get; init; }
 }
 
 /// <summary>A cost change of a line on a date.</summary>
@@ -144,6 +150,7 @@ public sealed record ProductionVarianceState(string OrderNo, IReadOnlyList<Produ
 /// <summary>A standard order whose fingerprint changed since its last settlement (row <c>production-variance-pending/{company}:{order}</c>).</summary>
 /// <param name="OrderNo">The order.</param>
 /// <param name="Pending">False once a settlement on the current fingerprint removed it.</param>
+[Label("en", "Production variance status"), Label("et", "Tootmise hälbe olek")]
 public sealed record ProductionVariancePendingRow(string OrderNo, bool Pending);
 
 /// <summary>A fixed overhead rule's settlement of one month (stream <c>production-fixed-overhead/{company}:{rule}:{period}</c>, folded from <see cref="FixedOverheadSettled"/>).</summary>
@@ -173,6 +180,7 @@ public sealed record FixedOverheadSettlementState(string RuleCode, DateOnly Peri
 /// <param name="Labour">The labour applied.</param>
 /// <param name="Machine">The machine cost applied.</param>
 /// <param name="Overhead">The hour-based overhead applied.</param>
+[Label("en", "Capitalised work center costs"), Label("et", "Töökeskuse kapitaliseeritud kulud")]
 public sealed record WorkCenterAbsorptionRow(string WorkCenterCode, DateOnly Period, decimal Hours, decimal Labour, decimal Machine, decimal Overhead);
 
 /// <summary>The hours and overhead a time posting absorbed on a fixed overhead rule.</summary>
@@ -190,6 +198,7 @@ public sealed record FixedOverheadHours(string RuleCode, decimal Hours, decimal 
 /// Reversals in this month of hours posted in earlier months, per order and original month (#623, decision 97); not
 /// part of the month's hours.
 /// </param>
+[Label("en", "Fixed overhead hours"), Label("et", "Püsiüldkulude tunnid")]
 public sealed record FixedOverheadHoursRow(string RuleCode, DateOnly Period, decimal Rate, IReadOnlyList<FixedOverheadReduction> Orders, IReadOnlyList<FixedOverheadCorrection>? Corrections = null);
 
 /// <summary>
@@ -199,6 +208,7 @@ public sealed record FixedOverheadHoursRow(string RuleCode, DateOnly Period, dec
 /// </summary>
 /// <param name="OrderNo">The order.</param>
 /// <param name="Open">Always true.</param>
+[Label("en", "Released production order"), Label("et", "Vabastatud tootmistellimus")]
 public sealed record ProductionPendingRow(string OrderNo, bool Open);
 
 /// <summary>The production cost log of an order (stream <c>manufacturing.production-cost-log</c>): how many batches it applied.</summary>

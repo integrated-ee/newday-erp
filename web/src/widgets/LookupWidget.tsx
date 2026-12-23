@@ -1,7 +1,8 @@
 import { IconChevronDown } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n } from '../i18n';
 import { FieldShell } from './FieldShell';
+import { foldTyped, nameWithCode } from './foldTyped';
 import { NO_AUTOFILL } from './noAutofill';
 import type { LookupOption, LookupWidgetProps } from './types';
 
@@ -10,17 +11,39 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /**
  * The option a typed text stands for (#236, spec form-usability F6–F11): an option whose label or id equals
  * the text (any case); otherwise the only option whose label starts with it. Several options starting with
- * it is no match (open question 5: "ambiguous").
+ * it is no match (open question 5: "ambiguous"). Accents and the kind of apostrophe do not matter, but an exact match
+ * wins; the text a picked code shows, `name (code)`, stands for it too (#1014).
  */
 export function matchTyped(text: string, options: readonly LookupOption[]): LookupOption | 'ambiguous' | null {
   const typed = text.trim();
   if (typed === '') return null;
-  const exact = options.find((o) => same(o.label, typed) || same(o.id, typed));
+  const exact = options.find((o) => same(o.label, typed) || same(o.id, typed) || same(nameWithCode(o.label, o.id), typed));
   if (exact) return exact;
-  const lower = typed.toLowerCase();
-  const prefixed = options.filter((o) => o.label.toLowerCase().startsWith(lower));
+  const folded = foldTyped(typed);
+  const alike = options.filter((o) => foldTyped(o.label) === folded || foldTyped(nameWithCode(o.label, o.id)) === folded);
+  if (alike.length > 0) return alike.length === 1 ? alike[0]! : 'ambiguous';
+  const prefixed = options.filter((o) => foldTyped(o.label).startsWith(folded));
   if (prefixed.length === 1) return prefixed[0]!;
   return prefixed.length > 1 ? 'ambiguous' : null;
+}
+
+/** The least space between an open list and the window's edge, in pixels. */
+const EDGE = 8;
+
+/**
+ * Puts an open list at the left edge of its field, or as far left of it as it needs to stay in the window (#218). It is
+ * measured, because in a lines table the styles cannot place it: there the list stands outside the box that scrolls (#1072).
+ * When the field is scrolled out of that box to the left, the list stays at the edge of the box.
+ */
+function placeList(field: HTMLElement | null, list: HTMLElement | null) {
+  if (!field || !list) return;
+  const at = field.getBoundingClientRect();
+  const from = Math.max(at.left, field.closest('.table-scroll')?.getBoundingClientRect().left ?? 0);
+  list.style.minWidth = `${at.width}px`;
+  list.style.marginLeft = '0';
+  const { left, width } = list.getBoundingClientRect();
+  const most = document.documentElement.clientWidth - EDGE - width;
+  list.style.marginLeft = `${Math.max(EDGE, Math.min(from, most)) - left}px`;
 }
 
 type Problem = { kind: 'none' | 'ambiguous'; text: string };
@@ -42,6 +65,7 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   const [problem, setProblem] = useState<Problem | null>(null);
   const request = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // Refs, not state: keyboard and blur handlers run before React re-renders.
   const typed = useRef<string | null>(null);
   const answered = useRef<{ query: string; options: LookupOption[] } | null>(null);
@@ -50,6 +74,26 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   const valueRef = useRef(value);
   valueRef.current = value;
   const listId = `${id}-listbox`;
+  const activeRef = useRef<HTMLLIElement>(null);
+
+  // An open list goes along with its picker: after every render, since an answer of the simulation may move the columns, and
+  // when the page or the box around the lines scrolls, or the window changes.
+  useLayoutEffect(() => placeList(inputRef.current, listRef.current));
+  useEffect(() => {
+    if (!open) return;
+    const place = () => placeList(inputRef.current, listRef.current);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
+
+  // A long list scrolls: the option the arrow keys are on stays in view (#1014).
+  useEffect(() => {
+    if (open && active >= 0) activeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, active]);
 
   // The search's scope changed (another party): forget the previous searches and their options.
   const scope = useRef(searchKey);
@@ -280,13 +324,14 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
             </button>
           )}
           {open && (
-            <ul id={listId} role="listbox" className="lookup-list" aria-label={label}>
+            <ul ref={listRef} id={listId} role="listbox" className="lookup-list" aria-label={label}>
               {blocked !== undefined && <li className="lookup-status">{blocked}</li>}
               {blocked === undefined && loading && options.length === 0 && <li className="lookup-status">{t('widget.searching')}</li>}
               {blocked === undefined && !loading && options.length === 0 && <li className="lookup-status">{t('widget.noOptions')}</li>}
               {options.map((option, index) => (
                 <li
                   key={option.id}
+                  ref={index === active ? activeRef : undefined}
                   id={`${listId}-${index}`}
                   role="option"
                   aria-selected={index === active}

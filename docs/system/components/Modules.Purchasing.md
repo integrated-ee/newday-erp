@@ -188,7 +188,7 @@ matching) and `Localization.EE` (party VAT numbers).
 | `vendor` | record | Vendor with history, attachments, related invoices and credit memos; actions: new invoice, new standalone credit memo, edit, request / confirm / reject bank account change, accept / reject VAT treatment, restore version. |
 | `purchase-invoice` | record | Invoice with history and journal; action to credit it while `posted`. |
 | `purchase-credit-memo` | record | Credit memo; "Reverse" for a standalone one that is `posted`. |
-| `vendor.list`, `purchase.invoice-list`, `purchase.credit-memo-list` | queries | As in Sales (filters vendor, status, invoice, posting-date range; search). |
+| `vendor.list`, `purchase.invoice-list`, `purchase.credit-memo-list` | queries | As in Sales (filters vendor, status, invoice, posting-date range; on vendors `unknownCountry`, #903; search). A vendor's country is picked from Finance's lookup `country` (#1014). |
 | lookups | `vendor`, `purchase-invoice`, `purchase-credit-memo`, `vendor-posting-group` | Pickers. |
 
 **Record existence probe (#745).** `vendor` says `GuidIds`: its read parses the id as a GUID and keys it in "D" format,
@@ -197,7 +197,7 @@ of the GUID, from one state row, never running the full read.
 
 ## Extension points
 
-- Fills `PersonalDataSlots.Subjects` (`VendorPersonalData`), same rule as customers.
+- Fills `PersonalDataSlots.Subjects` (`VendorPersonalData`), same rule as customers, added to what a module before it said.
 - Line explainers `PurchaseTaxLineExplainer`, `PurchasePartyLineExplainer`, `PurchasePostingLineExplainer` (the
   payables line shows `document.due-date-rule` with the provider's title when a bound rule gave the due date, #549).
 - Asks Finance's decision rule `finance.due-date` (`DueDates.Decide`) for an invoice posted without a due date
@@ -211,7 +211,8 @@ of the GUID, from one state row, never running the full read.
 - Declares `PurchasingSlots.ReceiptMatch` (`purchase.receipt-match`, chained from null; spec orders, ADR 0033 item 3),
   filled by Orders. A line may name `receiptNo` and `receiptLineNo` instead of an account: the slot checks it and
   answers the GRNI account, the price-difference account and C (the receipt line's value for the quantity); the line
-  then posts GRNI +C and price difference A − C, and Orders' contributors move the on-hand share to stock. Without a
+  then posts GRNI +C and price difference A − C, and Orders' contributors move the on-hand share to stock. A later
+  provider keeps every error of the answer (#909). Without a
   provider such a line is refused `purchase.receipt-matching-unavailable`; a matched line that names an account is
   refused `purchase.receipt-line-account`; an unmatched line without an account `purchase-invoice.account-required`
   (the account is optional in the contract, `OptionalInContract`). A credit memo of a matched invoice gives the quantities

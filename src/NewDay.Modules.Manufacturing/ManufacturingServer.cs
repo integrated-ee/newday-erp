@@ -26,7 +26,7 @@ public static class ManufacturingServer
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/>; default
+    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/> from 100 ms to one day; default
     /// <see cref="DefaultPeriodEndPassInterval"/>; zero: no pass at all, also not at startup). docs/specs/manufacturing.md,
     /// "Amendment: month-end settlement and the WIP row", A1 (#597).
     /// </summary>
@@ -66,6 +66,10 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
     /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
+    /// <summary>The waits between the polls and between the period-end passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), ManufacturingServer.PollIntervalKey, ManufacturingServer.DefaultPollInterval);
+    private readonly TimeSpan _periodEndPass = PassInterval.OrOff(services.GetService<IConfiguration>(), ManufacturingServer.PeriodEndPassIntervalKey, ManufacturingServer.DefaultPeriodEndPassInterval);
+
     private readonly ConcurrentDictionary<TenantId, ProductionCostingWorker> _workers = new();
 
     /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
@@ -81,13 +85,11 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             return;
         }
 
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var catalog = services.GetRequiredService<ModuleCatalog>();
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PollIntervalKey) ?? ManufacturingServer.DefaultPollInterval;
-        var periodEndPass = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PeriodEndPassIntervalKey) ?? ManufacturingServer.DefaultPeriodEndPassInterval;
+        var interval = _poll;
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -99,7 +101,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
                 // Both have ended before the lease is taken again.
                 await Task.WhenAll(
                     lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held),
-                    periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, periodEndPass, held) : Task.CompletedTask).ConfigureAwait(false);
+                    _periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, _periodEndPass, held) : Task.CompletedTask).ConfigureAwait(false);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
             stoppingToken).ConfigureAwait(false);
@@ -232,13 +234,20 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
     private async Task HandleAsync(PostgresKernel kernel, IExplainService explain, RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        // The worker looks at every event of a company, whatever its kind: any posting may change a month's fixed overhead.
+        if (ProductionStreamsM2.CompanyOf(recorded.Stream) is null)
         {
             return;
         }
 
-        var worker = WorkerOf(kernel, explain, audit[0].Tenant);
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
+        {
+            // Every committed command has an audit record; without one the tenant is unknown.
+            LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+            return;
+        }
+
+        var worker = WorkerOf(kernel, explain, tenant);
         var attempts = new List<ProductionCostBatchAttempt>();
         try
         {
@@ -308,4 +317,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
     [LoggerMessage(EventId = 5403, Level = LogLevel.Error, Message = "Production costing: the worker failed ({Failures} in a row); the event is delivered again after a pause")]
     private static partial void LogFailed(ILogger logger, int failures, Exception exception);
+
+    [LoggerMessage(EventId = 5409, Level = LogLevel.Warning, Message = "Production costing: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not costed")]
+    private static partial void LogNoAudit(ILogger logger, string contractName, string stream, Guid commandId);
 }

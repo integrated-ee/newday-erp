@@ -751,7 +751,7 @@
     {
       "name": "lookup",
       "title": "Look up values",
-      "description": "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. Reading only: calling it changes nothing.",
+      "description": "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none. Reading only: calling it changes nothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -770,7 +770,7 @@
           },
           "limit": {
             "title": "Limit",
-            "description": "Options, 1 to 100 (default 20).",
+            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
             "type": [
               "integer",
               "null"
@@ -894,6 +894,31 @@
         },
         "required": [
           "q"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_approval",
+      "title": "Read a request",
+      "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. It shows what the asker was shown then; to see what approving it does now, `simulate` `approval.approve`. Only a person can do that, approve it or reject it. A command with `withheld` true has no input here, and `withheldReason` says why: `not-permitted`, it is about access or personal data and the reader has no right to that; `outside-text-unknown`, nothing says which of its fields hold text from outside, so only a person who opens the request sees them. Members listed in `redacted` hold text from outside the company and are hidden from agents. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "title": "Approval id",
+            "description": "The request's id, as get_queue writes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approvalId"
         ],
         "additionalProperties": false
       },

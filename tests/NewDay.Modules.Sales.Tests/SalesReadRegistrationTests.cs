@@ -49,7 +49,7 @@ public sealed class SalesReadRegistrationTests
             new[] { FinanceReadNames.AccountList, FinanceReadNames.AccountJournalLines, FinanceReadNames.CalendarList, FinanceReadNames.CompanyList, FinanceReadNames.CurrencyList, SalesReadNames.CustomerList, SalesReadNames.CreditMemoList, SalesReadNames.InvoiceDraftList, SalesReadNames.InvoiceList }.Concat(setupLists).Order(StringComparer.Ordinal).ToArray(),
             Catalog.Queries.Select(q => q.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(
-            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup, FinanceReadNames.ResourcePostingGroup }.Order(StringComparer.Ordinal).ToArray(),
+            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Country, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup, FinanceReadNames.ResourcePostingGroup }.Order(StringComparer.Ordinal).ToArray(),
             Catalog.Lookups.Select(l => l.Entity).Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -67,10 +67,10 @@ public sealed class SalesReadRegistrationTests
     public void Query_filters_are_the_rows_filter_columns()
     {
         // [SCENARIO] ADR 0008 item 6: the invoice list filters by customer (a customer's invoices); the credit memo
-        // list by customer and by invoice (an invoice's credit memos); the customer list has no filter, so any
-        // query parameter but limit/after is refused as query.unknown-filter. The invoice list also filters by status
+        // list by customer and by invoice (an invoice's credit memos); the customer list only by an unknown
+        // country (docs/specs/slice-4/parties.md P62); any other filter is refused as query.unknown-filter. The invoice list also filters by status
         // (docs/specs/slice-4/list-usability.md LU1, LU30).
-        Assert.Empty(Query(SalesReadNames.CustomerList).Filters);
+        Assert.Equal(["unknownCountry"], Query(SalesReadNames.CustomerList).Filters);
         Assert.Equal(["customerId", "status"], Query(SalesReadNames.InvoiceList).Filters);
         Assert.Equal(["customerId", "invoiceNo"], Query(SalesReadNames.CreditMemoList).Filters.Order(StringComparer.Ordinal));
     }

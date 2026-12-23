@@ -20,6 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA48, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -48,10 +49,13 @@
   case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
-  `company.archive` or `company.unarchive` the session reads `/companies` again (`refreshingCompanies`). After
-  `company.archive` of the company the app is in, it moves to the first active company by name, remembers it and keeps
-  the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with no other active
-  company it stays there, on the same page, remembered, and the banner shows (CA54).
+  `company.set-country`, `company.archive` or `company.unarchive`, sent by the person or carried out by their approval
+  (#116), the session reads
+  `/companies` again (`refreshingCompanies`; `foundCommitted` when the card finds the request approved and no answer said
+  so: it was lost, or another person approved). After `company.archive` of the company the app is in, it moves to the
+  first active company by name, remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the
+  app frame then opens Home; with no other active company, and when another person approved the archive, it stays there,
+  on the same page, remembered, and the banner shows (CA54).
 
 ## Stack and build
 
@@ -73,7 +77,8 @@ Node 22.15 or later. Modes (`vite.config.ts`):
   (`mock/handlers.ts`, `mock/data.ts`) and the app uses dev sign-in. **Building with the mock is refused**, so dev
   sign-in never ships. The mock's `/companies` says `archived` on every row and leaves archived companies out unless
   asked with `includeArchived=true`; its `company.archive` / `company.unarchive` archive and unarchive the header's
-  company, but it does not refuse other commands in an archived company (company-archive).
+  company. In an archived company it answers no request but one for exactly `company.unarchive`, as the server does; other
+  commands it does not refuse there (company-archive).
 
 Runtime configuration (`src/config.ts`, Vite env): `VITE_API_BASE_URL` (default `/api`), `VITE_OIDC_AUTHORITY`
 (default `http://localhost:5180`), `VITE_OIDC_CLIENT_ID` (default `newday-web`), `VITE_OIDC_SCOPE` (unset: ask for the
@@ -83,7 +88,7 @@ scopes the token service advertises, U86–U89). Redirect `{origin}/signin-callb
 Node 22 build with the `VITE_*` values as build arguments, then `nginx-unprivileged` on port 8080. `nginx/default.conf.template`
 serves `/healthz`, caches `/assets/` for a year, serves `index.html` for every other path with `no-cache`, and sets a
 Content-Security-Policy with `${API_ORIGIN}` filled in at container start (`connect-src`, `frame-src`, `form-action`),
-`blob:` allowed for images only (the company logo page, #503),
+`blob:` allowed for images only (the company logo page, #503, and a waiting logo in the queue and on the approval card, #920),
 plus `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'`. Used by the dev environment in Azure. The image
 serves `/LICENSE.txt` and `/third-party-licenses.txt` as UTF-8 (#658): the last step of `npm run build`,
 `scripts/third-party-licenses.mjs`, writes the licence and notice files of every production package from
@@ -141,19 +146,20 @@ filled after mount; an empty list renders nothing. `WarningTexts` lists the text
 
 ## Events
 
-Not consumed. Event labels from the catalog name a command's result events (E21).
+Not consumed. Event labels from the catalog name a command's result events (E21), the kernel's own too (`messages.events`).
 
 ## Read side
 
 **API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
-and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system). It sends the bearer
+and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system, approvals). It sends the bearer
 token and `X-Company-Id`, pages with `after` and the `X-Next-After` header (plus `X-Query-Summary` for grid summaries such as WIP reconciliation unreferenced-balance checks, #538), reloads the catalog after `feature.*` or
-`release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
+`release-ring.set` commits (FF43), also as part of a person's approval, and on 401 signs in again. A committed answer
+names the other commands it carried out in `CommandResult.alsoRan` (#116). `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
 A command's own `hints` become `CommandMeta.hint`, per language and without falling back to the other one. A command with no members (`fields: []` beside a schema, e.g.
 `company.archive`) is read in the server's shape, so its form still sends a `commandId` (spec company-archive CA59).
 
-Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
+Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/approvals/{approvalId}`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
 `/vat/periods/{returnCode}/{periodStart}`, `/vat/reconciliation/{returnCode}`, `/annual-reports`,
@@ -169,12 +175,15 @@ annual report read (the years, a report, its mapping) refused the same way rejec
 any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
-`contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
-operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
-so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
-(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
-the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `vatReconciliation.ts`, `system.ts` and
-`keyFigures.ts`.
+`contracts/openapi.json` and writes three files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
+operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients, so
+a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
+`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read
+that is gone from the contract stops the script. `src/api/generated/results.ts` holds the schemas named in `RESULTS`,
+today `CommandResult`, which types the steps of the approval card's effect. It runs under TypeScript 5 through a
+`module.registerHooks` alias (`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale;
+`tools/merge-main.sh` and the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`,
+`vatReconciliation.ts`, `system.ts` and `keyFigures.ts`.
 
 ## How pages come from UI metadata
 
@@ -209,13 +218,19 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    multiple: true }` (`FieldMeta.multiple`): the form shows `MultiLookupWidget` (the picked records as tags with a remove
    button, a lookup that adds one more, no record twice), errors on one pick (`countedBy[1]`) show on the picker, and
    `buildPayload` / `serializeCommand` send an array of the picked ids (one pick is still an array). Every change runs simulate after 150 ms (aborting the previous call); the preview shows the server's
-   journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`). In a lines grid
+   journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`); a company switch is no
+   navigation, so the guard gives its question to the app frame (`AskFirstContext`), which asks before it switches (#1009); the current company chosen again only reads a failed command list again. After Leave the cursor goes to `#main` when the next page takes it nowhere itself. In a lines grid
    (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
    removes the line. The cursor moves in the commit that draws the new line (a layout effect, #901), so a render that was
-   already under way cannot take the request. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
+   already under way cannot take the request. Removing a line, with Ctrl+Delete or its trash button, puts the cursor in
+   the line that takes its place, or the last one, and on Add line when none is left. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
    optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
    category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
    moves on, so the first optional cell is always reached.
+   **Standard codes (#1014).** A reference to a lookup whose metadata says `codesOf` (today `country`, `region`) is shown by
+   `CodeLookup`: the server's codes, read once per form, named by the browser's `Intl.DisplayNames` in the UI language and
+   searched here by name and code. Every picker takes typed
+   text without its accents, and keeps the option of the arrow keys in view. A code without a name shows alone; a stored code that is not on the list stays, with a note.
    **Tertiary line cells (#478).** A line field the contract marks tertiary (`x-ui.importance: "tertiary"` on the item
    schema, from `[Importance(FieldImportance.Tertiary)]` on the C# line record; today a `SalesLine`'s `shipmentNo`,
    `shipmentLineNo` and `supplyDate`, so the sales invoice, the credit memo with lines and the quote forms alike) is
@@ -371,7 +386,8 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | Path | Screen |
 |---|---|
 | `/signin`, `/signin-callback`, `/signout` | Sign-in (OIDC authorization code with PKCE; dev sign-in against the mock), callback, sign-out (revokes the refresh token, then the token service's end-session) |
-| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of items waiting for this person |
+| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of what waits for this person (`home/Queue.tsx`). A waiting approval whose item names `documents.set-company-logo` shows, under its title, the picture it would make the logo (`src/home/WaitingCompanyLogo.tsx`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL45, CL46, #920): asked for from `GET /documents/logo/approvals/{approvalId}` only when the person may use the operation `documents.upload-logo` (who may approve it), and only for that item, never for a notice. It is shown in its own proportions, at most 180 × 80 CSS pixels and never enlarged, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Each row keeps its own picture whatever order the answers come in, and gives its object URL back when the page is left. A damaged picture says *The stored picture cannot be read.*; a failed read, any other refusal, or a file the browser cannot show (the `img`'s `onError`, CL46a, which also gives the object URL back) says *The picture could not be loaded.*; an approval answered meanwhile shows nothing. The queue is shown in every case. An item whose plan sets the logo later than its first step shows the picture on its card only, and one that approves another approval shows none |
+| `/approvals/:approvalId` | [The approval card](#the-approval-card-116): one request, what approving it does, and the answer |
 | `/commands/:name` | A command's form |
 | `/views/:id` | A grid view, or a form view; a page view redirects to its page |
 | `/records/:entity/:id` and `.../do/:command` | Record view; command on a record |
@@ -379,7 +395,7 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/reports/vat-reconciliation` | [VAT reconciliation](#vat-reconciliation-page-95) of a tax return over a range of periods |
 | `/bank/statements/upload` | Bank statement upload |
 | `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
-| `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts, the prior ones headed by the books' own prior fiscal year and left out without one; only changed rows are simulated and the dialog shows the rows the company will have; a save without an answer that is then cancelled reads the mapping and the report again, keeping the choices the server does not have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving; a line says that saved figures replace the whole column while the books give it). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. *Download* hashes the bytes: when they are not the file of the report shown, nothing is saved, the page says that the report has changed and reads it again. The filing dialog names the year, form, date, file and hash, asks the person to tick that they uploaded this file (each time it opens; *Record* waits for it) and warns, without blocking, when no file with this hash was downloaded on the page since sign-in (kept in memory only; also when the browser cannot hash). A notice says when the current file differs from this form's latest filing |
+| `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts, the prior ones headed by the books' own prior fiscal year and left out without one; only changed rows are simulated and the dialog shows the rows the company will have; a save without an answer that is then cancelled reads the mapping and the report again, keeping the choices the server does not have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving; a line says that saved figures replace the whole column while the books give it). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. *Download* hashes the bytes: when they are not the file of the report shown, nothing is saved, the page says that the report has changed and reads it again. The filing dialog names the year, form, date, file and hash, asks the person to tick that they uploaded this file (each time it opens; *Record* waits for it) and warns, without blocking, when no file with this hash was downloaded on the page since sign-in (kept in memory only; also when the browser cannot hash). A notice says when the current file differs from this form's latest filing. A read that fails takes nothing off the page (#959): what was read before, unsaved mapping choices and typed figures stay, and the reason has *Try again* beside it, for the page's reads and for the *Mapping* tab's. No filing is recorded until the page's reads have succeeded again, and no line is chosen or saved in *Mapping* until its read has. A 403 takes the page down, or only the *Mapping* tab when it is the mapping's. Unsaved mapping choices and comparatives are guarded as unposted forms are (`LeaveGuard`), also when another fiscal year or report form is chosen; what waits for approval is not asked about; a list of years read again never moves the page to another year or form (#988) |
 | `/setup/system` | System and modules (`/system/modules`): each country pack's status from the server (Up to date, Update available, Needs confirmation, Automatic update refused); an unread automatic update has a notice under the packs table (a refusal's notice no longer once the pack is up to date) (role `status`) saying what was added, what waits or why it was refused, with *Mark as read* (`countrypack.acknowledge-update`, its own permission) and a link to the activity log of `countrypack.apply-additions` (#505, spec auto-pack-updates §7). `adaptSystemModules` also reads `demoDataAllowed` (false when an older server leaves it out; demo data spec 1.3); the page does not show it (#406) |
 | `/setup/company-logo` | Company logo (`page: "company-logo"`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL34–CL38, #503; `src/company`): the logo in use from `GET /documents/logo`, with *Replace* (operation `documents.upload-logo`) and *Remove* (`documents.clear-company-logo`), or *No logo* and *Upload*. A stored picture that cannot be read is said to be so, never shown as no logo. A chosen file is shown first; *Save* appears only once the browser has drawn it, because the server does not decode a JPEG. After a save the page reads the logo again and shows what the server has; a change that waits for approval (an upload's `approvalId`, a removal's `pending-approval`) says so with a link to the queue (`ApprovalNotice`), and the logo in use stays |
 | `/manufacturing/shop-floor` | Shop floor terminal (`page: "shop-floor"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): released order selector with scan/search, shortage warnings, and touch-friendly Time (`production.post-time`), Consumption (`production.post-consumption`), and Output (`production.post-output`) capture gated by `permitted` |
@@ -391,6 +407,34 @@ Report, bank, VAT, annual report and system pages load lazily, so the first load
 switch, palette, language, user), the grouped sidebar and the page.
 On a phone (below 768 px) the sidebar is behind a Menu button and the bar shows its menus as icons; below 360 px the Menu
 button is an icon too, with its text kept as its accessible name, so the bar fits a 320 px screen in a wide font (#931).
+**No page scrolls sideways on a phone (#935).** The last block of `styles/app.css` (screens below 768 px only, not print; it
+stays the last one, so new styles go above it) keeps the layout grids
+as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
+table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
+the two, by a `ScrollBox`. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
+every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
+languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
+or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
+and records the mock has no data for are made up from the contract.
+**Lines wider than their place (#1072).** A form's lines table keeps the least widths of its cells
+([form-usability](../../specs/form-usability.md) section 8). Where it does not fit beside the Simulation panel, the panel goes
+below the form first; then the table scrolls in its `.table-scroll` box; and a form whose lines need more than the usual
+`--content-max-width` takes it where the window has it. For this the table's least width has to reach `.form-layout`, so
+`.form-main`, `.form` and `.lines-editor` are flex columns and the columns of `.form-grid` are in percent: a grid counts a part
+that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
+`.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
+(`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
+the window changes. The list of any other picker stays in the window the same way. On a phone a cell is as wide as its input
+too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in
+both languages.
+**A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
+in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
+scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
+or caption; `label` for a table without one). A box that does not scroll, or has a control, adds no stop; one that has the
+focus stays a stop until the person leaves it. The section around a box is not named the same: a
+record's lines, related lists and emails are sections by their label, and the box inside is *title · label* (`boxLabel` of
+`Grid`); a form's query preview is *title · query's label*.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
@@ -416,9 +460,16 @@ decision 8a, E29–E33).
   keys of `en`. `{name}` placeholders.
 - Contract labels (commands, fields, options, views) come in both languages from the metadata (generated from C#
   attributes, ADR 0016); `text()` falls back to the other language.
+- A command is named by `commandLabelIn` (`src/i18n/serverText.ts`; `useSession().commandLabel`): the label of its catalog
+  entry, else the one in `messages.commands` (internal and kernel commands that a history or an approval names, #1022),
+  else the contract name.
 - Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
   dates and decimals formatted per language (`src/format/`). An argument with fixed values is shown by the words the
-  catalogue has for its value (`errors[code].args`), in the form the sentence needs.
+  catalogue has for its value (`errors[code].args`), in the form the sentence needs. A command or a route operation is named by
+  its label (the session's `commandLabel`); one that nobody can send but somebody can approve has its label in
+  `messages.commands` (#116).
+- The approval page names a record that a request saves by `recordLabel` (`src/approvals/labels.ts`): the label of its kind,
+  else the one in `messages.records` (#1027), else its stream category.
 - Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
 
 ## Extension points
@@ -447,8 +498,8 @@ in the production mock) and discard; admin@dev also carries `planning.setup`, `p
 the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, one difference in November, whatever the
 range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
-| Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
-| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
+| Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM, UI polish and the approval of an agent's invoice on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts`, `reads.ts` and `results.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
 runs the e2e suites.
@@ -543,6 +594,13 @@ optional in the contract and its hint shows under the lines grid.
   *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
   (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
   generated *Family* / *Pere* column in the order the read gives (RDN107).
+- **Reversal difference marker (#910, [spec](../../specs/production-web.md) PW138).** `records/ReversalDifferenceMarker.tsx`:
+  under a `reversalDifference` other than zero that is not booked stands *Booked when the order is closed* /
+  *Konteeritakse tellimuse sulgemisel* (`record.bookedAtClose`) while the order is open, and *Not booked yet* / *Veel
+  konteerimata* (`record.notBookedYet`) on a closed order whose cost is pending with the amount still in its WIP. It is on
+  the order record's header (`withReversalDifferenceMarker`), in its *Unit costs* and in the *Work in progress* list
+  (`withReversalDifferenceMarkers`); a unit cost row knows only its amount, so the related list takes the status, WIP and
+  *Cost pending* from its record.
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).
@@ -724,14 +782,18 @@ the authority) is a new filing with new ids, not the recorded one's id, which th
 
 The mock server (`mock/handlers.ts`) imitates the policy engine for persons: `policy.update` stores the company's rules,
 and an `approval-required` rule holds a matching command (exact name over `prefix.*` over `*`, the most restrictive level
-wins): the answer in the server's form and a waiting queue item titled with the command's English label. It keeps each
+wins): the answer in the server's form and a waiting queue item titled with the command's label. The agent *Intake* (token
+`dev:intake`, for accountant@dev) sends commands too, so a rule for agents holds something a person may approve. It keeps each
 executed or held command id with its company, command and payload (without provenance, keys in order), as the kernel's
 fingerprint does: another payload under it is refused `kernel.command-id-reused` by simulate and execute, a retry of a
 held one answers the same approval (`duplicate: false`), a retry of a committed one (a simulation too) the commit with
 `duplicate: true`, as the kernel says it; plans the same. `approval.approve` (never by the requester: `approval.self-approval`) runs what was held as its
 requester and commits it, so a retry is answered committed; `approval.reject` (`approval.note-required` for `other`)
 refuses every retry with `approval.rejected`; both take the item off the queue, answer `approval.not-found` and
-`approval.not-pending`, and are taken from any person (decision 13). `POST /simulate` and `POST /plans` run plans: a plan
+`approval.not-pending`, and are taken from any person (decision 13), never from the agent (`approval.person-required`). An
+approval needs the scope of every command it runs, else it is refused 403 `auth.missing-scope`. `GET
+/approvals/{approvalId}` and a simulated or executed `approval.approve` answer in the server's form (`mock/approvals.ts`), the
+effect with the approval's own step first. `POST /simulate` and `POST /plans` run plans: a plan
 with a held step waits as a whole, a retry by its plan id answers the same approval, the plan id with other steps is a
 reused id, a step id that waits in another approval is `approval.command-already-pending` (sent on its own too), and a
 plan of committed steps answers with their commit (one committed step among new ones is a reused id). Proven by
@@ -793,6 +855,84 @@ submit marks it *Required.* with the other empty required fields. A purchase lin
 names a receipt, a return or a charge; the standalone credit memo has no receipt cells (`ui.hidden` from
 `[HiddenItemMembers]`). Proven by `FormRenderer.purchaseAccount.test.tsx` and
 `FormRenderer.purchaseAccountReturnCharge.test.tsx`.
+
+## The approval card (#116)
+
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA48. Code in
+`src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
+
+**The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
+link; a notice has the status *Notice*, and neither it nor a problem is a link. *From* names the person or the agent by the id
+the queue has, with whom the agent works for. Times are in the company's time zone. After an answer the person is back in
+the queue, which says once what became of the request (`Answered`, handed over in the history entry).
+
+**What the card reads.** `GET /approvals/{approvalId}` for the request, and a simulation of `approval.approve` for what
+approving it does. That is the code path of the approval itself, so the card works nothing out by itself. It asks for the
+simulation only when the person may approve and the request is not their own. Both answers are read by `parseJsonKept`
+(`api/exactJson.ts`), which keeps the type and the digits of every number. The names of people and records come from
+`GET /principals/{id}` and `GET /records/{entity}/{id}`, each read once per card.
+
+**What it shows**, from top to bottom: what is asked, by whom, for whom and when; why a person is needed; the asker's reason
+and sources; each stored command with its input (`RequestParts.tsx`); the effect, with its warnings first and then each step
+with its events, the records it saves and its journal entries (`Effect.tsx`); the actions.
+
+- A step of the effect that the request does not ask for itself says where it comes from (`originsOf`): *Added
+  automatically*, or, when it runs because the request approves another one, that it comes from another request (RVA36).
+- Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
+  the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
+  nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
+  only; in Estonian they take the label of a command field of the same name that says the same in English (RVA27, RVA40).
+- Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
+  contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
+  fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
+  when it may be null and has no such mark. Only an empty `expectedVersion` of the product's own commands is not named:
+  it is no value of the record. A table of lines has a column for each of its members, and *(empty)* in a cell without a
+  value (RVA39).
+- A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
+  the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
+  (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
+  before it has a label here.
+- A record whose title is not known is named by its key, as it is written there. Only a number that the approval draws is
+  shown without the escapes of the key, since not every kind of record escapes its keys (`madeBy`, RVA48).
+- A command that sets the company's logo has the picture under its name, as long as the request waits (RVA47): the queue's
+  `WaitingCompanyLogo`, and only for a person who may use `documents.upload-logo`. Anyone else reads that they may not see
+  it, and it is not asked for. A request that sets the logo more than once has the picture at the last such command, as the
+  route gives that one's.
+- What a partner module brought (`"partner": true` in the metadata) is marked as the module's, and its words are lent to
+  nothing of the product's (RVA28).
+- A text from the request is only text: `Said` sets it apart in a `<bdi>`, `visible` (`format/visible.ts`) writes a code
+  such as `[U+202E]` for every character that cannot be seen or turns text, and nothing of it becomes markup or a link
+  (decision 8). `ActorName` does the same with the names of people, agents and modules wherever the app shows them
+  (RVA41). Long texts and lists are cut behind *Show all ({count})* (`useCut`).
+
+**Approving** (`useApproval.ts`). What was seen is what is approved: *Approve* simulates once more and compares the two
+answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, also where a
+key has one escaped (RVA46), and the payment references that the company's scheme makes from those (RVA45), the card sends
+`approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed
+(`ChangedTable.tsx`), which can be approved after one second, so that a second press is not taken for a decision on it
+(RVA43). A card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has
+one bound to its reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn
+again. When the card finds the request approved and no answer told it, since the answer was lost or another person
+approved, the session reads again what the commands changed: the companies and the contracts (`foundCommitted`, RVA44).
+
+| The server answers the simulation or the approval with | The card |
+|---|---|
+| nothing, 429 or a 5xx | Reads the request and says where it stands; it never says that the approval failed |
+| `approval.not-pending`, or a simulation with `duplicate` true | Reads the request: approved by this person, back to the queue; else who answered it and how. When it cannot be read, the card says so, to somebody who sees no effect beside the actions, and offers *Try again* |
+| 401 | Signs in and comes back to the card; nothing is sent again by itself |
+| 403 | The server's text, and that the request can still be rejected |
+| `kernel.recent-sign-in-required` | The server's text, and to sign in again |
+| `company.archived` | The server's text; no actions. When the app did not know it yet, it reads the companies again, and the card the request, which may be what archived it (RVA44). In an archived company this is every request but one: the one for exactly `company.unarchive` is approved, rejected and withdrawn as in any company (#885) |
+| any other refusal | *This request cannot be carried out now.* with the server's errors and *Try again*; it can still be rejected |
+
+**Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its
+own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`.
+
+**Held always**: for any order of answers, lost and late answers, repeats and other people, the stored commands commit at most
+once and never after a rejection, and the card says what the server's state is (property RV-P1,
+`ApprovalPage.lostAnswer.test.tsx`); two effects that differ in more than a drawn number are never the same (the property in
+`compareEffects.test.ts`). The scenarios are in `ApprovalPage.*.test.tsx`, over the real `HttpApiClient` and
+`test/approvalCardServer.ts`, a stand-in with the kernel's answers.
 
 ## Drafts of a form (#350)
 
@@ -868,9 +1008,11 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   [Modules.Reporting](Modules.Reporting.md#known-limits-and-follow-ups).
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
-- The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
-  the auto-run levels are the real server's. The mock's dev users' tokens carry no `approval.decide`, so `GET
-  /me/commands` does not list `approval.approve` or `approval.reject` for them; the mock API takes both from any person.
+- The mock server imitates the policy engine for `approval-required` only (#812); conditions, consequence classes, commands
+  that run along and the auto-run levels are the real server's, and so is a request that approves another request.
+- The approval card shows the global dimensions of a journal line by their numbers and its set of dimensions by its id:
+  no read gives their names or what a set holds. The `kind` of an entry, a code for Explain, is not shown. A change
+  between the card's last simulation and the commit is not shown to the person (approval-review-card, decision 14).
 - Custom field values are not shown on record pages; a draft's only prefill the form.
 - Command ids live in the open page or in the session's client (`useBoundIds`, `sessionBoundIds`): they do not survive
   a reload and are not shared between tabs. The annual report's filing held for approval, then the page reloaded (or

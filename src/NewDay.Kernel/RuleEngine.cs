@@ -97,11 +97,12 @@ internal static class RuleEngine
     }
 
     /// <summary>
-    /// True for the exceptions that pass through a provider step untouched (decision 11), the plan footprint abort included
-    /// (docs/specs/slice-4/period-close.md decision 17).
+    /// True for the exceptions that pass through a provider step untouched (decision 11): the faults of the platform
+    /// (<see cref="PlatformFaults"/>, #1044), the plan footprint abort included (docs/specs/slice-4/period-close.md
+    /// decision 17), and the refusals the kernel raises itself.
     /// </summary>
-    private static bool PassesThrough(Exception e) =>
-        e is StreamNotLoadedException or PlanFootprintExceededException or MissingProviderException or OperationCanceledException or RuleRefusedException;
+    internal static bool PassesThrough(Exception e) =>
+        PlatformFaults.Is(e) || e is MissingProviderException or RuleRefusedException;
 
     /// <summary>
     /// Runs one provider step and checks its result. False in a discovery pass when the step cannot run yet (its streams

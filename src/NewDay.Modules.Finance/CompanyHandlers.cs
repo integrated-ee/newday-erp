@@ -45,9 +45,9 @@ internal static partial class CompanyHandlers
             errors.Add(new TypedError(FinanceErrors.CompanyCurrencyInvalid, "Currency decimals must be 0 to 4.", "baseCurrencyDecimals", "currency-decimals"));
         }
 
-        if (c.Country is null || !CountryPattern().IsMatch(c.Country))
+        if (c.Country is null || !CountryCodes.IsKnown(c.Country, company, reads))
         {
-            errors.Add(new TypedError(FinanceErrors.CompanyCountryInvalid, $"'{c.Country}' is not an ISO 3166-1 alpha-2 code of two uppercase letters.", "country", "country-code"));
+            errors.Add(CountryInvalid(c.Country));
         }
 
         if (c.FiscalYearStart.Day != 1)
@@ -107,16 +107,74 @@ internal static partial class CompanyHandlers
 
         if (c.ExpectedVersion is { } expected && expected != state.Version)
         {
-            return Decision.Refuse(new TypedError(
-                FinanceErrors.CompanyVersionConflict,
-                FormattableString.Invariant($"The change was made against version {expected} of the company, but it is at version {state.Version}."),
-                "expectedVersion",
-                "version-current"));
+            return Decision.Refuse(VersionConflict(expected, state));
         }
 
         return string.Equals(c.TimeZone, state.TimeZone, StringComparison.Ordinal)
             ? Decision.None
             : Decision.Emit(stream, new CompanyTimeZoneChanged(state.CompanyId, c.TimeZone, state.TimeZone));
+    }
+
+    /// <summary>
+    /// <c>company.set-country</c> (spec parties section 9): a new company version with the new country, refused while a
+    /// country pack is applied. Modules whose own records depend on the country validate the command too.
+    /// </summary>
+    public static Decision SetCountry(SetCompanyCountry c, IReadContext reads)
+    {
+        if (reads.Context.Actor.Kind is ActorKind.Agent or ActorKind.Plugin)
+        {
+            return Decision.Refuse(new TypedError(
+                FinanceErrors.CompanyCountryNeedsPerson,
+                "Only a person can change the company's country (it is part of the seller's address on e-invoices).",
+                rule: "person-required"));
+        }
+
+        var company = reads.Context.Company;
+        if (company.Value == Guid.Empty)
+        {
+            return Decision.Refuse(new TypedError(
+                FinanceErrors.CompanyContextRequired, "A company's country is corrected in the company: run the command in the company's context.", rule: "company-context"));
+        }
+
+        var stream = FinanceStreams.Company(company);
+        if (reads.Get<CompanyState>(stream) is not { } state)
+        {
+            return Decision.Refuse(Rules.CompanyNotFound());
+        }
+
+        if (c.ExpectedVersion is { } expected && expected != state.Version)
+        {
+            return Decision.Refuse(VersionConflict(expected, state));
+        }
+
+        // Before the check of the code: a stored country is never refused (section 8).
+        if (string.Equals(c.Country, state.Country, StringComparison.Ordinal))
+        {
+            return Decision.None;
+        }
+
+        if (c.Country is null || !CountryCodes.IsKnown(c.Country, company, reads))
+        {
+            return Decision.Refuse(CountryInvalid(c.Country));
+        }
+
+        if (reads.Get<AppliedSetupPacksRow>(AppliedSetupPacks.Row(company)) is { } applied)
+        {
+            var packs = string.Join(", ", applied.Packs);
+            return Decision.Refuse(new TypedError(
+                FinanceErrors.CompanyCountryPackApplied,
+                $"The country stays {state.Country}: the company has the country pack {packs}, whose accounts, tax categories and series are its setup.",
+                "country",
+                "no-country-pack",
+                args: ErrorArgs.Of(("packs", packs))));
+        }
+
+        return Decision.Emit(stream, new CompanyCountryChanged(state.CompanyId, c.Country, state.Country)).AndWarn(new TypedError(
+            FinanceErrors.SentEInvoicesKeepCountry,
+            $"E-invoices already sent keep the country {state.Country}; those made from now on, also for older invoices, get {c.Country}. If an e-invoice channel is in use, check the company's address there.",
+            "country",
+            "sent-e-invoices-stay",
+            args: ErrorArgs.Of(("previousCountry", state.Country))));
     }
 
     public static Decision OpenYear(OpenFiscalYear c, IReadContext reads)
@@ -179,6 +237,7 @@ internal static partial class CompanyHandlers
     {
         CompanyCreated c => new CompanyState(c.CompanyId, c.Name, c.RegistrationNo, c.BaseCurrency, c.BaseCurrencyDecimals, c.Country, c.FiscalYearStart, 1, c.TimeZone),
         CompanyTimeZoneChanged z when state is not null => state with { TimeZone = z.TimeZone, Version = state.Version + 1 },
+        CompanyCountryChanged c when state is not null => state with { Country = c.Country, Version = state.Version + 1 },
         _ => state,
     };
 
@@ -186,6 +245,23 @@ internal static partial class CompanyHandlers
         e is FiscalYearOpened y ? new FiscalYearState(y.Start, y.End) : state;
 
     private static FiscalYearOpened YearOpened(CompanyId company, DateOnly start) => new(company.Value, start, FiscalYears.End(start));
+
+    private static TypedError VersionConflict(long expected, CompanyState state) => new(
+        FinanceErrors.CompanyVersionConflict,
+        FormattableString.Invariant($"The change was made against version {expected} of the company, but it is at version {state.Version}."),
+        "expectedVersion",
+        "version-current");
+
+    private static TypedError CountryInvalid(string? country)
+    {
+        var instead = CountryCodes.Instead(country ?? "");
+        return new TypedError(
+            FinanceErrors.CompanyCountryInvalid,
+            $"'{country}' is not an ISO 3166-1 alpha-2 code of two uppercase letters{(instead is null ? "" : $"; the code is {instead}")}.",
+            "country",
+            "country-code",
+            args: ErrorArgs.Of(("instead", instead)));
+    }
 
     private static TypedError TimeZoneInvalid(string timeZone) =>
         new(FinanceErrors.CompanyTimeZoneInvalid, $"'{timeZone}' is not an IANA time zone the server knows, e.g. Europe/Berlin or UTC.", "timeZone", "iana-time-zone");
@@ -195,9 +271,6 @@ internal static partial class CompanyHandlers
 
     [GeneratedRegex(@"^[A-Z]{3}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CurrencyPattern();
-
-    [GeneratedRegex(@"^[A-Z]{2}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex CountryPattern();
 
     /// <summary>
     /// Finance's check of the kernel's archive commands (spec company-archive CA8, CA11), as modules validate

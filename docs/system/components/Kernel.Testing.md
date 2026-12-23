@@ -32,7 +32,8 @@
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9
   (#304) adds `contract.period-not-billed` (`contract` a code, `periodStart` a date, `error` a code); the sales
   assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted). E-invoice
-  channels (#84) add `e-invoice.buyer-country-missing` (no args: the document says who the customer is).
+  channels (#84) add `e-invoice.buyer-country-missing` (no args: the document says who the customer is). Costing (#943) adds
+  `cost.late-cost-first` (`item` and `location` codes, `version` a number).
 - **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
   `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
   series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.
@@ -89,11 +90,15 @@ None.
 
 ## Read side
 
+A person's data export lists the reasons and source labels of commands as the PostgreSQL kernel does, for the people that kernel
+would seal them for (#815).
+
 `InMemoryKernel` implements every read interface the kernel does: `IKernelHistory`, `IStateStore`, `IReadModelStore`,
 `ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
 `CommandPlan.DefaultMaxSteps` and `MaxPlanFootprint`, `CommandPlan.DefaultMaxPlanFootprint` unless set with the
 `MaxPlanFootprint` init property, #318), so read endpoints, explain and history can be
-tested without a database. Two wrappers count what reads take:
+tested without a database. `FindSubjectsAsync` asks the modules through the kernel's own `PersonalDataSubjectFactsReader`,
+so it is refused as on PostgreSQL when one cannot answer (#969). Two wrappers count what reads take:
 
 - `CountingStateStore` and `PagedReadProbe.AllAsync`: page through a list query or lookup and fail when a page reads
   more than about one state per row (O(page)), e.g. `tests/NewDay.Modules.Purchasing.Tests/PagedPurchaseListTests.cs`.

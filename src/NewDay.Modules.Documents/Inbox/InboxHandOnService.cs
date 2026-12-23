@@ -44,6 +44,8 @@ public sealed partial class InboxHandOnService : BackgroundService
     private readonly string _kind;
     private readonly Actor _actor;
     private readonly string _target;
+    private readonly TimeSpan _poll;
+    private readonly TimeSpan _retryDelay;
     private readonly Func<IServiceProvider, PostgresKernel, TenantId, Func<CancellationToken, Task>, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _create;
     private readonly ConcurrentDictionary<TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _workers = new();
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
@@ -65,6 +67,8 @@ public sealed partial class InboxHandOnService : BackgroundService
         _kind = kind;
         _actor = actor;
         _target = target;
+        _poll = PassInterval.Of(services.GetService<IConfiguration>(), IntervalKey, TimeSpan.FromSeconds(2));
+        _retryDelay = PassInterval.Of(services.GetService<IConfiguration>(), RetryDelayKey, TimeSpan.FromSeconds(2));
         _create = create;
     }
 
@@ -129,9 +133,7 @@ public sealed partial class InboxHandOnService : BackgroundService
 
         var dataSource = _services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(_name);
-        var configuration = _services.GetService<IConfiguration>();
-        var interval = configuration?.GetValue<TimeSpan?>(IntervalKey) ?? TimeSpan.FromSeconds(2);
-        var retryDelay = configuration?.GetValue<TimeSpan?>(RetryDelayKey) ?? TimeSpan.FromSeconds(2);
+        var (interval, retryDelay) = (_poll, _retryDelay);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             _name,
@@ -164,13 +166,13 @@ public sealed partial class InboxHandOnService : BackgroundService
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
-            return; // every committed command has an audit record; without one the tenant is unknown
+            // Every committed command has an audit record; without one the tenant is unknown.
+            LogNoAudit(_logger, _name, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+            return;
         }
 
-        var tenant = audit[0].Tenant;
         var worker = _workers.GetOrAdd(tenant, t => _create(_services, kernel, t, EnsureLeaseAsync));
         var key = (recorded.Stream, recorded.Version);
         try
@@ -213,22 +215,11 @@ public sealed partial class InboxHandOnService : BackgroundService
                 LogFailureNotRecorded(_logger, _name, recorded.Stream.ToString(), string.Join(", ", result.Errors.Select(e => e.Code)), null);
             }
         }
-        catch (Exception e) when (!cancellationToken.IsCancellationRequested && !IsOfTheMoment(e))
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested && !SubscriberFailures.Passes(e))
         {
             LogFailureNotRecorded(_logger, _name, recorded.Stream.ToString(), e.GetType().Name, e);
         }
     }
-
-    /// <summary>
-    /// True for a failure that passes: the database is away, or was too busy. An error that it would give each time, such as a
-    /// value that it refuses, is none: waiting for that would hold every item of every tenant behind this one for good.
-    /// </summary>
-    private static bool IsOfTheMoment(Exception exception) => exception switch
-    {
-        NpgsqlException { IsTransient: true } or KernelConflictException or TransientResultException => true,
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsOfTheMoment(inner),
-        _ => false,
-    };
 
     [LoggerMessage(EventId = 4951, Level = LogLevel.Information, Message = "Inbox hand-on {Name}: {Kind} {ItemId} {Errors}")]
     private static partial void LogOutcome(ILogger logger, string name, InboxHandOnOutcomeKind kind, Guid? itemId, string? errors);
@@ -241,4 +232,7 @@ public sealed partial class InboxHandOnService : BackgroundService
 
     [LoggerMessage(EventId = 4954, Level = LogLevel.Error, Message = "Inbox hand-on {Name}: could not record inbox.hand-on-failed on {Stream} ({Reason}); moving on")]
     private static partial void LogFailureNotRecorded(ILogger logger, string name, string stream, string reason, Exception? exception);
+
+    [LoggerMessage(EventId = 4955, Level = LogLevel.Warning, Message = "Inbox hand-on {Name}: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not handed on")]
+    private static partial void LogNoAudit(ILogger logger, string name, string contractName, string stream, Guid commandId);
 }

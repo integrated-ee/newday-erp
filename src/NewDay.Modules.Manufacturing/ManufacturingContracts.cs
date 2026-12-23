@@ -212,7 +212,7 @@ public sealed record OverheadRuleState(string Code, IReadOnlyList<OverheadRuleVe
 /// <param name="MachineEfficiencyVarianceAccount">Machine efficiency variance.</param>
 /// <param name="OverheadVarianceAccount">Overhead variance.</param>
 /// <param name="SubcontractingVarianceAccount">Subcontracting variance.</param>
-/// <param name="CostDifferenceAccount">Cost an actual-cost order cannot give to any unit.</param>
+/// <param name="CostDifferenceAccount">The reversal difference of a closed actual-cost order, and what a cycle settlement on fixed values leaves.</param>
 /// <param name="AbnormalLossAccount">Abnormal scrap, labour and overhead above the tolerance (IAS 2.16).</param>
 [ContractName("manufacturing.set-posting-setup")]
 [Label("en", "Set manufacturing posting setup")]
@@ -245,6 +245,7 @@ public sealed record SetManufacturingPostingSetup(
 /// <param name="SubcontractingVarianceAccount">Subcontracting variance.</param>
 /// <param name="CostDifferenceAccount">Cost difference.</param>
 /// <param name="AbnormalLossAccount">Abnormal loss.</param>
+[Label("en", "Manufacturing posting setup"), Label("et", "Tootmise konteerimisseadistus")]
 public sealed record ManufacturingPostingSetupState(
     string ProductGroup,
     string WipAccount,
@@ -277,6 +278,7 @@ public sealed record SetManufacturingSettings(
 /// <param name="AppliedLabourAccount">Applied labour.</param>
 /// <param name="AppliedMachineAccount">Applied machine.</param>
 /// <param name="CapitalisationAccount">The income account of the by-nature pair: output credits it for consumption booked by nature (I-M9).</param>
+[Label("en", "Manufacturing settings"), Label("et", "Tootmise seaded")]
 public sealed record ManufacturingSettingsState(string AppliedLabourAccount, string AppliedMachineAccount, string? CapitalisationAccount = null);
 
 /// <summary>The kind of a BOM version. Wire values: <c>standard</c>, <c>co-product</c>.</summary>
@@ -410,6 +412,7 @@ public sealed record CloseBomVersion(
 /// <param name="Outputs">The outputs (co-product).</param>
 /// <param name="OverOutputTolerancePercent">How far above the planned quantity output may go (M2).</param>
 [ContractName("bom.version-saved")]
+[Label("en", "BOM version saved")]
 [Label("et", "Koosluse versioon salvestatud")]
 public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly ValidFrom, BomKind Kind, IReadOnlyList<BomLine> Lines, IReadOnlyList<BomOutput> Outputs, decimal OverOutputTolerancePercent = 0m) : Event
 {
@@ -428,6 +431,7 @@ public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly
 /// <param name="VersionCode">The version.</param>
 /// <param name="CertifiedBy">The actor id.</param>
 [ContractName("bom.version-certified")]
+[Label("en", "BOM version certified")]
 [Label("et", "Koosluse versioon kinnitatud")]
 public sealed record BomVersionCertified(string ItemNo, string VersionCode, string CertifiedBy) : Event;
 
@@ -435,6 +439,7 @@ public sealed record BomVersionCertified(string ItemNo, string VersionCode, stri
 /// <param name="ItemNo">The output item.</param>
 /// <param name="VersionCode">The version.</param>
 [ContractName("bom.version-closed")]
+[Label("en", "BOM version closed")]
 [Label("et", "Koosluse versioon suletud")]
 public sealed record BomVersionClosed(string ItemNo, string VersionCode) : Event;
 
@@ -592,6 +597,7 @@ public sealed record ProductionCycle(string Key, IReadOnlyList<string> Members, 
 /// <param name="MadeFrom">The items it is made from (edges "made from"), ordinal order.</param>
 /// <param name="UsedIn">The items it is used in (edges "used in"), ordinal order.</param>
 /// <param name="Cycle">The cycle it is a member of, or null.</param>
+[Label("en", "Item in the production structure"), Label("et", "Kaup tootmise struktuuris")]
 public sealed record ProductionGraphItemRow(string ItemNo, IReadOnlyList<string> MadeFrom, IReadOnlyList<string> UsedIn, ProductionCycle? Cycle);
 
 /// <summary>Rolls up standard costs (<c>standard-cost.roll-up</c>): every made item in the BOM trees of the named items, components first.</summary>
@@ -630,6 +636,7 @@ public sealed record BomWhereUsedRow(
 /// <param name="VersionCode">The BOM version.</param>
 /// <param name="QuantityPer">The component's quantity in the version (lines of the same component added).</param>
 /// <param name="Certified">False once the version is closed.</param>
+[Label("en", "BOM component use"), Label("et", "Koosluse komponendi kasutus")]
 public sealed record BomWhereUsedState(string ComponentItemNo, string ItemNo, string VersionCode, decimal QuantityPer, bool Certified);
 
 /// <summary>The <c>bom</c> record view (id = item no.).</summary>
@@ -637,6 +644,7 @@ public sealed record BomWhereUsedState(string ComponentItemNo, string ItemNo, st
 /// <param name="Versions">The versions with status, valid-from, lines and who certified them.</param>
 /// <param name="HasDraft">"true" while a version is a draft (offers Certify; operations-web.md).</param>
 /// <param name="HasCertified">"true" while a version is certified (offers Close version; operations-web.md).</param>
+[Label("en", "BOM"), Label("et", "Kooslus")]
 public sealed record BomView(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Versions"), Label("et", "Versioonid")] IReadOnlyList<BomVersionState> Versions,
@@ -648,6 +656,7 @@ public sealed record BomView(
 /// <param name="Versions">The versions with status, valid-from, operations and who certified them.</param>
 /// <param name="HasDraft">"true" while a version is a draft (offers Certify; operations-web.md).</param>
 /// <param name="HasCertified">"true" while a version is certified (offers Close version; operations-web.md).</param>
+[Label("en", "Routing"), Label("et", "Marsruut")]
 public sealed record RoutingView(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Versions"), Label("et", "Versioonid")] IReadOnlyList<RoutingVersionState> Versions,

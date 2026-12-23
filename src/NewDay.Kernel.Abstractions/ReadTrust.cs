@@ -25,6 +25,22 @@ public sealed class AgentVisibleAttribute(string reason) : Attribute
     public string Reason { get; } = reason;
 }
 
+/// <summary>
+/// Marks a JSON member, or a text member that holds such JSON as text, with the fields of a command as they were typed, whose contract
+/// name is in a text member of the same type (<see cref="ScheduledStep.Arguments"/>). A reader that does not see untrusted text gets
+/// them without the untrusted members of that command, and gets none of them when no installed module registers the command or when
+/// they do not read as it (spec
+/// docs/specs/agent-redaction.md decision 6). It says nothing about personal data, unlike <see cref="PersonalDataCommandAttribute"/>:
+/// the member is stored as it is.
+/// </summary>
+/// <param name="commandMember">The name of the text member of the same type that holds the command's contract name.</param>
+[AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false, Inherited = false)]
+public sealed class StoredArgumentsAttribute(string commandMember) : Attribute
+{
+    /// <summary>The name of the member that holds the command's contract name.</summary>
+    public string CommandMember { get; } = commandMember;
+}
+
 /// <summary>Errors raised while reading an outside file (spec docs/specs/agent-redaction.md decision 8).</summary>
 public static class UntrustedErrors
 {

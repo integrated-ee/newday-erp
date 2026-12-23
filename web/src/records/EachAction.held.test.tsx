@@ -4,6 +4,7 @@ import type { CommandMeta, RecordAction, RecordActionEach, RecordData } from '..
 import { planServer } from '../test/approvalServer';
 import { commandIdField, fakeClient } from '../test/fixtures';
 import { renderIn } from '../test/render';
+import { givenScrolling, givenSizes, stopScrolling } from '../test/scrolling';
 import { EachAction } from './EachAction';
 
 // #812, review of #871 (minor 4): an "each" action (Activate all) whose plan is held for approval. The dialog says it
@@ -150,4 +151,23 @@ describe('#812 an each action held for approval', () => {
     expect(b).toEqual(a);
     expect(onCommitted).toHaveBeenCalled();
   });
+});
+
+it('#955 the plan, wider than a phone, is a Tab stop with a name: nothing in it takes the focus', async () => {
+  givenScrolling();
+  givenSizes({ content: 900, box: 300 });
+  try {
+    const { user } = setup(() => [row(1), row(2)]);
+    await user.click(screen.getByRole('button', { name: 'Activate all' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Simulate' }));
+
+    const plan = await within(dialog).findByRole('region', { name: 'Steps of the plan' });
+
+    expect(plan).toHaveAttribute('tabindex', '0');
+    expect(within(plan).getByRole('table')).toBeInTheDocument();
+  } finally {
+    stopScrolling();
+    vi.restoreAllMocks();
+  }
 });

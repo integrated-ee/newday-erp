@@ -20,7 +20,7 @@ public sealed class CurrencyReadsTests
 
     private static InMemoryKernel KernelWithRates()
     {
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         foreach (var command in new Command[]
                  {
                      NewCompany(),

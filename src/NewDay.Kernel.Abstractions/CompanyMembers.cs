@@ -22,7 +22,7 @@ public sealed record CompanyMembership(string PersonId, MembershipStatus Status)
 
 /// <summary>
 /// Provider slots the kernel declares for seams that modules need but no module owns: the host (or a test) fills them,
-/// so a module can ask without referencing the host.
+/// so a module can ask without referencing the host. Those of <see cref="HostSlots"/> are closed for every other module.
 /// </summary>
 public static partial class KernelSlots
 {
@@ -36,8 +36,11 @@ public static partial class KernelSlots
     /// A person's membership of a company: chained, starting from null (not a member). The host answers from its identity
     /// records, read with a version read so a revocation racing a command reruns it; the in-memory kernel of a test
     /// registers a provider over a fixed member list. Used by inventory counts (docs/specs/inventory.md, "Membership, a
-    /// kernel seam").
+    /// kernel seam"). A later provider keeps that a membership is revoked (docs/specs/slice-4/period-close.md erratum #909).
     /// </summary>
     public static readonly ProviderSlot<CompanyMemberRequest, CompanyMembership?> CompanyMember =
-        ProviderSlot.Chained<CompanyMemberRequest, CompanyMembership?>("company.member", _ => null);
+        ProviderSlot.Chained<CompanyMemberRequest, CompanyMembership?>(
+            "company.member",
+            _ => null,
+            keeps: member => member!.Status == MembershipStatus.Revoked ? [new KeptAnswer($"revoked membership of {member.PersonId}")] : []);
 }

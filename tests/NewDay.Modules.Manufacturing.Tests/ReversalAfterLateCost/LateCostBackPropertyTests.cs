@@ -16,7 +16,17 @@ namespace NewDay.Modules.Manufacturing.Tests.ReversalAfterLateCost;
 /// </summary>
 public sealed class LateCostBackPropertyTests(ITestOutputHelper output)
 {
+    /// <summary>The histories of one round.</summary>
     private const int Histories = 60;
+
+    /// <summary>
+    /// The histories in which goods must come back after a late cost. Which do is chance, about 2 in 5, so now and then a round has too
+    /// few. Then another round follows (#997).
+    /// </summary>
+    private const int Wanted = 15;
+
+    /// <summary>The most rounds. Chance alone does not need more: if they are not enough, the histories no longer bring goods back.</summary>
+    private const int MostRounds = 4;
 
     /// <summary>
     /// A FIFO item's share stays apart from what the goods cost at first (R), so its cents do not depend on the order. An average
@@ -174,8 +184,8 @@ public sealed class LateCostBackPropertyTests(ITestOutputHelper output)
         // with all of them last. Every balance is the same: stock by item and location, work in progress by order, the
         // issues' account, COGS. An order with nothing on it has no work in progress. In both companies nothing waits, stock
         // equals the layers, a replay rebuilds the state and every event again changes nothing.
-        var (reached, idle) = (0, 0);
-        (toTheCent ? Steps(0, Paste, K) : Steps(2, Paste, K, W)).Sample(
+        var (histories, reached, idle) = (0, 0, 0);
+        void Round() => (toTheCent ? Steps(0, Paste, K) : Steps(2, Paste, K, W)).Sample(
             steps =>
             {
                 var (last, mixed) = (new Books(lateCostsLast: true), new Books(lateCostsLast: false));
@@ -188,6 +198,7 @@ public sealed class LateCostBackPropertyTests(ITestOutputHelper output)
                 last.Finish();
                 mixed.Finish();
                 Assert.Equal(last.OnTheOrder, mixed.OnTheOrder);
+                histories++;
                 reached += mixed.Reached ? 1 : 0;
                 idle += mixed is { Reached: true, OnTheOrder: 0 } ? 1 : 0;
 
@@ -205,7 +216,12 @@ public sealed class LateCostBackPropertyTests(ITestOutputHelper output)
             threads: 1,
             print: steps => string.Join("\n", steps.Select(s => $"{s.Op} {s.Item} {s.Pick}")));
 
-        output.WriteLine($"{reached} of {Histories} histories brought goods back after a late cost; {idle} of them had nothing left on the order.");
-        Assert.True(reached >= Histories / 4, $"Only {reached} of {Histories} histories brought goods back after a late cost.");
+        for (var round = 1; round <= MostRounds && reached < Wanted; round++)
+        {
+            Round();
+        }
+
+        output.WriteLine($"{reached} of {histories} histories brought goods back after a late cost; {idle} of them had nothing left on the order.");
+        Assert.True(reached >= Wanted, $"Only {reached} of {histories} histories brought goods back after a late cost.");
     }
 }

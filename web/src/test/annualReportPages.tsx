@@ -1,11 +1,13 @@
 import { webcrypto } from 'node:crypto';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import type { ReactElement } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AnnualReportPage } from '../annualReport/pages';
 import { parseJsonExact } from '../api/adapt';
 import { adaptAnnualReportList, adaptAnnualReportMapping, adaptAnnualReportPreview, type AnnualReportsClient } from '../api/annualReports';
 import type { DownloadClient } from '../api/downloads';
 import { adaptCellExplanation, type ReportsClient } from '../api/reports';
 import type { Locale } from '../contracts/types';
+import { commandLabelIn } from '../i18n/serverText';
 import type { Session } from '../shell/session';
 import { arFile, arGivens, arListJson, arMappingJson, arPreviewJson, arRun, type ArWorld } from './annualReportFixtures';
 import { fakeClient, result } from './fixtures';
@@ -85,21 +87,22 @@ export function sessionWith(client: FakeAnnualReportClient, scopes: readonly str
     companies: [DEMO],
     company: DEMO,
     switchCompany: () => {},
-    commandLabel: (name) => realCatalog.commands.find((c) => c.name === name)?.label.en ?? name,
+    commandLabel: (name) => commandLabelIn(realCatalog, name, 'en'),
     userScopes: scopes,
     permitted: (name) => !notPermitted.includes(name),
   };
 }
 
-export function renderAnnualReport(locale: Locale = 'en') {
-  return renderIn(
-    <MemoryRouter initialEntries={['/annual-report']}>
-      <Routes>
-        <Route path="/annual-report" element={<AnnualReportPage />} />
-        <Route path="/commands/:name" element={<p>Command page</p>} />
-        <Route path="/records/:entity/:id" element={<p>Record page</p>} />
-      </Routes>
-    </MemoryRouter>,
-    locale,
+/** The page in a data router, as in the app: its leave guard needs one (#988). Another page is before it in the history. */
+export function renderAnnualReport(locale: Locale = 'en', around: (ui: ReactElement) => ReactElement = (ui) => ui) {
+  const router = createMemoryRouter(
+    [
+      { path: '/annual-report', element: <AnnualReportPage /> },
+      { path: '/commands/:name', element: <p>Command page</p> },
+      { path: '/records/:entity/:id', element: <p>Record page</p> },
+      { path: '/elsewhere', element: <p>Elsewhere page</p> },
+    ],
+    { initialEntries: ['/elsewhere', '/annual-report'], initialIndex: 1 },
   );
+  return { router, ...renderIn(around(<RouterProvider router={router} />), locale) };
 }

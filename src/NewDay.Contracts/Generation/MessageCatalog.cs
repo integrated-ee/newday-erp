@@ -124,16 +124,16 @@ internal static partial class MessageCatalog
         return args.Count == 0 ? null : args;
     }
 
-    /// <summary>The scope labels section: per scope, its label by language.</summary>
-    /// <param name="scopes">The labels by scope name.</param>
-    public static JsonObject Scopes(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> scopes)
+    /// <summary>A section of labels (<c>scopes</c>, <c>commands</c>, <c>events</c>, <c>records</c>): per name, its label by language.</summary>
+    /// <param name="names">The labels by name.</param>
+    public static JsonObject Labels(IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> names)
     {
         var json = new JsonObject();
-        foreach (var (scope, labels) in scopes.OrderBy(s => s.Key, StringComparer.Ordinal))
+        foreach (var (name, labels) in names.OrderBy(n => n.Key, StringComparer.Ordinal))
         {
             if (Texts(labels.Select(l => (l.Key, l.Value))) is { } texts)
             {
-                json[scope] = texts;
+                json[name] = texts;
             }
         }
 

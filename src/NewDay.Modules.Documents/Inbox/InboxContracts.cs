@@ -413,6 +413,7 @@ public sealed record InboxItemRow(
 /// <param name="Record">The record it became, or null.</param>
 /// <param name="Reason">The dismissal reason, or null.</param>
 /// <param name="HandOnRefusal">The codes of a recorded hand-on refusal joined by ", ", or null (spec inbox-hand-on IN89).</param>
+[Label("en", "Inbox item"), Label("et", "Sisendkausta kirje")]
 public sealed record InboxItemView(
     [UntrustedText("an e-mail or upload: as the sender or uploader names it")] [Label("en", "File name"), Label("et", "Faili nimi")] string? FileName,
     [Label("en", "Status"), Label("et", "Olek")] string Status,

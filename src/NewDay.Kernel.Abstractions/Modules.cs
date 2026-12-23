@@ -66,6 +66,8 @@ public interface IModuleBuilder
     /// <see cref="IReadContext.GetVersion{TState}"/>. Every version keeps the command that saved it, so
     /// the record's history lists actor, time, command, before and after, and
     /// <see cref="RestoreRecordVersion"/> sets it back. Events cannot be appended to a record category.
+    /// The state type says with <see cref="LabelAttribute"/> what a person calls the record, unless a
+    /// <see cref="RecordRead"/> of the category does: an approval names it (#1027).
     /// </summary>
     /// <typeparam name="TState">The state type: an immutable record that System.Text.Json can write and read.</typeparam>
     /// <param name="category">The category, e.g. <c>customer</c>; one registration per category across projections and records.</param>
@@ -674,6 +676,14 @@ public interface ICatalogTypeLookup
     /// <param name="contractName">The command contract name.</param>
     Type? CommandType(string contractName);
 
+    /// <summary>
+    /// True when a caller outside the server can send <paramref name="commandName"/>: a module's or a partner's command, or one
+    /// of the kernel's that a module offers (<see cref="IModuleBuilder.Surface{TCommand}"/>), and not one that only the platform
+    /// sends (<see cref="InternalCommandAttribute"/>). A plugin sends no other (spec <c>docs/specs/wasm-plugin-host.md</c>, WPH38).
+    /// </summary>
+    /// <param name="commandName">The command contract name.</param>
+    bool IsOffered(string commandName) => false;
+
     /// <summary>The event CLR type for a contract name, or null.</summary>
     /// <param name="contractName">The event contract name.</param>
     Type? EventType(string contractName);
@@ -705,7 +715,11 @@ public interface ICatalogTypeLookup
 
     /// <summary>True when <paramref name="commandName"/> is a registered partner command.</summary>
     /// <param name="commandName">The command contract name.</param>
-    bool IsPartnerCommand(string commandName) => false;
+    bool IsPartnerCommand(string commandName) => PartnerCommandOf(commandName) is not null;
+
+    /// <summary>The partner command definition for <paramref name="commandName"/>, or null when not a partner command.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    PartnerCommandDefinition? PartnerCommandOf(string commandName) => null;
 }
 
 /// <summary>

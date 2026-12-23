@@ -49,10 +49,10 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
    - `address` keeps its meaning and name: the street address line (an old one-line address stays as it was).
      `postalCode` and `city`: free text, trimmed; blank is none. Not checked (a postal code format is a later
      localization slot).
-   - `countryCode`: ISO 3166-1 alpha-2, two letters A–Z in any case, stored upper case (`ee` → `EE`); blank is none.
-     Otherwise `*.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`). The core checks the shape only, not
-     the list of countries (open question 4). Left out, the party has no country: it is never defaulted from the
-     company's.
+   - `countryCode`: a two-letter code of ISO 3166-1 (alpha-2) in any case, stored upper case (`ee` → `EE`); blank is none.
+     Otherwise `*.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`), which names the right code when one is
+     known: arg `instead` is `GB` for `UK` and `XI`, and `GR` for `EL` (amended by #903, section 8; first only the shape was
+     checked). Left out, the party has no country: it is never defaulted from the company's.
    - `languageCode`: ISO 639-1, two letters a–z in any case, stored lower case; blank is none. Otherwise
      `*.invalid-language-code` (`languageCode`, rule `iso-639-1`). Documents do not use it yet (open question 6).
    - `blocked`: `customer.update` / `vendor.update` member `blocked` (`true` blocks, `false` unblocks, null or left out
@@ -259,6 +259,96 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
 - **Existing companies on pack 7** get series C and V only when the pack is re-applied (pack version 10); until then
   `customer.create` / `vendor.create` are refused `kernel.unknown-number-series` (P7).
 
+## 8. Country codes (#903)
+
+The list is data in the core (`country-codes.txt`: the 249 codes of ISO 3166-1, from the public-domain time zone database,
+with the release and date in the file) and `XK`, which is not in ISO 3166-1 but in common use. A list of codes is no country
+rule (design rule 8): no code is treated differently from another. Through the slot `finance.country-codes`
+(`CountryCodes.AddCountryCodes`) a module returns codes of its own and the core unites them with the list, so a module cannot
+take one away; null counts as none ([ADR 0065](../../adr/0065-country-codes-are-data.md)). Codes that tax data uses beside ISO (`EL`, `XI`)
+belong to the VAT number and stay with the localization; `XI` is not valid as a country, and the refusal names `GB`.
+
+An import is a set of the same commands, so it is checked too. The source's own codes (`UK`, `EL` and the like) are mapped to
+the codes of the list before the import; the simulation shows each row that is refused, with the code to use when it is known.
+
+The check runs where a country is entered or changed: `customer.create`, `customer.update`, `vendor.create`,
+`vendor.update` and `company.create`. A stored country is never refused: it is read, printed and kept, and an update that
+gives it again is accepted. A restore runs no check (decision 7). The rows of `customer.list` and `vendor.list` carry
+`countryCode` and `unknownCountry`, and the lists filter by `unknownCountry`, so old values are found.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| P59 | Pack applied | `customer.create` with country `UK` / `el` / `XI` / `XX`; `gb`; `XK` | `customer.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`) with arg `instead` `GB` / `GR` / `GB` / without it, nothing saved, no number used; `GB` and `XK` are saved |
+| P60 | C stored with country `UK` before the check | `customer.update` C renaming it; giving country `uk` again with a new city; giving `EL`; giving `GB`; then `UK` | The rename and the new city are saved and keep `UK`; `EL` is refused; `GB` is saved; `UK` is now refused. While it is stored, an invoice, its credit memo and their e-invoices post with `UK` |
+| P61 | C with `UK` (version 1) changed to `GB` | `customer.restore-version` 1 | Saved with `UK` |
+| P62 | C with `UK`, D with `GB`, E without a country | `customer.list`; filtered by `unknownCountry` `true`; `false` | C's row alone says unknown; C; D and E |
+| P63 | A module that adds `XX` | `customer.create` with country `xx`; `customer.list` | Saved with `XX`; its row is not unknown |
+| P64 | — | P59–P63 for vendors | The same with `vendor.*` |
+| P65 | — | `company.create` with country `UK` / `ee` / `XX`; `XX` with a module that adds it | `company.country-invalid` (`country`) with `instead` `GB` / `EE` / without it; created |
+
+**The country field (#1014).** The forms offer the countries by name. The codes come from the lookup `country`: the same
+list the check uses, with what modules add. The lookup has codes only and says so in the metadata (`codesOf: "region"`); the
+web app names them with the browser's `Intl.DisplayNames` in the UI language. Without a limit it is answered
+whole. Its definition says that it holds no company's data (`HoldsNoCompanyData`, no by default), so a member who names no
+company reads it too (the form for the first company).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| P66 | A module that adds `XX` | `GET /lookup/country` and the MCP tool `lookup`; with `q=x`; by a member without a company | Every code once with `XX`, in order; `XK`, `XX`; the same list, while every other lookup is refused without a company, and so is a caller who is not signed in |
+| P67 | — | The UI metadata | The country of `company.create`, `company.set-country`, `customer.*` and `vendor.*` (create, update) is a reference to `country`; only that lookup has `codesOf` |
+| P68 | The app in English / Estonian | The country field: opened; `king`; `Niger`; `ee`; `saks` in Estonian | The names in order with the code beside; United Kingdom; Niger, not Nigeria; Estonia (EE); Saksamaa (DE). The code is stored. Accents and the kind of apostrophe do not matter, the field takes its own text `name (code)`, and the option the arrow keys are on stays in view |
+| P69 | A party with `UK`; one with `GB`; the list cannot be read | The form opens | `UK` with a note that it is not on the list, kept until another is picked; United Kingdom (GB); the code alone without a note |
+
+## 9. Correcting a company's country (#1017)
+
+`company.set-country` (`country`, `expectedVersion`) corrects the country of the context's company. It needs a reason, checks
+the code as section 8 does and saves `company.country-changed` with the country before: a new version of the company, shown in
+its history. The country the company has already saves nothing, also when it is stored but unknown. It is part of the seller's
+address on e-invoices, so, as with `company.set-details`, only a person corrects it (`company.country-needs-person`, rule
+`person-required`, for an agent, also on a person's behalf, and a plugin; an extension cannot send it or fill in its fields at all, wasm-plugin-host WPH39) and it has the consequence class `address`.
+
+The country decides which country pack may be applied, which tax returns and annual reports are offered and which rules the
+localization answers with. So it is free only until something has been made for it, and the refusal names what stands in the
+way (field `country`):
+
+| Stands in the way | Error | Args |
+| --- | --- | --- |
+| A country pack was applied, a regional one too: its accounts, tax categories and series are the company's setup, and no command takes a pack back | `company.country-pack-applied` (rule `no-country-pack`) | `packs` |
+| A tax return is filed: a filing that counts. One the authority refused does not | `vat.country-return-filed` (rule `no-return-filed`) | `returnCode`, `periodStart` of the last period filed |
+| An annual report is filed | `annual-report.country-report-filed` (rule `no-annual-report-filed`) | `definition`, `fiscalYearStart` of the last year filed |
+
+Postings alone do not stand in the way: tax categories carry no country. The ones of a country come with its pack, which
+already stands there; the ones a company made by hand say nothing about a country. A module whose own records depend on the
+country validates the command in the same way. With a pack applied to the wrong country, a new company is created and this one
+archived.
+
+What follows from a correction:
+
+- The returns of the new country get their first period as at `company.create` (`vat.first-period-set`, source
+  `company-country-changed`), counted from the company's first fiscal year start. A first period recorded before stays.
+- The time zone, the base currency and the fiscal year stay as they are; `company.set-time-zone` changes the first.
+- Posted documents stay as they are, but an e-invoice takes the seller's country when it is built, also for an invoice posted
+  before the correction. E-invoices already sent stay. Every correction answers with the warning
+  `company.sent-e-invoices-keep-country` (`country`, arg `previousCountry`), whether any were sent or not: finding out would
+  cost every posting a row. It also says to check the company's address in the e-invoice channel, if one is used.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| P70 | Company in `XX`, a reason | `company.set-country` `YY` | `company.country-changed` (`YY`, previous `XX`); version 2; nothing else of the company changed |
+| P71 | Company in `XX`; a company stored with `UK` before the check | Giving `XX`; giving `UK` | Nothing saved, version 1 |
+| P72 | Company in `XX`; one stored with `UK` | `UK` / `nz` / `QQ` / blank; `GB` for the stored one | `company.country-invalid` (`country`) with `instead` `GB` / `NZ` / without it / without it; `GB` is saved |
+| P73 | Version 2 | A change made against version 1; against 2 | `company.version-conflict` (`expectedVersion`); saved |
+| P74 | — | Tenant-wide; in a company never created; an agent, an agent for a person, a plugin | `company.context-required`; `company.not-found`; `company.country-needs-person`, nothing saved |
+| P75 | Pack `XX` applied; a pack without a country applied; both; none, and a plan with a correction and a pack | `company.set-country` `YY`; `XX`; the plan with `YY` then pack `XX`, with pack `XX` then `YY`, with `YY` then pack `YY` | `company.country-pack-applied` with `packs`; nothing saved, no error; both refused whole; saved with both |
+| P76 | Own accounts and tax categories, an invoice posted, no pack | `company.set-country` `YY`; then `YY` again | Saved with the warning `company.sent-e-invoices-keep-country` (`previousCountry` `XX`), the invoice as it was; nothing saved, no warning |
+| P77 | A tax return filed; the same pending; refused by the authority; refused and filed again | `company.set-country` `YY` | `vat.country-return-filed` naming return and period; the same; saved; `vat.country-return-filed` |
+| P78 | A return offered in `YY` only, company in `XX` | `company.set-country` `YY`, then `XX`, then `YY` | One `vat.first-period-set` (`company-country-changed`) with the value a company created in `YY` gets; none for the later two |
+| P79 | An annual report filed | `company.set-country` `YY` | `annual-report.country-report-filed` naming report and year |
+| P80 | PostgreSQL; version 1 | Four corrections at once against version 1; a correction and `countrypack.apply` at once; a correction and the filing of a return offered in `XX` only at once; books from before this change with a pack applied, a return filed or a report filed | One commits; one of the two commits, the other is refused with the error the winner causes and the country is the winner's; the same; the first start builds the rows and the correction is refused as in P75, P77 and P79 |
+
+**Invariant (property-tested).** For any order of corrections and packs applied, the country of a company with an applied pack is
+the one it had when the first pack was applied.
+
 ## Not in this change
 
 - Giving parties stored before this change a number (open question 1).
@@ -266,7 +356,7 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
   e-mail recipient from the party (#93 follow-up).
 - Several e-mail addresses or contact persons per party (CRM contacts already link to parties, `contact.link-party`).
 - Check digits of registration and VAT numbers, VIES lookups, other countries' formats.
-- A list of valid country and language codes.
+- A list of valid language codes.
 - Hiding blocked parties from the pickers; blocking only payments (BC's "Payment" block) or only shipments.
 - Demo data with the new fields (the demo parties get their numbers from the series).
 
@@ -282,8 +372,8 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
 3. **Which VAT numbers the Estonian pack checks.** Only those starting with `EE`, for any party: a Finnish company
    registered for Estonian VAT has an `EE` number. Foreign numbers belong to their localizations (the EU module could
    check member state formats; not here). A party in Estonia with a foreign VAT number is not refused.
-4. **Country and language codes** are checked for shape only (two letters); `XX` passes. A list would be data the
-   core does not have yet; the slot can grow a country list later.
+4. **Country and language codes** were checked for shape only (two letters); `XX` passed. Since #903 the country is
+   checked against a list (section 8). The language is still checked for shape only.
 5. **Snapshot scope.** The orchestrator asked for the address fields. The party number, e-mail and language are not
    in the snapshot: a document's party is identified by its id; the e-mail is where to send it, not what it says.
 6. **Language** is stored only: documents keep the company's default language until the document profile reads it.

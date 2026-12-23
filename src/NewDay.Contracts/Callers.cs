@@ -76,6 +76,14 @@ public interface ICommandAccessPolicy
     bool RunsWithoutCompany(string command) => false;
 
     /// <summary>
+    /// True for a command that whoever approves a plan must be allowed to run wherever the plan carries it, not only as one of
+    /// its steps: also as a follow-up, or in a schedule the plan saves (spec identity I61). The default is false: the steps
+    /// alone count.
+    /// </summary>
+    /// <param name="command">The command's contract name.</param>
+    bool IsGuarded(string command) => false;
+
+    /// <summary>
     /// Returns null when the caller may use a route operation that is authorized like a command but is not one (a
     /// <see cref="RouteOperation"/>, e.g. <c>attachment.upload</c>), otherwise the refusal. The route and
     /// <c>GET /me/commands</c> both decide through it. The default refuses (<see cref="ContractErrorCodes.NoAccessPolicy"/>),
@@ -107,8 +115,8 @@ public sealed record RouteOperation(string Name);
 /// Decides whether a caller may read the books and record histories of its company through
 /// <c>POST /explain</c> and <c>GET /history/…</c>. Commands are authorized per command by
 /// <see cref="ICommandAccessPolicy"/>; reads have no command, so this seam says whether the caller
-/// belongs to the company it names. Identity implements it; <see cref="AllowAllReadAccess"/> serves
-/// local runs.
+/// belongs to the company it names, and which records only some of its members may read. Identity
+/// implements it; <see cref="AllowAllReadAccess"/> serves local runs.
 /// </summary>
 public interface IReadAccessPolicy
 {
@@ -124,6 +132,33 @@ public interface IReadAccessPolicy
     /// <param name="record">The record whose history is asked for.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     ValueTask<TypedError?> CheckHistoryAsync(Caller caller, StreamId record, CancellationToken cancellationToken) => ValueTask.FromResult<TypedError?>(null);
+
+    /// <summary>
+    /// Returns null when the caller may see what is about to be shown of <paramref name="record"/>, otherwise the refusal. A
+    /// route that answers with the record says then that there is none, so whether it exists is not given away; an answer
+    /// that is about more than it names it without its contents. For records whose contents decide who may read them: it is
+    /// asked with what would be shown, so it needs no read of its own.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="record">
+    /// The record the contents are of. The commands of a plan are those of the approval the plan has, or would have if it
+    /// had to wait (<see cref="Approvals.Id"/>).
+    /// </param>
+    /// <param name="states">
+    /// What would be shown: every state of the record's history, its state or view now, an event, or a part of it: one step
+    /// or follow-up of an approval (a <see cref="ProposedStep"/> or the <see cref="Command"/>). Empty when there is no such
+    /// record.
+    /// </param>
+    TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) => null;
+
+    /// <summary>
+    /// Whether the caller may read the stored text of an error with this code: its message and why a next step was suggested. A
+    /// schedule run stored before #741 holds such texts (spec currencies §8, erratum #958). To anyone else the error is shown by
+    /// its codes. The default is true.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="code">The error's code.</param>
+    bool MayReadErrorText(Caller caller, string code) => true;
 }
 
 /// <summary>

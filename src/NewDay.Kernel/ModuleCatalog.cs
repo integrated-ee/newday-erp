@@ -685,6 +685,7 @@ public sealed partial class ModuleCatalog
         }
 
         catalog.ResolveNamedHooks();
+        catalog.CheckHostSlots();
         catalog.ApplyRecordExtensions();
         catalog.ApplyRecordUiExtensions();
         catalog.ApplyViewKeywords();
@@ -977,6 +978,9 @@ public sealed partial class ModuleCatalog
 
         return slot.Mode == mode ? slot.Providers : throw new InvalidOperationException($"Slot '{slotName}' was registered as {slot.Mode}, used as {mode}.");
     }
+
+    /// <summary>The module of the provider at <paramref name="index"/> of <see cref="SlotProviders"/>.</summary>
+    internal string SlotProviderModule(string slotName, int index) => _slots[slotName].ProviderModules[index];
 
     /// <summary>Appends the related lists and actions modules added to other modules' records (<c>IModuleBuilder.ExtendRecord</c>).</summary>
     /// <summary>Appends the keywords modules added to other modules' views (<see cref="IModuleBuilder.ViewKeywords"/>).</summary>

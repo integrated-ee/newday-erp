@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using NewDay.Server;
 using static NewDay.Localization.EU.Tests.EcbFeeds;
 
@@ -53,7 +54,7 @@ public sealed class ScheduledEcbImportTests
     private static (InMemoryKernel Kernel, ManualClock Clock, ModuleCatalog Catalog) EuCompany(DateTimeOffset appliedAt)
     {
         var clock = new ManualClock(appliedAt);
-        var catalog = ModuleCatalog.Build([new FinanceModule(), new SchedulerModule(), new EuLocalizationModule()]);
+        var catalog = ModuleCatalog.Build([new FinanceModule(), new MadeUpCountries(), new SchedulerModule(), new EuLocalizationModule()]);
         var kernel = new InMemoryKernel(catalog, clock);
         Command[] givens =
         [
@@ -174,7 +175,7 @@ public sealed class ScheduledEcbImportTests
         // [SCENARIO] X57, decision 21: no URL in Development. The ecb-rates schedule ({"source":"ECB"}) runs, but the rates
         // it stores say where they came from: source "fixed", and the provenance does not claim the ECB either.
         var clock = new ManualClock(Nov(6, 10));
-        var catalog = ModuleCatalog.Build([new FinanceModule(), new SchedulerModule(), new EuLocalizationModule()]);
+        var catalog = ModuleCatalog.Build([new FinanceModule(), new MadeUpCountries(), new SchedulerModule(), new EuLocalizationModule()]);
         var kernel = new InMemoryKernel(catalog, clock);
         foreach (var command in new Command[]
                  {

@@ -5,9 +5,11 @@ app is a long-time Business Central user: the cursor starts in the first field, 
 Tab takes it, Enter in a lines grid moves on, and an unposted document is not thrown away without a
 question. Sign out must visibly sign out.
 
-**Status.** Draft by the orchestrator, 10 Nov 2026 (decisions logged on #194). Needs `villem-approved`.
+**Status.** Draft by the orchestrator, 10 Nov 2026 (decisions logged on #194). Needs `villem-approved`. Section 8 (lines wider
+than their place, #1072): by its implementer, 23 Dec 2026, with decisions 21–24 for the orchestrator. Section 7, F33 to F45 and
+decisions 15–20 are kept for the lines on a phone (#950).
 
-**Issues.** #235 #236 #237 #238 #239 #240.
+**Issues.** #235 #236 #237 #238 #239 #240 #1072.
 
 Notation: **Given** state · **When** action · **Then** what the person sees or what the server answers.
 "The form" is any command form (`FormRenderer`); "the invoice form" is the designed view `sales.invoice`.
@@ -54,7 +56,8 @@ starting point). A committed form is clean again.
 | F13 | Dirty invoice form | Browser Back | The same dialog |
 | F14 | Dirty form | Reload or close the tab | `beforeunload` is cancelled, so the browser asks (the only place a browser prompt is used) |
 | F15 | Dirty form with a refusal that suggests a next step | Click the Next step button | The same dialog; Stay keeps the invoice |
-| F16 | A clean form (just opened, only defaults) or a committed one | Navigate, Back, reload | No question |
+| F15a | Dirty form (#1009) | Choose another company in the header or the palette | The same dialog. Stay: the company, the form, its values and the cursor remain. Leave: the other company opens and the cursor goes to its page, not to the page that is gone. The company the app is in, chosen again, asks nothing and keeps the form. With a link waiting for the same answer, the last choice is the one Leave carries out. When the form is posted while the question is open, the question goes and the company stays |
+| F16 | A clean form (just opened, only defaults) or a committed one | Navigate, Back, reload, another company | No question |
 | F17 | Any | Any of the above | `window.confirm` and `window.alert` are never called |
 
 Estonian: "Lahkuda kinnitamata?" — "Sisestatud andmed ei ole kinnitatud ja lähevad kaotsi." — **Jää** / **Lahku**.
@@ -100,6 +103,21 @@ date in the same-named member of the simulated result's first event.
 | F30 | Several required fields empty | Submit | Every empty required field (top level and every line) is marked "Required." at once and the cursor goes to the first in form order. The command is still sent and the server's errors are added (the server stays the judge; amends ADR 0004 item 4) |
 | F31 | Cursor in a field | Ctrl+K, then Escape | The cursor is back in that field |
 | F32 | An explainable amount opened the explain panel | Close it (Escape or Close) | The focus is back on that amount |
+
+## 8. Lines wider than their place (#1072)
+
+From 768 px up the lines of a form are a table, and its cells have a least width at which they can be read (#222). So a table
+needs from about 640 px (a sales invoice) to about 1,450 px (a purchase invoice), and a few need more. Only the narrow ones
+fitted: the others lay over the Simulation panel or made the whole page scroll sideways. In some windows, 1280 px among them,
+the panel also jumped between its place beside the form and the one below it, without end.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| F46 | Every form with lines, with and without *More line fields*, in a window of 768 px or more, in English and Estonian | Open it | The page is no wider than the window. The lines, their buttons and their totals are within the form's column, and never over the Simulation panel. No input of a line is over another one; nor on a phone. A date in a line is seen whole |
+| F47 | Lines that do not fit beside the panel, such as a purchase invoice's at 1440 px | Open the form | The panel stands below the form and stays there, and the form has the whole width. Only when that is not enough either do the lines scroll sideways, in a box of their own |
+| F48 | Lines that need more than the usual 1280 px, in a window that has it, such as a purchase invoice's at 1920 px | Open the form | The form is as wide as its lines need, and nothing scrolls sideways |
+| F49 | The cursor in a picker of a line | Open its list with arrow down or its button; then scroll the lines or the page | Nothing covers the list or cuts it off. It stands under its picker and from its left edge, or as far left of that as it needs to stay in the window (#218). It goes along with its picker, also when an answer of the simulation moves the columns, but never leaves the lines on the left. It opens downwards, as before: near the lower edge of the window one scrolls to see the rest |
+| F50 | A page with a table in such a box | Print it | The box cuts nothing off |
 
 ## Not in this change
 
@@ -149,6 +167,17 @@ Decisions from the code review of PR #257 (orchestrator, 10 Nov 2026):
     decimals like the preview totals (the wire drops trailing zeros and the browser does not know currency
     precisions yet). The Amount header does not repeat the currency: the Unit price header names it once (an
     existing test requires a single "EUR" per line).
+
+Decisions of section 8 (its implementer, 23 Dec 2026; for the orchestrator):
+
+21. **The panel goes below before the lines scroll.** What a person types comes first; what the panel says of it is read
+    afterwards. A sales invoice keeps the panel beside it at 1280 px (decision 10).
+22. **A form is wider than the usual 1280 px** only when its lines need it, and only by what they need.
+23. **A list in the lines is placed by measuring.** Inside the box that scrolls it would be cut off, and outside it the styles
+    alone cannot place it. The newer ways of the browsers (anchor positioning, popovers) are not used, as nothing says yet
+    which browsers the app has to work in.
+24. **Which cells a table shows stays as it is.** Six cells of a purchase invoice could go behind *More line fields*, so that it
+    fits into more windows: a proposal in #1072.
 
 ## Open questions
 

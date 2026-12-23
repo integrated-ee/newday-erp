@@ -238,6 +238,9 @@ public static class TaxFirstPeriodSources
 
     /// <summary>The company's <c>company.create</c> recorded it.</summary>
     public const string CompanyCreated = "company-created";
+
+    /// <summary>The company's <c>company.set-country</c> recorded it for a return of the new country (spec parties P78).</summary>
+    public const string CompanyCountryChanged = "company-country-changed";
 }
 
 /// <summary>Where the effective first period comes from (the record read <c>tax-return-start</c>).</summary>
@@ -294,6 +297,7 @@ public sealed record TaxReturnStartChange(
 /// <param name="FirstPeriod">The effective first period.</param>
 /// <param name="Source">One of <see cref="TaxReturnStartSources"/>.</param>
 /// <param name="Changes">Every recorded change, oldest first.</param>
+[Label("en", "First VAT period"), Label("et", "Esimene deklareerimisperiood")]
 public sealed record TaxReturnStartView(
     [Label("en", "Id"), Label("et", "Id")] string Id,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,

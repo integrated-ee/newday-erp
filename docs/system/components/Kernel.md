@@ -88,6 +88,11 @@ what lives where.
   `ModuleCatalog.TakesAttachments`: the categories of the record reads marked `Attachments`, a frozen set built once
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
+- **`ServerFilledMembers` and `CommandInputChecks`:** the `[ServerFilled]` members of a command type and the first one a JSON
+  input names; the decimals a number really has as it is written, and what is wrong with a partner command's value. Whoever
+  reads a command that comes from outside asks them: the API's `CommandReader` and the plugin host (#854), so both refuse
+  the same. `ModuleCatalog.IsOffered(name)` says whether a caller from outside can send a command at all: a module's or
+  partner module's, or one of the kernel's that a module offers with `Surface<T>`, and not an internal one.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
   command cannot write to core categories or another partner's categories (`kernel.reserved-stream`), while cross-plugin
@@ -176,7 +181,10 @@ PostgreSQL) without loading past states.
 **Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
 `ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A
 schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos), the steps to run, the saver as
-principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
+principal and the saver's token scopes.
+The schedule's record (`ScheduleView`) has each step's arguments as JSON text, marked `[StoredArguments]`, so a reader that
+does not see text from outside gets them by the rules of the step's command (#960); `schedule.list` has only the commands' names.
+An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
 command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
 that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
 input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`. Nobody is signed
@@ -191,6 +199,17 @@ schedule saved earlier when it runs. A person sees that refusal as for any refus
 without the step (`schedule.update`), or pause it when it was the only one, which also takes the item out of the queue; the
 approval still waits in the queue for a person to decide.
 
+A run that the policy sends to a person is recorded alone as `awaiting-approval`, only by a plan with the scheduler's actor
+(`ScheduleRunner.SystemActor`; in any other plan the record is refused `kernel.invalid-plan`). The stored plan ends with the
+Succeeded record, so approving it runs the steps and records the run together, also after later occurrences. A rejected run is
+recorded `refused` by the next poll, whether the schedule is paused or not; approving a run of a paused schedule is refused
+`schedule.paused` and the run goes on waiting. After a stop between storing the plan and that record, the next poll writes the
+record if it builds the same plan for the same occurrence; otherwise the approval can only be rejected.
+**`ScheduleRunner.LastStepNeedsNoRightAsync`** says whether an approver needs no right to the last step of an approval: it is
+the record of a run, and the schedule says that the run waits for that plan, or the approval is answered already, so nothing of
+it runs again. The gateway asks it, so that the approver needs the right to the steps but not to that record, which nobody can
+have ([policy-engine](../../specs/slice-4/policy-engine.md) decision 19, #940).
+
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
 
@@ -200,14 +219,21 @@ whose module or type carries `[Feature]` is refused `feature.not-enabled` before
 `[RequiresSignedInPerson]` (#859, below): by anyone but a person signed in now it is refused
 `company.unarchive-needs-person` (rule `person-required`) before its handler. Either command with an empty company is
 refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
-`company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
+`company.archive-restore-not-supported`. `company.archive` reads the company's policy (#994, `UnarchiveRules`): it is
+refused `company.nobody-can-unarchive` while the rules let no person run `company.unarchive`, since an archived company's
+policy cannot be changed, and warns `company.unarchive-depends-on-policy` when they ask for a second person, let only
+persons they name, or have a condition (rule `somebody-can-unarchive`, arg `policyRule`). The kernel does not know who has
+the right to the command. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
 `company.archived` (rule `company-not-archived`, arg `command`, suggests `company.unarchive`) while that company is
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
 and audit and an archive committed between the phases reruns the decision. Not gated: the empty company (tenant-level
 commands run without one), the system actor (workers that follow events finish committed work; work the system starts
-on its own leaves archived companies out itself, below), and commands whose type carries
-`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`.
+on its own leaves archived companies out itself, below), commands whose type carries
+`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`, and
+`approval.approve` / `approval.reject` of an approval that waits in that company for exactly one command,
+`company.unarchive` (#885; read as a value, so an answer given at the same moment reruns the decision). Every other
+approval is refused like any command, and the approver's rights, four eyes and the signed-in rule hold as always.
 `ModuleCatalog.CheckArchiveExemptions` makes the attribute on a module's command a catalog problem. **Schedules:**
 `ScheduleRunner` skips an archived company's schedules before resolving rejected occurrences (no `Missed` rows), never
 catches up after an unarchive (the run window starts no earlier than the latest unarchive's commit time), and a step
@@ -283,7 +309,9 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 (`CustomFieldRules.CheckValues`) before validators run.
 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
-else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
+else `personal-data.erasure-log-missing`; other refusals `personal-data.*`; a module that cannot say what it knows about a person refuses both, and
+`FindSubjectsAsync`, with `personal-data.provider-failed`, which names it and holds nothing of the person:
+`PersonalDataSubjectFactsReader`, #969; a `PlatformFaults` exception passes through as it is), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
 keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
 they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
@@ -323,10 +351,17 @@ consume them; no module reacts to them.
   interface default
   (a test double's) knows no plans; `KernelHistoryImplementationTests` checks that every `IKernelHistory` in the
   product's assemblies declares the method itself.
+- **`PostgresKernel.FindTenantAsync`**: the tenant of a committed command, or null. It reads `audit_record.tenant` alone, so it
+  also answers for a command that this version cannot restore; `FindAuditAsync` restores the command and throws for such a one.
+  It is for the host's workers, which follow the log of every tenant: it takes no tenant (allow-list TN10), is on no interface,
+  and an architecture test lets only the workers call it (#998, spec
+  [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), *whose event it is*, WL28, WL29).
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  as field changes; the reason and source labels an approval keeps of its plan are left out of its states and fields
+  unless free text is asked for, as a command's own are,
+  [ADR 0005](../../adr/0005-record-and-explain-ui.md) decision 2). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
   every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
   rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
   (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
@@ -349,6 +384,12 @@ consume them; no module reacts to them.
   index (erratum E86). Explain reads the page first and, when it holds every matching entry (a first page, not
   truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
   once (E93).
+- **`CarriedCommands`**: the contract names of the commands an approval (its steps and follow-ups) or a schedule (its
+  steps) carries, from its state, its view or the command and event that make it. One stored step, and a command, count
+  themselves. A `schedule.create` or `schedule.update` counts with the steps of the schedule it saves, stored or not. Null when
+  they cannot be told: a type it does not know, or a stored schedule command that no longer reads. Pure; who may read such a
+  record is the host's to say
+  ([Host](Host.md#records-about-access-and-personal-data), spec [identity](../../specs/slice-2/identity.md), I61).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
   `journal_line_by_account` and `account_cost_object_balance` (migration 18, #538: O(1) primary-ledger referenced vs unreferenced balance per `(company, account)`). `RebuildAccountBalancesAsync` rebuilds all three from the journal; `EntryQuery.WithoutCostObject` filters to lines with `cost_object_kind IS NULL`.
@@ -393,6 +434,17 @@ and checked as the handler's; a contributed event or record never goes into a ke
 [Kernel.Abstractions](Kernel.Abstractions.md#extension-points)). `PostgresKernelOptions.RecordSinks`
 (`IRecordCommitSink`) lets the host project records of chosen categories into its own tables inside the commit (used by
 identity).
+
+**What the earlier providers reported stays (#909, [period close](../../specs/slice-4/period-close.md) erratum #909).** In most
+chained slots a provider may replace the answer. Ten protect something (close blockers, protected accounts, a filed tax
+period, a revoked membership, a refused line; the erratum lists them) and are declared with `keeps`. After each provider's
+step `RecordingReadContext.Provide` compares its answer with what was reported before, copied before the step, so a list
+changed in place is found too. Something missing or weaker refuses the command with `kernel.provider-dropped-answer`
+(rule `earlier-answers-kept`, no field, args `slot`, `provider`, `problem`) before the next provider is asked; no answer
+(null) counts as the empty one. An answer from which this cannot be told, such as a list with nothing in one place, is
+`kernel.provider-answer-invalid` (rule `provider-answer-valid`, args `slot`, `provider`), from the only provider too; the
+exception goes to the trace, not into the refusal. Simulate and execute answer the same. The catalog refuses such a slot as a decision rule,
+and `ChainedSlotGuardTests` makes every new chained slot choose a side.
 
 ## Workers and integrations
 
@@ -717,7 +769,13 @@ text grew by about a third per person and a command that named many people could
   (`SealingKeys`); `FindAuditAsync` reads its rows first and then fetches all keys in one call.
 - **Export** (`person-data.export`, both kernels alike). A provenance text is listed for each exported person of its
   list when every share opens; a restricted person's share opens only with restricted data and when that person is
-  exported too; the item is marked restricted when any of its people is.
+  exported too; the item is marked restricted when any of its people is. The reason and source labels of every other
+  command are listed too, from its audit record (#815, [personal-data](../../specs/slice-4/personal-data.md) decision 8):
+  source `command`, member `provenance.reason` or `provenance.sources[n].label`, and `At`, the time it was committed. Whom
+  a text is sealed for is known once it opens among the people the command read (`PersonalDataKeyring.OpenShared`). A text
+  kept as written belongs to nobody and is not listed; one that does not open although no candidate is erased is a
+  `PersonalDataKeyMissingException`. The shape is `PersonalDataExportDocument` (`IPersonalDataExport`);
+  no REST or MCP route returns it yet.
 - **Schema 21** is a mark only: `COMMENT ON COLUMN audit_record.provenance` naming both forms; no column or row changes.
   A kernel before it refuses to start on the database ("newer than this kernel") instead of showing `pd2:` ciphertext.
 - **Proved by** PSK1-PSK32 and PSK-P1-PSK-P5 (`PersonalDataSharedCipherTests`, `PersonalDataKeyringSharedTests`,
@@ -734,13 +792,16 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
   declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
   an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
-  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  (they never run). A provider, refinement, rule provider or rule declaration on a slot of `HostSlots` (`company.member`) from a module that is not
+  an `IHostModule` is a problem that names the module and the slot (`ModuleCatalog.HostSlots.cs`, #945). Each module that provides a rule gets one System page provision: titled with its named providers'
   titles, or with the module's title when it only refines.
 - **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
   binding read, the built-in rule (the slot's initial value), the ordinary refinements, the bound provider (when the
   binding names one other than `built-in`; an uninstalled one is `kernel.rule-provider-missing`), then the statutory
-  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). Any other
+  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). A fault of the platform
+  (`PlatformFaults`: a database error or timeout, a lost key, a cancellation, #1044) leaves the step as it leaves a handler,
+  so a conflict runs the plan again and the caller may retry. Any other
   exception from a step (its prefetch or provider), or a null answer, becomes `kernel.rule-provider-failed`, without
   the exception's text; a check that throws counts as an invalid result. The exception is recorded on the current trace
   (`Activity.Current?.AddException`, RB43), never in the refusal. `PlanRunner` turns a
@@ -852,7 +913,8 @@ Spec: [policy-order-totals](../../specs/policy-order-totals.md); reference: [pol
   step; the derivation's reads join the step's read set. A derivation that throws refuses the step
   `kernel.policy-facts-failed` (rule `policy-facts-derivable`, args `command`, `facts`; the exception goes to the
   trace, `Activity.Current?.AddException`, never into the refusal); a `RuleRefusedException` or
-  `MissingProviderException` refuses with the rule's error. Follow-ups are derived like submitted commands, from the
+  `MissingProviderException` refuses with the rule's error, and a fault of the platform (`PlatformFaults`, #1049) leaves
+  the kernel as from a handler. Follow-ups are derived like submitted commands, from the
   decided follow-up (decision 9).
 - **Judging.** A rule that names `derived` is not a candidate for a step whose command declares facts but has none
   (refused, refused by its sync reactor, or not reached; facts are set on the lineage only once the step ran). On a
@@ -884,13 +946,16 @@ attempt's keys (an erasure committed between the phases is then seen; IL22d).
 
 Spec [agent-redaction](../../specs/agent-redaction.md). `ActivityRow.Sources` is now a list of `ActivitySource(kind, id, label)` objects (the label untrusted,
 the id through `SourceIds.Shown`), and `ActivityRow.Reason` is untrusted. Both are filled for every reader; the read
-surface nulls them for a redacted reader, so the read model no longer checks the reader's kind.
+surface nulls them for a redacted reader, so the read model no longer checks the reader's kind. An approval's history
+shows the ids of its provenance's sources the same way, to every reader (`ExplainService`, #977).
 
 ## Known limits and follow-ups
 
 - One kernel database serves every tenant today, although the PostgreSQL kernel's reads assume "a database holds one
   tenant" and do not filter by tenant; database per tenant is #266 and #37.
 - `IAsyncReactor` is declared and dispatchable (`AsyncReactorDispatch`) but no host runs it.
+- A provider that drops what others reported (#909) refuses a command with a typed error; a read outside a command that
+  asks such a slot (e.g. for a person's linked records) fails instead, as with any failing provider of a plugin.
 - Only the primary ledger (`Ledger = null`) is used; parallel ledgers are reserved.
 - No WebAssembly plugin host.
 
