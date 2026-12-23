@@ -272,6 +272,21 @@ public sealed record CostSharing(long Version, int Line, decimal Quantity)
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Listing { get; init; }
+
+    /// <summary>
+    /// The goods that came since the receipt and are not its own, less what reversed transfers and returns took of them. Null once
+    /// everything that left has its share, and in a sharing begun before #1069, which ends without counting them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Others { get; init; }
+
+    /// <summary>What is left of the goods that were there before the receipt. Null until a reversal takes more than <see cref="Others"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Before { get; init; }
+
+    /// <summary>The search for <see cref="Before"/> is not done: lines costed before #923 do not record the quantity on hand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostQuantitySearch? Search { get; init; }
 }
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
