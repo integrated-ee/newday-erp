@@ -43,6 +43,23 @@ public sealed class NumberSeriesIndexFailureTests(Postgres postgres) : IClassFix
     }
 
     [Fact]
+    public async Task WL31_an_index_that_ran_into_a_time_limit_is_waited_for()
+    {
+        // [SCENARIO] WL31: more often than an event has attempts, and not wrapped in an error of the database.
+        const int Failures = Attempts + 2;
+        var alfa = Guid.NewGuid();
+        var database = new Fails((company, attempt) => company == alfa && attempt <= Failures ? new TimeoutException("injected") : null);
+        var logs = new CapturedLogs();
+        await using var host = await StartAsync(await postgres.CreateDatabaseAsync(), database, logs);
+
+        await CreateAsync(KernelOf(host), alfa);
+
+        await UntilIndexedAsync(KernelOf(host), alfa);
+        Assert.Equal(Failures + 1, database.Calls.Count(c => c == alfa));
+        Assert.DoesNotContain(logs.Messages, m => IsErrorAbout(m, alfa));
+    }
+
+    [Fact]
     public async Task WL19_an_index_that_the_database_refuses_each_time_holds_up_no_other_company_and_the_next_start_makes_it()
     {
         // [SCENARIO] WL19

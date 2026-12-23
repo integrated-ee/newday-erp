@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using Npgsql;
@@ -62,6 +63,28 @@ public sealed class SubscriberFailuresTests
     [Fact]
     public void WL17_a_failure_that_is_not_the_databases_does_not_pass() =>
         Assert.False(SubscriberFailures.Passes(new InvalidOperationException("a bug", new ArgumentException("injected"))));
+
+    [Fact]
+    public void WL30_a_time_limit_that_ran_out_passes_and_one_of_a_text_pattern_does_not()
+    {
+        // [SCENARIO] WL30: a lock or a server that did not answer in time may do so later. A pattern takes as long for the same text
+        // each time, although .NET gives both the same base type.
+        Assert.True(SubscriberFailures.Passes(new TimeoutException("injected")));
+        Assert.True(SubscriberFailures.Passes(new InvalidOperationException("wrapped", new TimeoutException("injected"))));
+        Assert.False(SubscriberFailures.Passes(new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1))));
+        Assert.False(SubscriberFailures.Passes(new InvalidOperationException("wrapped", new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1)))));
+    }
+
+    [Fact]
+    public void WL30_several_failures_pass_when_any_of_them_does()
+    {
+        // [SCENARIO] WL30: whichever comes first, also when they are wrapped.
+        var (passes, bug) = (Answer(PostgresErrorCodes.AdminShutdown), new InvalidOperationException("a bug"));
+        Assert.True(SubscriberFailures.Passes(new AggregateException(passes, bug)));
+        Assert.True(SubscriberFailures.Passes(new AggregateException(bug, passes)));
+        Assert.True(SubscriberFailures.Passes(new InvalidOperationException("wrapped", new AggregateException(bug, new InvalidOperationException("wrapped", passes)))));
+        Assert.False(SubscriberFailures.Passes(new AggregateException(bug, Answer(PostgresErrorCodes.CheckViolation))));
+    }
 
     private static PostgresException Answer(string state) => new("injected", "ERROR", "ERROR", state);
 }

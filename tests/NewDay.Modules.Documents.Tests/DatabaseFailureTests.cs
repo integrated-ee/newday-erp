@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
@@ -93,6 +94,19 @@ public sealed class DatabaseFailureTests
             Assert.True(passes(new KernelConflictException("injected")));
             Assert.True(passes(new TransientResultException("injected")));
             Assert.False(passes(EachTime()));
+        }
+    }
+
+    [Fact]
+    public void WL35_both_wait_for_a_time_limit_and_not_for_a_text_pattern()
+    {
+        // [SCENARIO] WL35
+        foreach (var passes in new Func<Exception, bool>[] { new RenderRetries().IsTransient, new EmailRetries().IsTransient })
+        {
+            Assert.True(passes(new TimeoutException("injected")));
+            Assert.True(passes(new InvalidOperationException("wrapped", new TimeoutException("injected"))));
+            Assert.False(passes(new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1))));
+            Assert.False(passes(new InvalidOperationException("wrapped", new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1)))));
         }
     }
 
