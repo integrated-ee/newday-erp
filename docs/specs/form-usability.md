@@ -112,19 +112,19 @@ with lines. The widgets, the checks, the keys (F26, F27) and what is sent stay a
 nothing changes.
 
 ```
-┌──────────────────────────────┐
-│ Line 1                [trash]│
-│ Description *                │
-│ [Consulting                ] │
-│ Quantity *     Unit price *  │
-│ [         3]   [   100.00]EUR│
-│ Product posting group *      │
-│ [SERVICES                 v] │
-│ Tax category                 │
-│ [Default: STANDARD        v] │
-│ v More line fields    Amount │
-│                       300.00 │
-└──────────────────────────────┘
+┌─────────────────────────────────┐
+│ Line 1                   [trash]│
+│ Description *                   │
+│ [Consulting                   ] │
+│ Quantity *      Unit price * EUR│
+│ [           3]  [       100.00] │
+│ Product posting group *         │
+│ [SERVICES                    v] │
+│ Tax category                    │
+│ [Default: STANDARD           v] │
+│ v More line fields              │
+│                   Amount 300.00 │
+└─────────────────────────────────┘
 [+ Add line]
 ```
 
@@ -135,8 +135,8 @@ stays there: none vanishes under the cursor. A button never hides just one cell:
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| F33 | A 320 px screen | Open *New sales invoice* | One card, *Line 1* / *Rida 1*, with Description, Quantity beside Unit price (EUR), Product posting group and Tax category, a star at the four that are required, and *More line fields*. Neither the page nor the lines scroll sideways, in English and in Estonian |
-| F34 | The same line filled in; simulate answers its `amount` 300.00 | The simulation arrives | *Amount* / *Summa* 300.00 at the foot of the card (F25) |
+| F33 | A 320 px screen | Open *New sales invoice* | One card, *Line 1* / *Rida 1*, with Description, Quantity beside Unit price, Product posting group and Tax category, a star at the four that are required, and *More line fields*. EUR stands at the end of the row with the price's name, so the whole price is seen. Neither the page nor the lines scroll sideways, in English and in Estonian |
+| F34 | The same line, empty, then filled in; simulate answers its `amount` 300.00 | The simulation arrives | *Amount* / *Summa* 300.00 at the foot of the card (F25). Before that no amount is named |
 | F35 | Two cards | *More line fields* of line 1 | Line 1 also shows Shipment no., Shipment line no. and Supply date, and the button says *Fewer line fields* / *Vähem reavälju*. Line 2 is as before. The button pressed again hides the three; one that got a value stays |
 | F36 | An invoice draft whose line 1 has a supply date | Open it | The card shows Supply date without a press; emptied, the field stays |
 | F37 | Two complete lines | Post is refused with an error on `lines[1].shipmentNo` | Line 2 shows Shipment no. with the message, and the cursor is in it (F30) |
@@ -148,6 +148,8 @@ stays there: none vanishes under the cursor. A button never hides just one cell:
 | F43 | "12x" typed in Quantity, the message under it, and the cursor in Unit price | Turn the phone to 844 px, and back | The table, then the cards. The values, the text with its message and the cursor stay |
 | F44 | A screen reader | Go through the lines | Each card is a group with a heading, *Line 1*; each field keeps the name it has in the table, *Quantity, Line 1*, and the button is *More line fields, Line 1*. No table is announced |
 | F45 | A 320 px screen and a wide font, both languages | Open every command's form (#935) | No box of lines scrolls, no control is outside the screen or cut, and no text field is narrower than 72 px |
+| F51 | A form with several lists of lines, such as *Lines* and *Outputs* of a bill of materials | Open it | Each list has its name above its cards. In the table the column headers tell them apart |
+| F52 | A picker of a card, with a long name in its list | Open the list | It is as wide as the picker and stands under it. The code of each option is seen whole, and a long name goes on below it |
 
 ## Not in this change
 
@@ -214,6 +216,8 @@ Decisions of section 7 (its implementer, 23 Dec 2026; for the orchestrator):
 19. **The trash button stays out of the Tab order** (F27) and asks nothing, as in the table.
 20. **After *More line fields* the cursor stays on the button**, as it does in the table: a phone's keyboard would cover the
     fields that just came.
+25. **On a card the currency stands beside the name of the price, not beside its field** (F33): two amounts share a row, and one
+    of six figures would be cut. A screen reader still says the currency with the field.
 
 ## Open questions
 

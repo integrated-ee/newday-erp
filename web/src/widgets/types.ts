@@ -33,8 +33,11 @@ export interface FieldWidgetProps {
    * text is taken or marked "No match". A form waits for it before it posts.
    */
   onResolving?: (settled: Promise<void>) => void;
-  /** Keeps the label for assistive technology only (cells of a lines grid, where the column header is visible). */
-  labelHidden?: boolean;
+  /**
+   * Keeps the label for assistive technology only: all of it (`true`: a cell of a lines grid, whose column header is
+   * visible), or this end of it (a text: a cell of a line's card shows "Quantity" of "Quantity, Line 1", #950).
+   */
+  labelHidden?: boolean | string;
 }
 
 /** Plain text. */

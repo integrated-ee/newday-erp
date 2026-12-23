@@ -17,7 +17,7 @@ export interface LineColumns {
   readonly hasTertiary: boolean;
 }
 
-const filled = (value: unknown) => value !== '' && value !== null && value !== undefined;
+const filled = (value: unknown) => value !== '' && value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
 
 /** True for a line cell the toggle may hide: tertiary and not required. */
 export const isTertiaryCell = (child: FieldMeta) => child.hints?.importance === 'tertiary' && !(child.required && !child.nullable);
@@ -56,4 +56,39 @@ export function lineColumns(
     else hidden.push(child);
   }
   return { shown, hidden, hasTertiary };
+}
+
+/** How many cells of a line are in view on its card, whatever they hold (spec form-usability decision 15). */
+const CARD_CELLS = 5;
+
+/** What the card of one line shows on a phone. */
+export interface LineCard {
+  /** The cells shown now, in contract order. */
+  readonly shown: readonly FieldMeta[];
+  /** The cells that its "More line fields" button shows and hides again; the card has no button when there are none. */
+  readonly rest: readonly FieldMeta[];
+}
+
+/**
+ * The card of the line `linesName[index]` (spec form-usability section 7, #950). In view are the first five cells that are not
+ * tertiary, those the line must have (`required`), and those with a value or an error; they stay in view (`seen`, one set
+ * for each line, to which they are added). The rest is behind the card's button, unless that is a single cell.
+ */
+export function lineCard(
+  linesName: string,
+  index: number,
+  children: readonly FieldMeta[],
+  row: Record<string, unknown>,
+  errorPaths: readonly string[],
+  required: (child: FieldMeta) => boolean,
+  open: boolean,
+  seen: Set<string>,
+): LineCard {
+  const cells = children.filter((child) => !child.hints?.hidden);
+  const first = cells.filter((child) => !isTertiaryCell(child)).slice(0, CARD_CELLS);
+  const withError = new Set(errorPaths.filter((path) => path.startsWith(`${linesName}[${index}].`)).map((path) => path.slice(path.indexOf('].') + 2).split(/[.[#]/)[0]));
+  for (const cell of cells) if (first.includes(cell) || required(cell) || filled(row[cell.name]) || withError.has(cell.name)) seen.add(cell.name);
+  const unseen = cells.filter((cell) => !seen.has(cell.name));
+  const rest = unseen.length > 1 ? unseen : [];
+  return { shown: open ? cells : cells.filter((cell) => !rest.includes(cell)), rest };
 }
