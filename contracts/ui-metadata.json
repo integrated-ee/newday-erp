@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b68352a363223751",
+  "version": "sha256:05d2cc7c8ed2a655",
   "languages": [
     "en",
     "et"
@@ -98403,6 +98403,17 @@
                   "type": "integer",
                   "x-labels": {
                     "en": "Line"
+                  }
+                },
+                "movedValue": {
+                  "title": "Moved value",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Moved value"
                   }
                 }
               },

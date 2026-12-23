@@ -191,7 +191,9 @@ any other follow-up asks for no right of its own, and an approval whose commands
 see it (`CheckContents`). One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
 `approval.not-found` here, before the kernel; #921. An internal command is refused, unless it declares an
-`ApproverOperation`: then the approver and every asker need that route operation, #503);
+`ApproverOperation`: then the approver and every asker need that route operation, #503. The plan of a scheduled run that waits
+ends with the scheduler's own record of it, which asks nobody for a right (`ScheduleRunner.LastStepNeedsNoRightAsync`),
+[policy-engine](../../specs/slice-4/policy-engine.md) decision 19, #940);
 copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,
