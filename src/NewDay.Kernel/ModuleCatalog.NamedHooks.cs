@@ -23,6 +23,10 @@ public sealed partial class ModuleCatalog : ICatalogTypeLookup
             || _partnerDefaulterFields.ContainsKey((commandName, field.Trim())));
 
     /// <inheritdoc />
+    public bool IsOffered(string commandName) =>
+        IsPartnerCommand(commandName) || (CommandType(commandName) is { } type && IsSurfaced(type) && !InternalCommandAttribute.IsOn(type));
+
+    /// <inheritdoc />
     public (SlotMode Mode, Type RequestType, Type ResultType)? SlotTypes(string slotName) =>
         slotName is not null && _slots.TryGetValue(slotName, out var slot)
             ? (slot.Mode, slot.RequestType, slot.ResultType)

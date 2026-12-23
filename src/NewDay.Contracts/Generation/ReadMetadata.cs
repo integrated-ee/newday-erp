@@ -458,11 +458,11 @@ internal static class ReadMetadata
             }
             else
             {
-                // Not the commands no client surface offers (internal ones; but approval.request, whose rows the log shows
-                // for every plan that waits for a person) nor those of preview features, which a tenant's view hides: their
-                // rows show the contract name.
+                // Not the commands no client surface offers (internal ones; but approval.request and schedule.record-run, whose
+                // rows the log shows for every plan that waits for a person and every run of a schedule) nor those of preview
+                // features, which a tenant's view hides: their rows show the contract name.
                 options = [.. catalog.Commands.Concat(catalog.KernelCommands)
-                    .Where(c => (!InternalCommandAttribute.IsOn(c.Key) || c.Key == typeof(RequestApproval)) && catalog.FeatureOf(c.Key) is null)
+                    .Where(c => (!InternalCommandAttribute.IsOn(c.Key) || c.Key == typeof(RequestApproval) || c.Key == typeof(RecordScheduleRun)) && catalog.FeatureOf(c.Key) is null)
                     .OrderBy(c => c.Value, StringComparer.Ordinal)
                     .SelectMany(c => SchemaGenerator.TypeLabels(c.Key).Select(l => new OptionAttribute(c.Value, l.Key, l.Value)))];
             }

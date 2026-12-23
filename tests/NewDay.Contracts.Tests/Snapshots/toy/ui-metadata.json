@@ -1,5 +1,5 @@
 {
-  "version": "sha256:66f9f10382d7800c",
+  "version": "sha256:26f1abaa4a55970c",
   "languages": [
     "en",
     "de",
@@ -1430,6 +1430,26 @@
         "message": {
           "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
           "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
+        }
+      },
+      "kernel.provider-answer-invalid": {
+        "message": {
+          "en": "The module {provider} gave an answer that cannot be used ({slot}).",
+          "et": "Mooduli {provider} vastust ei saa kasutada ({slot})."
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
+        }
+      },
+      "kernel.provider-dropped-answer": {
+        "message": {
+          "en": "The module {provider} removed or weakened what another module reported ({slot}): {problem}",
+          "et": "Moodul {provider} eemaldas või nõrgendas teise mooduli teadet ({slot}): {problem}"
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
         }
       },
       "kernel.reason-required": {

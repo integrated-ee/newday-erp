@@ -676,6 +676,14 @@ public interface ICatalogTypeLookup
     /// <param name="contractName">The command contract name.</param>
     Type? CommandType(string contractName);
 
+    /// <summary>
+    /// True when a caller outside the server can send <paramref name="commandName"/>: a module's or a partner's command, or one
+    /// of the kernel's that a module offers (<see cref="IModuleBuilder.Surface{TCommand}"/>), and not one that only the platform
+    /// sends (<see cref="InternalCommandAttribute"/>). A plugin sends no other (spec <c>docs/specs/wasm-plugin-host.md</c>, WPH38).
+    /// </summary>
+    /// <param name="commandName">The command contract name.</param>
+    bool IsOffered(string commandName) => false;
+
     /// <summary>The event CLR type for a contract name, or null.</summary>
     /// <param name="contractName">The event contract name.</param>
     Type? EventType(string contractName);
@@ -707,7 +715,11 @@ public interface ICatalogTypeLookup
 
     /// <summary>True when <paramref name="commandName"/> is a registered partner command.</summary>
     /// <param name="commandName">The command contract name.</param>
-    bool IsPartnerCommand(string commandName) => false;
+    bool IsPartnerCommand(string commandName) => PartnerCommandOf(commandName) is not null;
+
+    /// <summary>The partner command definition for <paramref name="commandName"/>, or null when not a partner command.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    PartnerCommandDefinition? PartnerCommandOf(string commandName) => null;
 }
 
 /// <summary>

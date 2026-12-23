@@ -205,6 +205,7 @@ public sealed record ResumeSchedule(
 /// <param name="Through">The last skipped occurrence of a Missed record (equal to <paramref name="Occurrence"/> when it covers one); null otherwise.</param>
 [ContractName("schedule.record-run")]
 [Label("en", "Record schedule run"), Label("et", "Salvesta ajakava käivitus")]
+[InternalCommand]
 public sealed record RecordScheduleRun(
     Guid CommandId,
     string Code,

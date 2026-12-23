@@ -70,8 +70,11 @@ public sealed partial class ModuleCatalog
         eventName is not null && _partnerEvents.ContainsKey(eventName);
 
     /// <inheritdoc />
-    public bool IsPartnerCommand(string commandName) =>
-        commandName is not null && _partnerCommands.ContainsKey(commandName);
+    public bool IsPartnerCommand(string commandName) => PartnerCommandOf(commandName) is not null;
+
+    /// <inheritdoc />
+    public PartnerCommandDefinition? PartnerCommandOf(string commandName) =>
+        commandName is not null ? _partnerCommands.GetValueOrDefault(commandName)?.Definition : null;
 
     /// <summary>The contract name of a command instance (works for both CLR commands and <see cref="PartnerCommand"/>).</summary>
     /// <param name="command">The command instance.</param>
