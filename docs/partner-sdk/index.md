@@ -27,7 +27,7 @@ flowchart LR
 1. **Extension hooks** ([`wasm-plugin-host`](../specs/wasm-plugin-host.md)):
    - **Validators** (enforcing or advisory warnings) on any core or partner command
    - **Defaulters** for the fields their manifest claims, on any command but those reserved for people (below)
-   - **Contributors** (emitting additional events or refusals atomically with the command)
+   - **Contributors** (adding events of their own package, or refusing, atomically with the command)
    - **Providers** (exclusive/chained provider slots) and **decision-rule providers** (ADR 0041), on every slot but `company.member`, which only the server answers (rule `slot-host-only`)
    - **Sync reactors** (issuing atomic follow-up commands in the same plan)
 2. **Full partner modules** ([Partner modules](partner-modules.md)):
@@ -45,6 +45,7 @@ flowchart LR
 - **Provenance stays out of decisions:** `get_context()` deliberately omits caller `Provenance` so untrusted text cannot drive business logic.
 - **Follow-ups are commands from outside:** What a sync reactor returns is read as strictly as a command sent over REST: a command the server offers, exact member names, every required member, nothing the command does not have, no more decimals than a member takes, and a new `commandId`. Anything else refuses the whole plan (`plugin.invalid-output`). A number may be sent as text, as your plugin receives it.
 - **A defaulter fills in what it claims:** List the command's fields it fills in under the hook's `fields` in the manifest; an extension without them is not installed. A change to any other field, or to one the server fills, refuses the command, and the values are read as strictly as a follow-up's. Two extensions never claim the same field.
+- **A contributor adds its own events:** Declare them under `events` in the manifest and add them to your extension's own stream, `<id>.log`, under the key `{companyId}:<your key>`. Each is stored with the `schemaVersion` its declaration has. Any other event, stream or company refuses the command (`plugin.invalid-output`). A contributor may also refuse the command itself. It adds no ledger lines and no records: anything in its answer beside `events` and `errors` is ignored.
 - **Some commands are reserved for people:** No extension sends, or fills in fields of, commands about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`), archiving a company (`company.archive`, `company.unarchive`) or correcting its country (`company.set-country`), and no extension id may start with one of these families.
 - **Keep what others reported:** In slots that protect something, such as the period close blockers, return the `previous` answer with your own added. Dropping or weakening a part of it refuses the command (`kernel.provider-dropped-answer`). So does an answer the slot cannot use, such as a list with a `null` in it (`plugin.invalid-output`).
 

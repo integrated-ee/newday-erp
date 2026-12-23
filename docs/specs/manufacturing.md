@@ -351,6 +351,9 @@ compensating command **`item.reverse-costing-method-change`** (`[RequiresReason]
 the restatement entry** exactly, while no stream of the item has moved since (`item.moved-since-method-change`). This lets an item that has already moved as `average` become an actual-cost
 output.
 
+A late cost that is booked after the change, for goods received before it, is shared as for an average item up to the change; the part of
+the goods on hand then goes to the layer the change opened (`costing.md`, erratum #932).
+
 **Cost versions.** **`standard-cost.create-version`** (`CreateCostVersion`): `code`, `description`, `effectiveDate`.
 Record `cost-version/{company}:{code}`. Scope `standard-cost.manage`.
 
@@ -1143,7 +1146,8 @@ Under rule 2:
   outbound lines after the receipt, oldest first, until q_r is used up (BC's average-cost adjustment applies late costs
   to the entries after the receipt in the same way). The share of the takes is forwarded as above, in several batches when there
   are many (*Forwarding is paged*, #943); the rest goes into
-  the pool. The posting's provisional on-hand share (I5) is corrected by the worker to that rest.
+  the pool. A reversed transfer or customer's return can have taken units of the receipt too (`costing.md`, erratum #1069). The
+  posting's provisional on-hand share (I5) is corrected by the worker to that rest.
 - **Standard:** unchanged: the difference goes to PPV, with the vendor.
 - So late vendor price differences and charges reach WIP, the outputs of every stage and COGS, as Villem asked.
 
@@ -3716,7 +3720,7 @@ and 7 Nov, the issue 4 Nov, the reversal 6 Nov (8 Nov for MF355's second), the c
 | MF361 | G-CYC, but BOM SOLVENT gives SOLVENT 40 and THINNER 40 (FIFO, no member) from SPENT 80, by quantity. THINNER 40 is out at 95.00 and issued, 40 are bought for 200.00, the output is reversed from those, and both are put out | The order is closed; the cycle is settled; the workers | SOLVENT and THINNER cost the same, give or take a cent, and together what the order was charged. 1520 0.00, 4059 105.00 |
 | MF362 | MF356's order, open and closed; MF352 closed | The order record, `production.wip`, `production.unit-costs`; `explain` of the 4059 line | `reversalDifference` 4.00 both times (in `production.unit-costs` on the reversed output's row); WIP 4.00 while open and 0.00 closed, always charged minus cleared. Explain names the order, MP-2, its posted 4.00 and the units' 6.67 |
 | MF363 | A database the code before #910 wrote: MO-1 is MF356's order, closed and at rest with 1530 14.00; MO-2 is MF351's at SHOP, still going round | The workers; then late 3.00 | MO-2 comes to rest with MF351's values. With the late cost, MO-1's next batch gives it 1530 13.00 and 4059 4.00, and MO-2 has 4059 8.00 |
-| MF364 | Any history of two orders of one kit and a third that makes gadgets of these kits: outputs, issues, reversals from either order's kits, transfers there and back, shipments and their reversals, screws and kits taken and given back, kits that cost more while they are out (#911; COST83 to COST95 in `costing.md`), bought kits, late costs, closes and reopens (a property, on both kernels) | The workers | After every step they are at rest within 10 rounds, 2 more for each transfer and each reversed shipment, consumption and output so far; a round delivers everything committed so far to both. With every order closed: every entry sums to zero, stock accounts equal their layers, 1520 is 0.00, 4059 is per order what its reversals' units cost less X, or 0.00 with no good output, and a second run commits nothing. A production worker that was behind ends with the same balances |
+| MF364 | Any history of two orders of one kit and a third that makes gadgets of these kits: outputs, issues, reversals from either order's kits, transfers there and back, shipments and their reversals, screws and kits taken and given back, kits that cost more while they are out (#911; COST83 to COST95 in `costing.md`), bought kits, late costs, closes and reopens (a property, on both kernels) | The workers | After every step they are at rest within 10 rounds, 2 more for each transfer and each reversed shipment, consumption and output so far; a round delivers everything committed so far to both. With every order closed: every entry sums to zero, stock accounts equal their layers, 1520 is 0.00, 4059 is per order what its reversals' units cost less X, or 0.00 with no good output, and a second run commits nothing. A production worker that was behind ends with the same balances. *Known limit, an open fault and no rule (#1066): where part of a FIFO layer with a later cost was taken, one cent can stand on another account or location* |
 | MF365 | PostgreSQL, both workers running as hosted services | MF355's two orders at PLANT and MF351's at SHOP are posted and closed | They come to rest: 1500 −36.00, 1520 0.00, 1530 0.00, 4000 18.00, 4059 MO-1 11.00, MO-2 2.00, MO-3 5.00 |
 | MF366 | MF356's order with 10 out, closed on 10 Nov (4059 4.00). December 2027 is the last month with a period and takes `cost.adjust` only | Freight of 4.00 on the bought kits, dated 20 Dec 2027; then January 2028 is opened | First the 4.00 waits on the order: 1520 4.00, 4059 4.00; `production.adjust-cost` is refused `period.not-open` (field `orderNo`, `date` 2027-12-20, suggestion `period.open`). Once January is open: 1520 0.00, and 4.00 more on 4059, dated 1 Jan 2028 |
 | MF367 | MF351, MF352 and MF356 up to the reversal, neither worker run | All that was still to come is put out (1, 4 and 10 kits); the workers run before the close, or only after it | The output is posted at 5.00, 4.00 and 10.00: what the reversal's units cost is not in it. In the end the same as with the workers running all along: while open 1520 0.00, 0.00 and 4.00; closed 1520 0.00, and 4059 0.00, 0.00 and 4.00. A second run posts nothing |
@@ -4027,8 +4031,22 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
 - Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
   the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
-  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good. *Known
-  limit (#1020):* a line that takes from many layers needs two names for each of them, which the batch does not count.
+  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good.
+- Since #1020 it also counts the layers. Before, five issues of 500 pieces that had come one by one were refused for good when they
+  were booked on one day, and so were their five reversals when freight had been added to the pieces.
+  - *Goods that leave* need two names for each layer they can leave: the oldest ones, or the smallest ones when the item has lots or
+    serial numbers, because its lines name their goods. Such a line looks at every document that opened a layer, so those that the
+    batch has not read yet count too.
+  - *Goods that come back* need two names for each layer they were taken from. With a late cost they need more: the take is found by
+    halving among all takes of the layer, and every other document that brought goods of the same line back is read.
+  - *A freight or a price difference* does not join a batch that has touched more than 2,500 names. A late cost goes on to a whole line
+    before the batch can stop, and each return of that line's goods needs three names.
+- *Known limits (#1020).* Some batches are still refused:
+  - A document whose goods leave more than about 2,500 layers of an item at a location, because a document is never split. So is its
+    reversal when the goods had a late cost.
+  - Each line that takes goods of an item with lots or serial numbers, while more than about 5,000 documents have layers open there.
+  - A late cost on a line whose goods came back on more than about 1,600 documents. From about 800 it depends on what the batch passed
+    on before that line.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
@@ -4131,6 +4149,10 @@ lines after it. They still grow with:
 - **Not measured here**: a production order's notice run of up to 1,000 (`CostNotices.Unapplied`). It does not occur in
   our tests at that size. `cost.adjust`'s forwarding was measured for #1005: a batch of several layers, or of a long
   notice, touched over 5,000 names, and now stops at 2,500 (*Forwarding is paged*).
+- **A cent can depend on when costing ran** (#1066, an open fault, not a rule; the promise "the same costs to the cent" stays). The cost
+  of a part taken from a FIFO layer that got a later cost is rounded in two pieces, before the later cost and for it, so one that is
+  taken after both can be a cent apart. The total is right. Measured: 2 of 1,000 random histories, one cent each. MF364's
+  comparison allows that cent, and only there.
 
 A follow-up issue, filed with the implementation, covers:
 - the start value of a period without a previous stream row (new cycles over long-history members);

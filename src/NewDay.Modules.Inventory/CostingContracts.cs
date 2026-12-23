@@ -222,6 +222,14 @@ public sealed record CostApplied(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
 
+    /// <summary>
+    /// What a price difference under late-cost rule 1 added to the base of open layers outside a movement line (quantity 0), or null:
+    /// the difference is for goods received before a change of the costing method, and the batch that costed its line had not read all of
+    /// what left before the change (#932).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CostTake>? LayerValues { get; init; }
+
     /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
     [Label("en", "Forwarded revaluation"), Label("et", "Edasikantud ümberhindlus")]
     public IReadOnlyList<CostForwardedShare> Shares { get; init; } = [];
@@ -259,7 +267,7 @@ public sealed record CostForwarding(
     [Label("en", "Line"), Label("et", "Rida")] int Line,
     [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date)
 {
-    /// <summary>An average stream: the line the notice named, for explain; null for a layer.</summary>
+    /// <summary>A pass over lines that were costed on average: the line whose late cost it shares, for explain; null for a layer.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Label("en", "Line with the late cost"), Label("et", "Hilinenud kuluga rida")]
     public StockLineRef? Origin { get; init; }
@@ -269,6 +277,13 @@ public sealed record CostForwarding(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Label("en", "Note"), Label("et", "Märkus")]
     public string? Note { get; init; }
+
+    /// <summary>
+    /// A FIFO stream that was average: the late cost of <see cref="Origin"/>, from before the change, goes to the oldest takings after it
+    /// (#932), and <see cref="Version"/> is the next movement to read. Null for a layer and for a late part.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostEarlierGoods? Earlier { get; init; }
 
     /// <summary>An average stream: the quantity on hand before the next line, once it is known (#923).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -290,6 +305,49 @@ public sealed record CostForwarding(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Label("en", "Sharing out of the late cost"), Label("et", "Hilinenud kulu jaotamine")]
     public CostSharing? Sharing { get; init; }
+}
+
+/// <summary>How far the sharing of a late cost for goods of before a change of the costing method has come (#932).</summary>
+/// <param name="Before">The late cost of the goods that is shared already.</param>
+/// <param name="After">The late cost of the goods to be shared; the difference is new.</param>
+public sealed record CostEarlierGoods(decimal Before, decimal After)
+{
+    /// <summary>The revalue line of a late cost on a receipt at this location; null when a notice brought it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StockLineRef? Charge { get; init; }
+
+    /// <summary>
+    /// How many of the units can have left before the change: all of them, or with the opening value <c>fifo</c> those it did not count.
+    /// Null while the movements are still read back from the change to the goods.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Units { get; init; }
+
+    /// <summary>While they are read back: the units that came in after the goods, so far; what came back is no arrival.</summary>
+    public decimal Arrived { get; init; }
+
+    /// <summary>While they are read back: the units taken out after the goods and still out at the change, so far.</summary>
+    public decimal Taken { get; init; }
+
+    /// <summary>
+    /// While the movements before the goods are read back, for goods that came earlier and left first: what was on hand before the last one
+    /// read, counted without what came back later. Null before and after that.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OnHand { get; init; }
+
+    /// <summary>Then: the earlier goods less the takings, from the last movement read up to the goods.</summary>
+    public decimal Balance { get; init; }
+
+    /// <summary>The units of the next takings that are of earlier goods: the most <see cref="Balance"/> was, less those passed.</summary>
+    public decimal Ahead { get; init; }
+
+    /// <summary>How many units the takings read so far had of the goods.</summary>
+    public decimal Given { get; init; }
+
+    /// <summary>The location's goods that are not these, at the movement to go on with (#1069). Null when they are not counted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostOtherGoods? Others { get; init; }
 }
 
 /// <summary>
@@ -329,6 +387,33 @@ public sealed record CostSharing(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Label("en", "Search for undone lines"), Label("et", "Tühistatud ridade otsing")]
     public long? Listing { get; init; }
+
+    /// <summary>
+    /// The location's goods that are not the receipt's, at the line to go on with. Null once everything that left has its share, and in
+    /// a sharing begun before #1069, which ends without counting them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "The location's other goods"), Label("et", "Lao muu kaup")]
+    public CostOtherGoods? Others { get; init; }
+}
+
+/// <summary>
+/// The goods at a location that are not a receipt's, counted in the order of the bookings after it. What a reversed transfer or customer's
+/// return takes beyond them are goods of the receipt (#1069).
+/// </summary>
+/// <param name="Since">What came since the receipt, less what such reversals took of it.</param>
+public sealed record CostOtherGoods(
+    [Label("en", "Change since the receipt"), Label("et", "Muutus pärast vastuvõttu")] decimal Since)
+{
+    /// <summary>What is left of the goods that were there before the receipt. Null until a reversal takes more than <see cref="Since"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "On hand before the receipt"), Label("et", "Laos enne vastuvõttu")]
+    public decimal? Before { get; init; }
+
+    /// <summary>The search for <see cref="Before"/> is not done: lines costed before #923 do not record the quantity on hand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Search for the quantity on hand"), Label("et", "Laokoguse otsing")]
+    public CostQuantitySearch? Search { get; init; }
 }
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
@@ -376,7 +461,7 @@ public sealed record CostState(
     /// An average stream: every movement from this stock version on that brought goods back, or took returned goods out again, is
     /// listed with the line it undoes (<see cref="CostLineState.Followers"/>). It is the first version costed since #911, so 1 when all
     /// were; a late cost that had to look through the older movements lists what it finds and moves it down (#911). Null when no
-    /// movement was costed since #911.
+    /// movement was costed since #911. A stream that became FIFO keeps it for the movements before the change (#932).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }

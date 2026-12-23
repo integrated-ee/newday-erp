@@ -31,6 +31,8 @@
   `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
   and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
   register manifest-driven records, commands and events onto `IModuleBuilder` without CLR types per contract.
+  `IPartnerModule` marks a module whose code is a partner's: the kernel lets it write only what it declares itself, also when
+  it declares nothing (#1012).
 - **UI extensions (`UiExtensions.cs`, `ViewExtensionApplier.cs`, #553):** `RecordSection`, `RecordExtension`,
   `ViewColumnExtension`, `ViewListActionExtension`, `ViewFormSectionExtension`, `ViewExtension`, and pure
   `ViewExtensionApplier.Apply` let modules, Wasm partner manifests and companies add actions, sections and layout

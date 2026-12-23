@@ -234,6 +234,22 @@ public sealed record CostLineState(string Stream, long Version, int Line, CostEl
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? LateBeyond { get; init; }
+
+    /// <summary>
+    /// A line of before a change of the costing method: what late costs booked after the change gave it (#932). On a
+    /// line that took goods out, what it got as one of the oldest takings, for what was still out at the change; it is in
+    /// <see cref="Actual"/> and in neither <see cref="Later"/> nor <see cref="Late"/>. On a line that brought goods back, a part of
+    /// <see cref="Late"/>. Null when no such late cost came.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? SinceChange { get; init; }
+
+    /// <summary>
+    /// A shipment of before a change of the costing method: what a layer's late costs gave goods that had come back before the change and
+    /// went out again when their return was reversed after it (#932). It is on the shipment's account, not in <see cref="Actual"/>. Null when there is none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? TookAgain { get; init; }
 }
 
 /// <summary>

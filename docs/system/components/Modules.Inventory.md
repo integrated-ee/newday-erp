@@ -155,7 +155,7 @@ postings of the same item and location serialise.
   lines (`CostAdjustment.MaxBatchLines`; the first movement always, so a 500-line document is a batch of its own; was
   1,000 before [manufacturing decision 101](../../specs/manufacturing.md), #788, so a batch touches about 2,000 names
   and stays under half the plan footprint limit; the worker's `toVersion` is at most `fromVersion` + 499), up to `toVersion` or, without it, until a movement row is missing. It ends
-  earlier before a movement for which there may be too few names left (`CostWork.HasRoomFor`: 11 for each of its lines, and 600 for the rest of the batch, #943; the layers a line takes from are not counted, #1020). Each line is
+  earlier before a movement for which there may be too few names left (`CostWork.HasRoomFor`: 11 for each of its lines and 600 for the rest of the batch, #943; since #1020 also 2 for each further layer its goods can leave or were taken from, the movements that opened the layers of an item with lots or serial numbers, and with a late cost the halving for a take and the source's other followers; a movement with a `revalue` line joins only up to `ForwardFootprint`). Each line is
   valued by the item's method: average from the pool (a same-stream `fixed` line capped at its paired line's actual
   cost), FIFO by takes from the oldest layers (a `fixed` line first from its own layer); `stated` lines open a layer or
   add to the pool; a cross-stream `follows` line takes its source line's actual cost from the source's cost movement
@@ -249,7 +249,8 @@ postings of the same item and location serialise.
     (`CostNoticeRun`: from and to notice number; refused `cost.stale-batch` unless it starts at the inbox's next, and
     `cost.up-to-date` when the stream has no inbox or nothing unapplied in it, MF273) or
     with no versions applies the unapplied notices of one date, with at most 500 lines (the same limit): each line's delta is R on the named layer (the sender
-    already posted it to this stream's inventory; a notice naming no layer is a bug and throws), or, for an average stream, goes to the pool's
+    already posted it to this stream's inventory; a notice naming no layer is a bug and throws, unless its line is of before a
+    change of the costing method), or, for an average stream, goes to the pool's
     late part (*Late costs on average*, below). Which goes first, movements or notices, is the next point.
   - **The sequence of movements and notices** (`ItemCostSequence`, pure; costing.md, erratum of 22 Dec 2026, #889). Notices
     are applied in the order they were sent, not by date. They go before the next movement while any of them is dated before
@@ -293,6 +294,15 @@ postings of the same item and location serialise.
     the shares that are out, so no later movement of the item and location is costed meanwhile: the costing loop ends there, and a
     `cost.adjust` with versions goes on with the late cost and answers with the warning `cost.late-cost-first`. Notices given
     by hand are applied, since they change the late part only.
+    *A reversed transfer or customer return* takes its own goods back, so it is no take of the receipt. But when some of them have left,
+    it takes others, and these can be the receipt's (costing.md, erratum #1069; COST144–COST149). `CostWork.TakenOfReceipt` therefore counts the location's
+    other goods in the order of the bookings (`Sharing.Others`, a `CostOtherGoods`): `Since` came after the receipt, `Before` was there before it.
+    The second is read only when the first runs out. In books of before #923 it has to be searched for, at most 500 lines a batch (`Search`,
+    `CostWork.OnHandBefore`, the same search as the pass has). What is missing then is the receipt's, and the line gets its part of the late cost: for a transfer
+    a notice brings it to the location the goods went back to, for a return it is on the item's adjustment account. If that location
+    costs the goods only afterwards, it reads the part from the reversal's line and counts it as late part, as the notice would
+    (`CostWork.CrossActual`). Two cases keep the part where the goods were received: a transfer whose reversal was costed before #911, because it does not
+    name the line that brought the goods back, and a sharing begun before #1069 (`Sharing.Others` is null).
     `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
   - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST95). A same-stream `follows` line (the
@@ -346,8 +356,7 @@ postings of the same item and location serialise.
       *Forwarding*; a line of an order costs five); the next line waits in `CostState.Forwarding`, and the item is pending
       until it is done. A movement or notice given by hand meanwhile joins the pass.
     - *A reversed customer return* gives the shipment's account its cost and share; only what it takes beyond that, as the
-      last goods in stock, goes to the item's adjustment account (`CostLineState.LateBeyond`, #929). Not yet for a return costed while the item was average and reversed after the change
-      to FIFO: there the share stays on the adjustment account (#932).
+      last goods in stock, goes to the item's adjustment account (`CostLineState.LateBeyond`, #929). The same holds after a change to FIFO (next point).
     - *Unchanged:* late cost rule 1, standard items, and members of a production cycle, whose settlement works out
       their pools with notices as base value.
     - *Books of before #923.* Nothing is corrected. The value in a pool is base, and a missing member means no late part. For a
@@ -356,6 +365,43 @@ postings of the same item and location serialise.
       the next batch, and the quantity found stays in it (`CostForwarding.OnHand`). The next late cost on such a receipt searches again.
     - *A line changed after it was costed.* `CostState.ChangedTo` is the last movement with such a line, so that the cycle settlement
       reads `CostLineState` only up to there. Null for changes made before #923.
+  - **Late costs for goods of before a change to FIFO** (costing.md, erratum #932; COST124–COST134, COST139–COST143; a known limit of the `fifo` opening value is #1075). A line costed on average opened no
+    layer. A late cost that names one, by its revalue line or by a notice, is shared up to the change as for an average item, and
+    what the goods on hand had of it goes to the change's layer as R (`CostWork.AddToChangedLayer`), from where *Forwarding*
+    takes it on. The change is found in `inventory.method-change` (`MethodChangeState`); only such a late cost, or the
+    reversal of a return of before the change, reads it.
+    - *A notice, `openingValue` `carrying`:* the pass of the point above, which now ends at the change's line.
+    - *A receipt at its own location, and every late cost with `openingValue` `fifo`:* the oldest takings after the goods,
+      each by what was still out at the change (`CostWork.Give`). With `carrying` up to the quantity received. With `fifo` only up to the
+      units the opening value did not count, so the movements are first read back from the change (`CostWork.ReadBack`).
+      Goods that came back count as if they had never left, and takings of goods that a purchase receipt, transfer-in or output
+      brought earlier are passed over: those left first (`CostEarlierGoods.Ahead`). To know them, the movements before the goods are
+      read too, until a point where no more can be ahead.
+    - *Goods that come back after the change* bring their part to their own layer, whether the late cost is costed before or after
+      them (`CostWork.LateBroughtBack`, `BringBackAgain`). `CostLineState.SinceChange` holds what a line got since the change.
+    - *Late-cost rule 1:* the takings of before the change get nothing. The revalue line costs what it was posted at, and when it is
+      known how much had left, the batch corrects that against the line's own account: freight for the whole layer, a
+      price difference for what is left of it (`CostApplied.LayerValues`).
+    - *Where nothing was on hand at the change,* what no taking had goes to the item's adjustment account.
+    - *Batches:* at most 500 lines, a movement never split. The rest waits in `CostState.Forwarding` with `CostForwarding.Earlier`, and
+      the movements after a revalue line wait for it. The lines read back and the search for a quantity on hand share that limit
+      (`CostWork.MayRead`). The names are those of *Forwarding*, one budget for all that a batch passes on: a movement for which too few
+      are left waits for the next batch. A batch that costed nothing else reads one movement at least. Receipts whose late cost is still
+      being shared out (#943, `Sharing`) go first; the change itself waits for them, as it does for all pending costs.
+    - *By hand,* `cost.adjust` for the next movements is refused, `cost.source-pending`, while a price difference under rule 1 waits: the
+      layer gets it for what was left when it was booked. `cost.adjust` without versions goes on with the pass.
+    - *A customer's return of before the change that is reversed after it:* its goods leave from a layer. The shipment's account gets what
+      the return cost at the change and what the layer gave those units since, at most what they cost; the item's
+      adjustment account gets the rest (`CostWork.OffsetEarlierReturnReversal`).
+      `CostLineState.TookAgain` on the shipment's line notes the layer's part, so that the same goods bring it back when the
+      customer returns them again.
+    - *The change's reversal* is refused, `item.moved-since-method-change`, after such a late cost: its revalue line is a
+      movement of the item after the change.
+    - *Known limit (#983):* books in which a member of a production cycle became FIFO before #979 refused that. A settlement of the
+      cycle after the change puts its amount into the item's average pool, which is empty then. The stock account gets it and the
+      layers do not, so the two differ by that amount.
+    - *Books of before #932:* such a late cost stayed on the price-difference account, and nothing is corrected. A credit of it
+      booked now is shared, so the stock is then too low by the credit; the spec says how a person corrects it.
   - **Notice numbering.** Several notices to one inbox in one command (one per date and 500 lines, #1005) are numbered
     together (`CostNotices.SendAll`); production costing uses it too, so two output dates no longer share a number.
     `CostNotices.Send` writes one notice of any length: only to an order, which reads nothing for a line.
@@ -445,7 +491,7 @@ postings of the same item and location serialise.
   restatement), and the item is saved with the new method. Costing (`CostWork.ChangeMethod`, `CostFolds.Cost`) turns
   the pool plus the line's value into one layer of the line; reversed, the layers plus the line's value become the
   pool and their rows close. `item.reverse-costing-method-change` posts the negated restatement and returns to
-  `average`, refused with `item.moved-since-method-change` (`itemNo`) once any stream moved after the change.
+  `average`, refused with `item.moved-since-method-change` (`itemNo`) once any stream moved, or got a late cost for earlier goods, after the change.
   Comparatives are not restated.
 - **`item.costing-method-change-effect`** (`MethodChangeReads`, `?itemNo&date`, both required): per stream of the item,
   the quantity, carrying amount (actual cost on hand), FIFO value (the newest inbound lines covering on hand at their
@@ -493,7 +539,8 @@ errata E22, E29, E30, E34), decision 64.
   adjustment D − provisional posts against the line's price-difference account and vendor. On average under rule 2
   the receipt's units are a virtual layer: the stream's outbound and fixed lines after the receipt, cumulative up to
   the received quantity, net of what was brought back (a reversed shipment or, since #911, a reversed transfer gets no
-  share; the goods of a reversed customer return count as out with their shipment again), are its takes (`ShareOut`), each forwarded round(D × T_j / q) − round(D × T_{j−1} / q) (COGS, WIP with a
+  share; the goods of a reversed customer return count as out with their shipment again), are its takes (`ShareOut`; since #1069 also a
+  reversed transfer or return for the units of the receipt it took), each forwarded round(D × T_j / q) − round(D × T_{j−1} / q) (COGS, WIP with a
   notice, or a transfer's destination), in several batches when there are many (*Forwarding*); the rest stays in the pool. A share forwarded to a sold-out average destination
   stays as that pool's residue (E30). Rule 1 on average keeps the on-hand share only, as before.
 - **One entry per date.** A cost batch's forwarded shares dated on the batch's own date join its movement entry, so

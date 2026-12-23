@@ -1,5 +1,5 @@
 {
-  "version": "sha256:bbf9abb8a38b7177",
+  "version": "sha256:3890c6f93936dbd7",
   "languages": [
     "en",
     "et"
@@ -65361,6 +65361,221 @@
                     "et": "Märkus"
                   }
                 },
+                "earlier": {
+                  "title": "Earlier",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "before": {
+                      "title": "Before",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Before"
+                      }
+                    },
+                    "after": {
+                      "title": "After",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "After"
+                      }
+                    },
+                    "charge": {
+                      "title": "Charge",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "itemNo": {
+                          "title": "Item",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Item",
+                            "et": "Kaup"
+                          }
+                        },
+                        "locationCode": {
+                          "title": "Location",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Location",
+                            "et": "Ladu"
+                          }
+                        },
+                        "version": {
+                          "title": "Movement version",
+                          "type": "integer",
+                          "x-labels": {
+                            "en": "Movement version",
+                            "et": "Liikumise versioon"
+                          }
+                        },
+                        "line": {
+                          "title": "Line",
+                          "type": "integer",
+                          "x-labels": {
+                            "en": "Line",
+                            "et": "Rida"
+                          }
+                        }
+                      },
+                      "required": [
+                        "itemNo",
+                        "locationCode",
+                        "version",
+                        "line"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Charge"
+                      }
+                    },
+                    "units": {
+                      "title": "Units",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Units"
+                      }
+                    },
+                    "arrived": {
+                      "title": "Arrived",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Arrived"
+                      }
+                    },
+                    "taken": {
+                      "title": "Taken",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Taken"
+                      }
+                    },
+                    "onHand": {
+                      "title": "On hand",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "On hand"
+                      }
+                    },
+                    "balance": {
+                      "title": "Balance",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Balance"
+                      }
+                    },
+                    "ahead": {
+                      "title": "Ahead",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Ahead"
+                      }
+                    },
+                    "given": {
+                      "title": "Given",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Given"
+                      }
+                    },
+                    "others": {
+                      "title": "Others",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "since": {
+                          "title": "Change since the receipt",
+                          "type": "number",
+                          "x-labels": {
+                            "en": "Change since the receipt",
+                            "et": "Muutus pärast vastuvõttu"
+                          }
+                        },
+                        "before": {
+                          "title": "On hand before the receipt",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "x-labels": {
+                            "en": "On hand before the receipt",
+                            "et": "Laos enne vastuvõttu"
+                          }
+                        },
+                        "search": {
+                          "title": "Search for the quantity on hand",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "version": {
+                              "title": "Movement version",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Movement version",
+                                "et": "Liikumise versioon"
+                              }
+                            },
+                            "line": {
+                              "title": "Line",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Line",
+                                "et": "Rida"
+                              }
+                            },
+                            "quantity": {
+                              "title": "Quantity of the lines passed",
+                              "type": "number",
+                              "x-labels": {
+                                "en": "Quantity of the lines passed",
+                                "et": "Läbitud ridade kogus"
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "line",
+                            "quantity"
+                          ],
+                          "additionalProperties": false,
+                          "x-labels": {
+                            "en": "Search for the quantity on hand",
+                            "et": "Laokoguse otsing"
+                          }
+                        }
+                      },
+                      "required": [
+                        "since"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Others"
+                      }
+                    }
+                  },
+                  "required": [
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Earlier"
+                  }
+                },
                 "onHand": {
                   "title": "Quantity on hand before the next line",
                   "type": [
@@ -65475,6 +65690,85 @@
                         "en": "Search for undone lines",
                         "et": "Tühistatud ridade otsing"
                       }
+                    },
+                    "others": {
+                      "title": "The location's other goods",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "since": {
+                          "title": "Change since the receipt",
+                          "type": "number",
+                          "x-labels": {
+                            "en": "Change since the receipt",
+                            "et": "Muutus pärast vastuvõttu"
+                          }
+                        },
+                        "before": {
+                          "title": "On hand before the receipt",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "x-labels": {
+                            "en": "On hand before the receipt",
+                            "et": "Laos enne vastuvõttu"
+                          }
+                        },
+                        "search": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "version": {
+                              "title": "Movement version",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Movement version",
+                                "et": "Liikumise versioon"
+                              }
+                            },
+                            "line": {
+                              "title": "Line",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Line",
+                                "et": "Rida"
+                              }
+                            },
+                            "quantity": {
+                              "title": "Quantity of the lines passed",
+                              "type": "number",
+                              "x-labels": {
+                                "en": "Quantity of the lines passed",
+                                "et": "Läbitud ridade kogus"
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "line",
+                            "quantity"
+                          ],
+                          "additionalProperties": false,
+                          "title": "Search for the quantity on hand",
+                          "x-labels": {
+                            "en": "Search for the quantity on hand",
+                            "et": "Laokoguse otsing"
+                          }
+                        }
+                      },
+                      "required": [
+                        "since"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "The location's other goods",
+                        "et": "Lao muu kaup"
+                      }
                     }
                   },
                   "required": [
@@ -65520,6 +65814,60 @@
             ],
             "x-labels": {
               "en": "Back listed from"
+            }
+          },
+          "layerValues": {
+            "title": "Layer values",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "layerVersion": {
+                  "title": "Movement version of the cost layer",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Movement version of the cost layer",
+                    "et": "Kulukihi liikumise versioon"
+                  }
+                },
+                "layerLine": {
+                  "title": "Line of the cost layer",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Line of the cost layer",
+                    "et": "Kulukihi rida"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Quantity",
+                    "et": "Kogus"
+                  }
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Value",
+                    "et": "Väärtus"
+                  }
+                }
+              },
+              "required": [
+                "layerVersion",
+                "layerLine",
+                "quantity",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Layer values"
             }
           },
           "shares": {
@@ -150490,8 +150838,12 @@
       },
       "schedule.invalid-arguments": {
         "message": {
-          "en": "The arguments of a step do not fit its command.",
-          "et": "Sammu argumendid ei sobi selle käsuga."
+          "en": "The arguments of a step do not fit its command[ {command:command}][: {member}][ must be written {expected}].",
+          "et": "Sammu argumendid ei sobi selle käsuga[ {command:command}][: {member}][ tuleb kirjutada kujul {expected}]."
+        },
+        "nextStep": {
+          "en": "Correct the arguments of the step and save the schedule again.",
+          "et": "Paranda sammu argumendid ja salvesta ajakava uuesti."
         }
       },
       "schedule.invalid-recurrence": {
@@ -150566,8 +150918,12 @@
       },
       "schedule.step-invalid": {
         "message": {
-          "en": "A step is missing a value its command requires.",
-          "et": "Sammul puudub väärtus, mida selle käsk nõuab."
+          "en": "A step is missing a value its command requires[: {command:command} needs {members}].",
+          "et": "Sammul puudub väärtus, mida selle käsk nõuab[: {command:command} vajab {members}]."
+        },
+        "nextStep": {
+          "en": "Add the missing values to the step and save the schedule again.",
+          "et": "Lisa sammule puuduvad väärtused ja salvesta ajakava uuesti."
         }
       },
       "schedule.unknown-command": {

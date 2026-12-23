@@ -196,7 +196,7 @@ registration order, which is the order `Distribution.Modules()` lists the module
 | `ICommandDefaulter<T>` | before validation | return a copy of the command with defaults (never another id) |
 | `ICommandValidator<T>` | before the handler | return errors; all validators run |
 | `ICommandHandler<T>` | exactly one per command | return the `Decision` |
-| `IContributor<T>` | after the number draw | add events, entries or errors; never remove |
+| `IContributor<T>` | after the number draw | add events, entries or errors; never remove. A WebAssembly package's adds only events the package declares, and errors (#1012) |
 | `ISyncReactor<TEvent>` | in the same plan | return follow-up commands (ids derived from the event) |
 | `IAsyncReactor<TEvent>` | declared but not dispatched by the server (see known gaps) | — |
 | `ILineExplainer` | on explain | add facts to journal lines |
