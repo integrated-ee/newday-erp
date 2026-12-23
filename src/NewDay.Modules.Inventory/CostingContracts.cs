@@ -296,6 +296,10 @@ public sealed record CostEarlierGoods(decimal Before, decimal After)
 
     /// <summary>How many units the takings read so far had of the goods.</summary>
     public decimal Given { get; init; }
+
+    /// <summary>The location's goods that are not these, at the movement to go on with (#1069). Null when they are not counted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostOtherGoods? Others { get; init; }
 }
 
 /// <summary>
@@ -326,6 +330,29 @@ public sealed record CostSharing(long Version, int Line, decimal Quantity)
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Listing { get; init; }
+
+    /// <summary>
+    /// The location's goods that are not the receipt's, at the line to go on with. Null once everything that left has its share, and in
+    /// a sharing begun before #1069, which ends without counting them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostOtherGoods? Others { get; init; }
+}
+
+/// <summary>
+/// The goods at a location that are not a receipt's, counted in the order of the bookings after it. What a reversed transfer or customer's
+/// return takes beyond them are goods of the receipt (#1069).
+/// </summary>
+/// <param name="Since">What came since the receipt, less what such reversals took of it.</param>
+public sealed record CostOtherGoods(decimal Since)
+{
+    /// <summary>What is left of the goods that were there before the receipt. Null until a reversal takes more than <see cref="Since"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Before { get; init; }
+
+    /// <summary>The search for <see cref="Before"/> is not done: lines costed before #923 do not record the quantity on hand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostQuantitySearch? Search { get; init; }
 }
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
