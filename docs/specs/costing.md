@@ -314,6 +314,10 @@ there, and a location without stock could keep the late cost. In case 1 below, S
    own goods only.
 3. **The order of the bookings.** When the reversal leaves no stock, the balances are the same whether the late cost is booked just before it or
    after it. When goods are left they can differ (previous erratum, point 7).
+   - *A return of goods that were shipped after the receipt* stays as it was before #1069. When it is reversed, the late cost is with the
+     goods that are still there, if it was booked before the reversal, and in the cost of sales if it was booked after it. No value is lost.
+     Example at 8.00 a piece: PLANT has 10 and moves 1 to SHOP. SHOP receives 1, ships 1, moves 1 to PLANT and gets the shipped one back;
+     that return is reversed. A late cost of 1.00 on SHOP's receipt gives PLANT 81.00 and 4010 0.00 before the reversal, 80.00 and 1.00 after it.
 4. **Unchanged:** every history without such a reversal after the receipt, a late cost that comes in a notice, late-cost rule 1, and FIFO
    and specific items, whose reversals take layers.
 5. **Books that exist.** Nothing is worked out again. What a location without stock has kept stays until goods arrive there or a person moves it
