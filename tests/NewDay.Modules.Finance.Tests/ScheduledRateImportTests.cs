@@ -152,7 +152,7 @@ public sealed class ScheduledRateImportTests
     {
         // [SCENARIO] X54: Friday 6 Nov, 17:00 Berlin: the run fetches the 6 Nov publication and USD gets 1 / 1.16.
         var clock = new ManualClock(new DateTimeOffset(2026, 11, 6, 10, 0, 0, TimeSpan.Zero));
-        var catalog = ModuleCatalog.Build([new FinanceModule(), new SchedulerModule()]);
+        var catalog = ModuleCatalog.Build([new FinanceModule(), new MadeUpCountries(), new SchedulerModule()]);
         var kernel = new InMemoryKernel(catalog, clock);
         foreach (var command in new Command[]
                  {

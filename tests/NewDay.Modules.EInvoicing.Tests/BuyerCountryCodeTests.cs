@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using NewDay.Modules.Sales;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
 
@@ -24,7 +25,8 @@ public sealed class BuyerCountryCodeTests
     {
         // [SCENARIO] BA26d, from the customer's record to the request; the electronic address is not touched by it.
         var expected = new EInvoiceAddress("Main street 5", "Athens", "10557", "GR");
-        var books = WithCompany().GivenExecuted(SetUp(), Greek(), new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]), CreditSi1());
+        // EL can no longer be entered (#903), but customers have it from before: a module that adds it stands in for that.
+        var books = Scenario.For([.. AllModules(), new MadeUpCountries("EL")]).GivenExecutedAs(TestContexts.SignedInNow, Basics()).GivenExecuted(SetUp(), Greek(), new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]), CreditSi1());
 
         Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(books.When(Send()).Executed).Invoice.Buyer.Address);
         Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(books.When(Send("SC-1", Sc)).Executed).Invoice.Buyer.Address);
@@ -45,6 +47,25 @@ public sealed class BuyerCountryCodeTests
 
         Assert.Equal(new EInvoiceAddress("Main street 5", "Athens", "10557", expected), Built(parts));
         Assert.Equal(new EInvoiceAddress("Main street 5, 10557 Athens", null, null, expected), Built(parts with { Address = "Main street 5, 10557 Athens", PostalCode = null, City = null }));
+    }
+
+    [Fact]
+    public void P60_documents_of_a_customer_stored_with_a_code_that_is_no_longer_accepted_still_post()
+    {
+        // Spec slice-4/parties P60 (#903): the invoice, its credit memo and both e-invoices keep the country as it is stored.
+        var kernel = NewKernel(null, NewCustomerB() with { Address = "Main street 5", PostalCode = "10557", City = "London" });
+        var stream = SalesStreams.Customer(Company, CustomerB);
+        var stored = kernel.State<CustomerState>(stream)!;
+        kernel.SeedRecord(stream, stored with { CountryCode = "UK", Version = stored.Version + 1 });
+
+        RunOk(kernel, SetUp());
+        RunOk(kernel, new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]));
+        RunOk(kernel, CreditSi1());
+
+        Assert.Equal("UK", kernel.State<SalesInvoiceState>(SalesStreams.Invoice(Company, "SI-1"))!.Invoice.Customer!.CountryCode);
+        var expected = new EInvoiceAddress("Main street 5", "London", "10557", "UK");
+        Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(RunOk(kernel, Send())).Invoice.Buyer.Address);
+        Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(RunOk(kernel, Send("SC-1", Sc))).Invoice.Buyer.Address);
     }
 
     /// <summary>The buyer's address in the e-invoice of SI-1 with this snapshot, through the documents module's model.</summary>

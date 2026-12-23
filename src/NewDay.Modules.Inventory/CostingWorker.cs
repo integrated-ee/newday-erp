@@ -353,9 +353,11 @@ public sealed partial class CostingWorker
             ExecutionResult? rows = null;
             if (work.Forward is { } forward)
             {
-                // A layer with more than 1,000 takes: its next forwarding page goes first (part C). A page saves the row of every layer
-                // that waits, so the row's version tells it from an earlier one that found the layer at the same take (#976).
-                var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(work.LayerVersion), Text(work.Cursor));
+                // The next page of a late cost that waits goes first (part C). What tells it from an earlier page at the same place: every page
+                // saves the row of each layer that waits (#976), and a pass over an average item's movements, which has no such row and can
+                // wait at one line for several pages, adds an event to the item's cost (#923).
+                var saved = work.LayerVersion > 0 ? work.LayerVersion : work.Version;
+                var id = DerivedIds.For(_tenant, "inventory.cost-forward", Text(company), item, location, Text(position), Text(work.Applied), Text(forward.Version), Text(forward.Line), Text(saved), Text(work.Cursor));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location), position, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Forwarding = true };
             }
@@ -474,14 +476,14 @@ public sealed partial class CostingWorker
 
         reads.Prefetch(soon);
         var (position, newest) = Range(company, item, location, reads);
-        var state = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
+        var (state, costVersion) = reads.GetWithVersion<CostState>(InventoryStreams.Cost(company, item, location));
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
         var forward = state?.Forwarding is { Count: > 0 } forwarding ? forwarding[0] : null;
         var (layer, layerVersion) = forward is null ? (null, 0L) : reads.GetWithVersion<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, forward.Version, forward.Line));
         var cursor = layer?.Cursor ?? 0;
         if (inbox is null || inbox.Applied >= inbox.Counter)
         {
-            return new Pending(position, newest, forward, layerVersion, cursor, inbox?.Applied ?? 0, null, false);
+            return new Pending(position, newest, forward, costVersion, layerVersion, cursor, inbox?.Applied ?? 0, null, false);
         }
 
         var sequence = new ItemCostSequence(company, inbox.Target, position, inbox, reads);
@@ -490,10 +492,10 @@ public sealed partial class CostingWorker
 
         // The run's notices are read only when it is sent. While the movements go first it is all that is left.
         var last = first && forward is null && sequence.NextRun() is { Count: > 0 } run ? run[^1].N : inbox.Counter;
-        return new Pending(position, newest, forward, layerVersion, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
+        return new Pending(position, newest, forward, costVersion, layerVersion, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
     }
 
-    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, long LayerVersion, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);
+    private sealed record Pending(long Position, long Newest, CostForwarding? Forward, long Version, long LayerVersion, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);
 
     private CommandContext Context(CompanyId company) => new(_tenant, company, Actor);
 

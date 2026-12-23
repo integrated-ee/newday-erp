@@ -74,7 +74,7 @@ internal static class CustomerHandlers
         }
 
         // Spec slice-4/parties decisions 2 and 3: contact details, the core's shape rule, then the country's format rule.
-        var (email, phone, country, language) = PartyDetails.CheckContact(Codes, c.Email, c.Phone, c.CountryCode, c.LanguageCode, errors);
+        var (email, phone, country, language) = PartyDetails.CheckContact(Codes, c.Email, c.Phone, c.CountryCode, c.LanguageCode, reads, errors);
 
         // Spec registration-normalisation decision 1: every check and the stored value see the localization's form.
         var registration = PartyDetails.RegistrationNumberForm(Codes, country, c.RegistrationNumber, reads, errors, askSlot: !errors.Any(e => e.Field == "countryCode"));
@@ -173,7 +173,7 @@ internal static class CustomerHandlers
         }
 
         // Spec slice-4/parties decisions 2 and 3: what the update gives is checked as a create checks it.
-        var (email, phone, country, language) = PartyDetails.CheckContact(Codes, c.Email?.Value, c.Phone?.Value, c.CountryCode?.Value, c.LanguageCode?.Value, errors);
+        var (email, phone, country, language) = PartyDetails.CheckContact(Codes, c.Email?.Value, c.Phone?.Value, c.CountryCode?.Value, c.LanguageCode?.Value, reads, errors, storedCountry: state.CountryCode);
         var countryAfter = c.CountryCode is not null ? country : state.CountryCode;
 
         // Spec registration-normalisation decision 1: a given number is asked in the form of the country after the update;

@@ -141,6 +141,8 @@ public sealed class PurchaseRegistrationTests
             Assert.Equal(ReadScopeKind.Company, queries[name].Scope);
         }
 
+        // The vendor list filters by an unknown country (docs/specs/slice-4/parties.md P64).
+        Assert.Equal(["unknownCountry"], queries[PurchaseReadNames.VendorList].Filters);
         // The invoice list also filters by status (docs/specs/slice-4/list-usability.md LU1, LU37).
         Assert.Equal(["vendorId", "status"], queries[PurchaseReadNames.InvoiceList].Filters);
         Assert.Equal(["invoiceNo", "vendorId"], queries[PurchaseReadNames.CreditMemoList].Filters.Order(StringComparer.Ordinal));

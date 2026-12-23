@@ -76,6 +76,23 @@ public sealed class CompanyLogoContractTests
     }
 
     [Fact]
+    public void CL44_the_read_of_a_waiting_logo_is_declared_for_persons_only()
+    {
+        // [SCENARIO] CL44 (#920): checked as the upload is, a picture, no tool, and on the allow-list as the read of the logo in use.
+        const string Path = "/documents/logo/approvals/{approvalId}";
+        var routes = Catalog.Value.Endpoints.Where(e => e.Contract.Path == Path).Select(e => e.Contract).ToArray();
+        Assert.True(routes.Length == 1, $"GET {Path} must be declared once; found {routes.Length}.");
+        var route = routes[0];
+
+        Assert.Equal(("GET", "documents.upload-logo"), (route.Method, route.Operation));
+        Assert.Equal(["image/jpeg", "image/png"], route.Binary!.MediaTypes.Order(StringComparer.Ordinal));
+        Assert.False(route.AgentReadable || route.AgentWritable);
+        Assert.Superset(new HashSet<int> { 401, 403, 404, 500 }, route.Refusals.Select(r => r.Status).ToHashSet());
+        var entry = Assert.Single(McpParity.AllowList, e => e.Method == "GET" && e.Path == Path);
+        Assert.Equal((McpParityHost.Always, "Untrusted content: always refused to MCP callers (agent-redaction decision 9)"), (entry.MappedIn, entry.Reason.TrimEnd('.')));
+    }
+
+    [Fact]
     public void CL16_the_set_command_is_internal_and_the_clear_command_is_listed_with_its_labels()
     {
         // [SCENARIO] CL16, and "documents.clear-company-logo stays a listed command".

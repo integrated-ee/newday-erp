@@ -39,7 +39,9 @@
   OCI-compatible canonical manifest JSON + `.wasm` binary (SHA-256 digest and byte size verified) + detached Ed25519
   signature verified against `ExtensionTrustStore`. `WasmBinaryInspector` parses WebAssembly section 2 (imports) and
   section 7 (exports) before compilation, refusing WASI imports (`extensions.wasi-not-allowed`), unknown host imports
-  (`extensions.unknown-import`) and missing hook exports (`extensions.missing-export`).
+  (`extensions.unknown-import`) and missing hook exports (`extensions.missing-export`). A `Provider` or `RuleProvider` hook on a slot
+  only the host fills (`HostSlots`, `company.member`) is refused with `extensions.invalid-manifest`, rule `slot-host-only`
+  ([inventory](../../specs/inventory.md) erratum #945), so it holds offline, at install and when the server mounts a package.
 - **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
   enforcing and advisory validators, defaulters (with field ownership conflict checks and `CommandId` immutability),
   contributors, exclusive/chained providers, named decision-rule providers (ADR 0041) and sync reactors.

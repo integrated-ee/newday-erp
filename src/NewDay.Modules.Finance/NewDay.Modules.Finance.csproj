@@ -9,6 +9,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The ISO 3166-1 codes (CountryCodes.cs, #903). -->
+    <EmbeddedResource Include="country-codes.txt" LogicalName="NewDay.Modules.Finance.country-codes.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The module's server edge (the pack update worker, docs/specs/auto-pack-updates.md) plugs into the host through IHostedModule. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

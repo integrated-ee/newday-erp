@@ -312,12 +312,12 @@ public sealed class LateCostRuleTests
         Assert.Equal(5.00m, Balance(h.Kernel, PriceDifference) - difference);
     }
 
-    // --- MF279 (erratum E30) -------------------------------------------------------------------------------------------------
+    // --- MF279 (erratum E30, amended by #923) -------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void MF279_a_share_forwarded_to_a_sold_out_average_destination_is_its_residue_at_the_method_change()
+    public void MF279_a_share_forwarded_to_a_sold_out_average_destination_goes_to_cost_of_goods_sold_and_leaves_no_residue()
     {
-        // [SCENARIO] MF279 (erratum E30)
+        // [SCENARIO] MF279 (erratum E30, amended by #923: the 3.00 belongs to the 6 shipped, not to an empty location)
         var h = NewHarness(LateCostRule(2, Nov(1)), Item(Glue, "Glue", "KG", Goods, CostingMethod.Average));
         var po = No(h.Run(Po(V1, Dec(1), Plant, PoLine(Glue, 10m, 1.00m))), "PO");
         h.Run(IssuePo(po));
@@ -328,39 +328,35 @@ public sealed class LateCostRuleTests
         Assert.Equal(6.00m, Cogs1(h.Kernel) - cogsBefore);
         var cogs = Cogs1(h.Kernel);
         var difference = Balance(h.Kernel, PriceDifference);
-        var before = LastSequence(h.Kernel);
-
         var invoice = h.RunSimulated(MatchInvoice(V1, "G-1", Dec(5), receipt, 1, 10m, 1.50m));
 
         Assert.Equal(new[] { L(InventoryAccount, 2.00m, Glue, Plant) }, NetOf(invoice, InventoryAccount));
-        Assert.Equal(new[] { L(InventoryAccount, 3.00m, Glue, Shop) }, CaNetSince(h.Kernel, before, InventoryAccount));
         Assert.Equal(0m, Balance(h.Kernel, PriceDifference) - difference);
-        Assert.Equal(cogs, Cogs1(h.Kernel));
+        Assert.Equal(cogs + 3.00m, Cogs1(h.Kernel));
         Assert.Equal((4m, 6.00m), Position(h.Kernel, Glue, Plant));
-        // The residue lives in SHOP's pool and on 1500, not in the stock stream (cost.adjust never writes stock; erratum E34).
-        Assert.Equal((0m, 3.00m), (CostStateOf(h.Kernel, Glue, Shop)!.PoolQuantity, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue));
-        Assert.Equal(3.00m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
+        Assert.Equal((0m, 0m), (CostStateOf(h.Kernel, Glue, Shop)!.PoolQuantity, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue));
+        Assert.Equal(0m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
+        Assert.Equal(6.00m, StockBalance(h.Kernel, InventoryAccount, Glue, Plant));
         Assert.Equal(0m, Position(h.Kernel, Glue, Shop).Quantity);
 
         var change = h.RunSimulated(new ChangeCostingMethod(Id(), Glue, Dec(10), CostingMethod.Fifo, OpeningValueBasis.Carrying, null));
 
-        Assert.Equal(new[] { L(InventoryAccount, -3.00m, Glue, Shop) }, NetOf(change, InventoryAccount));
-        Assert.Equal(3.00m, NetOf(change, Adjustment).Sum(l => l.Amount));
+        Assert.Empty(NetOf(change, InventoryAccount));
+        Assert.Empty(NetOf(change, Adjustment));
         var changed = Assert.Single(Emitted<CostingMethodChanged>(change));
-        Assert.Equal(3.00m, Assert.Single(changed.Streams, s => s.LocationCode == Shop).Residue);
+        Assert.All(changed.Streams, s => Assert.Equal(0m, s.Residue));
         var plant = Assert.Single(changed.Streams, s => s.LocationCode == Plant);
-        Assert.Equal(0m, plant.Residue);
         var layer = Layer(h.Kernel, Glue, Plant, plant.Version)!;
         Assert.Equal((4m, 6.00m), (layer.QuantityIn, layer.BaseIn));
-        Assert.Equal(0m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
 
         var reversed = h.RunSimulated(new ReverseCostingMethodChange(Id(), Glue, Dec(10)));
 
-        Assert.Equal(new[] { L(InventoryAccount, 3.00m, Glue, Shop) }, NetOf(reversed, InventoryAccount));
-        Assert.Equal(-3.00m, NetOf(reversed, Adjustment).Sum(l => l.Amount));
+        Assert.Empty(NetOf(reversed, InventoryAccount));
+        Assert.Empty(NetOf(reversed, Adjustment));
         Assert.Equal(CostingMethod.Average, ItemOf(h.Kernel, Glue).CostingMethod);
-        Assert.Equal(3.00m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
-        Assert.Equal((0m, 3.00m), (CostStateOf(h.Kernel, Glue, Shop)!.PoolQuantity, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue));
+        Assert.Equal(0m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
+        Assert.Equal((0m, 0m), (CostStateOf(h.Kernel, Glue, Shop)!.PoolQuantity, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue));
         Assert.Equal((4m, 6.00m), Position(h.Kernel, Glue, Plant));
+        Assert.Equal(cogs + 3.00m, Cogs1(h.Kernel));
     }
 }

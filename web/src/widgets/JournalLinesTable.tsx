@@ -1,5 +1,6 @@
 import { addDecimals, compareDecimals, formatDecimal, isCanonicalDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
+import { ScrollBox } from './ScrollBox';
 import { Tag } from './Tag';
 import type { JournalLinesTableProps } from './types';
 
@@ -35,7 +36,7 @@ export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
           <Tag tone={balanced ? 'success' : 'danger'}>{balanced ? t('journal.balanced') : t('journal.notBalanced')}</Tag>
         </div>
       )}
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption className="grid-caption">{caption}</caption>
           <thead>
@@ -79,7 +80,7 @@ export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
             </tr>
           </tfoot>
         </table>
-      </div>
+      </ScrollBox>
     </div>
   );
 }

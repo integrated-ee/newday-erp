@@ -40,6 +40,8 @@
   <ItemGroup>
     <None Include="Perf515\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Include="ReversalAfterLateCost\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="AverageLateCost\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ReversalFits\Fixtures\*.*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- #924 COST121: books a version before #889 left stuck (ItemNotice/StuckItemUpgradePostgresTests). -->

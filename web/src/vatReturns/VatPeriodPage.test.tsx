@@ -398,7 +398,7 @@ describe('VR59 a filed period with a late document', () => {
       expect(rowTexts(rowOf(changes, '1'))).toEqual(['1', '3,700.00', '4,200.00', '+500.00']);
       expect(rowTexts(rowOf(changes, '4'))).toEqual(['4', '897.00', '1,017.00', '+120.00']);
       expect(rowTexts(rowOf(changes, '12'))).toEqual(['12', '287.40', '407.40', '+120.00']);
-      expect(screen.getByRole('region', { name: 'Changes since the last filing' })).toHaveTextContent('SI-7');
+      expect(changes.closest('section')).toHaveTextContent('SI-7');
 
       expect(screen.queryByRole('button', { name: 'File return' })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'File amended return' }));

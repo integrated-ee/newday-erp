@@ -5,6 +5,7 @@ import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import { ErrorDisplay } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useProposedByText } from './proposedByDisplay';
 
 // Spec docs/specs/bank-web.md §6 (BW64-BW69, #370): the statement upload page. Picking a file sends it once as a
@@ -164,32 +165,34 @@ function StatementSection({ statement, onOpenRecord }: { statement: StatementUpl
               <dd className="numeric">{`${amount(preview.closingBalance)} ${preview.currency}`}</dd>
             </div>
           </dl>
-          <table className="grid">
-            <thead>
-              <tr>
-                <th scope="col">{t('bank.upload.date')}</th>
-                <th scope="col" className="numeric">
-                  {t('bank.upload.amount')}
-                </th>
-                <th scope="col">{t('bank.upload.counterparty')}</th>
-                <th scope="col">{t('bank.upload.description')}</th>
-                <th scope="col">{t('bank.upload.proposal')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.lines.map((line) => (
-                <tr key={line.line}>
-                  <td>{formatDate(line.bookingDate, locale)}</td>
-                  <td className="numeric">{amount(line.amount)}</td>
-                  <td>{line.counterpartyName ?? ''}</td>
-                  <td>{[line.reference, line.remittanceText].filter((x): x is string => !!x).join(' · ')}</td>
-                  <td>
-                    <Proposal line={line} />
-                  </td>
+          <ScrollBox className="table-scroll" label={t('bank.upload.lines')}>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th scope="col">{t('bank.upload.date')}</th>
+                  <th scope="col" className="numeric">
+                    {t('bank.upload.amount')}
+                  </th>
+                  <th scope="col">{t('bank.upload.counterparty')}</th>
+                  <th scope="col">{t('bank.upload.description')}</th>
+                  <th scope="col">{t('bank.upload.proposal')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.lines.map((line) => (
+                  <tr key={line.line}>
+                    <td>{formatDate(line.bookingDate, locale)}</td>
+                    <td className="numeric">{amount(line.amount)}</td>
+                    <td>{line.counterpartyName ?? ''}</td>
+                    <td>{[line.reference, line.remittanceText].filter((x): x is string => !!x).join(' · ')}</td>
+                    <td>
+                      <Proposal line={line} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ScrollBox>
         </>
       )}
     </section>

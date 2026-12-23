@@ -927,7 +927,8 @@ Costing part B gives each movement a **base** actual cost, forward only, from th
 second channel, **revaluation R**, for cost that arrives later: an order attributing more to a unit, a landed-cost
 charge, or a revaluation passed on from another stream. Base values never change and keep every part B scenario as it
 is. R exists only in FIFO and specific streams and in production cost streams. Average streams never have R, and
-standard streams never do (their changes are variances or PPV).
+standard streams never do (their changes are variances or PPV). An average stream has a **late part** instead: a second pool for
+what notices bring, shared with the goods that leave in the order of the movements (`costing.md`, erratum of 22 Dec 2026, #923).
 
 **Specific costing** (Inventory). `costingMethod` `specific` needs lot or serial tracking
 (`item.specific-needs-tracking`). Each inbound line opens a layer per lot or serial, and an outbound line takes from
@@ -1192,6 +1193,9 @@ code; cycle orders by order no.
     outbound line of member stream t dated in the period: q × c_t;
   - a `fixed` outbound line whose source is a cycle output of this period: minus that output's term (the line and
     its source cancel, and neither enters the average);
+  - *(#923)* a transfer between member streams that is reversed in the period: none of its four lines enters an equation, and
+    the goods come back at the value they arrived with, late costs included. Reversed in a later period, the arrival is in K_s with
+    the goods' own cost and their late part, at most what is left of that at the location they leave;
   - a `returned` output of q from component j in order o: its cumulative share of V_oj ÷ q_oj, where q_oj is the
     order's cumulative consumed quantity of j and V_oj its value: the consumptions of earlier periods at their settled
     values, those of this period at q × c of the stream they came from;
@@ -1982,7 +1986,7 @@ Givens for this section (December 2026, open):
 | MF219 | MF213, December open | 20 Dec PI-50 from V4 with a charge 18.00 on GR-50 line 1; the workers | Charge: 4020 +18.00 (V4). SOLVENT has nothing on hand on 20 Dec, so the provisional share is 0.00. The settlement is `stale`; the worker reruns it: 100 c = 248.00, c = 62/25 = 2.480000. Changes: 4020 −18.00 (V4), 1500 +18.00 (SOLVENT); SOLVENT into MO-50 +18.00, into MO-52 +14.40, S-2 +14.40; SPENT SP-1 +14.40, SP-2 +11.52, into MO-51 +14.40. Then MO-50's COATING +3.60 and COGS round(3.60 × 2 / 10) = 0.72 (C1); MO-52's COATING +2.88. 18.00 = COGS 0.72 + COATING 5.76 + SPENT 11.52 |
 | MF220 | MF213, December closed. 5 Jan GR-51 SOLVENT 100 lot S-3 × 2.00; MO-55 COATING 10 batches: 6 Jan consumes S-3 100 (200.00), COAT 5 h (150.00); 7 Jan outputs COATING 10 (190.00) and SPENT SP-3 80 (160.00) | 8 Jan PI-51 from V4 with a charge 18.00 on GR-50 line 1 (December's receipt); the January settlement | December's settlement is not touched (closed). January: Q_SOLVENT = 100, K = 200.00 + 18.00, so c_S = 109/50 = 2.180000; Q_SPENT = 64 + 80 = 144, K = 147.20, plus 80 c_S, so c_SP = 67/30 = 2.233333. CA 31 Jan: 4020 −18.00 (V4), 1500 +18.00 (SOLVENT); 1520 +18.00 (MO-55), 1500 −18.00 (SOLVENT); 1500 +14.40 (SPENT), 1520 −14.40 (MO-55). MO-55's COATING 193.60 (+3.60). SPENT closes at 144 l, 321.60 |
 | MF221 | G-CYC with MO-51's output going into lot **S-1** (the tank lot refilled) and MO-52 consuming S-1 | `lot.trace?itemNo=SOLVENT&lot=S-1&direction=forward` | Depth 1: MO-50 consumption 100; MO-52 consumption 80. Under MO-50: SPENT SP-1 80, COATING 10 `untracked`; SP-1 → MO-51 consumption 80 → SOLVENT S-1 output 80, marked `cycle` and not expanded. Under MO-52: SPENT SP-2 64, COATING 8 `untracked`. Every lot (S-1, SP-1, SP-2) is listed, each expanded once |
-| MF222 | G-CYC | `item.update` SOLVENT to `fifo`; certify a BOM SOLVENT V2 with COATING as an input | `item.cycle-method` (`costingMethod`, args `cycle` SOLVENT); `bom.cycle-method` (args `item` COATING, path COATING→SOLVENT→COATING): COATING is FIFO |
+| MF222 | G-CYC | `item.update` SOLVENT to `fifo`; `item.change-costing-method` SPENT to `fifo`; certify a BOM SOLVENT V2 with COATING as an input | `item.cycle-method` (`costingMethod`, args `cycle` SOLVENT); `item.cycle-method` (`to`, args `item` SPENT, `cycle` SOLVENT); `bom.cycle-method` (args `item` COATING, path COATING→SOLVENT→COATING): COATING is FIFO |
 | MF223 | G-CYC with SOLVENT **standard** 2.20 (STD-2026, activated 1 Nov) | The postings and `cost.cycle?key=SOLVENT&period=2026-12` | GR-50: 1500 +220.00, 4040 −20.00 (V1), 2110 −200.00. MO-50: SOLVENT 220.00, time 150.00, SPENT returned 80 × 2.20 = 176.00, fixed at posting (SPENT is `average`, but a `returned` output is exempt from `production.average-output`), COATING 194.00. MO-51: 176.00 + 30.00 = 206.00; SOLVENT output at standard 176.00, variance 30.00 (S's standard is set by hand with material only: labour efficiency 1 h × 30.00 against 0 h). MO-52: 176.00 + 120.00, SPENT 140.80, COATING 155.20. No cycle (SOLVENT cuts it): `cost.cycles` is empty and December closes without a settlement. The read shows the loop SOLVENT↔SPENT cut by SOLVENT, its information-only actual unit cost 2.300000 against the standard 2.200000, and the loop variance −20.00 + 30.00 = 10.00 |
 | MF224 | MF213, December open | 20 Dec `production.reverse-posting` of MO-51's time (1 h REC); the workers | 1520 −30.00 (MO-51), 4410 +30.00. The settlement is `stale`; the rerun gives c = 2.00. Changes: SOLVENT into MO-50 −30.00, into MO-52 −24.00, S-2 −54.00; SPENT SP-1 −24.00, SP-2 −19.20, into MO-51 −24.00 (MO-51's WIP −30.00 − 24.00 + 54.00 = 0.00). COATING MO-50 −6.00, COGS −1.20 (C1); MO-52 −4.80. Every value is back at MF211's |
 | MF225 | MF211 with the workers caught up and no settlement; then MF212 and a time posting COAT 1 h on MO-52 dated 28 Dec | `period.close` December, each time | First `cost.cycle-unsettled` (subject SOLVENT, reason `not-run`, suggestion `cost.settle-cycle`). The late time posting moves no member stream: the blocker finds MO-52 in `cost-cycle-order/…:SOLVENT:2026-12:MO-52`, reads its `production-cost` state, sees the fingerprint changed and returns reason `stale`. The rerun posts no settlement line (c is still 2.30; COATING takes the 30.00 through the workers) and records the new fingerprint; the close commits |
@@ -2121,7 +2125,7 @@ next command (CLAUDE.md). Arguments are in brackets.
 | `standard-cost.too-many-items` | `itemNos` | At most 500 items per roll-up | — |
 | `item.specific-needs-tracking` | `costingMethod` | `specific` needs lot or serial tracking | — |
 | `item.standard-cost-missing` | `lines[i].itemNo` or `orderNo` | A standard item has an active standard | `standard-cost.activate` |
-| `item.cycle-method` | `costingMethod` (args `cycle`) | A cycle member stays `average` | — |
+| `item.cycle-method` | `costingMethod`; `to` for `item.change-costing-method` (args `item`, `cycle`) | A cycle member stays `average` | — |
 | `item.method-change-not-supported` | `to` (args `from`, `to`) | Only average → FIFO | — |
 | `item.moved-since-method-change` | `itemNo` | The change is reversed only before the next movement | — |
 | `item.lot-attributes-need-lots` | `lotAttributes` | Lot attributes need lot tracking | — |
@@ -2787,6 +2791,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   account (the account cost adjustment uses for a sold-out pool), inventory against adjustment, so the stream starts
   FIFO with no layer at 0. The event's stream entry carries it as `residue`; the reversal gives it back to the pool from
   the same account. `cost.pending` still blocks a stream with a movement, forwarding or notice not yet applied.
+  *Amended by #923 (decided by the decision lead, 22 Dec 2026):* a late cost no longer stays in a sold-out pool, so only books
+  written before #923 can hold such a residue (`costing.md`, COST108).
 - **E20 (fixed overhead reductions without a setup, review N4).** `production.fixed-overhead-settled` lists its
   `reductions` in ordinal order of the order number. An order without a posting setup posts no reduction, so the
   settlement keeps what it had recorded for that order: Sum(reductions) can then be less than the excess, and the
@@ -2795,7 +2801,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   scenario in M2: an `average` stream receives no cost notice under late-cost rule 1 (the costing method is per item, so
   a transfer's two streams share it, and average pools have no takes to forward), and a price difference at Q = 0 makes
   no movement (orders I5). The path is M3's rule 2, where an average receipt's virtual layer forwards its transfer-out
-  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`.
+  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`. *Since #923 that path
+  leaves no residue either* (E30 as amended).
 
   | # | Given | When | Then |
   | --- | --- | --- | --- |
@@ -2843,19 +2850,21 @@ this spec; the orchestrator confirms or overrules them on #194:
   even when Q = 0, because the receipt's virtual layer needs the row to forward the takes' share (IAS 2.10: the cost of
   the units already sold or used). So a receipt whose units were all shipped sends the whole difference to COGS. Under
   rule 1 nothing changes.
-- **E30 (MF279, the method-change residue, E21).** Under rule 2 an average receipt's virtual layer forwards a
-  transfer-out's share to the destination stream as a notice. An average destination takes the notice into its **pool**
-  (a transfer-in is not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open
-  one), so when the destination has sold out, the share stays as the pool's value at quantity 0: E19's residue. MF279:
+- **E30 (MF279, a late cost for a sold-out average location; amended by #923, decided by the decision lead, 22 Dec 2026).** Under
+  rule 2 an average receipt's virtual layer forwards a transfer-out's share to the destination stream as a notice (a transfer-in is
+  not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open one). **An average
+  destination counts the notice from the transfer-in it names, as if the goods had arrived with it**, and shares it with the goods
+  that left since (`costing.md`, erratum #923). This replaces "takes the notice into its pool", by which the share stayed as the
+  pool's value at quantity 0 when the destination had sold out. MF279:
   - Given: late-cost rule 2 from 1 Nov; GLUE (GOODS, average); 1 Dec PO from V1 GLUE 10 × 1.00 received at PLANT;
     2 Dec transfer GLUE 6 PLANT → SHOP; 3 Dec GLUE 6 shipped from SHOP to C1 (SHOP sold out, COGS 6.00);
   - When: 5 Dec PI from V1 matching the receipt line at 1.50 (D 5.00); the workers; 10 Dec `item.change-costing-method`
     GLUE to `fifo` (carrying); then `item.reverse-costing-method-change` on 10 Dec;
   - Then: provisional share round(5.00 × 4 / 10) = 2.00 into GLUE/PLANT (1500 +2.00, 4020 −2.00 V1); the worker: the
-    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00: 1500 +3.00 (GLUE/SHOP),
-    4020 −3.00 (V1), a notice to SHOP, whose pool holds 3.00 at quantity 0 (COGS stays 6.00); 4020 nets 0.00. The change:
-    PLANT opens one layer 4 / 6.00; SHOP's `method-change` restates the residue: 1500 −3.00 (GLUE/SHOP), 4000 +3.00,
-    the event's SHOP entry `residue` 3.00. The reversal: 1500 +3.00 (GLUE/SHOP), 4000 −3.00, GLUE `average` again.
+    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00, a notice to SHOP, where the
+    shipment took all 6: COGS 9.00 instead of 6.00 (4010 +3.00 C1), 4020 nets 0.00, GLUE/SHOP is 0 pieces and 0.00. The change: PLANT
+    opens one layer 4 / 6.00; no stream has a `residue`, and neither the change nor its reversal posts anything. With the invoice
+    at 0.50 (D −5.00) COGS is 3.00 and there is no residue either.
 - **E31 (pinned contract lists).** As E13: the pinned lists of INV100 and PV40 gain `inventory.set-late-cost-rule`
   (an inventory command, `[RequiresReason]`), and the purchase line schemas of P53 and SCM61 gain `chargeReceiptNo` and
   `chargeReceiptLineNo`.
@@ -2868,7 +2877,7 @@ this spec; the orchestrator confirms or overrules them on #194:
   shipment (the take); the invoice may appear too.
 - **E34 (provisional stock values).** `cost.adjust` and `production.adjust-cost` never write the stock stream (MF165),
   so an item/location's `stock` value stays provisional: MF124's "PB/PLANT 1.5 m³ at 594.00" is the 1530 balance and the
-  layers (the stock stream keeps 540.00), and MF279's SHOP residue 3.00 is SHOP's pool (`CostState.PoolValue`) and its
+  layers (the stock stream keeps 540.00). An average location's value is likewise its pool, base and late part together, and its
   1500 balance, not the stock stream's value.
 - **E35 (elements of a share).** "Total first, then split by element" (MF95, MF120) splits each output line's total
   over the elements; an element's sum over the lines may differ from that element's pool by a cent per line, while
@@ -3253,7 +3262,11 @@ the unfinished share (against the WIP invariant and MF90), and the month's P&L w
   the same month, with a second `CA` entry dated the same month end. This is by design and nets out (MF283).
 - **The host.** `ProductionCostingService` runs the pass at startup and then every
   **`ProductionCosting:PeriodEndPassInterval`** (a `TimeSpan`; default 15 minutes; zero: no pass at all, also not at startup), while it holds
-  its lease. It does this for every tenant it serves (as `CostingService`'s cycle pass, `TenancyGuard`) and every
+  its lease. Like every setting for how long a background service waits between its passes or polls, this interval is at most
+  one day, and a pass that zero turns off waits at least 100 ms; with any other value the server does not start, and the
+  failure names the setting (#951, MF373 with its one exception; the page `Host.md` of the system documentation lists all
+  settings).
+  It runs the pass for every tenant it serves (as `CostingService`'s cycle pass, `TenancyGuard`) and every
   company with a `production-variance-pending` entry, read from the store so that a restart forgets none. A failed
   pass is logged, and the next tick tries again; the ids are derived. That covers an order whose costing failed after
   its month's fixed overhead was settled (#601, *The orders that were left*).
@@ -3287,6 +3300,7 @@ In `@1` every order closes on the working day after its output, before that day'
 | MF284 | G-V with **MS** (MF96); MO-10 released until step 17 | Run the pass on the first day of each month, after the steps dated before it (`2026-12-01`, `2027-01-01`, `2027-02-01`), and close each ended month after its pass | Each pass posts MF96's settlement for the month that ended, dated its last day: 30 Nov SN-1 −300.00; 31 Dec SN-1 +120.00, SN-2 −130.00; 31 Jan SN-1 +120.00, SN-2 +120.00, SN-3 −59.99, SN-4 +40.00. Each close then commits. After each settlement MO-10's WIP is the unfinished share (MF90). Step 17's close settles February at once, as before, and the end state equals MF96's |
 | MF285 | MF280; MO-1 closed on 2 Dec and the workers caught up (the close's settlement runs at once for every month it leaves unsettled) | `SettleEndedPeriodsAsync(2027-01-01)` | Sends nothing: every month is settled. The close path's December attempt has the id `VarianceCommandId(tenant, company, "MO-1", 2026-12-01, ProductionVariances.Fingerprint(MO-1's cost state, 2026-12-01))`, the id the pass would send for that month and fingerprint |
 | MF286 | PostgreSQL host; the company's time zone Europe/Tallinn (UTC+2 in winter); G-MO1 with MO-1 released and the workers caught up; the host's `TimeProvider` at 2026-11-30T21:30Z (23:30 on 30 Nov in Tallinn), then at 2026-11-30T22:30Z (00:30 on 1 Dec) | `ProductionCostingService` runs its pass at each time | At 21:30Z nothing is sent. At 22:30Z November is settled as MF87. With `ProductionCosting:PeriodEndPassInterval` = 0, nothing is sent at either time. After a restart of the host the pass still finds the company (it is read from `production-variance-pending`, not from memory) |
+| MF373 | One setting for how long a background service waits between its passes or polls is more than a day (60 is 60 days), negative or no time at all or, for a pass that zero turns off, more than zero and less than 100 ms; or every one of them is zero; or every one is a day | The host starts | With one wrong setting it does not start, and the failure names the setting and its value. With zeros and with days it starts. The one exception is `CountryPacks:CheckInterval`: a negative value or no time at all is logged, the default applies and the host starts (#951) |
 | MF287 | Any standard history, with the pass run after each step for that step's day (a property) | The workers caught up, after each pass | No ended month of any order is unsettled; `period.close` of every ended open month reports no `production.variance-unsettled`; MF90 holds at every settled month end; and the sum of the variance entries equals what the close path alone would post |
 
 ### A2. The WIP row from the release (#596)

@@ -173,6 +173,8 @@ export interface GridProps {
    * visible caption and is `aria-labelledby` it; otherwise `caption` is shown.
    */
   labelledBy?: string;
+  /** The name of the scrolling box around the table (#955), where the section around the grid is named like the table. */
+  boxLabel?: string;
   /** The column the rows are sorted by; its header gets `aria-sort` (LU51). */
   sort?: GridSort;
   /** Called with a sortable column's key when its header is clicked (LU52). */

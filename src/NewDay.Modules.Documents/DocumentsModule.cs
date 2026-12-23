@@ -84,6 +84,9 @@ public sealed class DocumentsModule : IHostedModule, ISystemTemplateSource
         // Setup → Company logo (spec docs/specs/invoice-logo-and-address.md increment B, #503).
         builder.Endpoint(DocumentRoutes.LogoUpload);
         builder.Endpoint(DocumentRoutes.Logo);
+
+        // The picture of a logo change that waits for approval, for the person who approves it (#920).
+        builder.Endpoint(DocumentRoutes.WaitingLogo);
         builder.View(CompanyLogoView);
 
         // Email (spec docs/specs/slice-4/email.md).
