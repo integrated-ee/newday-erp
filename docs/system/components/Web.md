@@ -410,7 +410,8 @@ in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
 or caption; `label` for a table without one). A box that does not scroll, or has a control, adds no stop; one that has the
 focus stays a stop until the person leaves it. The section around a box is not named the same: a
-record's lines and related lists are sections by their label, and the box inside is *title · label* (`boxLabel` of `Grid`).
+record's lines, related lists and emails are sections by their label, and the box inside is *title · label* (`boxLabel` of
+`Grid`); a form's query preview is *title · query's label*.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
