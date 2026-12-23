@@ -166,8 +166,8 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
     [InlineData(true)]
     public async Task A_layer_that_waits_again_where_it_waited_before_is_passed_on_by_the_service(bool postgreSql)
     {
-        // [SCENARIO] #976. 1,200 came back and were issued one by one; 200 of them wait for F-1 when a batch given by hand brings F-2 to
-        // the layer they were taken from. The service's next page gives the 200 their F-1, and then the 1,200 their F-2 from that
+        // [SCENARIO] #976. 999 came back and were issued one by one; 200 of them wait for F-1 when a batch given by hand brings F-3 to
+        // the layer they were taken from. The service's next page gives the 200 their F-1, and then the 999 their F-3 from that
         // layer, so 200 wait at the same take as before. The page after it is another one, not the one before given twice.
         if (postgreSql)
         {
@@ -369,35 +369,39 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
     }
 
     /// <summary>
-    /// GR-5 brings 2,200 at 2.00. 1,000 are issued on lines of 1 and the other 1,200 on one line, the layer's take 1,001. That issue is
-    /// reversed, so the 1,200 are a layer of their own, and they are issued on lines of 1 too. All of it is costed.
+    /// GR-5 brings 1,999 at 2.00, and 200 on a second line. Of the 1,999, 1,000 are issued on lines of 1 and 999 on one line, the layer's take
+    /// 1,001. That issue is reversed, so the 999 are a layer of their own. They and the 200 are issued on lines of 1 too. All of it is costed.
     /// </summary>
     private static Command[] GoodsThatCameBack() =>
     [
         CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many takes", "PCS", ManufacturingTestData.Goods, CostingMethod.Fifo),
-        Po(V1, Nov(2), Plant, PoLine(Long, 2200m, 2.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 2200m)),
+        Po(V1, Nov(2), Plant, PoLine(Long, 1999m, 2.00m), PoLine(Long, 200m, 2.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 1999m), RcLine(2, 200m)),
         .. Enumerable.Range(0, 2).Select(_ => StockOut(Nov(5), Plant, [.. Enumerable.Repeat(ILine(Long, 1m), 500)])),
-        StockOut(Nov(5), Plant, ILine(Long, Takes)), new ReverseStockDocument(Id(), "ST-5", Nov(6)),
-        .. Enumerable.Range(0, 3).Select(_ => StockOut(Nov(7), Plant, [.. Enumerable.Repeat(ILine(Long, 1m), Takes / 3)])),
+        StockOut(Nov(5), Plant, ILine(Long, 999m)), new ReverseStockDocument(Id(), "ST-5", Nov(6)),
+        .. new[] { 400, 400, 399 }.Select(lines => StockOut(Nov(7), Plant, [.. Enumerable.Repeat(ILine(Long, 1m), lines)])),
     ];
 
-    /// <summary>Freight of 22.00 twice, 0.01 for each of the 2,200: two pages of the first, then the second by hand, then the service.</summary>
+    /// <summary>
+    /// Freight of 0.01 for each piece of GR-5, in two pages of 1,000 takes over all its layers (#1005). Then 0.01 more for each of the 1,999,
+    /// by hand, then the service.
+    /// </summary>
     private static async Task CameBackAsync(World world, Func<Task> service)
     {
         var issued = await BalanceAsync(world, Adjustment);
-        await RunAsync(world, Freight("F-1", Nov(10), 1, 22.00m));
+        await RunAsync(world, Freight("F-1", Nov(10), 1, 19.99m));
+        await RunAsync(world, Freight("F-2", Nov(10), 2, 2.00m));
         await RunAsync(world, new AdjustCost(Id(), Long, Plant));
-        await AssertLayersAsync(world, Plant, (10.00m, Nov(10)), (0m, null));
+        await AssertLayersAsync(world, Plant, (10.00m, Nov(10)), (0m, Nov(10)), (0m, null));
         await RunAsync(world, new AdjustCost(Id(), Long, Plant));
-        await AssertLayersAsync(world, Plant, (22.00m, null), (10.00m, Nov(10)));
-        await RunAsync(world, Freight("F-2", Nov(12), 1, 22.00m));
+        await AssertLayersAsync(world, Plant, (19.99m, null), (2.00m, null), (7.99m, Nov(10)));
+        await RunAsync(world, Freight("F-3", Nov(12), 1, 19.99m));
         await RunAsync(world, await NewestAsync(world));
-        await AssertLayersAsync(world, Plant, (32.00m, Nov(12)), (10.00m, Nov(10)));
+        await AssertLayersAsync(world, Plant, (29.99m, Nov(12)), (2.00m, null), (7.99m, Nov(10)));
 
         await service();
-        await AssertLayersAsync(world, Plant, (44.00m, null), (24.00m, null));
+        await AssertLayersAsync(world, Plant, (39.98m, null), (2.00m, null), (19.98m, null));
         await AssertStockAsync(world);
-        Assert.Equal((44.00m, 0m), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, Plant))));
+        Assert.Equal((41.98m, 0m), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, Plant))));
         Assert.Equal(InventoryErrors.CostUpToDate, Assert.Single((await world.Execute(new AdjustCost(Id(), Long, Plant))).Errors).Code);
     }
 
