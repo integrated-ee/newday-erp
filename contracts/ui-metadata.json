@@ -1,5 +1,5 @@
 {
-  "version": "sha256:52145d9331c15445",
+  "version": "sha256:5bec05de21dffd1e",
   "languages": [
     "en",
     "et"
@@ -118891,7 +118891,7 @@
               "value": "schedule.record-run",
               "label": {
                 "en": "Record schedule run",
-                "et": "Registreeri ajakava käivitus"
+                "et": "Salvesta ajakava käivitus"
               }
             },
             {
@@ -150760,7 +150760,7 @@
       },
       "schedule.record-run": {
         "en": "Record schedule run",
-        "et": "Registreeri ajakava käivitus"
+        "et": "Salvesta ajakava käivitus"
       },
       "vat.post-settlement-reversal": {
         "en": "Post settlement reversal",

@@ -103,7 +103,8 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
    result name commands and events that no form or tool offers: the internal ones and the kernel's own (`period.open`,
    `person-data.erased`). Each carries its labels on its C# record like the others, and the UI metadata has them in
    `messages.commands` and `messages.events`, name to label, the shape of `messages.scopes`. Only the label is there: no
-   schema, no fields, no scopes, so nothing offers such a command. The labels of the fields inside are #947.
+   schema, no fields, no scopes, so nothing offers such a command. A preview feature's command is not among them: a tenant
+   that does not have the feature sees its contract name. The labels of the fields inside are #947.
 8. **Palette synonyms are metadata.** Commands and views carry `keywords` per language (generated for commands
    from the C# record, shipped in the view JSON for views). Matching stays case- and diacritic-insensitive and
    word-prefix based (no infix or typo matching in this change, see open questions; extended by 8a).

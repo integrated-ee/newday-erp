@@ -11,7 +11,7 @@ const catalog = adaptCatalog(parseJsonExact(readFileSync(resolve(process.cwd(), 
 describe('the label of a command (E35)', () => {
   it.each([
     ['period.open', 'Open period', 'Ava periood'],
-    ['schedule.record-run', 'Record schedule run', 'Registreeri ajakava käivitus'],
+    ['schedule.record-run', 'Record schedule run', 'Salvesta ajakava käivitus'],
     ['period.close', 'Close period', 'Sulge periood'],
   ])('%s is named in both languages', (name, english, estonian) => {
     expect(commandLabelIn(catalog, name, 'en')).toBe(english);

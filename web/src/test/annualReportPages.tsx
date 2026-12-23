@@ -6,6 +6,7 @@ import { adaptAnnualReportList, adaptAnnualReportMapping, adaptAnnualReportPrevi
 import type { DownloadClient } from '../api/downloads';
 import { adaptCellExplanation, type ReportsClient } from '../api/reports';
 import type { Locale } from '../contracts/types';
+import { commandLabelIn } from '../i18n/serverText';
 import type { Session } from '../shell/session';
 import { arFile, arGivens, arListJson, arMappingJson, arPreviewJson, arRun, type ArWorld } from './annualReportFixtures';
 import { fakeClient, result } from './fixtures';
@@ -85,7 +86,7 @@ export function sessionWith(client: FakeAnnualReportClient, scopes: readonly str
     companies: [DEMO],
     company: DEMO,
     switchCompany: () => {},
-    commandLabel: (name) => realCatalog.commands.find((c) => c.name === name)?.label.en ?? name,
+    commandLabel: (name) => commandLabelIn(realCatalog, name, 'en'),
     userScopes: scopes,
     permitted: (name) => !notPermitted.includes(name),
   };

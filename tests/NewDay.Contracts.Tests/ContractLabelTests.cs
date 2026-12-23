@@ -72,7 +72,7 @@ public sealed class ContractLabelTests
     [InlineData("commands", "period.open", "Open period", "Ava periood")]
     [InlineData("events", "period.opened", "Period opened", "Periood avatud")]
     [InlineData("events", "person-data.erased", "Personal data erased", "Isikuandmed kustutatud")]
-    [InlineData("commands", "schedule.record-run", "Record schedule run", "Registreeri ajakava käivitus")]
+    [InlineData("commands", "schedule.record-run", "Record schedule run", "Salvesta ajakava käivitus")]
     public void E35_what_no_surface_describes_has_its_labels_and_nothing_else(string section, string name, string english, string estonian)
     {
         var texts = Obj(NamedOnly(section)[name]);

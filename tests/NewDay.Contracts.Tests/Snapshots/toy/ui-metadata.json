@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b76940ae4304683e",
+  "version": "sha256:49efe52f5d24ac0a",
   "languages": [
     "en",
     "de",
@@ -858,7 +858,7 @@
               "value": "schedule.record-run",
               "label": {
                 "en": "Record schedule run",
-                "et": "Registreeri ajakava käivitus"
+                "et": "Salvesta ajakava käivitus"
               }
             },
             {
@@ -2462,7 +2462,7 @@
       },
       "schedule.record-run": {
         "en": "Record schedule run",
-        "et": "Registreeri ajakava käivitus"
+        "et": "Salvesta ajakava käivitus"
       },
       "schedule.resume": {
         "en": "Resume schedule",
