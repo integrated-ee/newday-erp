@@ -20,6 +20,7 @@
 | `e-invoice.auto-send-refused` | E invoice auto send refused / Elektroonilise arve automaatne saatmine keelatud | `documentType`, `documentNo`, `problems` |
 | `e-invoice.auto-send-requested` | E invoice auto send requested / Elektroonilise arve automaatne saatmine tellitud | `documentType`, `documentNo`, `setupVersion` |
 | `e-invoice.delivery-status-recorded` | E invoice delivery status recorded / Elektroonilise arve kohaletoimetamise olek registreeritud | `documentType`, `documentNo`, `attempt`, `status`, `detail` |
+| `e-invoice.delivery-unconfirmed` | E invoice delivery unconfirmed / Elektroonilise arve kohaletoimetamine kinnitamata | `documentType`, `documentNo`, `attempt`, `days` |
 | `e-invoice.duplicate-accepted` | Inbound e invoice duplicate accepted / Topelt elektrooniline arve siiski vastu võetud | `inboundId`, `reason`, `numberRow`? |
 | `e-invoice.duplicate-received` | E invoice duplicate received / Topelt elektrooniline arve saabunud | `inboundId`, `channel`, `messageId`, `contentSha256`, `length`, `format`, `invoice`, `problems`, `pdfSha256`, `vendorId`, `suggestedTaxCategories`, `duplicateOf` |
 | `e-invoice.inbound-converted` | Inbound e invoice converted / Saabunud elektrooniline arve kirjendatud | `inboundId`, `purchaseInvoiceNo`, `vendorId` |

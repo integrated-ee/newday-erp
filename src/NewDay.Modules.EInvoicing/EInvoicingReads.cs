@@ -189,7 +189,8 @@ public sealed record OutboundEInvoiceView(
      Option("failed", "en", "Failed"), Option("failed", "et", "Ebaõnnestus"),
      Option("delivered", "en", "Delivered"), Option("delivered", "et", "Kohale toimetatud"),
      Option("receiver-rejected", "en", "Rejected by the receiver"), Option("receiver-rejected", "et", "Saaja lükkas tagasi"),
-     Option("refused", "en", "Refused"), Option("refused", "et", "Tagasi lükatud")] string Status,
+     Option("refused", "en", "Refused"), Option("refused", "et", "Tagasi lükatud"),
+     Option("unconfirmed", "en", "Delivery not confirmed"), Option("unconfirmed", "et", "Kohaletoimetamine kinnitamata")] string Status,
     [UntrustedText("an e-invoice operator's or mail server's response to a send")] [Label("en", "Error"), Label("et", "Viga")] string? Error,
     [Label("en", "Attempts"), Label("et", "Katsed")] IReadOnlyList<OutboundEInvoiceAttemptView> Attempts,
     [Label("en", "Problems"), Label("et", "Probleemid")] IReadOnlyList<EInvoiceProblemView> Problems);
@@ -214,7 +215,8 @@ public sealed record OutboundEInvoiceListRow(
      Option("failed", "en", "Failed"), Option("failed", "et", "Ebaõnnestus"),
      Option("delivered", "en", "Delivered"), Option("delivered", "et", "Kohale toimetatud"),
      Option("receiver-rejected", "en", "Rejected by the receiver"), Option("receiver-rejected", "et", "Saaja lükkas tagasi"),
-     Option("refused", "en", "Refused"), Option("refused", "et", "Tagasi lükatud")] string Status,
+     Option("refused", "en", "Refused"), Option("refused", "et", "Tagasi lükatud"),
+     Option("unconfirmed", "en", "Delivery not confirmed"), Option("unconfirmed", "et", "Kohaletoimetamine kinnitamata")] string Status,
     [Label("en", "Attempt"), Label("et", "Katse")] int? Attempt,
     [Label("en", "Channel"), Label("et", "Kanal")] string? Channel,
     [UntrustedText("an e-invoice operator's or mail server's response to a send")] [Label("en", "Error"), Label("et", "Viga")] string? Error);

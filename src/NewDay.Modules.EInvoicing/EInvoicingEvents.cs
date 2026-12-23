@@ -103,6 +103,19 @@ public sealed record EInvoiceAutoSendRequested(string DocumentType, string Docum
 [Label("et", "Elektroonilise arve kohaletoimetamise olek registreeritud")]
 public sealed record EInvoiceDeliveryStatusRecorded(string DocumentType, string DocumentNo, int Attempt, EInvoiceDeliveryState Status, [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail) : Event;
 
+/// <summary>
+/// No delivery report of a sent attempt came within <paramref name="Days"/> of its sending, so the channel is no longer asked about
+/// it (spec e-invoice-channel-seams, decision 53): the attempt, and the e-invoice, are <see cref="OutboundEInvoiceStatus.Unconfirmed"/>.
+/// A later report of the attempt is still recorded.
+/// </summary>
+/// <param name="DocumentType">The document type.</param>
+/// <param name="DocumentNo">The document number.</param>
+/// <param name="Attempt">The attempt.</param>
+/// <param name="Days">The days after its sending that it waited for a report.</param>
+[ContractName("e-invoice.delivery-unconfirmed")]
+[Label("et", "Elektroonilise arve kohaletoimetamine kinnitamata")]
+public sealed record EInvoiceDeliveryUnconfirmed(string DocumentType, string DocumentNo, int Attempt, int Days) : Event;
+
 /// <summary>An e-invoice was received (stream <see cref="EInvoicingStreams.Inbound"/>).</summary>
 /// <param name="InboundId">Its id.</param>
 /// <param name="Channel">The channel.</param>
