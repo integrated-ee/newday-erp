@@ -25,6 +25,9 @@ public sealed class StandardRunFixture : IAsyncLifetime
 
     internal TimeSpan Elapsed { get; private set; }
 
+    /// <summary>The machine's load during the run (#916).</summary>
+    internal string Load { get; private set; } = "machine load: not read";
+
     /// <inheritdoc />
     public async ValueTask InitializeAsync()
     {
@@ -36,10 +39,12 @@ public sealed class StandardRunFixture : IAsyncLifetime
         await _postgres.InitializeAsync();
         _db = await DevDatabase.CreateAsync(_postgres);
         var target = _db.Target();
+        await using var load = MachineLoad.Watch();
         var watch = Stopwatch.StartNew();
         _run = await TargetRun.RunAsync(Demo.StandardRun(DemoTargetKind.Local, _db.ConnectionString), target, Demo.Settings(), cancellationToken: CancellationToken.None);
         watch.Stop();
         Elapsed = watch.Elapsed;
+        Load = await load.StopAsync();
         if (_run.Report.Status == DemoRunStatus.Complete)
         {
             _verify = _run.Report.Verification;
@@ -102,6 +107,7 @@ public sealed class StandardRunTests(StandardRunFixture fixture, ITestOutputHelp
             }
         }
 
+        output.WriteLine("  " + fixture.Load);
         Assert.True(fixture.Elapsed < TimeSpan.FromMinutes(10), $"The standard run took {fixture.Elapsed.TotalMinutes:0.0} min.");
         Assert.All(Run.Plans, p => Assert.True(p.Plan.Commands.Count <= 250, $"Plan {p.Key} has {p.Plan.Commands.Count} steps."));
         Assert.InRange(Run.Plans.Count, 3000, 4000);

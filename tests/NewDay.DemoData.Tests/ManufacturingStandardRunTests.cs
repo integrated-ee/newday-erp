@@ -22,6 +22,9 @@ public sealed class StandardManufacturingRunFixture : IAsyncLifetime
 
     internal TimeSpan Elapsed { get; private set; }
 
+    /// <summary>The machine's load during the run (#916).</summary>
+    internal string Load { get; private set; } = "machine load: not read";
+
     /// <inheritdoc />
     public async ValueTask InitializeAsync()
     {
@@ -33,10 +36,12 @@ public sealed class StandardManufacturingRunFixture : IAsyncLifetime
         await _postgres.InitializeAsync();
         _db = await DevDatabase.CreateAsync(_postgres);
         var target = _db.Target();
+        await using var load = MachineLoad.Watch();
         var watch = Stopwatch.StartNew();
         _run = await TargetRun.RunAsync(Manufacturing.StandardRun(DemoTargetKind.Local, _db.ConnectionString), target, Demo.Settings(), cancellationToken: CancellationToken.None);
         watch.Stop();
         Elapsed = watch.Elapsed;
+        Load = await load.StopAsync();
     }
 
     /// <inheritdoc />
@@ -72,6 +77,12 @@ public sealed class ManufacturingStandardRunTests(StandardManufacturingRunFixtur
         // [SCENARIO] DD114. The time goes in the PR.
         var report = Run.Report;
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"DD114 standard manufacturing run on local: {fixture.Elapsed.TotalMinutes:0.00} min, {report.PlansSent} plans, {report.Steps} steps"));
+        foreach (var stage in report.Timings?.Stages ?? [])
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  stage {stage.Name}: {stage.Elapsed.TotalSeconds:0.0} s"));
+        }
+
+        output.WriteLine("  " + fixture.Load);
         Assert.True(fixture.Elapsed < TimeSpan.FromMinutes(10), $"The run took {fixture.Elapsed.TotalMinutes:0.0} min.");
         Assert.InRange(Run.Plans.Count, 5000, 8000);
         Assert.InRange(Run.Plans.Sum(p => p.Plan.Commands.Count), 35_000, 50_000);
