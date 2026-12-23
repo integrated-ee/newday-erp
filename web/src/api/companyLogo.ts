@@ -35,3 +35,14 @@ export function isCompanyLogoClient(client: unknown): client is CompanyLogoClien
   const c = client as Partial<CompanyLogoClient> | null;
   return typeof c?.getCompanyLogo === 'function' && typeof c.uploadCompanyLogo === 'function';
 }
+
+/** The picture of a waiting approval (#920): null when it no longer waits (404), or the server's refusal. */
+export interface WaitingCompanyLogoClient {
+  /** GET /documents/logo/approvals/{approvalId}. A 401, a network failure or an answer without a typed error rejects. */
+  getWaitingCompanyLogo(approvalId: string, companyId: string): Promise<CompanyLogoRead>;
+}
+
+/** True when the client can read the picture of a waiting approval. */
+export function isWaitingCompanyLogoClient(client: unknown): client is WaitingCompanyLogoClient {
+  return typeof (client as Partial<WaitingCompanyLogoClient> | null)?.getWaitingCompanyLogo === 'function';
+}

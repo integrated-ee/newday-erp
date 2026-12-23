@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -14,21 +15,26 @@ namespace NewDay.Modules.Documents;
 /// <summary>
 /// The routes of the company's logo (spec docs/specs/invoice-logo-and-address.md decisions B5 and B10, #503):
 /// <c>POST /documents/logo</c> checks and stores the uploaded bytes and runs <see cref="SetCompanyLogo"/>;
-/// <c>GET /documents/logo</c> hands out the stored ones. The file is untrusted: its type and size come from its bytes, its
-/// name is only a label in the provenance, and the bytes go back out as a download under one of two fixed names.
+/// <c>GET /documents/logo</c> hands out the stored ones, and <c>GET /documents/logo/approvals/{approvalId}</c> those of a
+/// change that waits for approval (#920). The file is untrusted: its type and size come from its bytes, its name is only a
+/// label in the provenance, and the bytes go back out as a download under one of two fixed names.
 /// </summary>
 internal static class CompanyLogoServer
 {
     private const string DefaultReason = "Company logo upload";
 
-    /// <summary>Maps the two routes from their declarations, which check the operation before the handler.</summary>
-    /// <param name="routes">Where to map them.</param>
+    /// <summary>The contract name of <see cref="SetCompanyLogo"/>, as an approval stores its steps.</summary>
+    private static readonly string SetLogoName = ContractNameAttribute.Of(typeof(SetCompanyLogo))!;
+
+    /// <summary>Maps the three routes from their declarations, which check the operation before the handler.</summary>
+    /// <param name="routes">Where to map them; the module's group, which requires a signed-in caller.</param>
     internal static void MapRoutes(IEndpointRouteBuilder routes)
     {
         routes.MapContract(DocumentRoutes.LogoUpload, (Delegate)UploadAsync)
             .WithMetadata(new LogoSizeLimit())
             .DisableAntiforgery();
         routes.MapContract(DocumentRoutes.Logo, (Delegate)ContentAsync);
+        routes.MapContract(DocumentRoutes.WaitingLogo, (Delegate)WaitingAsync);
     }
 
     /// <summary>The request size limit of the upload: the largest logo and its framing.</summary>
@@ -176,9 +182,94 @@ internal static class CompanyLogoServer
                 DocumentErrors.LogoContentDamaged, "The stored bytes of the logo are missing or damaged.", rule: "content-integrity"));
         }
 
+        return Picture(http, bytes, logo.MediaType);
+    }
+
+    /// <summary>
+    /// <c>GET /documents/logo/approvals/{approvalId}</c> (spec CL39–CL43, #920): the picture that approving would make the logo,
+    /// read by the hash the approval's stored <see cref="SetCompanyLogo"/> holds and checked against it, so what the approver
+    /// sees is what approving sets. The route operation <c>documents.upload-logo</c> was checked before, with the caller's rights
+    /// of this moment; the person who uploaded the picture passes it as any approver does. Then the approval is read with the same
+    /// check as the other reads of an approval (<see cref="IReadAccessPolicy.CheckContents"/>). An approval's id is derived from its
+    /// tenant, company and plan (<see cref="Approvals.Id"/>), so one whose id does not derive from the caller's tenant is another
+    /// tenant's: while every tenant shares one kernel database, whose reads do not filter by tenant (#266), that tells them apart.
+    /// </summary>
+    private static async Task<IResult> WaitingAsync(HttpContext http, string approvalId)
+    {
+        var (caller, refusal) = await ContractEndpoints.ReadCallerAsync(http).ConfigureAwait(false);
+        if (caller is null)
+        {
+            return refusal!;
+        }
+
+        if (ContractEndpoints.UntrustedContentRefusal(http, caller, "upload") is { } untrusted)
+        {
+            return untrusted;
+        }
+
+        var services = http.RequestServices;
+        var (tenant, company) = (caller.Context.Tenant, caller.Context.Company);
+        var state = services.GetService<IStateStore>() ?? services.GetService<IKernel>() as IStateStore;
+        var approval = state is not null && Guid.TryParse(approvalId, out var id)
+            ? (await state.GetStateAsync(tenant, Approvals.Stream(company, id), http.RequestAborted).ConfigureAwait(false))?.State as ApprovalState
+            : null;
+
+        // One answer for an approval that is not there, is another company's or another tenant's, does not change the logo, or is
+        // not for this caller to read: it tells nothing of what else waits, or where. When a plan sets the logo more than once, the
+        // last picture is the one it leaves.
+        if (approval?.Steps.LastOrDefault(s => s.Command == SetLogoName) is not { } step
+            || approval.ApprovalId != Approvals.Id(tenant, company, approval.PlanId)
+            || services.GetRequiredService<IReadAccessPolicy>().CheckContents(caller, Approvals.Stream(company, approval.ApprovalId), [approval]) is not null)
+        {
+            return ContractEndpoints.Refusal(StatusCodes.Status404NotFound, new TypedError(
+                ApprovalErrorCodes.NotFound, "There is no such approval in this company.", "approvalId", "approval-exists"));
+        }
+
+        // As the kernel refuses to approve it again: the bytes stay stored, but they are no longer what waits.
+        if (approval.Status != ApprovalStatus.Pending)
+        {
+            var status = KernelJson.Serialize(approval.Status).Trim('"');
+            return ContractEndpoints.Refusal(StatusCodes.Status404NotFound, new TypedError(
+                ApprovalErrorCodes.NotPending,
+                $"This approval is no longer waiting: it was {status}.",
+                "approvalId",
+                "approval-pending",
+                args: ErrorArgs.Of(("status", status))));
+        }
+
+        // The store reads the bytes by their hash and checks them against it: never another picture than the stored command names.
+        var waiting = StoredLogo(step);
+        var (bytes, _) = waiting is null
+            ? (null, false)
+            : await StoredAsync(services.GetRequiredService<ContentStore>(), tenant, company, waiting.Sha256, http.RequestAborted).ConfigureAwait(false);
+        if (waiting is null || bytes is null)
+        {
+            return ContractEndpoints.Refusal(StatusCodes.Status500InternalServerError, new TypedError(
+                DocumentErrors.LogoContentDamaged, "The stored bytes of the picture that waits for approval are missing or damaged.", rule: "content-integrity"));
+        }
+
+        return Picture(http, bytes, waiting.MediaType);
+    }
+
+    /// <summary>The stored command of an approval's step, or null when it no longer reads as one with a valid hash.</summary>
+    private static SetCompanyLogo? StoredLogo(ProposedStep step)
+    {
+        try
+        {
+            return step.Input.Deserialize<SetCompanyLogo>(KernelJson.Options) is { } command && ContentStore.IsSha256(command.Sha256) ? command : null;
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A logo's bytes as a download that a browser neither sniffs nor runs, under one of two fixed names.</summary>
+    private static IResult Picture(HttpContext http, byte[] bytes, string mediaType)
+    {
         DocumentsServer.SafeDownload(http.Response);
-        var (mediaType, name) = logo.MediaType == CompanyLogoImages.Jpeg ? (CompanyLogoImages.Jpeg, "logo.jpg") : (CompanyLogoImages.Png, "logo.png");
-        return Results.File(bytes, mediaType, name);
+        var (type, name) = mediaType == CompanyLogoImages.Jpeg ? (CompanyLogoImages.Jpeg, "logo.jpg") : (CompanyLogoImages.Png, "logo.png");
+        return Results.File(bytes, type, name);
     }
 
     /// <summary>The company's stored bytes, or null when there are none or they do not match their hash (<c>Damaged</c>).</summary>
