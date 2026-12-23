@@ -334,8 +334,8 @@ public sealed class RevaluationOpenItemsPostgresTests(LedgerPostgres postgres) :
     [Fact]
     public async Task The_same_histories_give_the_same_rows_and_revaluations_on_PostgreSQL_as_in_memory_and_a_rebuild_changes_no_row()
     {
-        // Few samples: each replays a random history on a fresh database.
-        foreach (var history in OpenItemsHistory.Histories.Array[3].Single())
+        // Few samples: each replays a random history on a fresh database. One without a document is drawn again, at most Check.WhereLimit times.
+        foreach (var history in OpenItemsHistory.Histories.Where(HasRows).Array[3].Single())
         {
             try
             {
@@ -347,6 +347,10 @@ public sealed class RevaluationOpenItemsPostgresTests(LedgerPostgres postgres) :
             }
         }
     }
+
+    /// <summary>False for a history without any document, about 1 of 300: it has no row, so it would compare nothing (#1019).</summary>
+    private static bool HasRows((OpenItemsHistory.Setup Setup, OpenItemsHistory.Op[] Ops) history) =>
+        RowSnapshot(new OpenItemsHistory.Runner().Run(history.Setup, history.Ops).Kernel).Count > 0;
 
     private async Task SameOnPostgresAsync(OpenItemsHistory.Setup setup, OpenItemsHistory.Op[] ops)
     {
