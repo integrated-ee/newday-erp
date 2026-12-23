@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4353a213e4ed04dd",
+  "version": "sha256:b3aee2e0c4e67af3",
   "languages": [
     "en",
     "et"
@@ -63614,25 +63614,28 @@
         "type": "object",
         "properties": {
           "companyId": {
-            "title": "Company id",
+            "title": "Company",
             "type": "string",
             "format": "uuid",
             "x-labels": {
-              "en": "Company id"
+              "en": "Company",
+              "et": "Ettevõte"
             }
           },
           "country": {
             "title": "Country",
             "type": "string",
             "x-labels": {
-              "en": "Country"
+              "en": "Country",
+              "et": "Riik"
             }
           },
           "previousCountry": {
             "title": "Previous country",
             "type": "string",
             "x-labels": {
-              "en": "Previous country"
+              "en": "Previous country",
+              "et": "Eelmine riik"
             }
           }
         },
@@ -140862,6 +140865,12 @@
           "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
+      "company.country-needs-person": {
+        "message": {
+          "en": "Only a person can change the company's country.",
+          "et": "Ettevõtte riiki saab muuta ainult inimene."
+        }
+      },
       "company.country-pack-applied": {
         "message": {
           "en": "The country cannot be changed: the country pack {packs} has been applied to the company.",
@@ -140958,16 +140967,20 @@
           "et": "Loo kõigepealt ettevõte."
         }
       },
-      "company.posted-documents-keep-country": {
-        "message": {
-          "en": "Documents already posted keep the old country ({previousCountry}); new ones get the new one.",
-          "et": "Juba sisestatud dokumentidele jääb vana riik ({previousCountry}), uued saavad uue."
-        }
-      },
       "company.registration-number-invalid": {
         "message": {
           "en": "The registration number may have only letters, digits, spaces, '-', '.' and '/' (at most 35).",
           "et": "Registrikoodis võivad olla ainult tähed, numbrid, tühikud, '-', '.' ja '/' (kuni 35)."
+        }
+      },
+      "company.sent-e-invoices-keep-country": {
+        "message": {
+          "en": "E-invoices already sent keep the country {previousCountry}; those made from now on, also for older invoices, get the new one.",
+          "et": "Juba saadetud elektroonilistele arvetele jääb riik {previousCountry}; edaspidi koostatavad, ka varasemate arvete omad, saavad uue."
+        },
+        "nextStep": {
+          "en": "If an e-invoice channel is in use, check the company's address there.",
+          "et": "Kui elektrooniliste arvete kanal on kasutusel, kontrolli seal ettevõtte aadressi."
         }
       },
       "company.time-zone-invalid": {

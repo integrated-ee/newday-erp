@@ -121,6 +121,14 @@ internal static partial class CompanyHandlers
     /// </summary>
     public static Decision SetCountry(SetCompanyCountry c, IReadContext reads)
     {
+        if (reads.Context.Actor.Kind is ActorKind.Agent or ActorKind.Plugin)
+        {
+            return Decision.Refuse(new TypedError(
+                FinanceErrors.CompanyCountryNeedsPerson,
+                "Only a person can change the company's country (it is part of the seller's address on e-invoices).",
+                rule: "person-required"));
+        }
+
         var company = reads.Context.Company;
         if (company.Value == Guid.Empty)
         {
@@ -162,10 +170,10 @@ internal static partial class CompanyHandlers
         }
 
         return Decision.Emit(stream, new CompanyCountryChanged(state.CompanyId, c.Country, state.Country)).AndWarn(new TypedError(
-            FinanceErrors.PostedDocumentsKeepCountry,
-            $"Documents already posted keep the country {state.Country}; new ones get {c.Country}.",
+            FinanceErrors.SentEInvoicesKeepCountry,
+            $"E-invoices already sent keep the country {state.Country}; those made from now on, also for older invoices, get {c.Country}. If an e-invoice channel is in use, check the company's address there.",
             "country",
-            "posted-documents-stay",
+            "sent-e-invoices-stay",
             args: ErrorArgs.Of(("previousCountry", state.Country))));
     }
 

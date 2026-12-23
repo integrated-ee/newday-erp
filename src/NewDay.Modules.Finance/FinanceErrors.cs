@@ -73,12 +73,22 @@ public static class FinanceErrors
     public const string CompanyCountryPackApplied = "company.country-pack-applied";
 
     /// <summary>
-    /// Warning of every <c>company.set-country</c> that changes the country (spec parties P76). Field <c>country</c>, rule
-    /// <c>posted-documents-stay</c>, arg <c>previousCountry</c>.
+    /// An agent or plugin tried to correct the country (spec parties P74), as with <c>company.set-details</c>. Rule
+    /// <c>person-required</c>.
     /// </summary>
-    [Text("en", "Documents already posted keep the old country ({previousCountry}); new ones get the new one.")]
-    [Text("et", "Juba sisestatud dokumentidele jääb vana riik ({previousCountry}), uued saavad uue.")]
-    public const string PostedDocumentsKeepCountry = "company.posted-documents-keep-country";
+    [Text("en", "Only a person can change the company's country.")]
+    [Text("et", "Ettevõtte riiki saab muuta ainult inimene.")]
+    public const string CompanyCountryNeedsPerson = "company.country-needs-person";
+
+    /// <summary>
+    /// Warning of every <c>company.set-country</c> that changes the country (spec parties P76): an e-invoice takes the
+    /// seller's country when it is built. Field <c>country</c>, rule <c>sent-e-invoices-stay</c>, arg <c>previousCountry</c>.
+    /// </summary>
+    [Text("en", "E-invoices already sent keep the country {previousCountry}; those made from now on, also for older invoices, get the new one.")]
+    [Text("et", "Juba saadetud elektroonilistele arvetele jääb riik {previousCountry}; edaspidi koostatavad, ka varasemate arvete omad, saavad uue.")]
+    [NextStep("en", "If an e-invoice channel is in use, check the company's address there.")]
+    [NextStep("et", "Kui elektrooniliste arvete kanal on kasutusel, kontrolli seal ettevõtte aadressi.")]
+    public const string SentEInvoicesKeepCountry = "company.sent-e-invoices-keep-country";
 
     /// <summary>The fiscal year does not start on the first day of a month, or (for a later year) not in the month the company's fiscal years start.</summary>
     [Text("en", "The fiscal year must start on the first day of the month the company's fiscal years start in.")]

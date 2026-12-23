@@ -133,9 +133,10 @@ Every command except `company.create` refuses `company.not-found` when the conte
   day of a year starting on `start`. The ledger's year-end close finds previous and next years with it (#71).
 - **`company.set-time-zone`** (reason required) — `company.time-zone-required`, `company.time-zone-invalid`,
   `company.version-conflict`; emits `company.time-zone-changed`; same zone saves nothing.
-- **`company.set-country`** (reason required; [parties](../../specs/slice-4/parties.md) section 9, #1017) — corrects the
+- **`company.set-country`** (reason required, consequence class `address`; people only, `company.country-needs-person` for
+  agents and plugins; [parties](../../specs/slice-4/parties.md) section 9, #1017) — corrects the
   country with the check of `company.create` (`company.country-invalid`, `company.version-conflict`); emits
-  `company.country-changed` with the warning `company.posted-documents-keep-country`; the same country saves nothing, also an unknown stored one. Refused with
+  `company.country-changed` with the warning `company.sent-e-invoices-keep-country`; the same country saves nothing, also an unknown stored one. Refused with
   `company.country-pack-applied` when any pack is applied (sync row `finance.applied-packs/{company}`, the codes a person
   applied). Modules whose records depend on the country validate the command themselves: Tax returns
   (`vat.country-return-filed`) and Reporting (`annual-report.country-report-filed`). Time zone, currency, fiscal year and
