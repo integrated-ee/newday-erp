@@ -120,6 +120,7 @@ public sealed record AnnualReportFilingView(
 /// <param name="Start">The fiscal year's first day.</param>
 /// <param name="End">The fiscal year's last day.</param>
 /// <param name="Filings">The filings, oldest first.</param>
+[Label("en", "Annual report"), Label("et", "Majandusaasta aruanne")]
 public sealed record AnnualReportYearView(
     [Label("en", "Id"), Label("et", "Tunnus")] string Id,
     [Label("en", "Definition"), Label("et", "Aruande vorm")] string Definition,

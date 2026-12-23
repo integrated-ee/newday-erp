@@ -25,11 +25,13 @@ internal sealed record AccountUses(IReadOnlyList<AccountUse> Uses);
 
 /// <summary>The dimensions a journal's lines posted with, global slots included, so its reversal keeps them (spec G18).</summary>
 /// <param name="Lines">The dimensions of each line, in line order.</param>
+[Label("en", "Journal dimensions"), Label("et", "Kande dimensioonid")]
 internal sealed record JournalDimensions(IReadOnlyList<Dimensions> Lines);
 
 /// <summary>The unrealised gains and losses accounts a revaluation posted to, so its reversal uses the same ones.</summary>
 /// <param name="GainsAccount">The unrealised gains account, or null when it posted no gain.</param>
 /// <param name="LossesAccount">The unrealised losses account, or null when it posted no loss.</param>
+[Label("en", "Revaluation accounts"), Label("et", "Ümberhindluse kontod")]
 internal sealed record RevaluationAccounts(string? GainsAccount, string? LossesAccount);
 
 /// <summary>

@@ -12,7 +12,9 @@ namespace NewDay.Contracts.Tests;
 /// </summary>
 public sealed class ApproverLabelTests
 {
-    private static readonly Lazy<ContractSet> Shipped = new(() => ContractSet.Generate(ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules())));
+    private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()));
+
+    private static readonly Lazy<ContractSet> Shipped = new(() => ContractSet.Generate(Catalog.Value));
 
     private static JsonObject Labels(ContractSet contracts) => Obj(Obj(contracts.ToUiMetadata()["messages"])["commands"]);
 
@@ -35,8 +37,14 @@ public sealed class ApproverLabelTests
             Assert.NotEqual(name, en);
         });
 
-        // Every other command is in `commands`, or a person never reads of it.
-        Assert.Empty(labels.Select(l => l.Key).Intersect(Shipped.Value.Commands.Except(approvable).Select(c => c.Name), StringComparer.Ordinal));
+        // A command that `commands` describes has its label there only.
+        var names = labels.Select(l => l.Key).ToArray();
+        Assert.Empty(names.Intersect(Shipped.Value.Commands.Where(c => !c.Internal).Select(c => c.Name), StringComparer.Ordinal));
+
+        // And nothing else is named: each is a registered command, or the operation of a route.
+        var known = Catalog.Value.Commands.Concat(Catalog.Value.KernelCommands).Select(c => c.Value)
+            .Concat(Catalog.Value.Endpoints.Where(e => e.Contract.OperationLabels is not null).Select(e => e.Contract.Operation!));
+        Assert.Empty(names.Except(known, StringComparer.Ordinal));
     }
 
     [Fact]
@@ -51,10 +59,12 @@ public sealed class ApproverLabelTests
     [Fact]
     public void RVA37_a_command_whose_operation_no_route_names_keeps_its_own_label_and_no_module_without_one_adds_any()
     {
+        // The kernel's own commands are in every catalogue's section (explain-palette-et E38).
         var stamp = Labels(ContractSet.Generate(ModuleCatalog.Build([new StampModule()])));
+        var toy = Labels(ContractSet.Generate(ModuleCatalog.Build([new ToyModule()])));
 
-        Assert.Equal(["stamp.set"], stamp.Select(l => l.Key));
+        Assert.Equal(["stamp.set"], stamp.Select(l => l.Key).Except(toy.Select(l => l.Key), StringComparer.Ordinal));
         Assert.Equal(("Set stamp", "Määra tempel"), Said(stamp, "stamp.set"));
-        Assert.Empty(Labels(ContractSet.Generate(ModuleCatalog.Build([new ToyModule()]))));
+        Assert.DoesNotContain(toy, l => l.Key.StartsWith("toy.", StringComparison.Ordinal));
     }
 }
