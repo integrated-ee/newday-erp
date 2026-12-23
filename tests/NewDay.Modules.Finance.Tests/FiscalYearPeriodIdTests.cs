@@ -51,7 +51,7 @@ public sealed class FiscalYearPeriodIdTests
         // handler that ignored the context's tenant would give both tenants the same ids.
         var tenantId = new TenantId(Guid.Parse(tenant, CultureInfo.InvariantCulture));
         var context = TestContexts.Default with { Tenant = tenantId };
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
 
         var result = kernel.Execute(context, CommandPlan.Of(NewCompany()));
 

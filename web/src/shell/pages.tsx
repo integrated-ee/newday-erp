@@ -9,6 +9,7 @@ import { companyToday, formatDateTime, isKnownTimeZone } from '../format/date';
 import { useAuth } from '../auth/AuthProvider';
 import { isPlanClient } from '../api/plans';
 import { KeyFiguresPanel } from '../home/KeyFiguresPanel';
+import { WaitingCompanyLogo, waitingLogoClient, waitsWithLogo } from '../home/WaitingCompanyLogo';
 import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
@@ -21,16 +22,21 @@ import { listCreateAction } from '../views/listCreate';
 import { listActionPrefill, offeredListActions, readEveryRow } from '../views/listActions';
 import type { ViewDefinition } from '../views/viewDefinition';
 import { Tag } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { GuardedFormRenderer } from './LeaveGuard';
 import { listViewForEntity, navPath } from './navigation';
 import { useSession } from './session';
 import { useDocumentTitle } from './useDocumentTitle';
 
-/** Home: the key figures (spec home-key-figures, #403), then the queue of items waiting for this person (the Queue engine grows here). */
+/**
+ * Home: the key figures (spec home-key-figures, #403), then the queue of items waiting for this person (the Queue engine grows
+ * here); a waiting logo change shows its picture under its title (#920).
+ */
 export function HomePage() {
   const { t, locale } = useI18n();
-  const { client, company } = useSession();
+  const { client, company, operationPermitted } = useSession();
+  const logos = waitingLogoClient(client, operationPermitted);
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const { hash } = useLocation();
@@ -68,7 +74,7 @@ export function HomePage() {
         {items === null && !failed && <p className="muted">{t('app.loading')}</p>}
         {items !== null && items.length === 0 && <p className="empty">{t('home.empty')}</p>}
         {items !== null && items.length > 0 && (
-          <div className="grid-scroll">
+          <ScrollBox>
             <table className="grid">
               <caption className="visually-hidden">{t('home.title')}</caption>
               <thead>
@@ -82,7 +88,10 @@ export function HomePage() {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.title}</td>
+                    <td>
+                      {item.title}
+                      {logos && waitsWithLogo(item) && <WaitingCompanyLogo client={logos} approvalId={item.id} companyId={company.id} />}
+                    </td>
                     <td>
                       {item.actor.kind === 'agent' ? (
                         <Tag>
@@ -100,7 +109,7 @@ export function HomePage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         )}
       </div>
     </div>

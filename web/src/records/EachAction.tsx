@@ -7,6 +7,7 @@ import { compareDecimals, formatDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import { localizeError, ServerTextContext } from '../i18n/serverText';
 import { inOrder, namedIds, placeholderIds, planOutcomeOf, useBoundIds } from '../views/commandIds';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { WarningList } from '../widgets/WarningList';
 import { buildEachPlan, eachMessage, eachRowKey } from './eachPlan';
@@ -257,7 +258,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
                     {step.outcome.warnings.length === 1 ? t('each.warningsOne') : t('each.warningsMany', { count: step.outcome.warnings.length })}
                   </p>
                 )}
-                <div className="table-scroll">
+                <ScrollBox className="table-scroll" label={t('each.steps')}>
                   <table className="grid">
                     <thead>
                       <tr>
@@ -282,7 +283,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ScrollBox>
                 {/* Follow-ups (command ids not in the plan) have no row: their warnings, named by the command (CW89). */}
                 {(() => {
                   const inPlan = new Set(step.plan.steps.map((p) => String(p.input.commandId)));

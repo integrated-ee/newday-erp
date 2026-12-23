@@ -9,6 +9,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, money, periodText } from '../vatReturns/format';
 import { Tag, WarningList } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import {
   addressValue,
@@ -322,7 +323,7 @@ function Periods({ report, titleId }: { report: VatReconciliationData; titleId: 
     </tr>
   );
   return (
-    <div className="grid-scroll">
+    <ScrollBox>
       <table className="grid report-table vat-reconciliation-table" aria-labelledby={titleId}>
         <Headers columns={PERIOD_COLUMNS} text={['vat.period', 'vat.status', 'vat.check', 'vat.reconciles']} />
         <tbody>
@@ -364,7 +365,7 @@ function Periods({ report, titleId }: { report: VatReconciliationData; titleId: 
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }
 
@@ -382,7 +383,7 @@ function TaxAccounts({ report }: { report: VatReconciliationData }) {
         {t('vat.taxAccounts')}
       </h2>
       <p className="field-help">{t('vat.glDetailDates')}</p>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid report-table vat-reconciliation-table" aria-labelledby={id}>
           <Headers columns={ACCOUNT_COLUMNS} text={['vat.check', 'reports.accounts']} />
           <tbody>
@@ -410,7 +411,7 @@ function TaxAccounts({ report }: { report: VatReconciliationData }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </>
   );
 }

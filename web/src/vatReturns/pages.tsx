@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { useSession, type Session } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { labelIn, periodText } from './format';
 import { PeriodStatus } from './status';
 import { VatPeriodView } from './VatPeriodView';
@@ -115,7 +116,7 @@ function PeriodList({ client }: { client: VatReturnsClient }) {
       {periods.status === 'failed' && <VatFailureNotice failure={periods.failure} />}
       {periods.status === 'loaded' && periods.rows.length === 0 && <p className="empty">{t('vat.empty')}</p>}
       {periods.status === 'loaded' && periods.rows.length > 0 && (
-        <div className="grid-scroll">
+        <ScrollBox>
           <table className="grid" aria-labelledby={titleId}>
             <thead>
               <tr>
@@ -142,7 +143,7 @@ function PeriodList({ client }: { client: VatReturnsClient }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
     </div>
   );
