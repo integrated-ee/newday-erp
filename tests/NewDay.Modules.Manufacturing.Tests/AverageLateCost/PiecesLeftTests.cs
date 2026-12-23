@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
 using NewDay.Modules.Manufacturing.Tests.ForwardingPages;
+using NewDay.Modules.Purchasing;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.PiecesLeftKit;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
@@ -11,7 +12,7 @@ using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 namespace NewDay.Modules.Manufacturing.Tests.AverageLateCost;
 
 /// <summary>
-/// #1069 (docs/specs/costing.md, erratum of the decision lead, 23 Dec 2026, COST144 to COST147): when a late cost is shared out, a receipt of an average item has
+/// #1069 (docs/specs/costing.md, erratum of the decision lead, 23 Dec 2026, COST144 to COST147 and COST149): when a late cost is shared out, a receipt of an average item has
 /// no more pieces left than its location has on hand. What a reversed transfer or customer's return took of them gets their part.
 /// </summary>
 public sealed class PiecesLeftTests
@@ -55,7 +56,8 @@ public sealed class PiecesLeftTests
     public async Task COST145_however_costing_runs_every_line_costs_the_same(string name)
     {
         // [SCENARIO] COST145: prices and late costs with odd cents, and PLANT issues all it has piece by piece at the end. The service stops
-        // before booking i and starts at the end; it has pages of 8 names; or it does not run and someone costs by hand.
+        // before booking i and starts at the end; it has pages of 8 names, also in books that do not say what was on hand after a line; or it
+        // does not run and someone costs by hand.
         foreach (var first in new[] { false, true })
         {
             var bookings = PiecesLeftKit.Of(name, first, oneDay: false, odd: true).Bookings.Length;
@@ -67,10 +69,11 @@ public sealed class PiecesLeftTests
 
             Same(expected, Play(Paged, stop: null));
             Same(expected, Play(Paged, stop: 0));
+            Same(expected, Play(Paged, stop: null, old: true));
             Same(expected, Play(NewHarness, stop: 0, byHand: true));
             await AssertSettledAsync(expected, Places(PiecesLeftKit.Of(name, first, oneDay: false)));
 
-            ManufacturingHarness Play(Func<Command[], ManufacturingHarness> company, int? stop, bool byHand = false)
+            ManufacturingHarness Play(Func<Command[], ManufacturingHarness> company, int? stop, bool byHand = false, bool old = false)
             {
                 var x = PiecesLeftKit.Of(name, first, oneDay: false, odd: true);
                 var h = company(x.Givens);
@@ -79,6 +82,12 @@ public sealed class PiecesLeftTests
                     if (i == stop)
                     {
                         h.StopCosting();
+                    }
+
+                    if (old && x.Bookings[i] is PostPurchaseInvoice)
+                    {
+                        Forget(h.Kernel, Plant);
+                        Forget(h.Kernel, Shop);
                     }
 
                     h.Run(x.Bookings[i]);
@@ -168,7 +177,7 @@ public sealed class PiecesLeftTests
                 .. Enumerable.Repeat(0, 4).Select(_ => StockOut(Nov(30), Shop, [.. Enumerable.Repeat(ILine(W, 1m), 400)])), .. reversed ? [Undo("ST-3", Dec(1))] : (Command[])[]]);
             if (old)
             {
-                Forget(h.Kernel);
+                Forget(h.Kernel, Shop);
             }
 
             Post(h, Enumerable.Repeat(0, since).Select(_ => StockIn(Dec(2), Shop, RLine(W, 1m, 8.00m))));
@@ -186,14 +195,36 @@ public sealed class PiecesLeftTests
         }
     }
 
-    /// <summary>The lines costed so far at SHOP are as the code before #923 wrote them.</summary>
-    private static void Forget(InMemoryKernel kernel)
+    [Fact]
+    public async Task COST149_a_reversal_costed_before_911_leaves_its_part_where_it_was()
     {
-        for (var version = StockVersion(kernel, W, Shop); version > 0; version--)
+        // [SCENARIO] COST149: case 1, but the reversal does not say which line of PLANT brought the goods back. If SHOP gave the 1.00 to PLANT's
+        // account, PLANT's cost would never hear of it, and the two would differ for ever. So it stays, as before.
+        var x = PiecesLeftKit.Of(PiecesLeftKit.Names[0], first: false, oneDay: false);
+        var h = NewHarness(x.Givens);
+        Post(h, x.Bookings[..^1]);
+        Forget(h.Kernel, Shop);
+        var reversal = InventoryM2Streams.CostLine(Company, W, Shop, StockVersion(h.Kernel, W, Shop), 1);
+        var line = h.Kernel.State<CostLineState>(reversal)!;
+        Assert.Equal(Plant, Assert.Single(line.Followers).LocationCode);
+        h.Kernel.SeedRecord(reversal, line with { Followers = [] });
+
+        h.Run(x.Bookings[^1]);
+
+        Assert.Equal((1.00m, 77.00m), (StockBalance(h.Kernel, InventoryAccount, W, Shop), StockBalance(h.Kernel, InventoryAccount, W, Plant)));
+        Assert.Equal((0m, 1.00m), await PoolAsync(h.Kernel, W, Shop));
+        Assert.Equal((10m, 77.00m), await PoolAsync(h.Kernel, W, Plant));
+        Assert.Empty(await All<CostPendingRow>(h.Kernel, InventoryReadNames.CostPending));
+    }
+
+    /// <summary>The lines costed so far at a location are as the code before #923 wrote them.</summary>
+    private static void Forget(InMemoryKernel kernel, string location)
+    {
+        for (var version = StockVersion(kernel, W, location); version > 0; version--)
         {
-            for (var line = 1; line <= Movement(kernel, W, Shop, version)!.Lines.Count; line++)
+            for (var line = 1; line <= Movement(kernel, W, location, version)!.Lines.Count; line++)
             {
-                var name = InventoryStreams.CostMovement(Company, W, Shop, version, line);
+                var name = InventoryStreams.CostMovement(Company, W, location, version, line);
                 kernel.SeedRecord(name, kernel.State<CostMovementRow>(name)! with { OnHand = null });
             }
         }

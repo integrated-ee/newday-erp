@@ -347,9 +347,10 @@ COST144's cases:
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
 | COST144 | C | The table | Each case with the late cost in both places, all on one day and on a day each | The amounts of the table. Cases 1, 3 and 9 also on PostgreSQL |
-| COST145 | C | The cases with a few cents more on every price and late cost; PLANT then issues what it has piece by piece | Item costing stops before each of the bookings in turn and starts at the end; it has batches of 8 names; someone costs by hand, simulated and executed | Every balance and the cost of every line are those of a worker that kept up |
+| COST145 | C | The cases with a few cents more on every price and late cost; PLANT then issues what it has piece by piece | Item costing stops before each of the bookings in turn and starts at the end; it has batches of 8 names, also with books of before #923; someone costs by hand, simulated and executed | Every balance and the cost of every line are those of a worker that kept up |
 | COST146 | C | Case 1, but SHOP receives 5 at 5.00 and issues 4 of them one by one. The version before has shared a part of the late cost of 5.00 out, and has not come to the reversal | The rest is costed; then a credit memo of 5.00 | What the version before began ends as it began: SHOP 1.00, PLANT 75.00. The credit follows the new rule: SHOP 1.00, PLANT 74.00 |
 | COST147 | C | Case 1, but SHOP receives 1,601 at 5.00 and issues 1,600 on lines of 1, all costed before #923 | A late cost of 16.01; the same with 3 lines booked since; the same without the reversal | Every balance and line cost is that of books that record the quantity, in batches of at most 2,520 names. The search looks through 500 lines a batch. Without the reversal there is no search |
+| COST149 | C | Case 1, its reversal costed before #911 | The late cost | SHOP 1.00, PLANT 77.00, for the account and the cost of both. Nothing is pending |
 
 **Property (COST148):** random receipts, transfers there and back, issues, shipments and returns of a part, and reversals at one location; then
 a late cost on each of its receipts. Each line gets the pieces that the rule, counted over the documents, gives it. No location without stock
