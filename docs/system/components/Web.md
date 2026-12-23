@@ -20,7 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
-[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA44, the approval card),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA47, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -87,7 +87,7 @@ scopes the token service advertises, U86–U89). Redirect `{origin}/signin-callb
 Node 22 build with the `VITE_*` values as build arguments, then `nginx-unprivileged` on port 8080. `nginx/default.conf.template`
 serves `/healthz`, caches `/assets/` for a year, serves `index.html` for every other path with `no-cache`, and sets a
 Content-Security-Policy with `${API_ORIGIN}` filled in at container start (`connect-src`, `frame-src`, `form-action`),
-`blob:` allowed for images only (the company logo page, #503, and a waiting logo in the queue, #920),
+`blob:` allowed for images only (the company logo page, #503, and a waiting logo in the queue and on the approval card, #920),
 plus `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'`. Used by the dev environment in Azure. The image
 serves `/LICENSE.txt` and `/third-party-licenses.txt` as UTF-8 (#658): the last step of `npm run build`,
 `scripts/third-party-licenses.mjs`, writes the licence and notice files of every production package from
@@ -380,7 +380,7 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | Path | Screen |
 |---|---|
 | `/signin`, `/signin-callback`, `/signout` | Sign-in (OIDC authorization code with PKCE; dev sign-in against the mock), callback, sign-out (revokes the refresh token, then the token service's end-session) |
-| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of what waits for this person (`home/Queue.tsx`). A waiting approval whose item names `documents.set-company-logo` shows, under its title, the picture it would make the logo (`src/home/WaitingCompanyLogo.tsx`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL45, CL46, #920): asked for from `GET /documents/logo/approvals/{approvalId}` only when the person may use the operation `documents.upload-logo` (who may approve it), and only for that item, never for a notice. It is shown in its own proportions, at most 180 × 80 CSS pixels and never enlarged, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Each row keeps its own picture whatever order the answers come in, and gives its object URL back when the page is left. A damaged picture says *The stored picture cannot be read.*; a failed read, any other refusal, or a file the browser cannot show (the `img`'s `onError`, CL46a, which also gives the object URL back) says *The picture could not be loaded.*; an approval answered meanwhile shows nothing. The queue is shown in every case. An item whose plan sets the logo later than its first step, or that approves another approval, shows no picture here |
+| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of what waits for this person (`home/Queue.tsx`). A waiting approval whose item names `documents.set-company-logo` shows, under its title, the picture it would make the logo (`src/home/WaitingCompanyLogo.tsx`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL45, CL46, #920): asked for from `GET /documents/logo/approvals/{approvalId}` only when the person may use the operation `documents.upload-logo` (who may approve it), and only for that item, never for a notice. It is shown in its own proportions, at most 180 × 80 CSS pixels and never enlarged, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Each row keeps its own picture whatever order the answers come in, and gives its object URL back when the page is left. A damaged picture says *The stored picture cannot be read.*; a failed read, any other refusal, or a file the browser cannot show (the `img`'s `onError`, CL46a, which also gives the object URL back) says *The picture could not be loaded.*; an approval answered meanwhile shows nothing. The queue is shown in every case. An item whose plan sets the logo later than its first step shows the picture on its card only, and one that approves another approval shows none |
 | `/approvals/:approvalId` | [The approval card](#the-approval-card-116): one request, what approving it does, and the answer |
 | `/commands/:name` | A command's form |
 | `/views/:id` | A grid view, or a form view; a page view redirects to its page |
@@ -830,7 +830,7 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 
 ## The approval card (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA44. Code in
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA47. Code in
 `src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
 
 **The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
@@ -864,6 +864,10 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
   before it has a label here.
+- A command that sets the company's logo has the picture under its name, as long as the request waits (RVA47): the queue's
+  `WaitingCompanyLogo`, and only for a person who may use `documents.upload-logo`. Anyone else reads that they may not see
+  it, and it is not asked for. A request that sets the logo more than once has the picture at the last such command, as the
+  route gives that one's.
 - What a partner module brought (`"partner": true` in the metadata) is marked as the module's, and its words are lent to
   nothing of the product's (RVA28).
 - A text from the request is only text: `Said` sets it apart in a `<bdi>`, `visible` (`format/visible.ts`) writes a code

@@ -240,7 +240,7 @@ the person who uploaded it passes it too. In this order:
 - The answer has the same headers as `GET /documents/logo` (one helper writes both): the download `logo.png` or
   `logo.jpg` under the stored media type, sandboxed, not sniffed and kept in no cache.
 
-The web app's queue shows it (Web.md).
+The web app shows it in the queue and on the approval card (Web.md).
 
 **The check** (`CompanyLogoImages.Check`) is pure and uses no image library. At most 2,000 pixels a side, read from the
 header before any picture data is unpacked.

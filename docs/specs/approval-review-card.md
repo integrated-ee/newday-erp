@@ -36,7 +36,7 @@ Each is one PR of one to three hours. Each is useful without the later ones.
 | A2 | **Open, see, approve, reject.** The card with the request and its effect, *Approve*, *Reject* with a reason, every outcome told plainly, also after a lost answer | A1 | 3 |
 | A3 | **The checks in a browser.** Playwright at 320 px, with the keyboard, for a screen reader, in both languages; what they find is mended here | A2 | 1–2 |
 | B | **What changes.** Before and after of each changed record, the policy rule in words, sources as links, text from outside marked | A2 | 2–3 |
-| C | **Requests in requests, and pictures.** An inner request shown inside the outer one; the picture of a waiting logo on the card | A2, #920 | 2 |
+| C | **Requests in requests.** An inner request shown inside the outer one. The picture of a waiting logo came with A2 (RVA47) | A2 | 2 |
 | D | **Faster work.** Sign in again from the card, keys, next and previous, a card that notices changes, the whole queue | A2 | 2–3 |
 | E | **Notices.** A notice of work that ran by itself can be opened and dismissed | A2 | 1–2 |
 | F | **Routine, on the server.** A policy rule can call its requests routine; an approval can be limited to routine ones | A1 | 2–3 |
@@ -350,7 +350,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV92 | R1 was answered meanwhile | R2 is opened | The server's `approval.not-pending` is about R1; the card reads R2, which still waits, so T27 with the server's text. R2 can only be rejected |
 | RV93 | Anne, or anyone the rules of #921 name, may not run something inside | R2 is opened | The server's refusal as it is: the command and the right, and nothing of who lacks it. No *Approve* |
 | RV94 | Mari asked for R1 | She opens R2 | T55. No *Approve*; *Reject*, not *Withdraw*, since R2 is not hers |
-| RV95 | A waiting `documents.set-company-logo` | A person who may upload logos opens the card; one who may not | The picture with #920's alt text, or #920's text when it cannot be shown; T45 |
+| RV95 (built with A2, RVA47) | A waiting `documents.set-company-logo` | A person who may upload logos opens the card; one who may not | The picture with #920's alt text, or #920's text when it cannot be shown; T45 |
 
 `steps[]` gains `approvalId` for an `approval.approve`. The web app reads the inner request with the same route.
 
@@ -627,6 +627,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   (`reference`), compared like any other.
 - **RVA46.** In the key of a stream or a record a number is found as it is written there. A key has no slash, so 2026/7 is
   `2026%2F7` in it. A part of a key without such a number is compared as it is written.
+- **RVA47.** The picture of a waiting logo (RV95) is on the card from A2 on, since #920 is built. It stands under the name of
+  the command that sets the logo, and before its fields; when a request sets it more than once, at the last of them, whose
+  picture the route of #920 gives. Until the picture is there the card says that it is loading. A request that was answered
+  shows none, and no T45, as the route gives none then.
 
 ## Known limits
 
