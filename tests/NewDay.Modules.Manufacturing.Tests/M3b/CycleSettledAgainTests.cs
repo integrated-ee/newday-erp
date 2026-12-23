@@ -44,6 +44,36 @@ public sealed class CycleSettledAgainTests
             r => extra = PostingNo(r));
     }
 
+    [Fact]
+    public void A_month_settled_with_fixed_values_returns_to_the_solved_ones_of_an_earlier_settlement()
+    {
+        // The worker settled November and December. An extra hour makes November stale, and somebody settles December with fixed values before
+        // the worker runs again. With the hour reversed, November is as it was settled, so December returns to solved, on the first inputs.
+        var h = CycHarness();
+        var docs = Cyc(h, new CycRun(StepsOneTwoInNovember: true));
+        var k = h.Kernel;
+        h.Today = Jan(1);
+        h.Quiesce();
+        var first = CycleOf(k, Solvent, Dec26)!;
+        Assert.Equal(CycleBasis.Solved, first.Basis);
+        var values = h.Values();
+
+        h.Today = null;
+        var extra = PostingNo(h.Run(Time(docs.Mo50, Nov(20), Op(10, 1m))));
+        h.Run(Settle(Solvent, Dec26, useFixedValues: true));
+        var between = CycleOf(k, Solvent, Dec26)!;
+        Assert.Equal((CycleBasis.Fixed, (CycleFixedReason?)CycleFixedReason.Previous), (between.Basis, between.FixedReason));
+        h.Run(ReversePosting(extra, Nov(21)));
+        h.Today = Jan(1);
+        h.Quiesce();
+
+        var last = CycleOf(k, Solvent, Dec26)!;
+        Assert.Equal((CycleBasis.Solved, (CycleFixedReason?)null, first.Fingerprint, (long?)null), (last.Basis, last.FixedReason, last.Fingerprint, last.Cursor));
+        Assert.Equal(values, h.Values());
+        Assert.All(h.CycleAttempts, a => Assert.Equal((CostBatchOutcome.Committed, (TypedError?)null), (a.Outcome, a.Error)));
+        EveryEntryBalances(k);
+    }
+
     /// <summary>
     /// The worker settles December, again after <paramref name="forth"/>, and once more after <paramref name="back"/>, which gives the inputs of
     /// the first time.

@@ -1156,8 +1156,8 @@ code; cycle orders by order no.
   fallback run found the system regular and non-negative, and was used only because an earlier period was unsettled)
   returns to `solved` once that period is settled. A `fixed` basis with `fixedReason` `singular` or `negative` stays
   until a person or agent runs `useFixedValues: false` (review M12 and minor, decisions 68 and 87). People and agents may run it, or simulate it,
-  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor), so a
-  redelivered run is a duplicate.
+  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor, the number of times the
+  period was settled so far; E61, #1031), so a redelivered run is a duplicate and a period whose inputs return to earlier values is settled again.
 - It refuses: an unknown key (`cost.cycle-not-found`); a closed period (`period.closed`); **an earlier open period
   of the cycle, after the last closed period and not before the period of its `formedOn`, with cycle activity whose settlement is missing, stale or has a page
   left** (`cost.cycle-previous-unsettled`, args `period`; review M1 and K1, decisions 57 and 72). A closed period is
