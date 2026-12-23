@@ -204,6 +204,7 @@ public sealed record ResumeSchedule(
 /// <param name="Count">How many occurrences the record covers: the skipped ones of a Missed record; 1 otherwise.</param>
 /// <param name="Through">The last skipped occurrence of a Missed record (equal to <paramref name="Occurrence"/> when it covers one); null otherwise.</param>
 [ContractName("schedule.record-run")]
+[Label("en", "Record schedule run"), Label("et", "Salvesta ajakava käivitus")]
 public sealed record RecordScheduleRun(
     Guid CommandId,
     string Code,
@@ -247,6 +248,7 @@ public enum ScheduleRunOutcome
 /// <param name="Through">The last skipped occurrence of a Missed record; null otherwise.</param>
 /// <param name="ScheduleVersion">The version of the schedule record the handler read (spec currencies §8 decision 5); null (and left out of the JSON) in records stored before #740.</param>
 [ContractName("schedule.run-recorded")]
+[Label("en", "Schedule run recorded"), Label("et", "Ajakava käivitus registreeritud")]
 public sealed record ScheduleRunRecorded(
     string Code,
     DateTimeOffset Occurrence,
