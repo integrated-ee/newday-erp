@@ -1108,7 +1108,7 @@ kbd {
  * Form beside the Simulation panel (#222). The form column is never narrower than its content (the lines
  * table at its inputs' minimum widths); the panel gives way first, from its maximum to its minimum width,
  * and when even that does not fit it wraps below the form, full width (FormRenderer marks the layout
- * stacked). Nothing needs overflow: auto (which would clip picker lists, #218).
+ * stacked). A lines table that is wider than that too scrolls in its own box (#1072).
  */
 .form-layout-preview {
   display: flex;
@@ -1134,27 +1134,35 @@ kbd {
   border-left: 0;
 }
 
-/* The lines table's minimum width reaches the form column, so the panel wraps before the lines overflow. */
-.form-section:has(.lines-grid) {
-  min-width: min-content;
-}
-
+/* The lines table's minimum width has to reach the form column, so that the panel wraps before the lines scroll, and yet the
+   form may be narrower than its lines (#1072). So .form-main, .form and .lines-editor are flex columns: a grid would count a
+   part that may shrink as nothing. The fields' columns are as wide as with `1fr`, but in percent: what spans several `1fr`
+   columns is not counted either. */
 .form-grid:has(.lines-grid) {
-  grid-template-columns: repeat(var(--form-columns, 2), 1fr);
+  grid-template-columns: repeat(var(--form-columns, 2), calc((100% - (var(--form-columns, 2) - 1) * var(--space-4)) / var(--form-columns, 2)));
 }
 
-.form-item:has(> .lines-editor) {
+.form-item:has(.lines-grid) {
   min-width: auto;
 }
 
+/* A form whose lines need more than the usual width takes it where the window has it. */
+.form-layout:has(.lines-grid) {
+  width: min-content;
+  min-width: min(100%, var(--content-max-width));
+  max-width: 100%;
+}
+
 .form-main {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
 }
 
 .form {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
 }
 
@@ -1357,8 +1365,15 @@ kbd {
 }
 
 .lines-editor {
-  display: grid;
+  position: relative;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
+}
+
+/* The box around a table without a frame of its own (.grid-scroll): a form's lines, a preview in a dialog. */
+.table-scroll {
+  overflow-x: auto;
 }
 
 .lines-grid td {
@@ -1419,14 +1434,36 @@ kbd {
   vertical-align: bottom;
 }
 
-/* Pickers in lines keep a readable width; their list opens to the left so it stays on screen (#218). */
+/* Pickers in lines keep a readable width (#218). Their list stands against the lines editor, outside the box that scrolls,
+   which would cut it off; LookupWidget puts it at its picker (#1072). The picker itself is one grid cell for the input and
+   its button, so that it needs no position of its own. */
 .lines-grid .lookup {
+  position: static;
+  display: grid;
   min-width: var(--lookup-min-width-in-lines);
 }
 
-.lines-grid .lookup-list {
-  left: auto;
-  right: 0;
+.lines-grid .lookup > .lookup-input,
+.lines-grid .lookup > .lookup-toggle {
+  grid-area: 1 / 1;
+}
+
+.lines-grid .lookup > .lookup-toggle {
+  position: static;
+  place-self: center end;
+  margin-right: var(--space-1);
+  transform: none;
+}
+
+.lines-grid .lookup > .lookup-list {
+  top: auto;
+  min-width: 0;
+  margin-top: calc(var(--control-height) + var(--gap-hairline));
+}
+
+/* A cell's label for a screen reader has no position of its own either: beside its cell it would widen the page. */
+.lines-grid .visually-hidden {
+  left: 0;
 }
 
 .lines-grid .lines-index {
@@ -2396,7 +2433,8 @@ td.annual-report-hash {
     padding: 0;
     min-height: 0;
   }
-  .grid-scroll {
+  .grid-scroll,
+  .table-scroll {
     overflow: visible;
     max-height: none;
     border: none;
@@ -3039,9 +3077,6 @@ td.annual-report-hash {
   .record-section,
   .record-header,
   .form-layout,
-  .form-main,
-  .form,
-  .lines-editor,
   .journal-lines,
   .preview,
   .result,
@@ -3061,11 +3096,6 @@ td.annual-report-hash {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* A table without a frame of its own (.grid-scroll): a form's lines, a preview in a dialog. */
-  .table-scroll {
-    overflow-x: auto;
-  }
-
   /* The Simulation panel is always below the form. */
   .form-layout-preview {
     display: grid;
@@ -3075,49 +3105,11 @@ td.annual-report-hash {
     min-width: 0;
     max-width: none;
   }
-  .form-section:has(.lines-grid),
-  .form-item:has(> .lines-editor) {
-    min-width: 0;
+  /* A cell of a lines table is as wide as its input, which would lie over the next one otherwise (#1072), and an input shows a
+     whole number, date or code in a wide font too; the table scrolls anyway. */
+  .lines-grid .field {
+    grid-template-columns: auto;
   }
-  .form-grid:has(.lines-grid) {
-    grid-template-columns: repeat(var(--form-columns, 1), minmax(0, 1fr));
-  }
-
-  /* A picker's options in a lines table are placed against the lines editor, outside the box that scrolls, which would
-     cut them off (#218): below the picker, as wide as the screen. The picker itself is one grid cell for the input and its
-     button, so that it needs no position of its own. */
-  .lines-editor {
-    position: relative;
-  }
-  .lines-grid .lookup {
-    position: static;
-    display: grid;
-  }
-  .lines-grid .lookup > .lookup-input,
-  .lines-grid .lookup > .lookup-toggle {
-    grid-area: 1 / 1;
-  }
-  .lines-grid .lookup > .lookup-toggle {
-    position: static;
-    place-self: center end;
-    margin-right: var(--space-1);
-    transform: none;
-  }
-  .lines-grid .lookup > .lookup-list {
-    top: auto;
-    left: 0;
-    right: 0;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    margin-top: calc(var(--control-height) + var(--gap-hairline));
-  }
-
-  /* A cell's label for a screen reader has no position of its own either: beside its cell it would widen the page. */
-  .lines-grid .visually-hidden {
-    left: 0;
-  }
-  /* A whole number, date or code in a wide font too; the table scrolls anyway. */
   .lines-grid .input-number,
   .lines-grid .input-date {
     min-width: 7rem;
