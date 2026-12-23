@@ -102,6 +102,7 @@ public sealed record SetProjectPostingSetup(
 /// <param name="WipAccount">The WIP account.</param>
 /// <param name="WipRevenueAccount">The WIP revenue account.</param>
 /// <param name="Version">The record version, from 1.</param>
+[Label("en", "Project posting setup"), Label("et", "Projektide konteerimisseadistus")]
 public sealed record ProjectPostingSetupState(string WipAccount, string WipRevenueAccount, long Version);
 
 /// <summary>A milestone was completed (stream <see cref="ProjectStreams.Ledger"/>).</summary>

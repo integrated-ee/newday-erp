@@ -85,6 +85,7 @@ public sealed record RestoreCompanyDetailsVersion(
 /// <param name="BankAccounts">The IBANs printed on documents, without spaces, upper case, in order (empty for none).</param>
 /// <param name="Version">1 after the first save, plus one per change.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Company details"), Label("et", "Ettevõtte andmed")]
 public sealed record CompanyDetails(
     string LegalName,
     string? RegistrationNumber,

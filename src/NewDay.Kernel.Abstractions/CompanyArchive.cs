@@ -21,6 +21,7 @@ public sealed class AllowedInArchivedCompanyAttribute : Attribute
 
 /// <summary>The state of a company's archive record (<see cref="CompanyArchive.RecordOf"/>).</summary>
 /// <param name="Archived">True while the company is archived.</param>
+[Label("en", "Company archiving"), Label("et", "Ettevõtte arhiveerimine")]
 public sealed record CompanyArchiveState(bool Archived);
 
 /// <summary>

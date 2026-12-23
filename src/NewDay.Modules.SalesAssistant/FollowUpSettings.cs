@@ -34,6 +34,7 @@ namespace NewDay.Modules.SalesAssistant;
 /// <param name="DoneCooldownDays">Days a done signal stays away (decision 13).</param>
 /// <param name="DismissDays">Days a not-relevant signal stays away (decision 13).</param>
 /// <param name="Seasonal">The seasonal reminders.</param>
+[Label("en", "Sales assistant settings"), Label("et", "Müügiabi seaded")]
 public sealed record FollowUpSettings(
     bool Enabled,
     string RecordSource,

@@ -367,6 +367,7 @@ public sealed record VendorPendingChangeControl(
 /// <param name="VendorId">The vendor.</param>
 /// <param name="CallbackPhone">The number a bank account change is called back on (an optional <c>+</c> and digits, no spaces), set only by a person; null when none is on file.</param>
 /// <param name="Pending">The four-eyes data of the pending change; null when nothing is pending.</param>
+[Label("en", "Vendor bank account check"), Label("et", "Hankija pangakonto kontroll")]
 public sealed record VendorBankAccountControlState(
     Guid VendorId,
     [PersonalData("vendor", nameof(VendorId))] string? CallbackPhone,
@@ -379,6 +380,7 @@ public sealed record VendorBankAccountControlState(
 /// </summary>
 /// <param name="Iban">The IBAN, without spaces, upper case.</param>
 /// <param name="Vendors">The vendors with the IBAN in effect, in the order they got it; empty when none has it any more.</param>
+[Label("en", "Vendors by IBAN"), Label("et", "Hankijad IBANi järgi")]
 public sealed record VendorIbanIndexState(string Iban, IReadOnlyList<Guid> Vendors);
 
 /// <summary>Lookups of vendor bank accounts for other modules. Pure helpers over <see cref="IReadContext"/>.</summary>
@@ -415,4 +417,5 @@ public static class VendorBankAccountLookups
 /// </summary>
 /// <param name="VendorId">The vendor.</param>
 /// <param name="SetBy">The person who last set or cleared the callback phone.</param>
+[Label("en", "Callback phone set by"), Label("et", "Tagasihelistamise telefoni määraja")]
 public sealed record VendorCallbackPhoneSetterState(Guid VendorId, Actor SetBy);

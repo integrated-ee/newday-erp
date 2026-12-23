@@ -55,6 +55,7 @@ public enum ExtensionInstallStatus
 /// <param name="Hooks">Declared hooks.</param>
 /// <param name="ReadCategories">Declared least-privilege read categories.</param>
 /// <param name="MergedWasmDigest">SHA-256 digest of the deterministic-WASI merged binary when merged at install time (#179); null otherwise.</param>
+[Label("en", "Installed extension"), Label("et", "Paigaldatud laiendus")]
 public sealed record InstalledExtensionState(
     string ExtensionId,
     string Version,
@@ -83,6 +84,7 @@ public sealed record ExtensionRegistryEntry(
 
 /// <summary>Tenant-scoped registry of currently installed extensions, used for O(1) conflict checks at install time.</summary>
 /// <param name="Entries">Active extensions ordered by extension id.</param>
+[Label("en", "Installed extensions"), Label("et", "Paigaldatud laiendused")]
 public sealed record ExtensionRegistryState(IReadOnlyList<ExtensionRegistryEntry> Entries);
 
 /// <summary>Installs a signed WebAssembly extension package into the tenant (person-only, simulatable; #35).</summary>
