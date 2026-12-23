@@ -569,7 +569,8 @@ public static class TaxReturnCalculator
 
     /// <summary>
     /// True when <paramref name="periodStart"/> is the first day of a period of the definition: the first of a month
-    /// that is January or a multiple of the period length after it.
+    /// that is January or a multiple of the period length after it. Whether a return has that period is
+    /// <see cref="TaxReturnVersions"/>' to say: an earlier, longer one may still be running.
     /// </summary>
     /// <param name="definition">The definition.</param>
     /// <param name="periodStart">The candidate.</param>
@@ -577,16 +578,6 @@ public static class TaxReturnCalculator
     {
         ArgumentNullException.ThrowIfNull(definition);
         return periodStart.Day == 1 && definition.PeriodMonths > 0 && (periodStart.Month - 1) % definition.PeriodMonths == 0;
-    }
-
-    /// <summary>The first day of the period of the definition that contains <paramref name="date"/>.</summary>
-    /// <param name="definition">The definition.</param>
-    /// <param name="date">A day.</param>
-    public static DateOnly PeriodStartOf(TaxReturnDefinition definition, DateOnly date)
-    {
-        ArgumentNullException.ThrowIfNull(definition);
-        var months = Math.Max(1, definition.PeriodMonths);
-        return new DateOnly(date.Year, ((date.Month - 1) / months * months) + 1, 1);
     }
 
     /// <summary>

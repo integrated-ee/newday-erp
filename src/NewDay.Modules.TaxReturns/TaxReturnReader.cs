@@ -117,23 +117,18 @@ public sealed partial class TaxReturnReader
             var effective = string.Equals(code, returnCode, StringComparison.Ordinal) && firstPeriod is { } proposed
                 ? proposed
                 : await ReadAsync(r => TaxReturnStarts.Effective(r, r.Context.Company, code), cancellationToken).ConfigureAwait(false);
-            var current = TaxReturnVersions.PeriodStartOf(set, today);
-            DateOnly[] marks =
-            [
-                .. months.Select(m => TaxReturnVersions.PeriodStartOf(set, m)),
-                .. facts.Keys.Where(k => k.ReturnCode == code).Select(k => k.Start),
-            ];
-            var first = marks.Length > 0 ? marks.Min() : current;
-            var last = marks.Length > 0 && marks.Max() > current ? marks.Max() : current;
-            for (var start = first; start <= last; start = start.AddMonths(TaxReturnVersions.Step(set, start)))
+            // From the period of the first tax line or filing to today's, or to the last one's when that is later.
+            DateOnly[] marks = [.. months, .. facts.Keys.Where(k => k.ReturnCode == code).Select(k => k.Start)];
+            var first = marks.Length > 0 ? marks.Min() : today;
+            var last = marks.Length > 0 && marks.Max() > today ? marks.Max() : today;
+            foreach (var (start, _, definition) in TaxReturnVersions.Periods(set).SkipWhile(p => p.End < first).TakeWhile(p => p.Start <= last))
             {
                 var period = facts.GetValueOrDefault((code, start)) ?? PeriodFacts.None;
-                if (start < set.FirstPeriod || (start < effective && !period.Counting))
+                if (start < effective && !period.Counting)
                 {
                     continue;
                 }
 
-                var definition = TaxReturnVersions.At(set, start);
                 if (!definition.NilReturnRequired && !period.Counting)
                 {
                     // Not required, so not listed, when the period declares nothing (spec VR1, VR23). Only these
@@ -163,7 +158,7 @@ public sealed partial class TaxReturnReader
     /// before the company's effective first period, spec vat-returns-history decision 13); when there is none, the
     /// period that contains <paramref name="asOf"/>. Each period is read with its own version.
     /// <see cref="TaxPeriodSummary.Overdue"/> and <see cref="TaxPeriodSummary.Ended"/> are read at <paramref name="asOf"/>.
-    /// Null when no such return is offered. Reads the company's period states and the first row of each tax-line
+    /// Null when no such return is offered, or no period of it contains the day. Reads the company's period states and the first row of each tax-line
     /// category, never the tax lines (except, for a return without nil returns, the months of an unfiled ended period,
     /// to see whether it declares anything).
     /// </summary>
@@ -219,19 +214,17 @@ public sealed partial class TaxReturnReader
                 var key = first[0].Stream.Key;
                 if (DateOnly.TryParseExact(key[(key.LastIndexOf(':') + 1)..] + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month))
                 {
-                    marks.Add(TaxReturnVersions.PeriodStartOf(set, month));
+                    marks.Add(month);
                 }
             }
         }
 
         var effective = await ReadAsync(r => TaxReturnStarts.Effective(r, r.Context.Company, set.Code), cancellationToken).ConfigureAwait(false);
-        var current = TaxReturnVersions.PeriodStartOf(set, asOf);
-        var from = marks.Count > 0 && marks.Min() < current ? marks.Min() : current;
-        for (var start = from; start < current; start = start.AddMonths(TaxReturnVersions.Step(set, start)))
+        var from = marks.Count > 0 ? marks.Min() : asOf;
+        foreach (var (start, _, definition) in TaxReturnVersions.Periods(set).SkipWhile(p => p.End < from).TakeWhile(p => p.End < asOf))
         {
             var period = facts.GetValueOrDefault(start) ?? PeriodFacts.None;
-            var definition = TaxReturnVersions.At(set, start);
-            if (start < set.FirstPeriod || start < effective || period.Counting || asOf <= TaxReturnCalculator.PeriodEnd(definition, start))
+            if (start < effective || period.Counting)
             {
                 continue;
             }
@@ -251,8 +244,13 @@ public sealed partial class TaxReturnReader
             return Summary(definition, start, period, asOf);
         }
 
-        var now = facts.GetValueOrDefault(current) ?? PeriodFacts.None;
-        return current < set.FirstPeriod || (current < effective && !now.Counting) ? null : Summary(TaxReturnVersions.At(set, current), current, now, asOf);
+        if (TaxReturnVersions.PeriodOf(set, asOf) is not { } current)
+        {
+            return null;
+        }
+
+        var now = facts.GetValueOrDefault(current.Start) ?? PeriodFacts.None;
+        return current.Start < effective && !now.Counting ? null : Summary(current.Version, current.Start, now, asOf);
     }
 
     /// <summary>One period with its filings and preview (spec VR10–VR19).</summary>

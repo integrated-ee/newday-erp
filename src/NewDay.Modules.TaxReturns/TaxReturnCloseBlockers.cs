@@ -38,15 +38,8 @@ internal sealed class TaxReturnCloseBlockers : IChainedProvider<CloseBlockersReq
             // A period before the company's first period of the return without a counting filing of its own was filed
             // elsewhere (spec vat-returns-history decision 13): no warning.
             var effective = TaxReturnStarts.Effective(reads, request.Company, set.Code);
-            for (var start = TaxReturnVersions.PeriodStartOf(set, request.Start); start <= request.End; start = start.AddMonths(TaxReturnVersions.Step(set, start)))
+            foreach (var (start, _, definition) in TaxReturnVersions.Periods(set).SkipWhile(p => p.End < request.Start).TakeWhile(p => p.End <= request.End))
             {
-                var definition = TaxReturnVersions.At(set, start);
-                var end = TaxReturnCalculator.PeriodEnd(definition, start);
-                if (end < request.Start || end > request.End || start < set.FirstPeriod)
-                {
-                    continue;
-                }
-
                 var state = reads.Get<TaxPeriodState>(TaxReturnStreams.Period(request.Company, set.Code, start));
                 if (start < effective && TaxReturnFolds.Counting(state) is null)
                 {
