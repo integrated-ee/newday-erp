@@ -102,35 +102,38 @@ public sealed record DiscardSalesInvoiceDraft(
 [Label("et", "Arve mustand salvestatud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record SalesInvoiceDraftSaved(
-    Guid DraftId,
-    Guid CustomerId,
-    [PersonalData("customer", nameof(CustomerId))] string CustomerName,
-    DateOnly SavedOn,
-    IReadOnlyList<SalesInvoiceDraftLine> Lines,
-    DateOnly? PostingDate,
-    DateOnly? DocumentDate,
-    DateOnly? SupplyDate,
-    DateOnly? DueDate,
-    string? Currency,
-    string? Reference,
-    Guid? QuoteId,
-    [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] CustomValues? Custom,
-    string? IssuedNo,
-    decimal Net,
-    string NetCurrency) : Event;
+    [Label("en", "Draft"), Label("et", "Mustand")] Guid DraftId,
+    [Label("en", "Customer"), Label("et", "Klient")] Guid CustomerId,
+    [Label("en", "Customer name"), Label("et", "Kliendi nimi")] [PersonalData("customer", nameof(CustomerId))] string CustomerName,
+    [Label("en", "Saved on"), Label("et", "Salvestatud")] DateOnly SavedOn,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesInvoiceDraftLine> Lines,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? PostingDate,
+    [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly? DocumentDate,
+    [Label("en", "Supply date"), Label("et", "Tarne kuupäev")] DateOnly? SupplyDate,
+    [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
+    [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
+    [Label("en", "Quote"), Label("et", "Pakkumine")] Guid? QuoteId,
+    [Label("en", "Custom fields"), Label("et", "Lisaväljad")] [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] CustomValues? Custom,
+    [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
+    [Label("en", "Net"), Label("et", "Neto")] decimal Net,
+    [Label("en", "Net currency"), Label("et", "Neto valuuta")] string NetCurrency) : Event;
 
 /// <summary>A sales invoice draft was discarded; it cannot be opened again.</summary>
 /// <param name="DraftId">The draft.</param>
 [ContractName("sales.invoice-draft-discarded")]
 [Label("et", "Arve mustandist loobutud")]
-public sealed record SalesInvoiceDraftDiscarded(Guid DraftId) : Event;
+public sealed record SalesInvoiceDraftDiscarded(
+    [Label("en", "Draft"), Label("et", "Mustand")] Guid DraftId) : Event;
 
 /// <summary>A sales invoice draft was posted, in the same step as its invoice.</summary>
 /// <param name="DraftId">The draft.</param>
 /// <param name="InvoiceNo">The invoice it became.</param>
 [ContractName("sales.invoice-draft-posted")]
 [Label("et", "Arve mustand kinnitatud arvena")]
-public sealed record SalesInvoiceDraftPosted(Guid DraftId, string InvoiceNo) : Event;
+public sealed record SalesInvoiceDraftPosted(
+    [Label("en", "Draft"), Label("et", "Mustand")] Guid DraftId,
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] string InvoiceNo) : Event;
 
 /// <summary>Where a sales invoice draft stands; <see cref="Posted"/> and <see cref="Discarded"/> are final.</summary>
 public enum SalesInvoiceDraftStatus

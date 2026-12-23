@@ -44,7 +44,10 @@ public sealed record UpdateVendorPostingGroup(
 [ContractName("posting.vendor-group-created")]
 [Label("et", "Hankija konteerimisgrupp loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record VendorPostingGroupCreated(string Code, string Description, string? PayablesAccount) : Event;
+public sealed record VendorPostingGroupCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Payables account"), Label("et", "Võlgade konto")] string? PayablesAccount) : Event;
 
 /// <summary>A vendor posting group changed; carries the whole new version.</summary>
 /// <param name="Code">The group code.</param>
@@ -54,7 +57,11 @@ public sealed record VendorPostingGroupCreated(string Code, string Description, 
 [ContractName("posting.vendor-group-updated")]
 [Label("et", "Hankija konteerimisgrupp muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record VendorPostingGroupUpdated(string Code, long Version, string Description, string? PayablesAccount) : Event;
+public sealed record VendorPostingGroupUpdated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Payables account"), Label("et", "Võlgade konto")] string? PayablesAccount) : Event;
 
 /// <summary>The state of a vendor posting group (stream <see cref="FinanceStreams.VendorPostingGroup"/>).</summary>
 /// <param name="Code">The group code.</param>

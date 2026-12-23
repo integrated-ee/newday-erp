@@ -96,14 +96,14 @@ public sealed record OpenFiscalYear(
 [Label("et", "Ettevõte loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record CompanyCreated(
-    Guid CompanyId,
-    string Name,
-    string? RegistrationNo,
-    string BaseCurrency,
-    int BaseCurrencyDecimals,
-    string Country,
-    DateOnly FiscalYearStart,
-    string? TimeZone = null) : Event;
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNo,
+    [Label("en", "Base currency"), Label("et", "Põhivaluuta")] string BaseCurrency,
+    [Label("en", "Base currency decimals"), Label("et", "Põhivaluuta komakohad")] int BaseCurrencyDecimals,
+    [Label("en", "Country"), Label("et", "Riik")] string Country,
+    [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
+    [Label("en", "Time zone"), Label("et", "Ajavöönd")] string? TimeZone = null) : Event;
 
 /// <summary>The company's time zone was set (spec company-time-zone Z7).</summary>
 /// <param name="CompanyId">The company.</param>
@@ -111,7 +111,10 @@ public sealed record CompanyCreated(
 /// <param name="PreviousTimeZone">The zone before, or null when the company had none.</param>
 [ContractName("company.time-zone-changed")]
 [Label("et", "Ettevõtte ajavöönd muudetud")]
-public sealed record CompanyTimeZoneChanged(Guid CompanyId, string TimeZone, string? PreviousTimeZone) : Event;
+public sealed record CompanyTimeZoneChanged(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Time zone"), Label("et", "Ajavöönd")] string TimeZone,
+    [Label("en", "Previous time zone"), Label("et", "Eelmine ajavöönd")] string? PreviousTimeZone) : Event;
 
 /// <summary>
 /// A fiscal year was opened. A same-transaction reactor follows it with one kernel
@@ -122,7 +125,10 @@ public sealed record CompanyTimeZoneChanged(Guid CompanyId, string TimeZone, str
 /// <param name="End">Last day of the fiscal year.</param>
 [ContractName("company.fiscal-year-opened")]
 [Label("et", "Majandusaasta avatud")]
-public sealed record FiscalYearOpened(Guid CompanyId, DateOnly Start, DateOnly End) : Event;
+public sealed record FiscalYearOpened(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Start date"), Label("et", "Alguskuupäev")] DateOnly Start,
+    [Label("en", "End date"), Label("et", "Lõppkuupäev")] DateOnly End) : Event;
 
 /// <summary>The state of a company.</summary>
 /// <param name="CompanyId">The company's id.</param>

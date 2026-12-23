@@ -40,7 +40,10 @@ public sealed record UnmarkPurchaseInternalCorrection(
 /// <param name="Version">The mark's version: 1 for the first mark, then +1 per mark or unmark.</param>
 [ContractName("purchase.internal-correction-marked")]
 [Label("et", "Märgitud sisemiseks parandukseks")]
-public sealed record PurchaseInternalCorrectionMarked(string CreditMemoNo, string InvoiceNo, long Version) : Event;
+public sealed record PurchaseInternalCorrectionMarked(
+    [Label("en", "Credit memo no."), Label("et", "Kreeditarve nr")] string CreditMemoNo,
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] string InvoiceNo,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version) : Event;
 
 /// <summary>The internal-correction mark was taken off (stream: the credit memo's).</summary>
 /// <param name="CreditMemoNo">The credit memo.</param>
@@ -48,7 +51,10 @@ public sealed record PurchaseInternalCorrectionMarked(string CreditMemoNo, strin
 /// <param name="Version">The mark's version.</param>
 [ContractName("purchase.internal-correction-unmarked")]
 [Label("et", "Sisemise paranduse märge eemaldatud")]
-public sealed record PurchaseInternalCorrectionUnmarked(string CreditMemoNo, string InvoiceNo, long Version) : Event;
+public sealed record PurchaseInternalCorrectionUnmarked(
+    [Label("en", "Credit memo no."), Label("et", "Kreeditarve nr")] string CreditMemoNo,
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] string InvoiceNo,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version) : Event;
 
 /// <summary>
 /// The handlers of <c>purchase.mark-internal-correction</c> and <c>purchase.unmark-internal-correction</c> (spec

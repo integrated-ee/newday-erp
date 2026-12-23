@@ -104,7 +104,12 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
    `person-data.erased`). Each carries its labels on its C# record like the others, and the UI metadata has them in
    `messages.commands` and `messages.events`, name to label, the shape of `messages.scopes`. Only the label is there: no
    schema, no fields, no scopes, so nothing offers such a command. A preview feature's command is not among them: a tenant
-   that does not have the feature sees its contract name. The labels of the fields inside are #947.
+   that does not have the feature sees its contract name. The labels of the fields inside are decision 7b.
+7b. **The members of events and the fields of records are named like those of commands (#947, 23 Dec 2026).** An approval
+   shows every member of what a request will write and a history every changed field, so each has its labels on the C#
+   record, in the words the commands and the record pages already use (*Kande kuupäev*, *Maksukategooria*, *Kokku
+   põhivaluutas*). The finance, sales and purchasing events have them; the other modules' events follow (inventory and
+   manufacturing first), and until then a test holds the number of members that each still lacks, which may only fall.
 8. **Palette synonyms are metadata.** Commands and views carry `keywords` per language (generated for commands
    from the C# record, shipped in the view JSON for views). Matching stays case- and diacritic-insensitive and
    word-prefix based (no infix or typo matching in this change, see open questions; extended by 8a).
@@ -164,6 +169,8 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
 | E15 | The explain panel | Drill into SI-2's 3000 line; a line without facts | The line reads *Credit 371.00 EUR* (*Kreedit 371,00 EUR*), no "−371.00"; the empty case reads *No further details for this line.* |
 | E34 | The host with the demo company; SI-2 posted to C (DOMESTIC, 14 days) | The MCP `explain` tool, `kind: line`, on SI-2's 3000 line and on its 1200 line | 3000: `posting.source-line` 300.00, 50.00, 21.00 (source SI-2's stream), then `posting.setup` `DOMESTIC × SERVICES`, `DOMESTIC × GOODS` (source the two general posting setup rows). 1200: the `party.*` facts (source SI-2), then `posting.party-group` DOMESTIC (source the customer posting group), `document.due-date` 2026-11-19, `document.payment-terms` 14 (source SI-2). Every fact has its English label (`Document line`, `Posting setup`, `Posting group`, `Due date`, `Payment terms (days)`) and a source |
 | E35 | As E34 | `POST /explain` (REST) on the same two lines as the same accountant | The same facts as E34 over MCP, in the same order: equal code, label, value and source on every fact (API/MCP parity) |
+| E36 | The shipped contracts | A new member of an event without an Estonian label | Guard: refused, with the member's name. The members that had none before are counted per module; the count is lowered when labels are added, and finance, sales and purchasing have none left. `sales.invoice-posted` names its `dueDate` *Maksetähtaeg*, `purchase.invoice-posted` the `base` of a tax line *Maksustatav summa* |
+| E37 | The shipped contracts | — | Guard: every field of a record page that is not hidden has an Estonian label, so the history names it |
 | E36 | The host with the demo company; PI-1 posted from V (DOMESTIC, 14 days) | The MCP `explain` tool and `POST /explain` on PI-1's 4000 line and on its 2100 line | 4000: `posting.source-line` 300.00 (source PI-1), no `posting.setup`; 2100: the `party.*` facts (source PI-1), then `posting.party-group` DOMESTIC (source the vendor posting group), `document.due-date` 2026-11-17, `document.payment-terms` 14 (source PI-1); every fact with its English label and a source. REST and MCP answer the same facts |
 
 E34–E36 (#241, 9 Dec 2026): E1–E15 prove the facts in the kernel and the panel; these prove that an agent and an
