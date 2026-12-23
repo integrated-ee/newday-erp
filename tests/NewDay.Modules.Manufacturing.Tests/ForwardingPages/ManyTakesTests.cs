@@ -528,8 +528,14 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         var closed = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new ClosePeriod(Id(), Nov(1))), Ct);
         Assert.True(closed.Committed, Json(closed.Errors));
-        Assert.Fail($"MEASURED {string.Join("; ", _measured)}; close committed");
+        if (Measure)
+        {
+            Assert.Fail($"MEASURED {string.Join("; ", _measured)}; close committed");
+        }
     }
+
+    /// <summary>Whether each history ends by saying what it measured. Off for the mutants.</summary>
+    internal static bool Measure { get; set; } = true;
 
     private readonly List<string> _measured = [];
 

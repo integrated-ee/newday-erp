@@ -8,6 +8,14 @@ namespace NewDay.Modules.Manufacturing.Tests;
 public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelper output) : IClassFixture<ManufacturingPostgres>
 {
     [Theory]
+    [InlineData(0, "several lines")]
+    [InlineData(0, "thousand orders")]
+    [InlineData(0, "thousand orders, average")]
+    [InlineData(0, "old notice")]
+    [InlineData(0, "old notice, average")]
+    [InlineData(0, "single pieces")]
+    [InlineData(0, "waits again")]
+    [InlineData(0, "cycle")]
     [InlineData(1, "several lines")]
     [InlineData(2, "thousand orders")]
     [InlineData(3, "thousand orders, average")]
@@ -24,6 +32,7 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
     [InlineData(12, "several lines")]
     public async Task Is_noticed(int mutant, string test)
     {
+        ManyTakesTests.Measure = false;
         CountingReads.Mutant = mutant;
         try
         {
@@ -41,7 +50,7 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
                 _ => throw new ArgumentOutOfRangeException(nameof(test)),
             });
             output.WriteLine($"{mutant} {test}: {failed?.GetType().Name} {failed?.Message}");
-            Assert.True(failed is not null, $"Mutant {mutant} is not noticed by: {test}.");
+            Assert.True(mutant == 0 ? failed is null : failed is not null, $"{(mutant == 0 ? "Without a mutant this fails" : $"Mutant {mutant} is not noticed by")}: {test}. {failed}");
         }
         finally
         {
