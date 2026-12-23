@@ -135,6 +135,9 @@ internal sealed class CyclePlanProvider(CycleSettlementOptions options) : IChain
         var last = CycleMembers.MonthStart(request.Today).AddMonths(-1);
         foreach (var cycle in Cycles.Of(request.Company, reads))
         {
+            // Every settlement and every page of one saves the month's record.
+            long Settlements(DateOnly month) => reads.GetWithVersion<CostCycleState>(InventoryM3bStreams.CostCycle(request.Company, cycle.Key, CycleMembers.Period(month))).Version;
+
             // Oldest first: a month is reached only when every earlier month with activity is settled.
             foreach (var month in Cycles.OpenMonths(cycle, last, calendar))
             {
@@ -156,7 +159,7 @@ internal sealed class CyclePlanProvider(CycleSettlementOptions options) : IChain
                     // again under the same id every pass; otherwise it stays fixed (a stale one is rerun fixed).
                     if (CycleSettlement.Solve(status.System, null) is { } solved && CycleSettlement.FirstNegative(status.System, solved) is null)
                     {
-                        plans.Add(new CyclePlan(cycle.Key, month, false, status.System.Fingerprint(CycleBasis.Solved), null));
+                        plans.Add(new CyclePlan(cycle.Key, month, false, status.System.Fingerprint(CycleBasis.Solved), null) { Settlements = Settlements(month) });
                         break;
                     }
 
@@ -176,7 +179,7 @@ internal sealed class CyclePlanProvider(CycleSettlementOptions options) : IChain
                 }
 
                 bool? fixedValues = status.Settlement?.Basis == CycleBasis.Fixed ? true : null;
-                plans.Add(new CyclePlan(cycle.Key, month, fixedValues, status.Fingerprint, status.Settlement?.Fingerprint == status.Fingerprint ? status.Settlement.Cursor : null));
+                plans.Add(new CyclePlan(cycle.Key, month, fixedValues, status.Fingerprint, status.Settlement?.Fingerprint == status.Fingerprint ? status.Settlement.Cursor : null) { Settlements = Settlements(month) });
                 break;
             }
         }

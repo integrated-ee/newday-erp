@@ -38,6 +38,7 @@ public sealed partial class ShippedWarningsTests
         "kernel.reason-required",
         "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
         "e-invoice.buyer-country-missing", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
+        "cost.late-cost-first", // manufacturing "Forwarding is paged" (#943): movements given by hand wait for a late cost that is still shared out
     ];
 
     /// <summary>The codes specified without args.</summary>

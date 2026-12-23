@@ -248,11 +248,12 @@ public sealed record CostForwardedShare(
 
 /// <summary>
 /// A layer whose revaluation is still being forwarded to its takes, page by page; on an average stream the line from which the late
-/// part of the costed movements is still to be worked out again (#923).
+/// part of the costed movements is still to be worked out again (#923), or a late cost on a receipt there that is still being shared
+/// out (<see cref="Sharing"/>, #943).
 /// </summary>
-/// <param name="Version">The layer's stock version; on an average stream the next line's.</param>
-/// <param name="Line">The layer's line; on an average stream the next line.</param>
-/// <param name="Date">The date its forwarding started (the notice's date); a share is dated max(this, the take's date).</param>
+/// <param name="Version">The layer's stock version; on an average stream the next line's, or the late cost's.</param>
+/// <param name="Line">The layer's line; on an average stream the next line, or the late cost's.</param>
+/// <param name="Date">The date its forwarding started (the notice's or the late cost's date); a share is dated max(this, the take's date).</param>
 public sealed record CostForwarding(
     [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
     [Label("en", "Line"), Label("et", "Rida")] int Line,
@@ -281,6 +282,14 @@ public sealed record CostForwarding(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Label("en", "Search for the quantity on hand"), Label("et", "Laoseisu otsing")]
     public CostQuantitySearch? Search { get; init; }
+
+    /// <summary>
+    /// An average stream: the entry is a late cost on goods received there, and this is how far it is shared out over what left after
+    /// them. No later movement is costed before that is done (#943).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Sharing out of the late cost"), Label("et", "Hilinenud kulu jaotamine")]
+    public CostSharing? Sharing { get; init; }
 }
 
 /// <summary>
@@ -293,6 +302,34 @@ public sealed record CostQuantitySearch(
     [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
     [Label("en", "Line"), Label("et", "Rida")] int Line,
     [Label("en", "Quantity of the lines passed"), Label("et", "Läbitud ridade kogus")] decimal Quantity);
+
+/// <summary>How far a late cost on a receipt of an average item is shared out: first over the goods that left, then over those that customers returned.</summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">Of the quantity received, what has its share.</param>
+public sealed record CostSharing(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Quantity that has its share"), Label("et", "Oma osa saanud kogus")] decimal Quantity)
+{
+    /// <summary>The first movement with goods that a customer returned, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "First return by a customer"), Label("et", "Esimene kliendi tagastus")]
+    public long? ReturnedFrom { get; init; }
+
+    /// <summary>True once everything that left has its share and the returned goods get theirs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [Label("en", "Returned goods get their share"), Label("et", "Tagastatud kaup saab oma osa")]
+    public bool Returned { get; init; }
+
+    /// <summary>
+    /// Books of before #911: the next movement to look through for one that undid a line and is not listed with it. The sharing waits
+    /// for that (<see cref="CostState.BackListedFrom"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Search for undone lines"), Label("et", "Tühistatud ridade otsing")]
+    public long? Listing { get; init; }
+}
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants
