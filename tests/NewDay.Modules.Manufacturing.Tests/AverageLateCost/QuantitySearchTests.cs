@@ -83,6 +83,29 @@ public sealed class QuantitySearchTests(ManufacturingPostgres postgres) : IClass
     }
 
     [Fact]
+    public async Task COST136_the_costing_service_ends_a_search_that_takes_several_batches()
+    {
+        // [SCENARIO] COST136, by the service. While it searches, the item waits at the same line from one page to the next. The ids of the pages
+        // still differ: a page with the id of the one before is taken for that one sent again, and changes nothing.
+        var h = NewHarness(Old());
+        Forget(h.Kernel);
+        h.StopCosting();
+        h.Run(Freight(Dec(5), "F-1", 600.00m));
+        var sent = 0;
+        var service = new CostingWorker(h.Kernel, h.Kernel, TestContexts.Default.Tenant)
+        {
+            BeforeStep = _ => ++sent <= 40 ? Task.CompletedTask : throw new InvalidOperationException("The costing service does not end."),
+        };
+        for (var i = 0; i < h.Kernel.Log.Count; i++)
+        {
+            await service.HandleAsync(h.Kernel.Log[i], Ct);
+        }
+
+        Assert.Empty(h.Kernel.State<CostState>(InventoryStreams.Cost(Company, W, Shop))!.Forwarding);
+        Assert.Equal((402m, StockBalance(h.Kernel, InventoryAccount, W, Shop)), await PoolAsync(h.Kernel, W, Shop));
+    }
+
+    [Fact]
     public async Task On_PostgreSQL_COST136_a_low_limit_of_names_does_not_stop_the_item()
     {
         // [SCENARIO] COST136 on PostgreSQL. Searching all 1,201 lines and taking 500 of them again in one plan needs about 2,300 names.
