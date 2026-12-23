@@ -155,7 +155,7 @@ public sealed record OpenItemSettlementView(
     [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly PostingDate,
     [Label("en", "Documents"), Label("et", "Dokumendid")] string Documents,
     [Label("en", "Amount"), Label("et", "Summa"), Money("currency")] decimal Amount,
-    [Label("en", "Amount (base currency)"), Label("et", "Summa (arvestusvaluutas)"), Money] decimal AmountAccounting,
+    [Label("en", "Amount (base currency)"), Label("et", "Summa (põhivaluutas)"), Money] decimal AmountAccounting,
     [Label("en", "Unapplied on"), Label("et", "Sidumine tühistatud")] DateOnly? UnappliedOn);
 
 /// <summary>An open item as its record shows it (<c>GET /records/open-item/{document no}</c>).</summary>
@@ -187,8 +187,8 @@ public sealed record OpenItemView(
     [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
     [Label("en", "Amount"), Label("et", "Summa"), Money("currency"), Importance(FieldImportance.Primary)] decimal Amount,
     [Label("en", "Open"), Label("et", "Avatud"), Money("currency"), Importance(FieldImportance.Primary)] decimal Remaining,
-    [Label("en", "Amount (base currency)"), Label("et", "Summa (arvestusvaluutas)"), Money] decimal AmountAccounting,
-    [Label("en", "Open (base currency)"), Label("et", "Avatud (arvestusvaluutas)"), Money] decimal RemainingAccounting,
+    [Label("en", "Amount (base currency)"), Label("et", "Summa (põhivaluutas)"), Money] decimal AmountAccounting,
+    [Label("en", "Open (base currency)"), Label("et", "Avatud (põhivaluutas)"), Money] decimal RemainingAccounting,
     [Label("en", "Payment reference"), Label("et", "Viitenumber")] string? PaymentReference,
     [Label("en", "Status"), Label("et", "Olek")] string Status,
     [Label("en", "Settlements"), Label("et", "Sidumised")] IReadOnlyList<OpenItemSettlementView> Settlements);

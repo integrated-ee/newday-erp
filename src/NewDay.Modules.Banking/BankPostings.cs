@@ -118,7 +118,7 @@ public sealed record PostedBankEntryLine(
 public sealed record PostedBankEntryTaxLine(
     string Category,
     TaxTreatment Treatment,
-    decimal Rate,
+    [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal Rate,
     DateOnly TaxDate,
     decimal Base,
     decimal Tax,

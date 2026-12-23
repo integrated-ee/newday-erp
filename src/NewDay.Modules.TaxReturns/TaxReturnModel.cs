@@ -426,7 +426,7 @@ public sealed record TaxReturnAnnexRow(
     [AgentVisible("master data of the company's customer or vendor")] [UnattributedPersonalData("a tax return's copy of a party, filed with the authority; listed, sealed in a later increment")] string PartyName,
     decimal DocumentNet,
     decimal DocumentTotal,
-    decimal? Rate,
+    [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal? Rate,
     decimal Base,
     decimal Tax,
     IReadOnlyList<string> Codes);
@@ -522,7 +522,7 @@ public sealed record TaxReturnDifference(IReadOnlyList<TaxReturnBoxChange> Boxes
 /// <param name="Country">The country code.</param>
 /// <param name="Currency">The accounting currency.</param>
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record TaxReturnFiler(string Name, string? RegistrationNumber, string Country, string Currency);
+public sealed record TaxReturnFiler([Label("en", "Name"), Label("et", "Nimi")] string Name, string? RegistrationNumber, string Country, string Currency);
 
 /// <summary>A file a format wrote: the exact bytes filed (UTF-8 text) and their hash.</summary>
 /// <param name="FileName">The file name, e.g. <c>VAT-12345678-2026-11.xml</c>.</param>

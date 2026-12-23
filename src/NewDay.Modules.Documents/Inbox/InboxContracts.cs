@@ -208,7 +208,7 @@ public sealed record ReopenInboxItem(
 /// authenticated sender for the hand-on (spec inbox-hand-on IN107).
 /// </param>
 public sealed record InboundProvenance(
-    InboundChannel Channel,
+    [Label("en", "Channel"), Label("et", "Kanal")] InboundChannel Channel,
     DateTimeOffset ReceivedAt,
     string ReceivedBy,
     [UntrustedText("an e-mail or upload: as the sender or uploader names it")] [UnattributedPersonalData("the sender of an inbound message as the mail server reports it: not identified as a customer or vendor; provenance only, sealed in a later increment")] string? Sender,

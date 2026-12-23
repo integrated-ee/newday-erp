@@ -29,7 +29,7 @@ public sealed record EInvoiceSendRequested(
     [AgentVisible(TrustReasons.CompanyText)] string? Reason,
     EInvoice Invoice,
     string? TimeZone = null,
-    string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>The channel accepted an attempt.</summary>
 /// <param name="DocumentType">The document type.</param>
@@ -53,7 +53,7 @@ public sealed record EInvoiceSent(
     [AgentVisible(TrustReasons.CompanyText)] string FileName,
     string MessageId,
     bool AlreadySent,
-    string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>An attempt failed for good.</summary>
 /// <param name="DocumentType">The document type.</param>
