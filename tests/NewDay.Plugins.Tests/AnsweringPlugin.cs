@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace NewDay.Plugins.Tests;
@@ -11,16 +12,41 @@ internal static class AnsweringPlugin
     /// <summary>The extension's id.</summary>
     public const string Id = "acme.answers";
 
+    /// <summary>The category of the stream its own events go to.</summary>
+    public const string Log = Id + ".log";
+
     private const byte I32 = 0x7F;
 
     private const byte I64 = 0x7E;
 
     /// <summary>The extension, mounted.</summary>
     /// <param name="hooks">Its hooks, each with what its function answers.</param>
-    public static WasmPluginModule Module(params (ExtensionHookDeclaration Hook, string Answer)[] hooks)
+    public static WasmPluginModule Module(params (ExtensionHookDeclaration Hook, string Answer)[] hooks) => Module([], hooks);
+
+    /// <summary>The extension, mounted, with events of its own.</summary>
+    /// <param name="events">The events it declares, each by its name, or <c>name@version</c> when it is not at version 1.</param>
+    /// <param name="hooks">Its hooks, each with what its function answers.</param>
+    public static WasmPluginModule Module(string[] events, params (ExtensionHookDeclaration Hook, string Answer)[] hooks)
+    {
+        var (bundle, trust) = Package(events, hooks);
+        return new WasmPluginModule(bundle, trust);
+    }
+
+    /// <summary>The extension as its publisher signs it, and the keys a server that trusts them has.</summary>
+    /// <param name="events">The events it declares.</param>
+    /// <param name="hooks">Its hooks, each with what its function answers.</param>
+    public static (ExtensionPackageBundle Bundle, ExtensionTrustStore Trust) Package(string[] events, params (ExtensionHookDeclaration Hook, string Answer)[] hooks)
     {
         var (key, trust) = PluginTestFixtures.CreateTrust();
-        return new WasmPluginModule(PluginTestFixtures.CreateSignedBundle(Id, Wasm(hooks), key, [.. hooks.Select(h => h.Hook)]), trust);
+        var wasm = Wasm(hooks);
+        var bundle = PluginTestFixtures.CreateSignedBundle(Id, wasm, key, [.. hooks.Select(h => h.Hook)]);
+        Assert.True(ExtensionPackageManifest.TryParse(bundle.ManifestJson, out var manifest, out var error), error);
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "Event" };
+        return (ExtensionSigner.CreateSignedBundle(manifest! with { Events = [.. events.Select(Declared)] }, wasm, key), trust);
+
+        PartnerEventManifest Declared(string e) => e.Split('@') is [var name, var version]
+            ? new(name, labels, []) { SchemaVersion = int.Parse(version, CultureInfo.InvariantCulture) }
+            : new(e, labels, []);
     }
 
     /// <summary>A module that exports every hook's function: it copies its answer into the call's output and returns 0.</summary>

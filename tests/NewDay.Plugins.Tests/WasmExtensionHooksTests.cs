@@ -1,3 +1,4 @@
+using System.Text.Json;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using static NewDay.Plugins.Tests.PluginTestDomainModule;
@@ -138,19 +139,21 @@ public sealed class WasmExtensionHooksTests
     public void WPH25_wasm_contributor_appends_events_without_altering_handler_events()
     {
         var (key, trust) = PluginTestFixtures.CreateTrust();
-        var bundle = PluginTestFixtures.CreateSignedBundle(
-            "acme.contributor",
-            PluginTestFixtures.TestHooksWasm,
-            key,
-            [new ExtensionHookDeclaration(ExtensionHookKind.Contributor, "toy.deposit", "contribute_large_deposit")]);
 
-        using var plugin = new WasmPluginModule(bundle, trust);
+        // The event is one the package declares, in the package's own stream of the command's company (#1012).
+        var log = StreamId.For(AnsweringPlugin.Log, $"{TestContexts.Default.Company.Value:D}:deposits");
+        var payload = JsonElement.Parse("""{"accountNo":"A1","amount":"20000"}""");
+        using var plugin = AnsweringPlugin.Module(
+            ["acme.answers.large-deposit"],
+            (new ExtensionHookDeclaration(ExtensionHookKind.Contributor, "toy.deposit", "contribute"),
+                $$"""{"events":[{"stream":{"category":"{{log.Category}}","key":"{{log.Key}}"},"eventType":"acme.answers.large-deposit","payload":{{payload}}}],"errors":[]}"""));
 
         Scenario.For(new PluginTestDomainModule(), plugin)
             .Given(Account("A1"), new AccountOpened("A1", "Alice"))
             .When(new Deposit(Id(), "A1", 20_000m))
-            .ThenEvents(new Deposited("A1", 20_000m), new LargeDepositFlagged("A1", 20_000m))
-            .ThenState(Flags(), new FlagLog(["A1"]));
+            .ThenEvents(new Deposited("A1", 20_000m), new PartnerEvent("acme.answers.large-deposit", 1, payload))
+            .ThenEventsIn(log, new PartnerEvent("acme.answers.large-deposit", 1, payload))
+            .ThenState(log, new PartnerRecordState(log.Category, 1, payload));
 
         // Contributor returning an error refuses the command cleanly.
         var refuseBundle = PluginTestFixtures.CreateSignedBundle(

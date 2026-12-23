@@ -150,14 +150,14 @@ public sealed record LocationView(
 public sealed record StockDocumentViewLine(
     [Label("en", "Item no."), Label("et", "Kauba nr")] string ItemNo,
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal Quantity,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Value"), Label("et", "Väärtus"), Money] decimal Value,
     [Label("en", "Bin"), Label("et", "Riiul")] string? Bin,
     [Label("en", "Lot"), Label("et", "Partii")] string? Lot,
     [Label("en", "Serial numbers"), Label("et", "Seerianumbrid")] string? Serials,
     [Label("en", "Offset account"), Label("et", "Vastaskonto")] string OffsetAccount,
     [Label("en", "To bin"), Label("et", "Riiulile")] string? ToBin = null,
-    [Label("en", "Book quantity"), Label("et", "Laoseis"), Scale(6)] decimal? BookQuantity = null,
+    [Label("en", "Book quantity"), Label("et", "Arvestuslik kogus"), Scale(6)] decimal? BookQuantity = null,
     [Label("en", "Counted quantity"), Label("et", "Loendatud kogus"), Scale(6)] decimal? CountedQuantity = null);
 
 /// <summary>The stock document record.</summary>
@@ -254,7 +254,7 @@ public sealed record StockPositionRow(
     [Label("en", "Location"), Label("et", "Ladu"), Filter(Lookup = InventoryReadNames.Location)] string LocationCode,
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal Quantity,
     [Label("en", "Value"), Label("et", "Väärtus"), Money] decimal Value,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Cost pending"), Label("et", "Kulu arvestamata"), Filter] bool CostPending);
 
 /// <summary>One line of one movement of the stock ledger, signed.</summary>

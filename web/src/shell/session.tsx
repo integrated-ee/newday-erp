@@ -94,10 +94,10 @@ export function usableViews(views: readonly unknown[], catalog: ContractCatalog)
 const ARCHIVE = 'company.archive';
 
 /**
- * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8) and
- * whether it is archived (spec company-archive section 6).
+ * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8), its
+ * country (spec parties section 9) and whether it is archived (spec company-archive section 6).
  */
-const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
+const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', 'company.set-country', ARCHIVE, 'company.unarchive']);
 
 /** The one of `commands` that changes the company list: the archive when it is among them, as it decides where the app goes next. */
 function companyChange(commands: readonly string[]): string | undefined {

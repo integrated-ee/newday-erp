@@ -1,13 +1,16 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 
 namespace NewDay.Kernel;
 
 /// <summary>
 /// What is checked of a command's values beside their JSON types, for everyone who reads a command from outside: the reader of
-/// the API and the plugin host (spec <c>docs/specs/wasm-plugin-host.md</c>, WPH41), so both refuse the same.
+/// the API, the plugin host (spec <c>docs/specs/wasm-plugin-host.md</c>, WPH41) and a schedule's step (spec
+/// <c>docs/specs/slice-2/currencies.md</c>, X93), so all refuse the same.
 /// </summary>
-public static class CommandInputChecks
+public static partial class CommandInputChecks
 {
     /// <summary>The rule of a number with more decimals than its member takes.</summary>
     public const string ScaleRule = "scale";
@@ -35,6 +38,85 @@ public static class CommandInputChecks
 
         return Math.Max(0, fraction - exponent);
     }
+
+    /// <summary>The numbers in a command's JSON with more decimals than their member takes (<see cref="ScaleAttribute"/>), written as a number or as text.</summary>
+    /// <param name="commandType">The command's type.</param>
+    /// <param name="input">The command's JSON.</param>
+    /// <param name="options">The options it is read with; <see cref="KernelJson.InputOptions"/> when left out.</param>
+    public static IEnumerable<(string Path, int Scale)> TooPrecise(Type commandType, JsonElement input, JsonSerializerOptions? options = null) =>
+        from found in TypedJson.Walk(commandType, input, options ?? KernelJson.InputOptions)
+        let scale = ScaleOf(found.Member)
+        where scale is not null && found.Value.ValueKind is JsonValueKind.Number or JsonValueKind.String && DecimalPlaces(found.Value.ToString()) > scale
+        select (found.Path, scale.Value);
+
+    private static int? ScaleOf(JsonPropertyInfo? member) =>
+        new[] { member?.AttributeProvider, member?.AssociatedParameter?.AttributeProvider }
+            .SelectMany(a => a?.GetCustomAttributes(typeof(ScaleAttribute), inherit: false) ?? [])
+            .OfType<ScaleAttribute>().FirstOrDefault()?.Decimals;
+
+    /// <summary>
+    /// The member JSON fails on when it is read as a type, e.g. <c>lines[1].amount</c>: one whose value does not fit, one the type does not
+    /// have, or a required one that is left out. Null when it is about the whole.
+    /// </summary>
+    /// <param name="e">What reading it threw.</param>
+    public static string? MemberOf(JsonException e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var path = e.Path is { } p && p.StartsWith('$') ? p[1..].TrimStart('.') : null;
+
+        // A left-out member is reported on the object that lacks it ("$.lines[1]"); name the member itself.
+        var absent = MissingMember().Match(e.Message) is { Success: true } missing ? missing.Groups["name"].Value : null;
+        return absent is not null ? (string.IsNullOrEmpty(path) ? absent : path + "." + absent)
+            : !string.IsNullOrEmpty(path) ? path
+            : UnknownMember().Match(e.Message) is { Success: true } unknown ? unknown.Groups["name"].Value
+            : null;
+    }
+
+    /// <summary>True when the JSON failed on a member its type does not have.</summary>
+    /// <param name="e">What reading it threw.</param>
+    public static bool IsUnknownMember(JsonException e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        return UnknownMember().IsMatch(e.Message);
+    }
+
+    /// <summary>
+    /// What the contract calls the member at <paramref name="path"/>, in whatever casing that is written: <c>amount</c> for
+    /// <c>lines[1].AMOUNT</c>. Null when a name on the path is not the contract's: a member its type does not have, or a key of a dictionary.
+    /// </summary>
+    /// <param name="commandType">The command's type.</param>
+    /// <param name="path">Where the member is (<see cref="MemberOf"/>).</param>
+    public static string? NameOf(Type commandType, string path)
+    {
+        string? name = null;
+        var info = TypedJson.InfoOf(commandType, KernelJson.InputOptions);
+        foreach (var step in PathStep().Matches(path).Select(m => m.Value))
+        {
+            if (info.Kind == JsonTypeInfoKind.Enumerable)
+            {
+                info = TypedJson.InfoOf(info.ElementType!, KernelJson.InputOptions);
+                continue;
+            }
+
+            if (info.Kind != JsonTypeInfoKind.Object || info.Properties.FirstOrDefault(p => string.Equals(p.Name, step, StringComparison.OrdinalIgnoreCase)) is not { } member)
+            {
+                return null;
+            }
+
+            (name, info) = (member.Name, TypedJson.InfoOf(member.PropertyType, KernelJson.InputOptions));
+        }
+
+        return name;
+    }
+
+    [GeneratedRegex(@"\[\d+\]|[^.\[\]]+", RegexOptions.CultureInvariant)]
+    private static partial Regex PathStep();
+
+    [GeneratedRegex("missing required properties including: '(?<name>[^']+)'", RegexOptions.CultureInvariant)]
+    private static partial Regex MissingMember();
+
+    [GeneratedRegex("The JSON property '(?<name>[^']+)' could not be mapped", RegexOptions.CultureInvariant)]
+    private static partial Regex UnknownMember();
 
     /// <summary>What a refusal says of a number at <paramref name="path"/> with more than <paramref name="scale"/> decimals.</summary>
     /// <param name="path">Where the number is, e.g. <c>lines[0].unitPrice</c>.</param>

@@ -24,7 +24,8 @@ public static class M3bPendingMembers
     /// whose last day has passed and that is caught up, oldest period first, it sends <c>cost.settle-cycle</c> when the
     /// settlement is missing, stale or has a page left (one command per call per cycle), with the current basis, except
     /// that a <c>fixed</c> basis with <c>fixedReason: previous</c> returns to <c>solved</c> once the earlier period is
-    /// settled. The command id is derived (company, cycle key, period, fingerprint, cursor), so a repeated pass is a duplicate.
+    /// settled. The command id is derived (company, cycle key, period, fingerprint, cursor, the
+    /// number of times the period was settled so far), so a repeated pass is a duplicate.
     /// </summary>
     public static Task<IReadOnlyList<CycleSettlementAttempt>> SettleCyclesAsync(this CostingWorker worker, DateOnly today, CancellationToken cancellationToken) =>
         worker.SettleCyclesAsync(today, cancellationToken);

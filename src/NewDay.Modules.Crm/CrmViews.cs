@@ -91,7 +91,7 @@ internal static class CrmViews
             "lines[].taxCategory": { "defaultFrom": { "event": "sales.quote-created", "field": "lines[].taxCategory" } }
           },
           "totals": [
-            { "label": { "et": "Neto", "en": "Net" }, "event": "sales.quote-created", "field": "net" },
+            { "label": { "et": "Netosumma", "en": "Net" }, "event": "sales.quote-created", "field": "net" },
             { "label": { "et": "Käibemaks", "en": "VAT" }, "event": "sales.quote-created", "field": "tax" },
             { "label": { "et": "Kokku", "en": "Total" }, "event": "sales.quote-created", "field": "total" }
           ],

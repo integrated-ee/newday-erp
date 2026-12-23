@@ -23,9 +23,10 @@ public static class ServerFilledMembers
     /// <summary>The first server-filled member <paramref name="input"/> names (even as null), or null.</summary>
     /// <param name="commandType">The command type.</param>
     /// <param name="input">The command's JSON.</param>
-    public static string? NamedIn(Type commandType, JsonElement input) =>
+    /// <param name="allowed">Members that may be named; none when left out.</param>
+    public static string? NamedIn(Type commandType, JsonElement input, IReadOnlySet<string>? allowed = null) =>
         input.ValueKind == JsonValueKind.Object
-            ? Of(commandType).FirstOrDefault(m => input.TryGetProperty(m.JsonName, out _))?.JsonName
+            ? Of(commandType).FirstOrDefault(m => allowed?.Contains(m.JsonName) != true && input.TryGetProperty(m.JsonName, out _))?.JsonName
             : null;
 
     /// <summary>Whether the server fills <paramref name="property"/>.</summary>

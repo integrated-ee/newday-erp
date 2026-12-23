@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization.Metadata;
 using NewDay.Kernel;
 
 namespace NewDay.Plugins;
@@ -94,26 +93,12 @@ internal static class PluginCommandReader
         static PluginCommandProblem NotClaimed(string member) => new(UnclaimedRule, $"changes '{member}', which its manifest does not claim.", member);
     }
 
-    /// <summary>The numbers in <paramref name="input"/> with more decimals than their member takes (<see cref="ScaleAttribute"/>), written as a number or as text.</summary>
+    /// <summary>The numbers in <paramref name="input"/> with more decimals than their member takes (<see cref="CommandInputChecks.TooPrecise"/>).</summary>
     /// <param name="type">The command's type.</param>
     /// <param name="input">The command's JSON.</param>
-    internal static IEnumerable<PluginCommandProblem> TooPrecise(Type type, JsonElement input)
-    {
-        foreach (var found in TypedJson.Walk(type, input))
-        {
-            if (ScaleOf(found.Member) is { } scale
-                && found.Value.ValueKind is JsonValueKind.Number or JsonValueKind.String
-                && CommandInputChecks.DecimalPlaces(found.Value.ToString()) > scale)
-            {
-                yield return new(CommandInputChecks.ScaleRule, "has a value it does not take: " + CommandInputChecks.TooManyDecimals(found.Path, scale), found.Path);
-            }
-        }
-    }
-
-    private static int? ScaleOf(JsonPropertyInfo? member) =>
-        new[] { member?.AttributeProvider, member?.AssociatedParameter?.AttributeProvider }
-            .SelectMany(a => a?.GetCustomAttributes(typeof(ScaleAttribute), inherit: false) ?? [])
-            .OfType<ScaleAttribute>().FirstOrDefault()?.Decimals;
+    internal static IEnumerable<PluginCommandProblem> TooPrecise(Type type, JsonElement input) =>
+        CommandInputChecks.TooPrecise(type, input, PluginJson.Options)
+            .Select(n => new PluginCommandProblem(CommandInputChecks.ScaleRule, "has a value it does not take: " + CommandInputChecks.TooManyDecimals(n.Path, n.Scale), n.Path));
 
     private static (Command? Command, PluginCommandProblem? Problem) ReadTyped(Type type, JsonElement input)
     {

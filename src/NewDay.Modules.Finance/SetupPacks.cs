@@ -34,7 +34,10 @@ public sealed record ApplyCountryPack(
 /// <param name="Country">The country the pack is for, or null for a regional pack.</param>
 [ContractName("countrypack.applied")]
 [Label("et", "Riigipakett rakendatud")]
-public sealed record CountryPackApplied(string PackCode, int Version, string? Country) : Event;
+public sealed record CountryPackApplied(
+    [Label("en", "Pack"), Label("et", "Pakett")] string PackCode,
+    [Label("en", "Version"), Label("et", "Versioon")] int Version,
+    [Label("en", "Country"), Label("et", "Riik")] string? Country) : Event;
 
 /// <summary>The state of a pack applied to a company.</summary>
 /// <param name="PackCode">The pack code.</param>

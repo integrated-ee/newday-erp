@@ -19,7 +19,7 @@ public static class ReadRedaction
     private static readonly ConcurrentDictionary<Type, Shape> Shapes = new();
 
     /// <summary>
-    /// How a stored command is read to see that its type describes it: as the kernel reads it when it runs, but a null is no text, so
+    /// How a stored command is read to see that its type describes it: in any casing, as it may have been stored, and a null is no text, so
     /// one that the type does not allow (a redacted member, say) changes nothing.
     /// </summary>
     private static readonly JsonSerializerOptions StoredInput = Reading(whole: true);
@@ -320,8 +320,9 @@ public static class ReadRedaction
     private static string Join(IEnumerable<string> segments) => string.Join('.', segments);
 
     /// <summary>
-    /// The object's members of that name in whatever casing, as they are written there. A stored command has the names its caller typed,
-    /// and the kernel reads them in any casing (<see cref="KernelJson.Options"/>), so an object can even hold the same member in two.
+    /// The object's members of that name in whatever casing, as they are written there. A stored command has the names its caller typed. A
+    /// schedule's step has the contract's names (spec currencies 8.11), but one saved before that may have any casing, and even the same
+    /// member in two.
     /// </summary>
     private static string[] Named(JsonObject obj, string name) =>
         [.. obj.Select(p => p.Key).Where(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase))];

@@ -29,7 +29,7 @@ public sealed class NotCostedPostgresTests(ManufacturingPostgres postgres) : ICl
     /// <summary>Hands a worker every event from the first on, and what its own commits add, until none is left.</summary>
     private static async Task DeliverAsync(PostgresKernel pg, Func<RecordedEvent, Task> worker)
     {
-        for (var delivered = 0; ;)
+        for (var (delivered, round) = (0, 1); ; round = NextRound(round))
         {
             var log = await pg.ReadLogAsync(Ct);
             if (delivered >= log.Count)
@@ -182,8 +182,11 @@ public sealed class NotCostedPostgresTests(ManufacturingPostgres postgres) : ICl
             async () =>
             {
                 string answer;
+                var until = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1);
                 while ((answer = await AskAsync()) == "refused")
                 {
+                    // A worker that fails leaves the posting not costed, and the person would ask for ever.
+                    Assert.True(DateTimeOffset.UtcNow < until, "The worker did not cost the posting within a minute.");
                 }
 
                 return answer;

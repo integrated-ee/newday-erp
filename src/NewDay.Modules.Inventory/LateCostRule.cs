@@ -24,7 +24,9 @@ public sealed record SetLateCostRule(
 /// <param name="ValidFrom">The first day it applies to.</param>
 [ContractName("inventory.late-cost-rule-set")]
 [Label("et", "Hilinenud kulude reegel määratud")]
-public sealed record LateCostRuleSet(int Rule, DateOnly ValidFrom) : Event;
+public sealed record LateCostRuleSet(
+    [Label("en", "Rule"), Label("et", "Reegel")] int Rule,
+    [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom) : Event;
 
 /// <summary>One version of the late-cost rule.</summary>
 /// <param name="ValidFrom">The first day it applies to.</param>

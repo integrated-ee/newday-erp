@@ -204,7 +204,7 @@ public static class InventoryErrors
 
     /// <summary>The unit cost is below 0 or has more than 6 decimals.</summary>
     [Text("en", "The unit cost must be at least 0 with at most 6 decimals.")]
-    [Text("et", "Ühiku hind peab olema vähemalt 0, kuni 6 komakohaga.")]
+    [Text("et", "Ühiku omahind peab olema vähemalt 0, kuni 6 komakohaga.")]
     public const string UnitCostInvalid = "stock.unit-cost-invalid";
 
     /// <summary>A receipt line has no unit cost.</summary>
@@ -416,6 +416,16 @@ public static class InventoryErrors
     [NextStep("en", "Send cost.adjust with only item {item} and location {location}, without versions or notices.")]
     [NextStep("et", "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta.")]
     public const string CostSourcePending = "cost.source-pending";
+
+    /// <summary>
+    /// A warning: movements were given while a late cost on an average item is still being shared out. The batch went on with that, and
+    /// costed none of them (args <c>item</c>, <c>location</c>, <c>version</c>, the movement to cost next; #943).
+    /// </summary>
+    [Text("en", "A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet.")]
+    [Text("et", "Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata.")]
+    [NextStep("en", "Send a new cost.adjust with the same versions, or with only item {item} and location {location}.")]
+    [NextStep("et", "Saada uus kulu korrigeerimine samade versioonidega või ainult kauba {item} ja laoga {location}.")]
+    public const string CostLateCostFirst = "cost.late-cost-first";
 
     /// <summary>The batch's range names a stock movement that does not exist, or ends before it starts (args <c>item</c>, <c>location</c>, <c>version</c>).</summary>
     [Text("en", "Stock movement {version} of {item} at {location} does not exist.")]

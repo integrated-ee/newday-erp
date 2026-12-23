@@ -32,7 +32,8 @@
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9
   (#304) adds `contract.period-not-billed` (`contract` a code, `periodStart` a date, `error` a code); the sales
   assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted). E-invoice
-  channels (#84) add `e-invoice.buyer-country-missing` (no args: the document says who the customer is).
+  channels (#84) add `e-invoice.buyer-country-missing` (no args: the document says who the customer is). Costing (#943) adds
+  `cost.late-cost-first` (`item` and `location` codes, `version` a number).
 - **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
   `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
   series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.
@@ -96,7 +97,8 @@ would seal them for (#815).
 `ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
 `CommandPlan.DefaultMaxSteps` and `MaxPlanFootprint`, `CommandPlan.DefaultMaxPlanFootprint` unless set with the
 `MaxPlanFootprint` init property, #318), so read endpoints, explain and history can be
-tested without a database. Two wrappers count what reads take:
+tested without a database. `FindSubjectsAsync` asks the modules through the kernel's own `PersonalDataSubjectFactsReader`,
+so it is refused as on PostgreSQL when one cannot answer (#969). Two wrappers count what reads take:
 
 - `CountingStateStore` and `PagedReadProbe.AllAsync`: page through a list query or lookup and fail when a page reads
   more than about one state per row (O(page)), e.g. `tests/NewDay.Modules.Purchasing.Tests/PagedPurchaseListTests.cs`.
@@ -160,6 +162,11 @@ Testcontainers PostgreSQL 17 server (#462):
   own server settings (the `pg_stat_statements` servers of the read-cost tests) start through `StartServerAsync` and
   honour `NEWDAY_SKIP_POSTGRES_TESTS` (`SkipRequested`, `Unavailable()`) too. The Docker daemon must be local, as
   everywhere in this project.
+- **A start has a limit (#980).** A container that is not ready within 5 minutes (`StartLimit`, a first pull of the
+  image included) is removed, for which there are 30 seconds more, and the start fails with a `TimeoutException` that
+  says so; no other container is tried.
+  Every fixture of the process waits for the shared server before its first test begins, so a start without an end
+  would keep the whole run silent, with no running test to name.
 - **1 GB of shared memory.** Every container `StartServerAsync` starts has a 1 GB `/dev/shm` (`SharedMemoryBytes`;
   Docker's default is 64 MB), #780. Since PostgreSQL 15 the cumulative statistics live in dynamic shared memory: an
   entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks,

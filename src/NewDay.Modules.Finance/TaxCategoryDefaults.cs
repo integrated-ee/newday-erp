@@ -65,7 +65,10 @@ public sealed record SetTaxTreatmentMapping(
 /// <param name="Rows">The rows.</param>
 [ContractName("tax.treatment-mapping-set")]
 [Label("et", "Käibemaksukohtlemise vastavus määratud")]
-public sealed record TaxTreatmentMappingSet(PartyVatTreatment Treatment, long Version, IReadOnlyList<TaxTreatmentMappingRow> Rows) : Event;
+public sealed record TaxTreatmentMappingSet(
+    [Label("en", "VAT treatment"), Label("et", "Käibemaksukohtlemine")] PartyVatTreatment Treatment,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Rows"), Label("et", "Read")] IReadOnlyList<TaxTreatmentMappingRow> Rows) : Event;
 
 /// <summary>The state of a treatment mapping (stream <see cref="FinanceStreams.TaxTreatmentMapping"/>).</summary>
 /// <param name="Treatment">The party treatment.</param>
@@ -81,7 +84,10 @@ public sealed record TaxTreatmentMappingState(PartyVatTreatment Treatment, IRead
 /// <param name="ProductGroup">The product posting group whose default was used.</param>
 /// <param name="DefaultCategory">The group's default category at posting.</param>
 /// <param name="Treatment">The party's VAT treatment at posting.</param>
-public sealed record TaxCategoryDefault(string ProductGroup, string DefaultCategory, PartyVatTreatment Treatment);
+public sealed record TaxCategoryDefault(
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
+    [Label("en", "Default tax category"), Label("et", "Vaikimisi maksukategooria")] string DefaultCategory,
+    [Label("en", "VAT treatment"), Label("et", "Käibemaksukohtlemine")] PartyVatTreatment Treatment);
 
 /// <summary>
 /// The party of a document as the tax category defaulter sees it (spec vat-from-item decisions 11 and 12), described by

@@ -277,7 +277,8 @@ pub fn default_change_command_id(_input: String) -> FnResult<String> {
     Ok(json!({ "patch": { "commandId": "11111111-1111-1111-1111-111111111111" } }).to_string())
 }
 
-/// Contributor on `toy.deposit`: emits `toy-policy.large-deposit-flagged` when amount >= 10000.
+/// Contributor on `toy.deposit` that adds another module's event, `toy-policy.large-deposit-flagged`, when amount >= 10000.
+/// A package adds only events it declares itself, so the command is then refused (WPH43).
 #[plugin_fn]
 pub fn contribute_large_deposit(input: String) -> FnResult<String> {
     let env: ContributorHookInput<DepositCmd> = serde_json::from_str(&input)?;

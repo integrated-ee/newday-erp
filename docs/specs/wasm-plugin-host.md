@@ -23,10 +23,10 @@
    - **Least privilege:** Every `read_*` call checks that `category` is declared in the package manifest's `permissions.readCategories` and is not a forbidden internal/personal-data category (`person-data.*`, `extensions.*`, `identity.*`, `number-series`). Undeclared or unknown categories fail the call with a typed error without touching the store.
    - **Pass-through kernel exceptions:** If `IReadContext` throws `StreamNotLoadedException` (during a read-side rule session) or `OperationCanceledException`, the host function captures it on the call context, returns a sentinel to Wasm, and rethrows it in managed .NET after the native call returns.
 6. **Money as canonical decimal strings.** `PluginJson` serializes all `decimal` values as invariant strings (`"100.00"`, `"1.005"`) and accepts either JSON strings or numbers when deserializing back to C# `decimal`, so plugins never suffer binary floating-point rounding drift (spike Q6).
-7. **Same hooks through `ModuleCatalog`.** `IModuleBuilder` gains by-contract-name hook registration (`ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`) resolved in a post-pass of `ModuleCatalog.Build`, plus optional defaulted-field ownership checks (`fields` on `Default` / `DefaultByName`). `WasmPluginModule : IModule` binds a verified signed extension package directly into `ModuleCatalog` for all five synchronous hook kinds:
+7. **Same hooks through `ModuleCatalog`.** `IModuleBuilder` gains by-contract-name hook registration (`ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`) resolved in a post-pass of `ModuleCatalog.Build`, plus optional defaulted-field ownership checks (`fields` on `Default` / `DefaultByName`). `WasmPluginModule : IPartnerModule` binds a verified signed extension package directly into `ModuleCatalog` for all five synchronous hook kinds:
    - **Validator** (`enforcing` refuses on errors or plugin failure; `advisory` attaches errors/failures as `StepResult.Warnings`).
    - **Defaulter** (returns patched command fields; cannot change `CommandId`; two modules claiming the same `(command, field)` fail at catalog build / install time).
-   - **Contributor** (returns events/records/errors; cannot modify or remove handler events; plugin failure refuses the command).
+   - **Contributor** (returns events its own package declares, or errors; cannot modify or remove handler events; plugin failure refuses the command).
    - **Provider** (exclusive or chained `ProviderSlot`, and named decision-rule providers `RuleProvider` per ADR 0041).
    - **Sync reactor** (returns follow-up commands with deterministic `CommandId`s).
 8. **Signed packages (OCI-compatible bundle with Ed25519).** An extension package carries canonical UTF-8 `manifestJson`, raw `.wasm` bytes (SHA-256 digest and byte size verified against the manifest), and an Ed25519 signature over `manifestJson` verified against a configured `ExtensionTrustStore` using `BouncyCastle.Cryptography`. Unsigned, tampered, unknown-key, or WASI-importing packages are refused at install time.
@@ -73,7 +73,7 @@
   - Wasm defaulter fills empty fields on a command before validation and handler run; cannot alter `CommandId` (an attempt refuses with `plugin.invalid-output`).
   - Two modules (in-process or Wasm) claiming the same `(command, field)` fail `ModuleCatalog.Build` with a clear conflict message (#34 + #35).
 - **WPH25 — Wasm contributor.**
-  - Wasm contributor emits additional events (or returns refusal errors) after the handler runs; cannot remove handler events; simulate and execute match.
+  - Wasm contributor adds events its own package declares (or returns refusal errors) after the handler runs; cannot remove handler events; simulate and execute match. What else it returns: WPH43.
 - **WPH26 — Wasm provider (exclusive, chained, and decision-rule provider).**
   - Wasm exclusive provider fills an exclusive `ProviderSlot`; a second provider fails `ModuleCatalog.Build`.
   - Wasm chained provider refines the previous value in registration order.
@@ -95,8 +95,8 @@
     offers the commands of its modules and partner modules, and those of the kernel that a module offers.
   - **WPH39** — the command is about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what
     (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides
-    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company
-    (`company.archive`, `company.unarchive`): rule `reserved-command`, whether this server has the command or not. People and our
+    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`), archiving a company
+    (`company.archive`, `company.unarchive`) or correcting its country (`company.set-country`, #1017): rule `reserved-command`, whether this server has the command or not. People and our
     own modules decide about these. As a follow-up it is refused as above; as the target of a defaulter see WPH37. No extension
     takes an id of these families (`extensions.invalid-manifest`). The other `company.*` commands (`company.create`,
     `company.open-fiscal-year` and the rest) stay open only because nothing has asked to close them, not because a plugin needs
@@ -120,6 +120,22 @@
   - Unchanged: a command that only a person signed in now may run (`kernel.person-only-in-follow-up`) and a step-up command
     (`kernel.step-up-in-follow-up`) are refused as a follow-up of any reactor. For a plugin's, WPH38 and WPH39 come first: a
     governance command is `reserved-command` from a plugin and `kernel.governance-not-follow-up` from a module of ours.
+
+- **Erratum #1012 (23 Dec 2026): a contributor adds events of its own package.** The design doc says that a contributor adds its
+  own events and never changes the core's. A package's own events are those its manifest declares, so a package that brings hooks
+  only adds none; it may still refuse the command. A contributor of our own modules is trusted code and is not limited by this.
+  - **WPH43** — every event a contributor returns is one its package declares (rule `partner-owns-event`), and goes to the
+    package's own stream category `{id}.log` (rule `partner-owns-category`), under a key made of the id of the command's company,
+    a colon and a key of its own (rule `partner-company-isolation`). It is stored with the schema version its declaration has.
+    Any other refuses the command with `plugin.invalid-output` (args `plugin`, `function` and `event`), in simulate and execute
+    alike, and nothing is written. A manifest that declares an event outside its package's own name is refused when the package
+    is checked (`extensions.invalid-manifest`, [WPM6](wasm-partner-modules.md)).
+  - **WPH44** — the kernel asks the first two rules itself of everything a package writes, events and records, whatever the
+    package declares and whichever hook it comes from (`kernel.reserved-stream`, as for a partner command's handler).
+  - **WPH45** — the design doc names an extra ledger line as an example of what a contributor adds. For a package it is closed, as
+    it has been: here the design doc and the code differ, and this erratum changes neither. A package's contributor returns events
+    and errors; journal entries and records in its answer are ignored, like anything else there. A contributor of our own modules
+    may add both.
 
 ### 4. Signed packages and `extensions.install` / `extensions.uninstall`
 
@@ -146,3 +162,17 @@
   - `extensions.uninstall` removes an installed extension from `extensions.registry/{tenant}`, marks `extensions.package/{tenant}:{id}` uninstalled, and frees its slots/fields so another extension can claim them. Uninstalling a missing extension refuses with `extensions.not-installed`.
   - `record.restore-version` on `extensions.package` or `extensions.registry` is refused (`extensions.restore-not-supported`).
 - **WPH32 — Reproducible Rust fixture without host path leakage (#655).** Committed `.wasm` test fixtures built with `sdk/rust/newday-plugin-sdk` contain no local machine/user paths (`C:\Users\`, `/Users/`, `/home/`).
+
+### 5. Faults of the platform inside a plugin's read (#1026)
+
+*Erratum to WPH7.* A host read can fail for a reason that is not the plugin's: the database fails or does not answer in
+time, a person's key is lost, or the call is cancelled. Such a fault comes out of the plugin call as it is, so it is retried
+and reported like the same fault in one of our own modules, and nobody is told to repair an extension that did nothing
+wrong. It still never crosses the native boundary: the host keeps it and throws it again after the call. Every other failure
+of a read stays `plugin.host-function-failed`. The same holds for a
+plugin's decision rule ([rule-bindings](rule-bindings.md) RB46, #1044). One limit: a plugin whose own time runs out while a
+slow read is answered still gets `plugin.timeout` (#1046).
+
+- **WPH46 — A fault of the platform stays what it is.** Given a read (`read_stream`, `read_stream_with_version`, `read_record_version`) that meets a database error, a timeout, a lost key or a cancellation, when the plugin calls it, then the same exception comes out of the call and the host stays alive. A later read of the same call is answered as not found without asking the store.
+- **WPH47 — A read the plugin asks wrongly stays its error.** Given a category that is not declared or an empty key, when the plugin reads it, then `plugin.read-not-permitted` or `plugin.host-function-failed`, as before. A pattern that takes too long to match (`RegexMatchTimeoutException`) is no fault of the platform either.
+- **WPH48 — Through the kernel.** Given a plugin's validator, enforcing or advisory, whose read meets a fault of the platform, when the command is simulated or executed, then the same exception leaves the kernel, never a refusal or a warning, and nothing is written; the same plan sent again when the fault is gone commits.

@@ -203,7 +203,7 @@ interface CommandFieldsProps {
 
 /**
  * A stored command by its contract: its fields, and in one line under them the names of those it leaves empty (T58), since a
- * value that is there now may be cleared.
+ * value that is there now may be cleared; one that makes something new has none to clear (T61, RVA50).
  */
 export function CommandFields({ value, contract, leaveOut = () => false }: CommandFieldsProps) {
   const { t } = useI18n();
@@ -215,7 +215,7 @@ export function CommandFields({ value, contract, leaveOut = () => false }: Comma
     .filter(([first]) => !(contract.own && first?.[0] === 'expectedVersion'))
     .map((way) => way.map(([name, schema]) => label({ name, schema, contract })).join(' · '));
   // A module names its fields itself, so the names are set apart from the sentence.
-  const [before = '', after = ''] = t('card.leftEmpty').split('{fields}');
+  const [before = '', after = ''] = t(contracts.mayClear(contract, value) ? 'card.leftEmpty' : 'card.leftEmptyNew').split('{fields}');
   return (
     <>
       {(members.length > 0 || Object.keys(value).length === 0) && <Fields members={members} />}
@@ -284,16 +284,22 @@ function PersonName({ id }: { id: string }) {
   return <Said text={person?.name || person?.email || id} />;
 }
 
+/** The title of a record: undefined while it is looked for, "" when the reader cannot read it or records of its kind have no page. */
+export function useTitle(entity: string | undefined, id: string): string | undefined {
+  const { records, readRecord } = useCard();
+  const meta = records.find((r) => r.entity === entity);
+  const record = useResolved(readRecord, meta ? `${entity}/${id}` : null);
+  if (!meta || record === null) return '';
+  return record && recordTitle(meta, record);
+}
+
 /**
  * The record an id stands for by its title, with a link to its page; when it cannot be read, the `title` that is known of it,
  * else the id (decision 6). One that the approval will have `made` is not looked for: another may have its number by then.
  */
 export function RecordName({ entity, id, title, made = false }: { entity: string; id: string; title?: string; made?: boolean }) {
-  const { records, readRecord } = useCard();
-  const meta = made ? undefined : records.find((r) => r.entity === entity);
-  const record = useResolved(readRecord, meta ? `${entity}/${id}` : null);
-  const found = meta && record ? recordTitle(meta, record) : '';
-  if (!found) return meta && record === undefined && !title ? <span className="muted">…</span> : <Said text={title || id} />;
+  const found = useTitle(made ? undefined : entity, id);
+  if (!found) return found === undefined && !title ? <span className="muted">…</span> : <Said text={title || id} />;
   return (
     <Link to={recordPath(entity, id)}>
       <bdi>{visible(found)}</bdi>

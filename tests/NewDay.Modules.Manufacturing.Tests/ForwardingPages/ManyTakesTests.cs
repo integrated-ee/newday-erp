@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using NewDay.Modules.Orders;
 using NewDay.Modules.Purchasing;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
 using static NewDay.Modules.Manufacturing.Tests.M3Data;
@@ -13,8 +14,8 @@ namespace NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 /// #1005: a late cost on a FIFO layer goes on to everything that took goods from it (its takes), 1,000 takes per batch, and on an
 /// average item to the lines booked after it, 500 per batch (docs/specs/manufacturing.md, *Forwarding is paged*): however many layers
 /// the batch reaches and wherever the goods went. One command may touch 5,000 names. A batch that needs more is refused at every
-/// event, so the item is never costed again and its month does not close. A batch stops at half of them. The PostgreSQL half needs
-/// Docker.
+/// event, so the item is never costed again and its month does not close. A batch stops at half of them. #943: the same where an average
+/// item was received. The PostgreSQL half needs Docker.
 /// </summary>
 public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixture<ManufacturingPostgres>
 {
@@ -44,18 +45,23 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [InlineData(3, 1000, false)]
     [InlineData(3, 2000, false)]
     [InlineData(6, 500, true)]
-    public async Task Freight_on_several_lines_of_a_receipt_reaches_every_issue(int lines, int issues, bool postgreSql)
+    [InlineData(3, 1000, false, CostingMethod.Average)]
+    public async Task Freight_on_several_lines_of_a_receipt_reaches_every_issue(int lines, int issues, bool postgreSql, CostingMethod method = CostingMethod.Fifo)
     {
         // [SCENARIO] #1005. Each receipt line is a layer and is issued on lines of 1. One invoice brings freight for all of them: that is
-        // one movement, so no one can cost it in parts.
-        await using var world = await CompanyAsync(postgreSql, Received(lines, issues, Issued(Plant, lines * issues)));
+        // one movement, so no one can cost it in parts. #943: an average item shares the three out one after another.
+        await using var world = await CompanyAsync(postgreSql, Received(lines, issues, Issued(Plant, lines * issues), method));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
 
         await RunAsync(world, Freight(lines, issues));
         await ServeAsync(world);
 
-        await AssertSharesAsync(world, Plant, lines * Late(issues), lines * issues);
+        if (method == CostingMethod.Fifo)
+        {
+            await AssertSharesAsync(world, Plant, lines * Late(issues), lines * issues);
+        }
+
         Assert.Equal((lines * Late(issues), 0m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant)));
 
         // A layer that waits for a later page keeps what it is told about the late cost (explain).
@@ -90,12 +96,13 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Theory]
     [InlineData(CostingMethod.Fifo)]
     [InlineData(CostingMethod.Average)]
-    public async Task Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order(CostingMethod method)
+    [InlineData(CostingMethod.Average, true)]
+    public async Task Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order(CostingMethod method, bool received = false)
     {
         // [SCENARIO] #1005. A small part: each order takes 1 of the receipt with a document of its own, and gets a notice of its own. The
         // average one went to SHOP first. A notice brings the freight there, and a batch goes over the 500 lines after it, with 5 names for
-        // each. (Where an average item was received, one batch shares its freight out, however many lines there are: #943.)
-        var (at, moved) = ForOrders(method, 1000);
+        // each. #943: or the orders take the average one where it was received, and its freight is shared out over them.
+        var (at, moved) = ForOrders(method, 1000, received);
         await using var world = await CompanyAsync(false, Received(1, 1000, [.. MadeOfLong, .. moved], method));
         for (var i = 0; i < 1000; i++)
         {
@@ -122,11 +129,13 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Theory]
     [InlineData(CostingMethod.Fifo)]
     [InlineData(CostingMethod.Average)]
-    public async Task Freight_on_a_receipt_that_600_orders_used_and_gave_back_stays_with_the_goods(CostingMethod method)
+    [InlineData(CostingMethod.Average, true)]
+    public async Task Freight_on_a_receipt_that_600_orders_used_and_gave_back_stays_with_the_goods(CostingMethod method, bool received = false)
     {
         // [SCENARIO] #1005. The freight goes to each order with its piece and comes back with it, and the order hears of both. A line needs
-        // more names than most here, so a batch has its number of them long before its number of takes or lines.
-        var (at, moved) = ForOrders(method, 600);
+        // more names than most here, so a batch has its number of them long before its number of takes or lines. (#943: where an average item
+        // was received, what came back counts as never gone, so no order gets a share.)
+        var (at, moved) = ForOrders(method, 600, received);
         await using var world = await CompanyAsync(false, Received(1, 600, [.. MadeOfLong, .. moved], method));
         var used = new List<string>();
         for (var i = 0; i < 600; i++)
@@ -260,23 +269,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         var expense = await BalanceAsync(world, Adjustment);
         var kernel = await SendFreightAsync(world, "F-1", before);
 
-        for (var stopped = true; stopped;)
-        {
-            stopped = false;
-            using var running = new CancellationTokenSource();
-            var service = new CostingWorker(new StoppingKernel(kernel, running), kernel, Ctx.Tenant);
-            try
-            {
-                foreach (var recorded in kernel.Log)
-                {
-                    await service.HandleAsync(recorded, running.Token);
-                }
-            }
-            catch (OperationCanceledException) when (running.IsCancellationRequested)
-            {
-                stopped = true;
-            }
-        }
+        await ServeWithStopsAsync(kernel);
 
         var last = kernel.State<CostInboxState>(Inbox)!.Counter;
         (long, int?)[] steps = before
@@ -319,19 +312,25 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Freight_on_a_receipt_that_was_moved_on_many_lines_follows_the_goods(bool issued)
+    [InlineData(false, CostingMethod.Average)]
+    [InlineData(true, CostingMethod.Average)]
+    public async Task Freight_on_a_receipt_that_was_moved_on_many_lines_follows_the_goods(bool issued, CostingMethod method = CostingMethod.Fifo)
     {
-        // [SCENARIO] #1005. 3,000 go from PLANT to SHOP on lines of 1, each a layer there, and stay or are issued on lines of 1. PLANT passes
-        // the freight on in three pages, and SHOP hears of 1,000 lines with each.
-        await using var world = await CompanyAsync(false, Received(1, 3000, [.. Moved(Plant, Shop), .. issued ? Issued(Shop, 3000) : []]));
+        // [SCENARIO] #1005, and #943 for the average item. 3,000 go from PLANT to SHOP on lines of 1, each a layer there, and stay or are
+        // issued on lines of 1. PLANT passes the freight on in three pages, and SHOP hears of 1,000 lines with each.
+        await using var world = await CompanyAsync(false, Received(1, 3000, [.. Moved(Plant, Shop), .. issued ? Issued(Shop, 3000) : []], method));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
 
         await RunAsync(world, Freight(1, 3000));
         await ServeAsync(world);
 
-        await AssertSharesAsync(world, Plant, Late(3000), 3000);
-        await AssertSharesAsync(world, Shop, Late(3000), issued ? 3000 : 0);
+        if (method == CostingMethod.Fifo)
+        {
+            await AssertSharesAsync(world, Plant, Late(3000), 3000);
+            await AssertSharesAsync(world, Shop, Late(3000), issued ? 3000 : 0);
+        }
+
         Assert.Equal(
             (issued ? Late(3000) : 0m, 0m, issued ? 0m : 6000m + Late(3000)),
             (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await OnHandAsync(world, Shop)));
@@ -357,6 +356,262 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         Assert.Equal((Late(1000), 0m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant)));
         await AssertDoneAsync(world);
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Freight_on_an_average_receipt_is_shared_out_before_a_later_issue_is_costed(bool postgreSql, bool stops)
+    {
+        // [SCENARIO] #943. 3,000 of 4,000 are issued on lines of 1. The freight of 40.07 is for all 4,000: 30.05 of it goes to those lines, in
+        // three batches, and 10.02 stays with the other 1,000. 500 of these are issued on the day of the freight, and cost half of what is
+        // there once the 30.05 is out. Costed after the first batch, they would cost 10.02 more.
+        await using var world = await CompanyAsync(postgreSql, Received(1, 4000, Issued(Plant, 3000), CostingMethod.Average));
+        await ServeAsync(world);
+        var expense = await BalanceAsync(world, Adjustment);
+
+        await RunAsync(world, Freight(1, 4000));
+        await RunAsync(world, StockOut(Nov(10), Plant, ILine(Long, 500m)));
+        if (stops)
+        {
+            await ServeWithStopsAsync((InMemoryKernel)world.Kernel);
+        }
+
+        await ServeAsync(world);
+
+        var shares = (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Shares).ToArray();
+        Assert.Equal((3000, 30.05m), (shares.Select(s => s.Take).Distinct().Count(), shares.Sum(s => s.Amount)));
+        Assert.Equal((30.05m + 1005.01m, 1005.01m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant)));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task Freight_on_goods_that_customers_returned_stays_with_them()
+    {
+        // [SCENARIO] #943 with #911. Of 3,000, four shipments of 500 lines of 1 went out and three came back. The freight of 30.07 is shared
+        // out over the one that is still out, 5.01, and then over the returned goods, 5.01, 5.02 and 5.01, which stay in stock. The second
+        // return is reversed: its goods are sold again, with their 5.02. Nothing is invoiced, so only late costs are in the cost of sales.
+        await using var world = await CompanyAsync(
+            false,
+            Received(
+                1,
+                3000,
+                [
+                    .. Enumerable.Range(1, 4).SelectMany(n => (Command[])
+                    [
+                        new CreateSalesOrder(Id(), C1, Nov(5), Plant, [.. Enumerable.Repeat(new SalesOrderLineInput(Long, 1m, 5.00m), 500)]), new ReleaseSalesOrder(Id(), $"SO-{n}"),
+                        new PostSalesShipment(Id(), $"SO-{n}", Nov(5), [.. Enumerable.Range(1, 500).Select(line => new SalesShipmentLineInput(line, 1m))]),
+                    ]),
+                    .. Enumerable.Range(1, 3).Select(n => new PostSalesReturnReceipt(Id(), C1, Nov(6), [.. Enumerable.Range(1, 500).Select(line => new SalesReturnReceiptLineInput($"SH-{n}", line, 1m))])),
+                ],
+                CostingMethod.Average));
+        await ServeAsync(world);
+
+        await RunAsync(world, Freight(1, 3000));
+        await ServeAsync(world);
+        Assert.Equal((1000m, 5.01m, 5025.06m), (await BalanceAsync(world, Sni), await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
+
+        await RunAsync(world, new ReverseSalesReturnReceipt(Id(), "SRT-2", Nov(12)));
+        await ServeAsync(world);
+        Assert.Equal((2000m, 10.03m, 4020.04m), (await BalanceAsync(world, Sni), await BalanceAsync(world, Cogs), await OnHandAsync(world, Plant)));
+        await AssertDoneAsync(world);
+    }
+
+    [Theory]
+    [InlineData(CostingMethod.Fifo)]
+    [InlineData(CostingMethod.Average)]
+    public async Task What_490_orders_give_back_on_the_day_of_the_freight_is_costed(CostingMethod method)
+    {
+        // [SCENARIO] #943. The freight and the goods that come back are movements of one day, 491 lines, so one batch could cost them all. A line
+        // that comes back needs about 7 names, and passing the freight on needs more. A batch takes no further movement when there may be
+        // too few names left for that.
+        await using var world = await CompanyAsync(false, Received(1, 490, MadeOfLong, method));
+        var used = new List<string>();
+        for (var i = 0; i < 490; i++)
+        {
+            var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 1m, Nov(3))));
+            await RunAsync(world, Release(order, Nov(3)));
+            used.Add(PostingNo(await RunAsync(world, Consume(order, Nov(4), Comp(1, 1m)))));
+        }
+
+        await ServeAsync(world);
+        await RunAsync(world, Freight(1, 490));
+        foreach (var posting in used)
+        {
+            await RunAsync(world, ReversePosting(posting, Nov(10)));
+        }
+
+        await ServeAsync(world);
+
+        Assert.Equal((0m, 980m + Late(490)), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task Returns_of_500_shipments_that_are_reversed_on_one_day_are_costed()
+    {
+        // [SCENARIO] #943. No late cost here. Costing the reversal of a return takes 11 names: it reads the return and its shipment too, and
+        // each is a document of its own. One batch of 500 lines would need 5,500.
+        await using var world = await CompanyAsync(
+            false,
+            Received(
+                1,
+                500,
+                [
+                    .. Enumerable.Range(1, 500).SelectMany(n => (Command[])
+                    [
+                        new CreateSalesOrder(Id(), C1, Nov(5), Plant, [new SalesOrderLineInput(Long, 1m, 5.00m)]), new ReleaseSalesOrder(Id(), $"SO-{n}"),
+                        new PostSalesShipment(Id(), $"SO-{n}", Nov(5), [new SalesShipmentLineInput(1, 1m)]),
+                    ]),
+                    .. Enumerable.Range(1, 500).Select(n => new PostSalesReturnReceipt(Id(), C1, Nov(6), [new SalesReturnReceiptLineInput($"SH-{n}", 1, 1m)])),
+                    .. Enumerable.Range(1, 500).Select(n => new ReverseSalesReturnReceipt(Id(), $"SRT-{n}", Nov(7))),
+                ]));
+        await ServeAsync(world);
+
+        Assert.Equal((1000m, 0m), (await BalanceAsync(world, Sni), await OnHandAsync(world, Plant)));
+        await AssertDoneAsync(world);
+    }
+
+    [Theory]
+    [InlineData(CostingMethod.Fifo)]
+    [InlineData(CostingMethod.Specific)]
+    public async Task Six_issues_of_one_day_that_take_500_layers_each_are_costed(CostingMethod method)
+    {
+        // [SCENARIO] #1020. No late cost here. 3,000 pieces came on lines of their own, so each is a layer. Six issues of 500 are booked on one day before the
+        // costing service gets to them. A layer that goods leave needs two names, so one batch of all six would need over 6,000. With lots each receipt is one,
+        // and the last one is issued first. A large lot that came before them stays: the issues do not take the oldest layer.
+        var lots = method == CostingMethod.Specific;
+        string? Lot(int receipt) => lots ? $"L-{receipt}" : null;
+        await using var world = await CompanyAsync(
+            false,
+            [
+                Item(Long, "Many layers", "PCS", Goods, method, lots ? ItemTracking.Lot : ItemTracking.None),
+                .. lots ? [StockIn(Nov(2), Plant, RLine(Long, 9000m, 2.00m, "L-LARGE"))] : Array.Empty<Command>(),
+                .. Enumerable.Range(0, 6).Select(n => StockIn(Nov(2), Plant, [.. Prices(n * 500, 500).Select(price => RLine(Long, 1m, price, Lot(n)))])),
+                .. Enumerable.Range(0, 6).Select(n => StockOut(Nov(5), Plant, ILine(Long, 500m, Lot(5 - n)))),
+            ]);
+        await ServeAsync(world);
+
+        // Four fit in one batch.
+        Assert.Equal([4, 2], await BatchesAsync(world, -500m));
+        Assert.Equal(Enumerable.Range(0, 6).Select(n => Prices((lots ? 5 - n : n) * 500, 500).Sum()), await CostsAsync(world, -500m));
+        Assert.Equal(lots ? 18_000m : 0m, await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task A_lot_is_issued_on_a_day_with_499_receipts_while_3100_older_ones_are_open()
+    {
+        // [SCENARIO] #1020. A line that names a lot looks at every receipt with goods left. The 499 receipts of that day need about 2,000 names in the batch, and the
+        // issue after them one for each of the 3,100 older ones, which are of another lot. By itself it fits.
+        await using var world = await CompanyAsync(
+            false,
+            [
+                Item(Long, "Many receipts", "PCS", Goods, CostingMethod.Specific, ItemTracking.Lot),
+                .. Prices(0, 3100).Select(price => StockIn(Nov(2), Plant, RLine(Long, 1m, price, "L-1"))),
+                .. Prices(3100, 499).Select(price => StockIn(Nov(5), Plant, RLine(Long, 1m, price, "L-2"))),
+                StockOut(Nov(5), Plant, ILine(Long, 1m, "L-2")),
+            ]);
+        await ServeAsync(world);
+
+        Assert.Equal([1], await BatchesAsync(world, -1m));
+        Assert.Equal(Prices(3100, 1), await CostsAsync(world, -1m));
+        Assert.Equal(Prices(0, 3599).Sum() - Prices(3100, 1).Sum(), await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    [Theory]
+    [InlineData(5, 500, 5, false)]
+    [InlineData(2, 850, 4, true)]
+    [InlineData(2, 2000, 8, false)]
+    public async Task Issues_that_took_from_many_layers_are_reversed_on_one_day(int issues, int layers, int receipts, bool sentBack)
+    {
+        // [SCENARIO] #1020. Goods that come back bring what each layer they were taken from got of late costs, here the freight. For that the batch needs two names
+        // a layer, or three when something was taken from it before: a piece that was sent back to the vendor. All reversals of the day would need over 5,000.
+        var lines = issues * layers / receipts;
+        var freight = Enumerable.Range(0, issues * layers).Select(i => (sentBack ? 2 : 1) * (0.01m + (i % 7 * 0.01m))).ToArray();
+        await using var world = await CompanyAsync(
+            false,
+            [
+                CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many layers", "PCS", Goods, CostingMethod.Fifo),
+                .. Enumerable.Range(0, receipts).SelectMany(n => (Command[])
+                [
+                    Po(V1, Nov(2), Plant, [.. Prices(n * lines, lines).Select(price => PoLine(Long, sentBack ? 2m : 1m, price))]), IssuePo($"PO-{n + 4}"),
+                    Receive($"PO-{n + 4}", Nov(2), [.. Enumerable.Range(1, lines).Select(l => RcLine(l, sentBack ? 2m : 1m))]),
+                ]),
+                .. Enumerable.Range(0, sentBack ? receipts : 0).Select(n =>
+                    new PostPurchaseReturnShipment(Id(), V1, Nov(3), [.. Enumerable.Range(1, lines).Select(l => new PurchaseReturnShipmentLineInput($"GR-{n + 5}", l, 1m))])),
+            ]);
+        var posted = new List<string>();
+        for (var n = 0; n < issues; n++)
+        {
+            posted.Add(No(await RunAsync(world, StockOut(Nov(5), Plant, ILine(Long, layers))), InventoryNumberSeries.Stock));
+        }
+
+        for (var n = 0; n < receipts; n++)
+        {
+            await RunAsync(world, new PostPurchaseInvoice(
+                Id(), V4, $"F-{n}", Nov(10), Nov(10), [.. Enumerable.Range(0, lines).Select(l => new PurchaseLine("Freight", 1m, freight[(n * lines) + l], Account: null).WithCharge($"GR-{n + 5}", l + 1))]));
+        }
+
+        await ServeAsync(world);
+        foreach (var document in posted)
+        {
+            await RunAsync(world, new ReverseStockDocument(Id(), document, Nov(12)));
+        }
+
+        await ServeAsync(world);
+
+        // All but the last fit in one batch.
+        var goods = Enumerable.Range(0, issues).Select(n => Prices(n * layers, layers).Sum()).ToArray();
+        var late = freight.Select(f => sentBack ? f / 2 : f).ToArray();
+        Assert.Equal([issues - 1, 1], await BatchesAsync(world, layers));
+        Assert.Equal(goods, await CostsAsync(world, -layers));
+        Assert.Equal(goods.Select((cost, n) => cost + late.Skip(n * layers).Take(layers).Sum()), await CostsAsync(world, layers));
+        Assert.Equal(goods.Sum() + late.Sum(), await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_comes_to_a_shipment_with_1500_returns_after_a_large_issue_is_costed(bool freight)
+    {
+        // [SCENARIO] #1020. The freight on a shipment's goods comes back with them, and each return gets what the ones before it did not. So to cost one more the
+        // batch reads all 1,500. A further freight goes on to all of them at once. The issue booked before it that day takes 2,000 layers, which need 4,000 names.
+        await using var world = await CompanyAsync(
+            false,
+            Received(
+                1,
+                1600,
+                [
+                    new CreateSalesOrder(Id(), C1, Nov(5), Plant, [new SalesOrderLineInput(Long, 1600m, 5.00m)]), new ReleaseSalesOrder(Id(), "SO-1"),
+                    new PostSalesShipment(Id(), "SO-1", Nov(5), [new SalesShipmentLineInput(1, 1600m)]), Freight(1, 1600),
+                    .. Enumerable.Repeat(0, 1500).Select(_ => new PostSalesReturnReceipt(Id(), C1, Nov(11), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)])),
+                    StockIn(Nov(11), Plant, [.. Prices(0, 500).Select(price => RLine(Long, 1m, price))]),
+                ]));
+        await ServeAsync(world);
+        await RunAsync(world, StockOut(Nov(12), Plant, ILine(Long, 2000m)));
+        await RunAsync(world, freight ? ChargeInvoice(V4, "F-2", Nov(12), "GR-5", 1, Late(1600)) : new PostSalesReturnReceipt(Id(), C1, Nov(12), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)]));
+        await ServeAsync(world);
+
+        // 16.07 of freight on 1,600: 1,500 pieces bring 15.07 back, and one more brings 0.01. Of both freights, 32.14, they have 30.13; 2.01 is for the 100 that are out.
+        Assert.Equal([1], await BatchesAsync(world, -2000m));
+        Assert.Equal([3000m + 15.07m + Prices(0, 500).Sum()], await CostsAsync(world, -2000m));
+        Assert.Equal(freight ? (0m, 2.01m) : (2.01m, 0.99m), (await OnHandAsync(world, Plant), await BalanceAsync(world, Cogs)));
+        await AssertDoneAsync(world);
+    }
+
+    /// <summary>The prices of so many receipt lines: no two that follow each other are the same.</summary>
+    private static IEnumerable<decimal> Prices(int from, int count) => Enumerable.Range(from, count).Select(i => 1.00m + (i % 97 * 0.01m));
+
+    /// <summary>How many lines each batch has that costed a line of this quantity.</summary>
+    private static async Task<IEnumerable<int>> BatchesAsync(World world, decimal quantity) =>
+        (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == quantity)).Select(a => a.Lines.Count);
+
+    /// <summary>What the lines of this quantity cost, in the order they were booked.</summary>
+    private static async Task<IEnumerable<decimal>> CostsAsync(World world, decimal quantity) =>
+        (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Lines).Where(l => l.Quantity == quantity).Select(l => l.Actual);
 
     /// <summary>STORE's inbox, and its notices.</summary>
     private static string Target => InventoryM2Streams.StockTarget(Long, Store);
@@ -392,6 +647,28 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         }
 
         return kernel;
+    }
+
+    /// <summary>The costing service, which ends whenever a batch is stored. A new one starts over with every event, until nothing is left.</summary>
+    private static async Task ServeWithStopsAsync(InMemoryKernel kernel)
+    {
+        for (var stopped = true; stopped;)
+        {
+            stopped = false;
+            using var running = new CancellationTokenSource();
+            var service = new CostingWorker(new StoppingKernel(kernel, running), kernel, Ctx.Tenant);
+            try
+            {
+                foreach (var recorded in kernel.Log)
+                {
+                    await service.HandleAsync(recorded, running.Token);
+                }
+            }
+            catch (OperationCanceledException) when (running.IsCancellationRequested)
+            {
+                stopped = true;
+            }
+        }
     }
 
     /// <summary>Ends the work of a service once a batch is stored, before the service hears so. The same command once more changes nothing.</summary>
@@ -444,18 +721,15 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         .. then,
     ];
 
-    /// <summary>
-    /// 3,000 go from PLANT to SHOP on one line, from there to STORE on lines of 1, and are issued on lines of 1. (An average item shares a
-    /// late cost out in one batch where it was received, so there it could not go on 3,000 lines: #943.)
-    /// </summary>
+    /// <summary>3,000 go from PLANT to SHOP on one line, from there to STORE on lines of 1, and are issued on lines of 1.</summary>
     private static Command[] IssuedAtStore =>
     [
         new CreateLocation(Id(), Store, "Store"), new PostStockTransfer(Id(), Nov(3), Plant, Shop, [new StockTransferLine(Long, 3000m)]),
         .. Moved(Shop, Store), .. Issued(Store, 3000),
     ];
 
-    /// <summary>Where orders take LONG from: a FIFO item where it was received, an average one at SHOP, where it went on one line.</summary>
-    private static (string At, Command[] Moved) ForOrders(CostingMethod method, int pieces) => method == CostingMethod.Fifo
+    /// <summary>Where orders take LONG from: where it was received, or (an average item) at SHOP, where it went on one line.</summary>
+    private static (string At, Command[] Moved) ForOrders(CostingMethod method, int pieces, bool received) => method == CostingMethod.Fifo || received
         ? (Plant, [])
         : (Shop, [new PostStockTransfer(Id(), Nov(3), Plant, Shop, [new StockTransferLine(Long, pieces)])]);
 
@@ -505,6 +779,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     /// <summary>
     /// Both costing services, started now: they read every event, also those of their own batches. None of the batches is refused, and
     /// none passes a late cost on to more than 1,000 takes or, but for its entries and its event, touches more than 2,500 names for it.
+    /// One that also costs a day's movements may have used them for those: it gets 500 more, which is still less than the 5,000 of a plan.
     /// </summary>
     private static async Task ServeAsync(World world)
     {
@@ -526,7 +801,12 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         Assert.DoesNotContain(log.Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
         if (world.Kernel is InMemoryKernel kernel)
         {
-            Assert.InRange(log.Where(e => e.Event is CostApplied { Shares.Count: > 100 }).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count).DefaultIfEmpty().Max(), 0, 2_520);
+            Assert.InRange(MostNames(log, a => a is { Shares.Count: > 100, Lines.Count: <= 1 }), 0, 2_520);
+            Assert.InRange(MostNames(log, a => a.Lines.Count > 1), 0, 4_950);
+
+            // The audit leaves out the row of each line that is costed (inventory.cost-movement), which the kernel counts too.
+            int MostNames(IReadOnlyList<RecordedEvent> all, Func<CostApplied, bool> these) =>
+                all.Where(e => e.Event is CostApplied applied && these(applied)).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count + ((CostApplied)e.Event).Lines.Count).DefaultIfEmpty().Max();
         }
     }
 

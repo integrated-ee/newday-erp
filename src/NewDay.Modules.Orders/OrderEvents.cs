@@ -190,7 +190,7 @@ public sealed record PurchaseReceiptPostedLine(
     decimal Quantity,
     decimal UnitPrice,
     string Currency,
-    decimal Rate,
+    [Label("en", "Rate"), Label("et", "Kurss")] decimal Rate,
     decimal SourceValue,
     decimal Value,
     string ProductGroup,

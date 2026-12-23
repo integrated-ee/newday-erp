@@ -82,7 +82,7 @@ public sealed record OpenItemOpened(
     string Account,
     DateOnly PostingDate,
     DateOnly DocumentDate,
-    DateOnly DueDate,
+    [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly DueDate,
     string Currency,
     decimal ExchangeRate,
     decimal Amount,

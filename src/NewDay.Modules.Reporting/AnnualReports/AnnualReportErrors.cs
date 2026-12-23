@@ -15,6 +15,16 @@ public static class AnnualReportErrors
     [NextStep("et", "Vali loetelust üks majandusaasta aruande vorm.")]
     public const string DefinitionUnknown = "annual-report.definition-unknown";
 
+    /// <summary>
+    /// The company's country cannot be corrected: an annual report is filed (spec parties P79). Field <c>country</c>, rule
+    /// <c>no-annual-report-filed</c>, args <c>definition</c>, <c>fiscalYearStart</c>.
+    /// </summary>
+    [Text("en", "The country cannot be changed: the annual report {definition} for the year from {fiscalYearStart:date} is filed.")]
+    [Text("et", "Riiki ei saa muuta: majandusaasta aruanne {definition} aasta kohta alates {fiscalYearStart:date} on esitatud.")]
+    [NextStep("en", "Create a new company in the right country and archive this one.")]
+    [NextStep("et", "Loo õige riigiga uus ettevõte ja arhiveeri see.")]
+    public const string CountryReportFiled = "annual-report.country-report-filed";
+
     /// <summary>No version is in force on the date. Field <c>on</c>, rule <c>version-in-force</c>, args <c>definition</c>, <c>on</c>, <c>first</c>.</summary>
     [Text("en", "The annual report {definition} has no version in force on {on:date}; the first applies from {first:date}.")]
     [Text("et", "Majandusaasta aruande vormil {definition} pole kuupäeval {on:date} kehtivat versiooni; esimene kehtib alates {first:date}.")]

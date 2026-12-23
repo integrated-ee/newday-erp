@@ -88,6 +88,7 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
 | `tax-returns.period/{company}:{returnCode}:{yyyy-MM-dd}` | event stream (projection `TaxReturnFolds.ApplyPeriod`) | `TaxPeriodState`: return code, start, end, status, filings, late documents, settlements | `vat.return-filed`, `vat.return-amended`, `vat.filing-result-recorded`, `vat.amendment-due`, `vat.amendment-not-needed`, `vat.return-settled`, `vat.settlement-reversal-pending`, `vat.settlement-reversed` |
 | `tax-returns.sales-invoice-lines/{company}:{yyyy-MM}` and seven more categories (`TaxReturnStreams.LineCategories`) | sync projection by keys (ADR 0018) | `TaxReturnLineRow`: the month's tax lines and booked amounts, in commit order | `sales.invoice-posted`, `sales.credit-memo-posted`, `purchase.invoice-posted`, `purchase.credit-memo-posted`, `bank.entry-posted-to-account`, `bank.entry-posting-reversed`, `sales.credit-memo-reversed`, `purchase.credit-memo-reversed` |
 | `tax-returns.pending-reversals/{company}` | sync projection | `TaxPendingReversals`: pending reversals in the order they became pending | `vat.settlement-reversal-pending` adds, `vat.settlement-reversed` removes |
+| `tax-returns.filed/{company}` | sync projection | `TaxFiledPeriods`: the periods with a filing that counts, by first day then return | `vat.return-filed`, `vat.return-amended`, `vat.filing-result-recorded` |
 | `tax-return-start/{company}:{returnCode}` | event stream (projection `TaxReturnStartHandlers.Apply`) | `TaxReturnStartState`: every `vat.first-period-set`, oldest first | `vat.first-period-set` |
 | `tax-returns.late-lines/{company}:{yyyy-MM}` (posting month) | sync projection (`TaxLateLines`) | `TaxLateLinesRow`: every tax line whose tax-date month is before its posting month (kind `sale`, `reverse-charge` or `purchase`, document, party, tax date, posting date, category, treatment, signed base and VAT), and the opposite-sign row of a reversal of such a credit memo (original's tax date, `reverses` the original), in commit order | the five posted-document events (`sales.invoice-posted`, `sales.credit-memo-posted`, `purchase.invoice-posted`, `purchase.credit-memo-posted`, `bank.entry-posted-to-account`) and the two credit-memo reversals (`sales.credit-memo-reversed`, `purchase.credit-memo-reversed`) |
 
@@ -190,6 +191,7 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
 | Posted-document events of Sales, Purchasing and Banking | the eight line-row projections |
 | `period.opened`, `period.reopened`, `period.soft-closed` (Finance) | `PendingReversalReactor` |
 | `company.created` (Finance), in the same command | `FirstPeriodOnCompanyCreate` (contributor on `company.create`) adds one `vat.first-period-set` (`source` `company-created`, no `previous`) per return offered to the command's country, in `tax-return-start/{CreateCompany.CompanyId}:{code}`, valued the later of the return's first period and the period containing `FiscalYearStart` |
+| `company.country-changed` (Finance), in the same command | `CompanyCountryRules` ([parties](../../specs/slice-4/parties.md) section 9): `company.set-country` is refused (`vat.country-return-filed`) while the company has a period in `tax-returns.filed/{company}`; otherwise one `vat.first-period-set` (`source` `company-country-changed`), valued as at creation, per return of the new country that has none recorded |
 | `vat.first-period-set` | first period stream; read by every walk over periods and by the late-lines warnings |
 
 ## Read side
@@ -335,8 +337,8 @@ The channel's I/O is `ITaxFilingChannel`, registered as a service by the composi
 
 `TaxFilingService` (hosted only with a database): subscriber `tax-returns.filing` over the event log, one instance at
 a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s, at most a day), back-off interval × failures, at
-most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant from the command's audit
-record and runs `TaxFilingWorker.HandleAsync`:
+most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant of the command that made
+the event (`PostgresKernel.FindTenantAsync`, which does not restore the command, #998) and runs `TaxFilingWorker.HandleAsync`:
 
 1. Skip unless the filing is still `Pending` in committed state (manual filings and redeliveries do nothing).
 2. No channel implementation for the code → `Failed`, problem `channel-unavailable`.

@@ -166,7 +166,7 @@ public sealed record SalesInvoiceView(
     [Label("en", "Exchange rate"), Label("et", "Valuutakurss"), Scale(10)] decimal ExchangeRate,
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesDocumentLineView> Lines,
-    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("currency")] decimal Net,
     [Label("en", "VAT"), Label("et", "Käibemaks"), Money("currency")] decimal Tax,
     [Label("en", "Total"), Label("et", "Kokku"), Money("currency"), ExplainDocument("number"), Importance(FieldImportance.Primary)] decimal Total,
     [Label("en", "Total in base currency"), Label("et", "Kokku põhivaluutas"), Money] decimal TotalAccounting,
@@ -223,7 +223,7 @@ public sealed record SalesCreditMemoView(
     [Label("en", "VAT date"), Label("et", "Käibemaksu kuupäev")] DateOnly VatDate,
     [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesDocumentLineView> Lines,
-    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("currency")] decimal Net,
     [Label("en", "VAT"), Label("et", "Käibemaks"), Money("currency")] decimal Tax,
     [Label("en", "Total"), Label("et", "Kokku"), Money("currency"), ExplainDocument("number"), Importance(FieldImportance.Primary)] decimal Total,
     [Label("en", "Total in base currency"), Label("et", "Kokku põhivaluutas"), Money] decimal TotalAccounting,
@@ -386,13 +386,13 @@ public sealed record SalesInvoiceDraftView(
     [Label("en", "Supply date"), Label("et", "Tarne kuupäev")] DateOnly? SupplyDate,
     [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
     [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
-    [Label("en", "Net currency"), Label("et", "Neto valuuta"), Hidden] string NetCurrency,
+    [Label("en", "Net currency"), Label("et", "Netosumma valuuta"), Hidden] string NetCurrency,
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
     [Label("en", "Quote"), Label("et", "Pakkumine"), Reference("sales-quote")] string? QuoteId,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
     [AgentVisible("custom field values a principal of the company entered")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), Hidden] CustomValues? Custom,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesInvoiceDraftLineView> Lines,
-    [Label("en", "Net"), Label("et", "Neto"), Money("netCurrency"), Importance(FieldImportance.Primary)] decimal Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("netCurrency"), Importance(FieldImportance.Primary)] decimal Net,
     [Label("en", "Invoice"), Label("et", "Arve"), Reference(SalesReadNames.Invoice)] RecordRef? InvoiceNo);
 
 /// <summary>A row of <see cref="SalesReadNames.InvoiceDraftList"/>: an open draft.</summary>
@@ -415,4 +415,4 @@ public sealed record SalesInvoiceDraftListRow(
     [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? PostingDate,
     [Label("en", "Reference"), Label("et", "Viide"), Searchable] string? Reference,
     [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
-    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal Net);
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("currency")] decimal Net);
