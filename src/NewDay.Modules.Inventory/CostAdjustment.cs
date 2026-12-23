@@ -35,11 +35,11 @@ internal static class CostAdjustment
     /// <summary>
     /// The most names that costing a line with one layer touches: the reversal of a FIFO item's customer return, when return and shipment
     /// are documents of their own. A further movement is costed only while that many for each of its lines still fit, with the names for
-    /// passing late costs on. A line that takes from many layers needs two for each of them, which is not counted (#1020).
+    /// passing late costs on. A line with many layers needs <see cref="NamesPerLayer"/> for each further one.
     /// </summary>
     private const int NamesPerLine = 11;
 
-    /// <summary>The names for each layer that goods leave: its row and the take's.</summary>
+    /// <summary>The names for each layer that goods leave or come back from: its row and the take's (#1020).</summary>
     private const int NamesPerLayer = 2;
 
     public static Decision Adjust(AdjustCost c, IReadContext context, CostingOptions options)
@@ -649,16 +649,68 @@ internal static class CostAdjustment
         /// <summary>The names the batch has touched so far.</summary>
         private int Names => _reads.Count + _unread;
 
-        /// <summary>False when costing a further movement could leave no room to pass late costs on.</summary>
-        public bool HasRoomFor(StockMovementRow row) =>
-            Names + (row.Lines.Count * NamesPerLine) + NamesForLayers(row) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+        /// <summary>The names left for costing when so many further lines, with one layer each, are costed. The others are for passing late costs on.</summary>
+        private int NamesLeft(int lines) => CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100 - Names - (lines * NamesPerLine);
+
+        /// <summary>False when so many further lines, with one layer each, could leave no room to pass late costs on.</summary>
+        public bool HasRoomFor(int lines) => NamesLeft(lines) >= 0;
 
         /// <summary>
-        /// The names that the layers of the goods leaving with a movement need at most, besides one layer for each of its lines (#1020). The goods leave
-        /// the oldest layers. The lines of an item with lots or serial numbers name them: then it can be the smallest layers, and the movement that opened
+        /// False when costing a further movement could leave no room to pass late costs on, its layers counted too (#1020). For goods that come back it
+        /// looks up the line they were taken with. It reads only what costing the movement reads as well, and only while there is room for that.
+        /// </summary>
+        public bool HasRoomFor(StockMovementRow row)
+        {
+            if (!HasRoomFor(row.Lines.Count))
+            {
+                return false;
+            }
+
+            var left = NamesLeft(row.Lines.Count) - NamesForLeaving(row);
+            foreach (var line in row.Lines)
+            {
+                // A standard item's goods come back at the standard, whatever they left with.
+                if (left >= 0 && _item.CostingMethod != CostingMethod.Standard && line is { Valuation: StockValuation.Follows, Paired: { } source } && SameStream(source, _item.No, _location))
+                {
+                    left -= NamesForComingBack(source, left);
+                }
+            }
+
+            return left >= 0;
+        }
+
+        /// <summary>
+        /// The names that goods which come back need at most besides those of one layer: for every layer they were taken from its row and the take's, which
+        /// is found by halving (<see cref="ForwardedTo"/>); with a late cost also the other movements that brought goods of the line back (<see cref="Split"/>).
+        /// </summary>
+        private int NamesForComingBack(StockLineRef source, int left)
+        {
+            var takes = CostOf(source).Takes;
+            var names = Math.Max(takes.Count - 1, 0) * NamesPerLayer;
+            if (names > left)
+            {
+                return names;
+            }
+
+            var late = LateOf(source) != 0m;
+            foreach (var take in takes)
+            {
+                if (LayerRow(take.LayerVersion, take.LayerLine) is { Takes: > 0 } layer && (layer.Revaluation != 0m || layer.Cursor != 0))
+                {
+                    late = true;
+                    names += int.Log2(layer.Takes);
+                }
+            }
+
+            return late ? names + (CostLine(source.Version, source.Line)?.Followers.Count(f => !SameStream(f, _item.No, _location) || !_rows.ContainsKey(f.Version)) ?? 0) : names;
+        }
+
+        /// <summary>
+        /// The names that the layers of the goods leaving with a movement need at most, besides one layer for each of its lines. The goods leave the
+        /// oldest layers. The lines of an item with lots or serial numbers name them: then it can be the smallest layers, and the movement that opened
         /// a layer is read for each that is open (<see cref="Matches"/>).
         /// </summary>
-        private int NamesForLayers(StockMovementRow row)
+        private int NamesForLeaving(StockMovementRow row)
         {
             var left = row.Lines.Sum(l => Math.Max(-l.Quantity, 0m));
             if (left == 0m)

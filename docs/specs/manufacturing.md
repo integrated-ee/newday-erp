@@ -4025,13 +4025,16 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
 - Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
   the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
   shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good.
-- Since #1020 it also counts two names for each layer the movement's goods can leave: the oldest ones, or the smallest ones when
-  the item has lots or serial numbers, because its lines name their goods. Such a line looks at every document that opened a
-  layer, so those that the batch has not read yet count too. Before, five issues of 500 pieces that had come one by one were
-  refused for good when they were booked on one day.
-- *Known limits (#1020).* A document is never split. So one that takes from more than about 2,500 layers of an item at a location is
-  still refused. So is each line that takes goods of an item with lots or serial numbers, while more than about 5,000 documents
-  have layers open there.
+- Since #1020 it also counts the layers. Before, five issues of 500 pieces that had come one by one were refused for good when they
+  were booked on one day, and so were their five reversals when freight had been added to the pieces.
+  - *Goods that leave* need two names for each layer they can leave: the oldest ones, or the smallest ones when the item has lots or
+    serial numbers, because its lines name their goods. Such a line looks at every document that opened a layer, so those that the
+    batch has not read yet count too.
+  - *Goods that come back* need two names for each layer they were taken from. With a late cost they need more: the take is found by
+    halving among all takes of the layer, and every other document that brought goods of the same line back is read.
+- *Known limits (#1020).* A document is never split. So one whose goods leave more than about 2,500 layers of an item at a location is
+  still refused, and so is its reversal when they had a late cost. So is each line that takes goods of an item with lots or serial
+  numbers, while more than about 5,000 documents have layers open there.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
