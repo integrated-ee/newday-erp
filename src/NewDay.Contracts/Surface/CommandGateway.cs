@@ -319,13 +319,15 @@ internal static partial class CommandGateway
             ? await kernel.SimulateAsync(context, plan, cancellationToken).ConfigureAwait(false)
             : await kernel.ExecuteAsync(context, plan, cancellationToken).ConfigureAwait(false);
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.CommandGateway");
+        var reads = services.GetRequiredService<IReadAccessPolicy>();
+        var approval = Approvals.Stream(context.Company, Approvals.Id(context.Tenant, context.Company, result.PlanId));
         var body = CommandResult.From(result, services.GetRequiredService<ModuleCatalog>(), context, e =>
         {
             if (logger is not null)
             {
                 LogPartyNameFailed(logger, e, result.PlanId);
             }
-        }, redact: !caller.SeesUntrustedText);
+        }, redact: !caller.SeesUntrustedText, readable: (record, shown) => reads.CheckContents(caller, record ?? approval, [shown]) is null);
         return new GatewayOutcome(body.Succeeded ? HttpStatus.Ok : HttpStatus.Unprocessable, body);
     }
 
@@ -367,9 +369,12 @@ internal static partial class CommandGateway
     /// approval in the plan would run is checked with the same access policy as a command call, and its refusal is
     /// returned before the kernel runs anything. A stored <c>approval.approve</c> is followed into the approval it names, to
     /// any depth (decision 16, #921); what that one runs, everyone whose waiting plan approves it must be allowed too, now.
-    /// One refusal per command, in the order they would run. Each approval is followed once, whatever its status, because a
-    /// command sent again answers with the stored result; the kernel refuses one that is answered. A missing one is refused
-    /// here, so the kernel never runs an approval that was not checked. Null when nothing is refused.
+    /// An internal command that declares an approver operation (the operation of the route that runs it) is checked against
+    /// that operation, for the caller and the askers alike; every other internal command is refused, as when it is sent. A
+    /// guarded command counts wherever an approval carries it: also among its follow-ups and in a schedule it saves (spec
+    /// identity I61). One refusal per command, in the order they would run. Each approval is followed once, whatever its
+    /// status, because a command sent again answers with the stored result; the kernel refuses one that is answered. A
+    /// missing one is refused here, so the kernel never runs an approval that was not checked. Null when nothing is refused.
     /// </summary>
     private static async Task<GatewayOutcome?> ApproverCeilingAsync(
         IServiceProvider services, Caller caller, ContractSet contracts, IReadOnlyList<Command> commands, CancellationToken cancellationToken)
@@ -382,6 +387,7 @@ internal static partial class CommandGateway
         }
 
         var policy = services.GetRequiredService<ICommandAccessPolicy>();
+        var reads = services.GetRequiredService<IReadAccessPolicy>();
         var missing = false;
         var approveName = ContractNameAttribute.Of(typeof(ApproveApproval));
         var errors = new List<TypedError>();
@@ -426,14 +432,31 @@ internal static partial class CommandGateway
                 return;
             }
 
-            var row = await state.GetStateAsync(caller.Context.Tenant, Approvals.Stream(caller.Context.Company, approvalId), cancellationToken).ConfigureAwait(false);
+            var stream = Approvals.Stream(caller.Context.Company, approvalId);
+            var row = await state.GetStateAsync(caller.Context.Tenant, stream, cancellationToken).ConfigureAwait(false);
             if (row?.State is not ApprovalState approval)
             {
                 missing = true;
                 return;
             }
 
-            foreach (var step in approval.Steps.Reverse())
+            // The guarded commands it carries beside its steps come after them, by name; only the name of such a step is used.
+            // When what it carries cannot be told, whoever may not see it does not approve it.
+            if (CarriedCommands.Of(approval) is { } carried)
+            {
+                foreach (var name in carried.Where(policy.IsGuarded).Except(approval.Steps.Select(s => s.Command), StringComparer.Ordinal).OrderDescending(StringComparer.Ordinal))
+                {
+                    steps.Push(new StoredStep(approval, new ProposedStep(name, default), through));
+                }
+            }
+            else if (reads.CheckContents(caller, stream, [approval]) is { } hidden)
+            {
+                errors.Add(hidden);
+            }
+
+            // The plan of a scheduled run that waits ends with the scheduler's own record of it: nobody needs a right to that (decision 19).
+            var free = await ScheduleRunner.LastStepNeedsNoRightAsync(state, caller.Context.Tenant, caller.Context.Company, approval, cancellationToken).ConfigureAwait(false);
+            foreach (var step in approval.Steps.SkipLast(free ? 1 : 0).Reverse())
             {
                 steps.Push(new StoredStep(approval, step, through));
             }
@@ -449,13 +472,16 @@ internal static partial class CommandGateway
                     rule: "approver-may-run-the-commands");
             }
 
-            // Nobody sends an internal command, whatever the policy says of its name, so nobody approves one either.
-            var own = policy.Check(caller, contract) ?? (contract.Internal
-                ? new TypedError(
-                    AccessErrorCodes.InternalCommand,
-                    $"The command '{contract.Name}' is issued only by the platform itself, never over REST or MCP.",
-                    rule: "internal-command")
-                : null);
+            // Nobody sends an internal command, whatever the policy says of its name, so nobody approves one either, unless a
+            // route runs it for its caller: then the right is that route's operation (#503).
+            var own = contract.ApproverOperation is { } operation
+                ? policy.CheckOperation(caller, operation)
+                : policy.Check(caller, contract) ?? (contract.Internal
+                    ? new TypedError(
+                        AccessErrorCodes.InternalCommand,
+                        $"The command '{contract.Name}' is issued only by the platform itself, never over REST or MCP.",
+                        rule: "internal-command")
+                    : null);
             if (own is not null)
             {
                 return own;
@@ -463,7 +489,7 @@ internal static partial class CommandGateway
 
             foreach (var outer in through.Where(o => o.Status == ApprovalStatus.Pending))
             {
-                if (await AskerRefusalAsync(command, outer).ConfigureAwait(false) is { } theirs)
+                if (await AskerRefusalAsync(command, contract.ApproverOperation ?? command, outer).ConfigureAwait(false) is { } theirs)
                 {
                     return theirs;
                 }
@@ -473,8 +499,8 @@ internal static partial class CommandGateway
         }
 
         // The plan of an outer approval approves the inner one in its asker's name: with the scopes their token had then and
-        // the role they have now. The refusal says what is missing, not who lacks it.
-        async Task<TypedError?> AskerRefusalAsync(string right, ApprovalState outer)
+        // the role they have now. The right is the command, or the operation its approver needs. The refusal says what is missing, not who lacks it.
+        async Task<TypedError?> AskerRefusalAsync(string command, string right, ApprovalState outer)
         {
             if (services.GetService<ISchedulePrincipals>() is not { } principals)
             {
@@ -489,16 +515,16 @@ internal static partial class CommandGateway
             if (services.GetService<ICommandAccess>()?.RequiredScope(right) is { } scope
                 && outer.Scopes?.Contains(scope, StringComparer.Ordinal) != true)
             {
-                return AskerMayNot(right);
+                return AskerMayNot(command);
             }
 
-            var key = (right, outer.RequestedBy, outer.OnBehalfOf);
+            var key = (command, outer.RequestedBy, outer.OnBehalfOf);
             if (!askers.TryGetValue(key, out var refusal))
             {
                 refusal = await principals.RefusalOfAsync(
                     caller.Context.Tenant, caller.Context.Company, outer.RequestedBy, outer.OnBehalfOf, right, cancellationToken).ConfigureAwait(false) is null
                         ? null
-                        : AskerMayNot(right);
+                        : AskerMayNot(command);
                 askers[key] = refusal;
             }
 
@@ -506,14 +532,17 @@ internal static partial class CommandGateway
         }
     }
 
-    private static TypedError AskerMayNot(string right) => new(
+    private static TypedError AskerMayNot(string command) => new(
         ApprovalErrorCodes.AskerNotPermitted,
-        $"Someone who asked for a plan in this approval may no longer run '{right}'. Reject this approval and ask for a new one.",
+        $"Someone who asked for a plan in this approval may no longer run '{command}'. Reject this approval and ask for a new one.",
         rule: "asker-may-run-the-commands",
         suggestion: new SuggestedCommand("approval.reject", "The plan can no longer be approved in its asker's name; a new plan is asked for by someone who may run it."),
-        args: ErrorArgs.Of(("command", right)));
+        args: ErrorArgs.Of(("command", command)));
 
-    /// <summary>A step an approval stores, and the approvals around that approval whose plans approve it, outermost first.</summary>
+    /// <summary>
+    /// A step an approval stores, or a guarded command it carries otherwise (its name, without the input), and the approvals
+    /// around that approval whose plans approve it, outermost first.
+    /// </summary>
     private sealed record StoredStep(ApprovalState Approval, ProposedStep Step, ImmutableList<ApprovalState> Through);
 
     /// <summary>The approval a stored <c>approval.approve</c> names, or null when it no longer reads (the kernel refuses it).</summary>

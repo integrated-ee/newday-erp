@@ -83,6 +83,7 @@ scopes the token service advertises, U86–U89). Redirect `{origin}/signin-callb
 Node 22 build with the `VITE_*` values as build arguments, then `nginx-unprivileged` on port 8080. `nginx/default.conf.template`
 serves `/healthz`, caches `/assets/` for a year, serves `index.html` for every other path with `no-cache`, and sets a
 Content-Security-Policy with `${API_ORIGIN}` filled in at container start (`connect-src`, `frame-src`, `form-action`),
+`blob:` allowed for images only (the company logo page, #503),
 plus `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'`. Used by the dev environment in Azure. The image
 serves `/LICENSE.txt` and `/third-party-licenses.txt` as UTF-8 (#658): the last step of `npm run build`,
 `scripts/third-party-licenses.mjs`, writes the licence and notice files of every production package from
@@ -168,10 +169,12 @@ annual report read (the years, a report, its mapping) refused the same way rejec
 any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
-`contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
+`contracts/openapi.json` and writes two files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
 operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
-so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
-(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
+so a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
+`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read that
+is gone from the contract stops the script. It runs under TypeScript 5 through a `module.registerHooks` alias
+(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale; `tools/merge-main.sh` and
 the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `vatReconciliation.ts`, `system.ts` and
 `keyFigures.ts`.
 
@@ -211,7 +214,8 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`). In a lines grid
    (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
    removes the line. The cursor moves in the commit that draws the new line (a layout effect, #901), so a render that was
-   already under way cannot take the request. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
+   already under way cannot take the request. Removing a line, with Ctrl+Delete or its trash button, puts the cursor in
+   the line that takes its place, or the last one, and on Add line when none is left. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
    optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
    category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
    moves on, so the first optional cell is always reached.
@@ -380,6 +384,7 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
 | `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts, the prior ones headed by the books' own prior fiscal year and left out without one; only changed rows are simulated and the dialog shows the rows the company will have; a save without an answer that is then cancelled reads the mapping and the report again, keeping the choices the server does not have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving; a line says that saved figures replace the whole column while the books give it). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. *Download* hashes the bytes: when they are not the file of the report shown, nothing is saved, the page says that the report has changed and reads it again. The filing dialog names the year, form, date, file and hash, asks the person to tick that they uploaded this file (each time it opens; *Record* waits for it) and warns, without blocking, when no file with this hash was downloaded on the page since sign-in (kept in memory only; also when the browser cannot hash). A notice says when the current file differs from this form's latest filing. A read that fails takes nothing off the page (#959): what was read before, unsaved mapping choices and typed figures stay, and the reason has *Try again* beside it, for the page's reads and for the *Mapping* tab's. No filing is recorded until the page's reads have succeeded again, and no line is chosen or saved in *Mapping* until its read has. A 403 takes the page down, or only the *Mapping* tab when it is the mapping's |
 | `/setup/system` | System and modules (`/system/modules`): each country pack's status from the server (Up to date, Update available, Needs confirmation, Automatic update refused); an unread automatic update has a notice under the packs table (a refusal's notice no longer once the pack is up to date) (role `status`) saying what was added, what waits or why it was refused, with *Mark as read* (`countrypack.acknowledge-update`, its own permission) and a link to the activity log of `countrypack.apply-additions` (#505, spec auto-pack-updates §7). `adaptSystemModules` also reads `demoDataAllowed` (false when an older server leaves it out; demo data spec 1.3); the page does not show it (#406) |
+| `/setup/company-logo` | Company logo (`page: "company-logo"`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL34–CL38, #503; `src/company`): the logo in use from `GET /documents/logo`, with *Replace* (operation `documents.upload-logo`) and *Remove* (`documents.clear-company-logo`), or *No logo* and *Upload*. A stored picture that cannot be read is said to be so, never shown as no logo. A chosen file is shown first; *Save* appears only once the browser has drawn it, because the server does not decode a JPEG. After a save the page reads the logo again and shows what the server has; a change that waits for approval (an upload's `approvalId`, a removal's `pending-approval`) says so with a link to the queue (`ApprovalNotice`), and the logo in use stays |
 | `/manufacturing/shop-floor` | Shop floor terminal (`page: "shop-floor"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): released order selector with scan/search, shortage warnings, and touch-friendly Time (`production.post-time`), Consumption (`production.post-consumption`), and Output (`production.post-output`) capture gated by `permitted` |
 | `/manufacturing/planning-board` | Planning board (`page: "planning-board"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): 14-day schedule timeline grouped by work center (with remaining load hours) or by order, status filter, order inspector, and rescheduling via `production.change-order` gated by `permitted` |
 | `/crm/follow-ups` | Follow-ups (`page: "follow-ups"`, [sales-assistant](../../specs/sales-assistant.md) SA83, SA84, #582): `follow-up.list` grouped by target in the list's order, with a Kind filter and, for `follow-up.manage-all` (`operationPermitted`), the Salesperson column and filter. Each row: *Done* (a dialog: kind call, meeting or email, contact from the lookup `follow-up.target-contact`, subject, time; an opportunity row also logs on its `opportunityId` (SA62); a target with no contact and no opportunity gets a hint instead of a submit that would be refused; simulates and then executes one plan through `PlanClient`: `crm.log-interaction`, then `follow-up.complete` for every row of the target), *Snooze* (until, one week ahead), *Not relevant* (reason code and the command's reason as `provenance.reason`), and *Open customer*; each row's buttons are described (`aria-describedby`) by the target and the reason |
@@ -389,6 +394,17 @@ Report, bank, VAT, annual report and system pages load lazily, so the first load
 switch, palette, language, user), the grouped sidebar and the page.
 On a phone (below 768 px) the sidebar is behind a Menu button and the bar shows its menus as icons; below 360 px the Menu
 button is an icon too, with its text kept as its accessible name, so the bar fits a 320 px screen in a wide font (#931).
+**No page scrolls sideways on a phone (#935).** The last block of `styles/app.css` (screens below 768 px only, not print; it
+stays the last one, so new styles go above it) keeps the layout grids
+as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
+table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
+the two. In a lines table the option list of a picker is placed against the lines editor, outside the box that scrolls, so it
+is as wide as the screen and never cut off. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
+every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
+languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
+or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
+and records the mock has no data for are made up from the contract.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
@@ -446,7 +462,7 @@ the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, o
 range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
-| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` and `reads.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
 runs the e2e suites.
@@ -541,6 +557,13 @@ optional in the contract and its hint shows under the lines grid.
   *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
   (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
   generated *Family* / *Pere* column in the order the read gives (RDN107).
+- **Reversal difference marker (#910, [spec](../../specs/production-web.md) PW138).** `records/ReversalDifferenceMarker.tsx`:
+  under a `reversalDifference` other than zero that is not booked stands *Booked when the order is closed* /
+  *Konteeritakse tellimuse sulgemisel* (`record.bookedAtClose`) while the order is open, and *Not booked yet* / *Veel
+  konteerimata* (`record.notBookedYet`) on a closed order whose cost is pending with the amount still in its WIP. It is on
+  the order record's header (`withReversalDifferenceMarker`), in its *Unit costs* and in the *Work in progress* list
+  (`withReversalDifferenceMarkers`); a unit cost row knows only its amount, so the related list takes the status, WIP and
+  *Cost pending* from its record.
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).

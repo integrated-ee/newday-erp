@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
 
@@ -17,6 +18,11 @@ namespace NewDay.Modules.Inventory;
 /// <param name="OffsetDimensions">The resolved dimensions of the offset line.</param>
 /// <param name="Version">The version of the item and location's stock stream the line moved in.</param>
 /// <param name="Line">The line's number within that movement, from 1.</param>
+/// <param name="MovedValue">
+/// A standard item's line: the value that went into stock, the standard's where <paramref name="Value"/> is the stated one. Its
+/// reversal needs it. Null, and left out, for every other item (there it is <paramref name="Value"/>) and on lines posted before
+/// this member came (#922).
+/// </param>
 public sealed record StockReceiptPostedLine(
     string ItemNo,
     decimal Quantity,
@@ -30,7 +36,8 @@ public sealed record StockReceiptPostedLine(
     IReadOnlyList<DimensionValueRef>? Dimensions,
     Dimensions OffsetDimensions,
     long Version,
-    int Line);
+    int Line,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? MovedValue = null);
 
 /// <summary>A stock receipt was posted, in <c>inventory.document/{company}:{no}</c>.</summary>
 /// <param name="No">The document number.</param>

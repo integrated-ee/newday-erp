@@ -29,6 +29,7 @@ internal static class OpenApiDocument
         (nameof(SearchHit), typeof(SearchHit)),
         (nameof(QueueItemResponse), typeof(QueueItemResponse)),
         (nameof(PrincipalResponse), typeof(PrincipalResponse)),
+        (nameof(ApprovalResponse), typeof(ApprovalResponse)),
         (nameof(MyCommandsResponse), typeof(MyCommandsResponse)),
     ];
 
@@ -274,7 +275,7 @@ internal static class OpenApiDocument
             ["401"] = Error("Not signed in (auth.unauthenticated)."),
             ["403"] = Error("The caller may not use the command."),
             ["404"] = Error("No such command (contract.unknown-command)."),
-            ["422"] = Response("Refused: the result carries the typed errors; nothing was committed.", nameof(CommandResult)),
+            ["422"] = Refused(),
             ["503"] = Error("No kernel is configured (contract.kernel-unavailable)."),
         },
     };
@@ -283,6 +284,23 @@ internal static class OpenApiDocument
     {
         ["description"] = description,
         ["content"] = new JsonObject { [Json] = new JsonObject { ["schema"] = Ref(schema) } },
+    };
+
+    /// <summary>
+    /// A refusal has one of two bodies, both with <c>errors</c>: the kernel's result, or the gateway's own answer when the
+    /// plan names an approval that does not exist (#921), which comes before the kernel and so carries no result.
+    /// </summary>
+    private static JsonObject Refused() => new()
+    {
+        ["description"] = "Refused; nothing was committed. The body carries the typed errors: a " + nameof(CommandResult)
+            + " from the kernel, or an " + nameof(ErrorResponse) + " when an approval to follow does not exist (approval.not-found).",
+        ["content"] = new JsonObject
+        {
+            [Json] = new JsonObject
+            {
+                ["schema"] = new JsonObject { ["anyOf"] = new JsonArray(Ref(nameof(CommandResult)), Ref(nameof(ErrorResponse))) },
+            },
+        },
     };
 
     private static JsonObject Error(string description) => Response(description, nameof(ErrorResponse));

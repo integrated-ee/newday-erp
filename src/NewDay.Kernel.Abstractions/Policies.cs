@@ -526,7 +526,12 @@ public sealed record ApproveApproval(
 public sealed record RejectApproval(
     Guid CommandId,
     [Label("en", "Approval"), Label("et", "Kinnitus")] Guid ApprovalId,
-    [Label("en", "Reason"), Label("et", "Põhjus")] RejectionReason Reason,
+    [Label("en", "Reason"), Label("et", "Põhjus"),
+     Option("incorrect", "en", "It is wrong"), Option("incorrect", "et", "See on vale"),
+     Option("duplicate", "en", "It was already done"), Option("duplicate", "et", "See on juba tehtud"),
+     Option("not-needed", "en", "It is not needed"), Option("not-needed", "et", "Seda pole vaja"),
+     Option("suspicious", "en", "It looks suspicious"), Option("suspicious", "et", "See tundub kahtlane"),
+     Option("other", "en", "Another reason"), Option("other", "et", "Muu põhjus")] RejectionReason Reason,
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Note"), Label("et", "Märkus")] string? Note = null) : Command(CommandId);
 
 /// <summary>Error codes of approvals. Stable: never rename a shipped code.</summary>
@@ -576,9 +581,9 @@ public static class ApprovalErrorCodes
     /// step; argument <c>approvalId</c>, the approval that holds it.
     /// </summary>
     [Text("en", "This action already waits for approval ({approvalId}).")]
-    [Text("et", "See toiming ootab juba kinnitust ({approvalId}).")]
+    [Text("et", "See toiming ootab juba kinnitamist ({approvalId}).")]
     [NextStep("en", "Wait for the approval, or give the action a new id.")]
-    [NextStep("et", "Oota kinnitust või anna toimingule uus tunnus.")]
+    [NextStep("et", "Oota kinnitamist või anna toimingule uus tunnus.")]
     public const string CommandAlreadyPending = "approval.command-already-pending";
 
     /// <summary>

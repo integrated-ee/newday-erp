@@ -93,12 +93,15 @@ internal static class EmailServer
 /// left behind by the subscriber (so one message never holds up the others) and tried again by a sweep over the
 /// requested messages of <see cref="EmailReadNames.OpenModel"/>, with a growing wait (<see cref="EmailRetries.Backoff"/>)
 /// or from the next UTC day; the sweep also picks up what a restart left requested. An unreachable mail server or
-/// database stops the loop and is retried after a pause. One server instance sends at a time (an advisory lock).
+/// database stops the loop and is retried after a pause. One server instance sends at a time, under a lease; when that is
+/// lost it sends nothing more, from the log or the sweep, until it holds the lease again (#906).
 /// </summary>
 internal sealed partial class EmailWorkerService(IServiceProvider services, ILogger<EmailWorkerService> logger) : BackgroundService
 {
     /// <summary>How often the sweep looks for requested messages the subscriber left behind.</summary>
     private static readonly TimeSpan DiscoverEvery = TimeSpan.FromMinutes(1);
+
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), EmailHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
 
     private readonly ConcurrentDictionary<TenantId, DocumentEmailWorker> _workers = new();
 
@@ -106,6 +109,9 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     private readonly Dictionary<Guid, Waiting> _waiting = [];
 
     private DateTimeOffset _discovered = DateTimeOffset.MinValue;
+
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -120,44 +126,61 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(EmailHosting.SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(EmailHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         var retries = new EmailRetries(
             configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts,
             e => e is KernelConflictException or TransientResultException)
         { Clock = clock };
         var context = new Loop(kernel, transport, sender, retries, clock, interval);
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, EmailHosting.SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            EmailHosting.SubscriberName,
+            interval,
+            (lease, held) =>
             {
-                try
+                _lease = lease;
+                _discovered = DateTimeOffset.MinValue; // what another server left requested is found at once, as after a restart
+                return FollowAsync(context, subscriber, held);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, EmailHosting.SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Throws when another instance may be sending by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The email worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
+
+    /// <summary>
+    /// Delivers the events of the log and, when there are none, sweeps, until the lease is lost or the server stops. It asks
+    /// for the lease in every round, also when there is nothing to send.
+    /// </summary>
+    private async Task FollowAsync(Loop loop, EventSubscriber subscriber, CancellationToken held)
+    {
+        var failures = 0;
+        while (!held.IsCancellationRequested)
+        {
+            try
+            {
+                await EnsureLeaseAsync(held).ConfigureAwait(false);
+                var delivered = await subscriber.PollAsync((recorded, ct) => HandleAsync(loop, recorded, ct), cancellationToken: held).ConfigureAwait(false);
+                if (delivered == 0)
                 {
-                    var delivered = await subscriber.PollAsync((recorded, ct) => HandleAsync(context, recorded, ct), cancellationToken: stoppingToken).ConfigureAwait(false);
-                    if (delivered == 0)
-                    {
-                        await SweepAsync(context, stoppingToken).ConfigureAwait(false);
-                        failures = 0;
-                        await Task.Delay(interval, stoppingToken).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        failures = 0;
-                    }
+                    await SweepAsync(loop, held).ConfigureAwait(false);
+                    failures = 0;
+                    await Task.Delay(loop.Interval, held).ConfigureAwait(false);
                 }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                else
                 {
-                    // A background service that lets an exception out stops the host: log, back off, try again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(EmailRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
+                    failures = 0;
                 }
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Stopping.
+            catch (Exception e) when (!held.IsCancellationRequested)
+            {
+                // A background service that lets an exception out stops the host: log, back off, try again.
+                failures++;
+                LogFailed(logger, failures, e);
+                await Task.Delay(EmailRetries.Backoff(loop.Interval, failures), held).ConfigureAwait(false);
+            }
         }
     }
 
@@ -201,7 +224,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var id = ((DocumentEmailRequested)waiting.Request.Event).MessageId;
         var worker = _workers.GetOrAdd(waiting.Tenant, t => new DocumentEmailWorker(
             loop.Kernel, loop.Kernel, loop.Transport, services.GetRequiredService<ContentStore>(), loop.Sender, t)
-        { Clock = loop.Clock });
+        { Clock = loop.Clock, BeforeStep = EnsureLeaseAsync });
         EmailOutcome outcome;
         try
         {
