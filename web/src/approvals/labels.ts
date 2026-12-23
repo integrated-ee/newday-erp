@@ -17,14 +17,26 @@ export interface Contract {
   module: string | undefined;
   /** Whether it is a command: only of one is it told what it leaves empty (RVA38). */
   command: boolean;
+  /** Whether it is a command that makes something new, as far as its contract alone can say (`mayClear`). */
+  makesNew?: boolean;
   label?: Texts;
 }
 
 const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, command: false };
 
+/**
+ * The kinds of record that a new one only names: who it is for, what it is about and where it is booked. A command that names a
+ * record of any other kind may be working on that record (`mayClear`).
+ */
+const ONLY_NAMED: ReadonlySet<string> = new Set([
+  ...['customer', 'vendor', 'contact', 'person', 'project', 'resource', 'resource-role', 'item', 'location', 'calendar', 'crm-stage', 'country'],
+  ...['bank-account', 'currency', 'tax-category', 'posting-account'],
+  ...['customer-posting-group', 'vendor-posting-group', 'product-posting-group', 'resource-posting-group'],
+]);
+
 /** What the fields of one name are called and hold, over the product's own commands. */
 interface Named {
-  labels: { texts: Texts; module: string; times: number }[];
+  labels: { texts: Texts; module: string }[];
   options: Map<string, Texts>;
   /** How many of them name a record of this entity. */
   references: Map<string, number>;
@@ -46,7 +58,7 @@ export class Contracts {
     for (const { name, label, module, partner, schema, fields } of catalog.commands) {
       const own = !partner;
       const whole = schema ?? schemaOfFields(fields);
-      this.commands.set(name, { label, schema: whole, module, own, command: true });
+      this.commands.set(name, { label, schema: whole, module, own, command: true, makesNew: own && makesNew(name, whole) });
       // A module's words are its own: they never name what the product writes.
       if (own) {
         this.learn(whole, module);
@@ -83,25 +95,32 @@ export class Contracts {
 
   /**
    * What a member is called: its own label in the reader's language; else, as only commands have labels in every language,
-   * that of a command's field of the same name that says the same in English (RVA40); else its own English one, else its
-   * contract name.
+   * what the commands call a field of its name that says the same in English, when they agree (RVA40); else its own English
+   * one, else its contract name.
    */
   label(name: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string {
     const texts = schema?.['x-labels'];
     return texts?.[locale] || (contract.own && texts?.en ? this.borrowed(name, texts.en, contract.module, locale) : undefined) || textOf(texts, locale) || name;
   }
 
+  /** One English word can be two things (a tax rate, an exchange rate), so a word is taken only when nothing contradicts it. */
   private borrowed(name: string, english: string, module: string | undefined, locale: Locale): string | undefined {
     const said = gist(english);
-    let best: { text: string; near: boolean; times: number } | undefined;
-    for (const { texts, module: from, times } of this.named.get(name)?.labels ?? []) {
-      const text = texts[locale];
-      if (!text || gist(texts.en) !== said) continue;
-      // The same module's words first, then the most usual ones.
-      const near = from === module;
-      if (!best || (near === best.near ? times > best.times : near)) best = { text, near, times };
-    }
-    return best?.text;
+    const same = (this.named.get(name)?.labels ?? []).filter(({ texts }) => texts[locale] && gist(texts.en) === said);
+    // What the commands of the same module say comes before what the others do.
+    const near = same.filter((label) => label.module === module);
+    const words = new Set((near.length > 0 ? near : same).map(({ texts }) => texts[locale]));
+    return words.size === 1 ? [...words][0] : undefined;
+  }
+
+  /**
+   * Whether what a stored command leaves empty may be a value that is there now, which it would clear (RVA50). It may not when
+   * the command makes something new and names no record that is being worked on, such as a draft, an order or a bank entry. What
+   * the contracts do not say counts as such a record: the approver is told once too often rather than once too little.
+   */
+  mayClear({ makesNew, schema }: Contract, value: Record<string, unknown>): boolean {
+    const known = schema?.properties ?? {};
+    return !makesNew || Object.entries(value).some(([name, held]) => held !== null && !(Object.hasOwn(known, name) && onlyNames(name, known[name]!)));
   }
 
   /** The words of one of the fixed values of a member; undefined for a free text, and for a value without words. */
@@ -133,9 +152,7 @@ export class Contracts {
     for (const [name, member] of Object.entries(schema?.properties ?? {})) {
       const named = this.nameOf(name);
       const texts = member['x-labels'];
-      const same = named.labels.find((l) => l.module === module && l.texts.en === texts?.en && l.texts.et === texts?.et);
-      if (same) same.times++;
-      else if (texts) named.labels.push({ texts, module, times: 1 });
+      if (texts) named.labels.push({ texts, module });
       const entity = member['x-reference'];
       if (entity !== undefined) named.references.set(entity, (named.references.get(entity) ?? 0) + 1);
       this.learn(member, module);
@@ -151,6 +168,30 @@ export class Contracts {
       this.learnOptions(field.fields ?? []);
     }
   }
+}
+
+/**
+ * What draws the id of something new but also takes the place of what is there: an invitation cancels the one of the same e-mail
+ * that waits, so what it leaves empty may be what that one held.
+ */
+const REPLACES: ReadonlySet<string> = new Set(['identity.invite-person']);
+
+/**
+ * Whether a command of the product makes something new by its contract: it draws the id of what it makes, or its name says that
+ * it creates or posts something, as a payment is. What it creates cannot be there already, and what is posted is never changed
+ * (design rule 4). "Record" alone does not say it: a follow-up that is recorded again is the same one.
+ */
+function makesNew(name: string, { properties = {} }: ContractSchema): boolean {
+  if (Object.hasOwn(properties, 'expectedVersion') || REPLACES.has(name)) return false;
+  return /^payment\.record-|\.(create|post)(-|$)/.test(name) || Object.values(properties).some((member) => member['x-new-id']);
+}
+
+/** Whether a member of a command names nothing that is there already, or only what a new record names. */
+function onlyNames(name: string, member: ContractSchema): boolean {
+  const one = member.items ?? member;
+  if (name === 'commandId' || one['x-new-id']) return true;
+  const entity = one['x-reference'] ?? member['x-reference'];
+  return !/version$/i.test(name) && (entity === undefined ? one.format !== 'uuid' : ONLY_NAMED.has(entity));
 }
 
 /** What an English label says, without what does not change it: capitals, full stops and the word "id". */

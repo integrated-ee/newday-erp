@@ -14,7 +14,7 @@ public static class CycleLineFacts
 
     /// <summary>A member stream's periodic unit cost c_s: the exact fraction and round6.</summary>
     [FactKind(FactKind.Text)]
-    [Text("en", "Cycle unit cost"), Text("et", "Tsükli ühikukulu")]
+    [Text("en", "Cycle unit cost"), Text("et", "Tsükli ühiku omahind")]
     public const string UnitCost = "cost.cycle-unit-cost";
 
     /// <summary>A member stream's equation: Q_s, its known value and its terms (the lines' quantities).</summary>

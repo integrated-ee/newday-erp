@@ -93,9 +93,14 @@ public sealed record UpdateAccount(
 [ContractName("account.created")]
 [Label("et", "Konto loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record AccountCreated(string No, string Name, AccountCategory Category, bool DirectPosting) : Event
+public sealed record AccountCreated(
+    [Label("en", "No."), Label("et", "Nr")] string No,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Category"), Label("et", "Kategooria")] AccountCategory Category,
+    [Label("en", "Direct posting"), Label("et", "Otsekonteerimine")] bool DirectPosting) : Event
 {
     /// <summary>True when the account is a cash account (spec home-key-figures); false in events stored before the marker existed.</summary>
+    [Label("en", "Cash account"), Label("et", "Rahakonto")]
     public bool Cash { get; init; }
 }
 
@@ -109,9 +114,16 @@ public sealed record AccountCreated(string No, string Name, AccountCategory Cate
 [ContractName("account.updated")]
 [Label("et", "Konto muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record AccountUpdated(string No, long Version, string Name, AccountCategory Category, bool DirectPosting, bool Blocked) : Event
+public sealed record AccountUpdated(
+    [Label("en", "No."), Label("et", "Nr")] string No,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Category"), Label("et", "Kategooria")] AccountCategory Category,
+    [Label("en", "Direct posting"), Label("et", "Otsekonteerimine")] bool DirectPosting,
+    [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool Blocked) : Event
 {
     /// <summary>True when the account is a cash account (spec home-key-figures); false in events stored before the marker existed.</summary>
+    [Label("en", "Cash account"), Label("et", "Rahakonto")]
     public bool Cash { get; init; }
 }
 

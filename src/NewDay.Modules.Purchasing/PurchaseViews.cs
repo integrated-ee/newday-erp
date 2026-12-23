@@ -21,7 +21,7 @@ internal static class PurchaseViews
             "lines[].taxCategory": { "defaultFrom": { "event": "purchase.invoice-posted", "field": "lines[].taxCategory" } }
           },
           "totals": [
-            { "label": { "et": "Neto", "en": "Net" }, "event": "purchase.invoice-posted", "field": "net" },
+            { "label": { "et": "Netosumma", "en": "Net" }, "event": "purchase.invoice-posted", "field": "net" },
             { "label": { "et": "Käibemaks", "en": "VAT" }, "event": "purchase.invoice-posted", "field": "tax" },
             { "label": { "et": "Kokku", "en": "Total" }, "event": "purchase.invoice-posted", "field": "total" }
           ],
@@ -54,7 +54,7 @@ internal static class PurchaseViews
           "command": "purchase.post-credit-memo",
           "preview": "journal-lines",
           "totals": [
-            { "label": { "et": "Neto", "en": "Net" }, "event": "purchase.credit-memo-posted", "field": "net" },
+            { "label": { "et": "Netosumma", "en": "Net" }, "event": "purchase.credit-memo-posted", "field": "net" },
             { "label": { "et": "Käibemaks", "en": "VAT" }, "event": "purchase.credit-memo-posted", "field": "tax" },
             { "label": { "et": "Kokku", "en": "Total" }, "event": "purchase.credit-memo-posted", "field": "total" }
           ],
@@ -85,7 +85,7 @@ internal static class PurchaseViews
             "lines[].taxCategory": { "defaultFrom": { "event": "purchase.credit-memo-posted", "field": "lines[].taxCategory" } }
           },
           "totals": [
-            { "label": { "et": "Neto", "en": "Net" }, "event": "purchase.credit-memo-posted", "field": "net" },
+            { "label": { "et": "Netosumma", "en": "Net" }, "event": "purchase.credit-memo-posted", "field": "net" },
             { "label": { "et": "Käibemaks", "en": "VAT" }, "event": "purchase.credit-memo-posted", "field": "tax" },
             { "label": { "et": "Kokku", "en": "Total" }, "event": "purchase.credit-memo-posted", "field": "total" }
           ],

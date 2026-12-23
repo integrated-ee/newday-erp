@@ -265,12 +265,16 @@ public sealed record MethodChangeRecord(string DocumentNo, DateOnly PostingDate,
 /// <param name="LocationCode">The location.</param>
 /// <param name="Version">The method-change movement's version.</param>
 /// <param name="Restatement">The value the change added (FIFO value − carrying); 0 at carrying value.</param>
-public sealed record MethodChangeLocation(string LocationCode, long Version, decimal Restatement)
+public sealed record MethodChangeLocation(
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Restatement"), Label("et", "Ümberarvestus")] decimal Restatement)
 {
     /// <summary>
     /// The pool value a sold-out stream still held (a late cost after the last unit left), restated to the item's
     /// adjustment account so the stream starts FIFO at 0 (review N2, erratum E19); 0 otherwise. The reversal gives it back.
     /// </summary>
+    [Label("en", "Leftover value moved out"), Label("et", "Väljakantud jääkväärtus")]
     public decimal Residue { get; init; }
 }
 

@@ -165,22 +165,22 @@ public sealed record ReversePurchaseCreditMemo(
 /// <param name="Receipt">The receipt line the line is matched to, and how it posted (docs/specs/orders.md); null on an unmatched line. A matched line's <paramref name="Account"/> is the GRNI account.</param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PostedPurchaseLine(
-    int LineNo,
-    string Description,
-    decimal Quantity,
-    decimal UnitPrice,
-    decimal Amount,
-    string Account,
-    string TaxCategory,
-    decimal TaxRate,
-    decimal ChargedTax,
-    decimal SelfAssessedTax,
-    DateOnly TaxDate,
-    Dimensions Dimensions,
-    string? ProductGroup = null,
-    TaxCategoryDefault? TaxDefault = null,
-    DateOnly? TaxPoint = null,
-    PostedReceiptMatch? Receipt = null);
+    [Label("en", "Line no."), Label("et", "Rea nr")] int LineNo,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Unit price"), Label("et", "Ühikuhind")] decimal UnitPrice,
+    [Label("en", "Amount"), Label("et", "Summa")] decimal Amount,
+    [Label("en", "Account"), Label("et", "Konto")] string Account,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string TaxCategory,
+    [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal TaxRate,
+    [Label("en", "VAT on the invoice"), Label("et", "Käibemaks arvel")] decimal ChargedTax,
+    [Label("en", "Self-assessed VAT"), Label("et", "Pöördmaksustatud käibemaks")] decimal SelfAssessedTax,
+    [Label("en", "Tax date"), Label("et", "Maksukuupäev")] DateOnly TaxDate,
+    [Label("en", "Dimensions"), Label("et", "Dimensioonid")] Dimensions Dimensions,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string? ProductGroup = null,
+    [Label("en", "Source of the tax category"), Label("et", "Maksukategooria allikas")] TaxCategoryDefault? TaxDefault = null,
+    [Label("en", "Tax point"), Label("et", "Maksustamise hetk")] DateOnly? TaxPoint = null,
+    [Label("en", "Receipt"), Label("et", "Vastuvõtt")] PostedReceiptMatch? Receipt = null);
 
 /// <summary>
 /// How a purchase document line matched to a receipt line posted (docs/specs/orders.md): GRNI debited C at the receipt
@@ -198,16 +198,16 @@ public sealed record PostedPurchaseLine(
 /// <param name="IsReturn">True when the line credits a return line (S3): <paramref name="ReceiptNo"/> and <paramref name="LineNo"/> then name the return and its line.</param>
 /// <param name="IsCharge">True for a landed-cost charge on the receipt line (docs/specs/manufacturing.md MF123): <paramref name="Cleared"/> is 0 and the whole amount is <paramref name="Difference"/>.</param>
 public sealed record PostedReceiptMatch(
-    string ReceiptNo,
-    int LineNo,
-    decimal Quantity,
-    decimal Cleared,
-    decimal Difference,
-    string GrniAccount,
-    string PriceDifferenceAccount,
-    Dimensions GrniDimensions,
-    bool IsReturn = false,
-    bool IsCharge = false);
+    [Label("en", "Receipt no."), Label("et", "Vastuvõtu nr")] string ReceiptNo,
+    [Label("en", "Receipt line no."), Label("et", "Vastuvõtu rea nr")] int LineNo,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Goods received not invoiced, cleared"), Label("et", "Saabunud arveteta kaupade vähendus")] decimal Cleared,
+    [Label("en", "Price difference"), Label("et", "Hinnavahe")] decimal Difference,
+    [Label("en", "Goods received not invoiced account"), Label("et", "Saabunud arveteta kaupade konto")] string GrniAccount,
+    [Label("en", "Price difference account"), Label("et", "Hinnavahe konto")] string PriceDifferenceAccount,
+    [Label("en", "Dimensions of the receipt"), Label("et", "Vastuvõtu dimensioonid")] Dimensions GrniDimensions,
+    [Label("en", "Return"), Label("et", "Tagastus")] bool IsReturn = false,
+    [Label("en", "Landed cost"), Label("et", "Lisakulu")] bool IsCharge = false);
 
 /// <summary>
 /// The tax of a purchase document per tax category, rate and tax date: what the tax return and explain read.
@@ -227,19 +227,19 @@ public sealed record PostedReceiptMatch(
 /// <param name="DeductibleAccount">The deductible (input) tax account; null when none was posted.</param>
 /// <param name="ReverseChargeAccount">The self-assessed tax account; null unless reverse-charged.</param>
 public sealed record PostedPurchaseTaxLine(
-    int? DeductibleEntryLine,
-    int? ReverseChargeEntryLine,
-    string Category,
-    TaxTreatment Treatment,
-    decimal Rate,
-    DateOnly? RateValidFrom,
-    DateOnly TaxDate,
-    decimal Base,
-    decimal Amount,
-    decimal BaseAccounting,
-    decimal AmountAccounting,
-    string? DeductibleAccount,
-    string? ReverseChargeAccount);
+    [Label("en", "Journal line of the deductible tax"), Label("et", "Sisendmaksu kande rida")] int? DeductibleEntryLine,
+    [Label("en", "Journal line of the reverse-charged tax"), Label("et", "Pöördmaksustatud maksu kande rida")] int? ReverseChargeEntryLine,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string Category,
+    [Label("en", "Tax treatment"), Label("et", "Maksustamise viis")] TaxTreatment Treatment,
+    [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal Rate,
+    [Label("en", "Rate valid from"), Label("et", "Määr kehtib alates")] DateOnly? RateValidFrom,
+    [Label("en", "Tax date"), Label("et", "Maksukuupäev")] DateOnly TaxDate,
+    [Label("en", "Tax base"), Label("et", "Maksustatav summa")] decimal Base,
+    [Label("en", "VAT"), Label("et", "Käibemaks")] decimal Amount,
+    [Label("en", "Tax base in base currency"), Label("et", "Maksustatav summa põhivaluutas")] decimal BaseAccounting,
+    [Label("en", "VAT in base currency"), Label("et", "Käibemaks põhivaluutas")] decimal AmountAccounting,
+    [Label("en", "Tax deductible account"), Label("et", "Sisendmaksu konto")] string? DeductibleAccount,
+    [Label("en", "Reverse charge payable account"), Label("et", "Pöördmaksustatud maksu konto")] string? ReverseChargeAccount);
 
 /// <summary>A purchase invoice was posted.</summary>
 /// <param name="No">Our invoice number, e.g. <c>PI-1</c>.</param>
@@ -268,28 +268,28 @@ public sealed record PostedPurchaseTaxLine(
 [Label("et", "Ostuarve kinnitatud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PurchaseInvoicePosted(
-    string No,
-    Guid VendorId,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
-    string VendorInvoiceNo,
-    DateOnly PostingDate,
-    DateOnly DocumentDate,
-    DateOnly VatDate,
-    DateOnly DueDate,
-    string Currency,
-    decimal ExchangeRate,
-    decimal Net,
-    decimal Tax,
-    decimal Total,
-    decimal TotalAccounting,
-    string PayablesAccount,
-    IReadOnlyList<PostedPurchaseLine> Lines,
-    IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
-    string? PostingGroup = null,
-    int? PaymentTermsDays = null,
-    Guid? InboundEInvoiceId = null,
-    string? DueDateRule = null) : Event;
+    [Label("en", "No."), Label("et", "Nr")] string No,
+    [Label("en", "Vendor"), Label("et", "Hankija")] Guid VendorId,
+    [Label("en", "Vendor name"), Label("et", "Hankija nimi")] [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
+    [Label("en", "Vendor invoice no."), Label("et", "Hankija arve nr")] string VendorInvoiceNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly DocumentDate,
+    [Label("en", "VAT date"), Label("et", "Käibemaksu kuupäev")] DateOnly VatDate,
+    [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly DueDate,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
+    [Label("en", "Exchange rate"), Label("et", "Valuutakurss")] decimal ExchangeRate,
+    [Label("en", "Net"), Label("et", "Netosumma")] decimal Net,
+    [Label("en", "VAT"), Label("et", "Käibemaks")] decimal Tax,
+    [Label("en", "Total"), Label("et", "Kokku")] decimal Total,
+    [Label("en", "Total in base currency"), Label("et", "Kokku põhivaluutas")] decimal TotalAccounting,
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string PayablesAccount,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
+    [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
+    [Label("en", "Payment terms (days)"), Label("et", "Maksetähtaeg (päeva)")] int? PaymentTermsDays = null,
+    [Label("en", "Inbound e-invoice"), Label("et", "Saabunud elektrooniline arve")] Guid? InboundEInvoiceId = null,
+    [Label("en", "Due date rule"), Label("et", "Maksetähtaja reegel")] string? DueDateRule = null) : Event;
 
 /// <summary>A purchase credit memo was posted for an invoice in full. Amounts are positive, as on the vendor's credit memo; its journal entry reverses the invoice's.</summary>
 /// <param name="No">Our credit memo number, e.g. <c>PC-1</c>.</param>
@@ -317,34 +317,36 @@ public sealed record PurchaseInvoicePosted(
 [Label("et", "Ostu kreeditarve kinnitatud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PurchaseCreditMemoPosted(
-    string No,
-    [OptionalInContract] string? InvoiceNo,
-    Guid VendorId,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
-    string? VendorCreditMemoNo,
-    DateOnly PostingDate,
-    DateOnly DocumentDate,
-    DateOnly VatDate,
-    string Currency,
-    decimal ExchangeRate,
-    decimal Net,
-    decimal Tax,
-    decimal Total,
-    decimal TotalAccounting,
-    string PayablesAccount,
-    IReadOnlyList<PostedPurchaseLine> Lines,
-    IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
-    string? PostingGroup = null,
-    string? OriginalInvoiceNo = null,
-    DateOnly? OriginalInvoiceDate = null) : Event;
+    [Label("en", "No."), Label("et", "Nr")] string No,
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] [OptionalInContract] string? InvoiceNo,
+    [Label("en", "Vendor"), Label("et", "Hankija")] Guid VendorId,
+    [Label("en", "Vendor name"), Label("et", "Hankija nimi")] [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
+    [Label("en", "Vendor credit memo no."), Label("et", "Hankija kreeditarve nr")] string? VendorCreditMemoNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly DocumentDate,
+    [Label("en", "VAT date"), Label("et", "Käibemaksu kuupäev")] DateOnly VatDate,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
+    [Label("en", "Exchange rate"), Label("et", "Valuutakurss")] decimal ExchangeRate,
+    [Label("en", "Net"), Label("et", "Netosumma")] decimal Net,
+    [Label("en", "VAT"), Label("et", "Käibemaks")] decimal Tax,
+    [Label("en", "Total"), Label("et", "Kokku")] decimal Total,
+    [Label("en", "Total in base currency"), Label("et", "Kokku põhivaluutas")] decimal TotalAccounting,
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string PayablesAccount,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
+    [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null,
+    [Label("en", "Original invoice no."), Label("et", "Algse arve nr")] string? OriginalInvoiceNo = null,
+    [Label("en", "Original invoice date"), Label("et", "Algse arve kuupäev")] DateOnly? OriginalInvoiceDate = null) : Event;
 
 /// <summary>A posted purchase invoice was credited by a credit memo (in the invoice's stream).</summary>
 /// <param name="InvoiceNo">The invoice.</param>
 /// <param name="CreditMemoNo">The credit memo.</param>
 [ContractName("purchase.invoice-credited")]
 [Label("et", "Ostuarvele kreeditarve tehtud")]
-public sealed record PurchaseInvoiceCredited(string InvoiceNo, string CreditMemoNo) : Event;
+public sealed record PurchaseInvoiceCredited(
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] string InvoiceNo,
+    [Label("en", "Credit memo no."), Label("et", "Kreeditarve nr")] string CreditMemoNo) : Event;
 
 /// <summary>
 /// The credit memo of a posted purchase invoice was reversed (in the invoice's stream): the invoice is no longer credited.
@@ -354,7 +356,9 @@ public sealed record PurchaseInvoiceCredited(string InvoiceNo, string CreditMemo
 /// <param name="CreditMemoNo">The reversed credit memo.</param>
 [ContractName("purchase.invoice-credit-reversed")]
 [Label("et", "Ostuarve kreeditarve tühistatud")]
-public sealed record PurchaseInvoiceCreditReversed(string InvoiceNo, string CreditMemoNo) : Event;
+public sealed record PurchaseInvoiceCreditReversed(
+    [Label("en", "Invoice no."), Label("et", "Arve nr")] string InvoiceNo,
+    [Label("en", "Credit memo no."), Label("et", "Kreeditarve nr")] string CreditMemoNo) : Event;
 
 /// <summary>The state of a posted purchase invoice (stream <see cref="PurchaseStreams.Invoice"/>).</summary>
 /// <param name="Invoice">The posted invoice.</param>
@@ -389,24 +393,24 @@ public sealed record PurchaseInvoiceState(PurchaseInvoicePosted Invoice, string?
 [Label("et", "Ostu kreeditarve tühistatud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PurchaseCreditMemoReversed(
-    string No,
-    Guid VendorId,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
-    string? VendorCreditMemoNo,
-    DateOnly PostingDate,
-    DateOnly DocumentDate,
-    DateOnly VatDate,
-    string Currency,
-    decimal ExchangeRate,
-    decimal Net,
-    decimal Tax,
-    decimal Total,
-    decimal TotalAccounting,
-    string PayablesAccount,
-    IReadOnlyList<PostedPurchaseLine> Lines,
-    IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
-    [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
-    string? PostingGroup = null) : Event;
+    [Label("en", "No."), Label("et", "Nr")] string No,
+    [Label("en", "Vendor"), Label("et", "Hankija")] Guid VendorId,
+    [Label("en", "Vendor name"), Label("et", "Hankija nimi")] [PersonalData("vendor", nameof(VendorId), Document = true)] string VendorName,
+    [Label("en", "Vendor credit memo no."), Label("et", "Hankija kreeditarve nr")] string? VendorCreditMemoNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly DocumentDate,
+    [Label("en", "VAT date"), Label("et", "Käibemaksu kuupäev")] DateOnly VatDate,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
+    [Label("en", "Exchange rate"), Label("et", "Valuutakurss")] decimal ExchangeRate,
+    [Label("en", "Net"), Label("et", "Netosumma")] decimal Net,
+    [Label("en", "VAT"), Label("et", "Käibemaks")] decimal Tax,
+    [Label("en", "Total"), Label("et", "Kokku")] decimal Total,
+    [Label("en", "Total in base currency"), Label("et", "Kokku põhivaluutas")] decimal TotalAccounting,
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string PayablesAccount,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<PostedPurchaseLine> Lines,
+    [Label("en", "VAT lines"), Label("et", "Käibemaksu read")] IReadOnlyList<PostedPurchaseTaxLine> TaxLines,
+    [Label("en", "Vendor details"), Label("et", "Hankija andmed")] [PersonalData("vendor", nameof(VendorId), Document = true)] PartySnapshot? Vendor = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp")] string? PostingGroup = null) : Event;
 
 /// <summary>The state of a posted purchase credit memo (stream <see cref="PurchaseStreams.CreditMemo"/>).</summary>
 /// <param name="CreditMemo">The posted credit memo.</param>

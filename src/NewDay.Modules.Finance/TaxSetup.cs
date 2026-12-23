@@ -148,7 +148,7 @@ public sealed record UpdateTaxCategory(
 [Label("et", "Määra maksumäär")]
 public sealed record SetTaxRate(
     Guid CommandId,
-    [Label("en", "Category"), Label("et", "Kategooria"), Reference(FinanceReadNames.TaxCategory)] string Category,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria"), Reference(FinanceReadNames.TaxCategory)] string Category,
     [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
     [Label("en", "Rate %"), Label("et", "Määr %")] decimal Percent) : Command(CommandId);
 
@@ -167,16 +167,16 @@ public sealed record SetTaxRate(
 [Label("et", "Maksukategooria loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record TaxCategoryCreated(
-    string Code,
-    string Name,
-    TaxTreatment Treatment,
-    IReadOnlyList<TaxRate> Rates,
-    TaxPointRule TaxPoint,
-    string? PayableAccount,
-    string? DeductibleAccount,
-    string? ReverseChargePayableAccount,
-    string? ReportCode,
-    string? InvoiceNote) : Event;
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Tax treatment"), Label("et", "Maksustamise viis")] TaxTreatment Treatment,
+    [Label("en", "Rates"), Label("et", "Määrad")] IReadOnlyList<TaxRate> Rates,
+    [Label("en", "Tax point rule"), Label("et", "Maksustamise hetke reegel")] TaxPointRule TaxPoint,
+    [Label("en", "Tax payable account"), Label("et", "Tasumisele kuuluva maksu konto")] string? PayableAccount,
+    [Label("en", "Tax deductible account"), Label("et", "Sisendmaksu konto")] string? DeductibleAccount,
+    [Label("en", "Reverse charge payable account"), Label("et", "Pöördmaksustatud maksu konto")] string? ReverseChargePayableAccount,
+    [Label("en", "Report code"), Label("et", "Aruande kood")] string? ReportCode,
+    [Label("en", "Invoice note"), Label("et", "Märkus arvel")] string? InvoiceNote) : Event;
 
 /// <summary>A tax category's settings changed; carries the whole new version of the settings (rates are unchanged).</summary>
 /// <param name="Code">The category code.</param>
@@ -192,15 +192,15 @@ public sealed record TaxCategoryCreated(
 [Label("et", "Maksukategooria muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record TaxCategoryUpdated(
-    string Code,
-    long Version,
-    string Name,
-    TaxPointRule TaxPoint,
-    string? PayableAccount,
-    string? DeductibleAccount,
-    string? ReverseChargePayableAccount,
-    string? ReportCode,
-    string? InvoiceNote) : Event;
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Tax point rule"), Label("et", "Maksustamise hetke reegel")] TaxPointRule TaxPoint,
+    [Label("en", "Tax payable account"), Label("et", "Tasumisele kuuluva maksu konto")] string? PayableAccount,
+    [Label("en", "Tax deductible account"), Label("et", "Sisendmaksu konto")] string? DeductibleAccount,
+    [Label("en", "Reverse charge payable account"), Label("et", "Pöördmaksustatud maksu konto")] string? ReverseChargePayableAccount,
+    [Label("en", "Report code"), Label("et", "Aruande kood")] string? ReportCode,
+    [Label("en", "Invoice note"), Label("et", "Märkus arvel")] string? InvoiceNote) : Event;
 
 /// <summary>A rate was added to a category's rate table, or replaced the row of the same date.</summary>
 /// <param name="Category">The category code.</param>
@@ -209,7 +209,11 @@ public sealed record TaxCategoryUpdated(
 /// <param name="Percent">The rate in percent.</param>
 [ContractName("tax.rate-set")]
 [Label("et", "Maksumäär määratud")]
-public sealed record TaxRateSet(string Category, long Version, DateOnly ValidFrom, decimal Percent) : Event;
+public sealed record TaxRateSet(
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string Category,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
+    [Label("en", "Rate %"), Label("et", "Määr %")] decimal Percent) : Event;
 
 /// <summary>The state of a tax category.</summary>
 /// <param name="Code">The category code.</param>

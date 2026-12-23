@@ -880,14 +880,22 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   automatically*, or, when it runs because the request approves another one, that it comes from another request (RVA36).
 - Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
   the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
-  nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
-  only; in Estonian they take the label of a command field of the same name that says the same in English (RVA27, RVA40).
+  nothing here, and what the catalogue does not know keeps its contract name. A member of an event that has an English label
+  only is called in Estonian what the commands call a field of its name that says the same in English, if they have one
+  word for it; otherwise it keeps its English label (`borrowed`, RVA27, RVA40).
+- A source that names a kind of record with a page stands there by the record's name with a link to it, read like every
+  other id on the card. What the asker calls it follows when it says something else; it stands alone when the reader cannot
+  read the record (RVA49).
 - Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
   contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
   fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
   when it may be null and has no such mark. Only an empty `expectedVersion` of the product's own commands is not named:
-  it is no value of the record. A table of lines has a column for each of its members, and *(empty)* in a cell without a
-  value (RVA39).
+  it is no value of the record. The line warns that a value that is there now may be cleared (`mayClear` in `labels.ts`,
+  RVA50), but for a command of the product that makes something new, by its name or the id it draws, and names no record that
+  is being worked on, such as a draft or an order. An invitation keeps the warning, since it takes the place of the one that
+  waits for the same e-mail (`REPLACES`). Whatever the contract does not say counts as such a record, so a new
+  command or a new kind of record has the warning until `ONLY_NAMED` says otherwise. A table of lines has a column for each
+  of its members, and *(empty)* in a cell without a value (RVA39).
 - A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile

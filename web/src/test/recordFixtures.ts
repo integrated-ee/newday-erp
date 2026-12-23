@@ -132,7 +132,7 @@ export const invoiceMeta: RecordMeta = {
         { name: 'amount', type: 'money', required: true, currencyField: 'currency', label: { en: 'Amount', et: 'Summa' } },
       ],
     },
-    { name: 'net', type: 'money', required: true, currencyField: 'currency', label: { en: 'Net', et: 'Neto' } },
+    { name: 'net', type: 'money', required: true, currencyField: 'currency', label: { en: 'Net', et: 'Netosumma' } },
     { name: 'tax', type: 'money', required: true, currencyField: 'currency', label: { en: 'VAT', et: 'KM' } },
     {
       name: 'total',

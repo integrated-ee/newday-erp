@@ -287,7 +287,7 @@ public sealed record SetInventoryPostingSetup(
 public sealed record StockReceiptLine(
     [Label("en", "Item no."), Label("et", "Kauba nr"), Reference(InventoryReadNames.Item)] string ItemNo,
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal Quantity,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Bin"), Label("et", "Riiul"), Reference(InventoryReadNames.Bin)] string? Bin = null,
     [Label("en", "Lot"), Label("et", "Partii"), Reference(InventoryReadNames.Lot)] string? Lot = null,
     [Label("en", "Lot expiry"), Label("et", "Partii aegumine")] DateOnly? LotExpiry = null,
@@ -461,7 +461,7 @@ public sealed record StockCountLine(
     [Label("en", "Lot"), Label("et", "Partii"), Reference(InventoryReadNames.Lot)] string? Lot = null,
     [Label("en", "Serial number"), Label("et", "Seerianumber")] string? Serial = null,
     [Label("en", "Expected quantity"), Label("et", "Oodatud kogus"), Scale(6)] decimal? ExpectedQuantity = null,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost = null,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost = null,
     [Label("en", "Dimensions"), Label("et", "Dimensioonid")] IReadOnlyList<DimensionValueRef>? Dimensions = null);
 
 /// <summary>

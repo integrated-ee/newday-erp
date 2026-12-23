@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:416d9bba4de800a6",
+    "version": "sha256:e24ca4441238eb13",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -2024,55 +2024,60 @@
                               "type": "object",
                               "properties": {
                                 "global1": {
-                                  "title": "Global 1",
+                                  "title": "Global dimension 1",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 1"
+                                    "en": "Global dimension 1",
+                                    "et": "Globaalne dimensioon 1"
                                   }
                                 },
                                 "global2": {
-                                  "title": "Global 2",
+                                  "title": "Global dimension 2",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 2"
+                                    "en": "Global dimension 2",
+                                    "et": "Globaalne dimensioon 2"
                                   }
                                 },
                                 "global3": {
-                                  "title": "Global 3",
+                                  "title": "Global dimension 3",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 3"
+                                    "en": "Global dimension 3",
+                                    "et": "Globaalne dimensioon 3"
                                   }
                                 },
                                 "global4": {
-                                  "title": "Global 4",
+                                  "title": "Global dimension 4",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 4"
+                                    "en": "Global dimension 4",
+                                    "et": "Globaalne dimensioon 4"
                                   }
                                 },
                                 "dimensionSetId": {
-                                  "title": "Dimension set id",
+                                  "title": "Dimension set",
                                   "type": "integer",
                                   "default": 0,
                                   "x-labels": {
-                                    "en": "Dimension set id"
+                                    "en": "Dimension set",
+                                    "et": "Dimensioonide kombinatsioon"
                                   }
                                 }
                               },
@@ -3141,14 +3146,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3229,14 +3236,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3423,14 +3432,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3511,14 +3522,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3769,14 +3782,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -3825,55 +3840,60 @@
                         "type": "object",
                         "properties": {
                           "global1": {
-                            "title": "Global 1",
+                            "title": "Global dimension 1",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 1"
+                              "en": "Global dimension 1",
+                              "et": "Globaalne dimensioon 1"
                             }
                           },
                           "global2": {
-                            "title": "Global 2",
+                            "title": "Global dimension 2",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 2"
+                              "en": "Global dimension 2",
+                              "et": "Globaalne dimensioon 2"
                             }
                           },
                           "global3": {
-                            "title": "Global 3",
+                            "title": "Global dimension 3",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 3"
+                              "en": "Global dimension 3",
+                              "et": "Globaalne dimensioon 3"
                             }
                           },
                           "global4": {
-                            "title": "Global 4",
+                            "title": "Global dimension 4",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 4"
+                              "en": "Global dimension 4",
+                              "et": "Globaalne dimensioon 4"
                             }
                           },
                           "dimensionSetId": {
-                            "title": "Dimension set id",
+                            "title": "Dimension set",
                             "type": "integer",
                             "default": 0,
                             "x-labels": {
-                              "en": "Dimension set id"
+                              "en": "Dimension set",
+                              "et": "Dimensioonide kombinatsioon"
                             }
                           }
                         },
@@ -6294,14 +6314,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },

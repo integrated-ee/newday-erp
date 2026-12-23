@@ -137,7 +137,7 @@ public sealed record ReopenOpportunity(
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record OpportunityCreated(
     Guid OpportunityId,
-    string Name,
+    [Label("en", "Name"), Label("et", "Nimetus")] string Name,
     Guid ContactId,
     decimal Amount,
     string Currency,
@@ -158,7 +158,7 @@ public sealed record OpportunityCreated(
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record OpportunityUpdated(
     Guid OpportunityId,
-    string Name,
+    [Label("en", "Name"), Label("et", "Nimetus")] string Name,
     Guid ContactId,
     decimal Amount,
     string Currency,
@@ -172,7 +172,7 @@ public sealed record OpportunityUpdated(
 [ContractName("crm.opportunity-stage-changed")]
 [Label("et", "Müügivõimaluse etapp muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record OpportunityStageChanged(Guid OpportunityId, string From, [NotPersonalData("a stage name, not an e-mail recipient")] string To) : Event;
+public sealed record OpportunityStageChanged(Guid OpportunityId, [Label("en", "Previous stage"), Label("et", "Eelmine etapp")] string From, [Label("en", "New stage"), Label("et", "Uus etapp")] [NotPersonalData("a stage name, not an e-mail recipient")] string To) : Event;
 
 /// <summary>An opportunity was won.</summary>
 /// <param name="OpportunityId">The opportunity.</param>

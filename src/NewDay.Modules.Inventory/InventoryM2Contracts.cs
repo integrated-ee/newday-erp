@@ -88,12 +88,20 @@ public sealed record ReverseCostingMethodChange(
 
 [ContractName("item.costing-method-changed")]
 [Label("et", "Kulumeetod muudetud")]
-public sealed record CostingMethodChanged(string ItemNo, CostingMethod From, [NotPersonalData("a costing method, not an e-mail recipient")] CostingMethod To, DateOnly PostingDate, OpeningValueBasis OpeningValue, string? DocumentNo) : Event
+public sealed record CostingMethodChanged(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Previous costing method"), Label("et", "Eelmine kulumeetod")] CostingMethod From,
+    [Label("en", "New costing method"), Label("et", "Uus kulumeetod")] [NotPersonalData("a costing method, not an e-mail recipient")] CostingMethod To,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Opening value"), Label("et", "Algväärtus")] OpeningValueBasis OpeningValue,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo) : Event
 {
     /// <summary>The equity account the restatement posted against, or null.</summary>
+    [Label("en", "Restatement account"), Label("et", "Ümberarvestuse konto")]
     public string? RestatementAccount { get; init; }
 
     /// <summary>The streams the change wrote a method-change movement to, with each movement's version and restatement.</summary>
+    [Label("en", "Locations"), Label("et", "Laod")]
     public IReadOnlyList<MethodChangeLocation> Streams { get; init; } = [];
 }
 
@@ -109,7 +117,10 @@ public sealed record CorrectLotAttributes(
 
 [ContractName("lot.attributes-corrected")]
 [Label("et", "Partii tunnused parandatud")]
-public sealed record LotAttributesCorrected(string ItemNo, string Lot, LotAttributes Attributes) : Event;
+public sealed record LotAttributesCorrected(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Lot"), Label("et", "Partii")] string Lot,
+    [Label("en", "Lot attributes"), Label("et", "Partii tunnused")] LotAttributes Attributes) : Event;
 
 /// <summary>
 /// A reservation set on a stock stream (I-M8): the component line's reservation is now <paramref name="Lots"/> (empty: none).
@@ -117,13 +128,21 @@ public sealed record LotAttributesCorrected(string ItemNo, string Lot, LotAttrib
 /// </summary>
 [ContractName("stock.reservation-changed")]
 [Label("et", "Reserveering muudetud")]
-public sealed record StockReservationChanged(string ItemNo, string LocationCode, string OrderNo, int ComponentLineNo, IReadOnlyList<LotReservation> Lots, long CreationSequence) : Event;
+public sealed record StockReservationChanged(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int ComponentLineNo,
+    [Label("en", "Reserved lots"), Label("et", "Reserveeritud partiid")] IReadOnlyList<LotReservation> Lots,
+    [Label("en", "Creation sequence"), Label("et", "Loomise järjekord")] long CreationSequence) : Event;
 
 /// <summary>A reservation as the stock stream keeps it: the order's component line, its lots and its creation sequence.</summary>
 public sealed record StockReservationEntry(string OrderNo, int ComponentLineNo, IReadOnlyList<LotReservation> Lots, long CreationSequence);
 
 /// <summary>A reservation's quantity for one lot (null: no lot).</summary>
-public sealed record LotReservation(string? Lot, decimal Quantity);
+public sealed record LotReservation(
+    [Label("en", "Lot"), Label("et", "Partii")] string? Lot,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity);
 
 /// <summary>reservation/{company}:{item}:{location}:{order}:{line}.</summary>
 public sealed record ReservationState(string ItemNo, string LocationCode, string OrderNo, int ComponentLineNo, decimal Quantity, IReadOnlyList<LotReservation> Lots, long CreationSequence);
@@ -261,7 +280,7 @@ public sealed record StockLotRow(
     [Hidden, Label("en", "Weight to"), Label("et", "Kaal kuni"), Filter] string? WeightMax = null,
     [Hidden, Label("en", "Available only"), Label("et", "Ainult saadaval"), Filter] string? AvailableOnly = null,
     [Hidden] string? LotId = null,
-    [Label("en", "Unit cost"), Label("et", "Ühiku maksumus"), Scale(6)] decimal? UnitCost = null);
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost = null);
 
 /// <summary>A location of the <c>stock-lot</c> record: the lot's quantity there.</summary>
 /// <param name="LocationCode">The location.</param>

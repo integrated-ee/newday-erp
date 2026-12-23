@@ -48,7 +48,10 @@ public sealed record SetExchangeRate(
 [ContractName("currency.created")]
 [Label("et", "Valuuta loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record CurrencyCreated(string Code, string Name, int Decimals) : Event;
+public sealed record CurrencyCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Decimals"), Label("et", "Komakohad")] int Decimals) : Event;
 
 /// <summary>An exchange rate was set; replaces a rate valid from the same date.</summary>
 /// <param name="Currency">The currency code.</param>
@@ -58,7 +61,12 @@ public sealed record CurrencyCreated(string Code, string Name, int Decimals) : E
 /// <param name="Source">The rate source code (e.g. of an imported publication), or null for a rate set by hand.</param>
 [ContractName("currency.exchange-rate-set")]
 [Label("et", "Vahetuskurss määratud")]
-public sealed record ExchangeRateSet(string Currency, long Version, DateOnly ValidFrom, decimal Rate, string? Source = null) : Event;
+public sealed record ExchangeRateSet(
+    [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
+    [Label("en", "Rate"), Label("et", "Kurss")] decimal Rate,
+    [Label("en", "Source"), Label("et", "Allikas")] string? Source = null) : Event;
 
 /// <summary>One row of a currency's dated rate table.</summary>
 /// <param name="ValidFrom">The first day the rate applies.</param>

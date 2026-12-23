@@ -111,7 +111,7 @@ public sealed record StandardCostVersionItemRow(
 public sealed record StandardCostComponentView(
     [Label("en", "Component"), Label("et", "Komponent")] string ItemNo,
     [Label("en", "Quantity per"), Label("et", "Kogus ühiku kohta"), Scale(6)] decimal QuantityPer,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal UnitCost);
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal UnitCost);
 
 /// <summary>An operation of a standard cost entry's cost sheet.</summary>
 /// <param name="OperationNo">The operation.</param>
@@ -127,8 +127,8 @@ public sealed record StandardCostOperationView(
     [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
     [Label("en", "Hours"), Label("et", "Tunnid"), Scale(6)] decimal Hours,
     [Label("en", "Crew size"), Label("et", "Meeskond"), Scale(6)] decimal CrewSize,
-    [Label("en", "Labour rate"), Label("et", "Tööjõu määr"), Scale(6)] decimal LabourRate,
-    [Label("en", "Machine rate"), Label("et", "Masinatöö määr"), Scale(6)] decimal MachineRate,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu tunnihind"), Scale(6)] decimal LabourRate,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö tunnihind"), Scale(6)] decimal MachineRate,
     [Label("en", "Overhead rate"), Label("et", "Üldkulu määr"), Scale(6)] decimal OverheadRate,
     [Label("en", "Subcontract price"), Label("et", "Allhanke hind"), Scale(6)] decimal? SubcontractPrice);
 

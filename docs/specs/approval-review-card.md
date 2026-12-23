@@ -35,7 +35,7 @@ Each is one PR of one to three hours. Each is useful without the later ones.
 | A1 | **The read.** `GET /approvals/{approvalId}` and its tool, the new members of the queue, the contracts and the system documentation | #921 | 2 |
 | A2 | **Open, see, approve, reject.** The card with the request and its effect, *Approve*, *Reject* with a reason, every outcome told plainly, also after a lost answer | A1 | 3 |
 | A3 | **The checks in a browser.** Playwright at 320 px, with the keyboard, for a screen reader, in both languages; what they find is mended here | A2 | 1–2 |
-| B | **What changes.** Before and after of each changed record, the policy rule in words, sources as links, text from outside marked | A2 | 2–3 |
+| B | **What changes.** Before and after of each changed record, the policy rule in words, vouched sources, text from outside marked. The links of sources came before it (RVA49) | A2 | 2–3 |
 | C | **Requests in requests.** An inner request shown inside the outer one. The picture of a waiting logo came with A2 (RVA47) | A2 | 2 |
 | D | **Faster work.** Sign in again from the card, keys, next and previous, a card that notices changes, the whole queue | A2 | 2–3 |
 | E | **Notices.** A notice of work that ran by itself can be opened and dismissed | A2 | 1–2 |
@@ -134,7 +134,7 @@ From top to bottom. One column at every width; no cards inside cards.
    id. Otherwise the person cannot tell which customer is meant.
 7. **Every member of the stored input is shown.** A null in a member that can be cleared (`nullClears`) reads T40, since
    approving clears the value; so does an empty list. False and 0 are shown. Every other member that the command leaves
-   empty is named in one line under its fields (T58, RVA38). A field without a label shows its contract name. Internal and
+   empty is named in one line under its fields (T58 or T61, RVA38). A field without a label shows its contract name. Internal and
    partner commands may have no field labels in the web app, and hiding the field would be worse.
 8. **Text from a request is only text.** It is shown as typed, never as markup. An address in it is not a link. It sits
    under a heading that says who wrote it and that the system has not checked it. Characters that change the direction of
@@ -335,7 +335,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV81 | The record's history cannot be read | The card is opened | The new values and T42. *Approve* works, since the effect is complete |
 | RV82 | R1 | The card is opened | Under T3, the rule as saved in the policy version that held the request: who it is for, which command, and its condition as written, in fixed-width type |
 | RV83 | That version cannot be read | The card is opened | T3 alone |
-| RV84 | Sources: a customer, a file, a bank entry, and a kind the app does not know | The card is opened | The customer links to its record; the others are text. An unvouched source stands under T8; a vouched one under *Sources* / *Allikad* |
+| RV84 | Sources: a customer, a bank entry, a file, and a kind the app does not know | The card is opened | The customer and the bank entry link to their records; the others are text (RVA49, built before B). An unvouched source stands under T8; a vouched one under *Sources* / *Allikad* |
 | RV85 | A request whose fields hold text from outside (`[UntrustedText]`) | A person opens it; an agent reads it | Each such value is marked T43. The read names their paths in `outsideText` for a person; for an agent they are null and in `redacted` |
 
 `GET /approvals/{approvalId}` gains `policy.ruleText` (`actorKind`, `actorId`, `command`, `condition`; null when unknown) and
@@ -471,6 +471,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T58 | Left empty. A value that is there now may be cleared: {fields} | Tühjaks jäetud. Praegune väärtus võib kustuda: {fields} |
 | T59 | Closing entry | Sulgemiskanne |
 | T60 | Document numbers and their payment references may differ: they are given when you approve. | Dokumendinumbrid ja nende viitenumbrid võivad erineda: need antakse kinnitamisel. |
+| T61 | Left empty: {fields} | Tühjaks jäetud: {fields} |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -571,8 +572,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA25.** When the last simulation before the approval gets no answer, nothing was sent: T18 or T34 is shown.
 - **RVA26.** The number is also replaced in a journal entry's own description and in the `args` of a warning or an error, by
   the same rule for whole tokens (RV48).
-- **RVA27.** The contracts have only English labels for the members of events and records. In Estonian the card takes the
-  label of a command's field with the same name if there is one that says the same (RVA40), else the English label.
+- **RVA27.** Where the contracts have only an English label for a member of an event or a record, the card takes in Estonian
+  what the commands call a field of the same name that says the same, when they agree (RVA40); else the English label.
 - **RVA28.** The UI metadata marks the commands and events of a partner module with `"partner": true`. The card says T56 with
   the contract name, once under such a command in *What was asked* and once for each module under a step of the effect that
   runs its command or writes its events. A module's labels name nothing of the product's, nor the product's anything of a
@@ -605,8 +606,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA39.** A table of lines has a column for every member that one of its rows has, and in a command also for those
   that may be null. A cell without a value reads T40.
 - **RVA40.** Two labels say the same when their English words are the same, but for capitals, full stops and the word
-  *id*. Then the Estonian label of the field is taken for a member of an event or a record: first one of the same
-  module, then the most usual one.
+  *id*. Then the Estonian label of the field is taken for a member of an event or a record, if there is one word for it: an
+  English word can be two things, as *Rate* is a tax rate and an exchange rate. What the commands of the same module say
+  counts first, and the others only when none of its commands has such a field. When they use two words, the member keeps
+  its English label.
 - **RVA41.** The characters of decision 8 are all that Unicode gives the property `Default_Ignorable_Code_Point` or
   `Bidi_Control`. The names of people, agents and modules show them as their codes too, wherever the app names who did
   something.
@@ -637,6 +640,20 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA48** (#1055). A record without a title is named by its key as it is written there. Only a number that the approval draws
   is shown as itself (2026/7, not `2026%2F7`): documents, bank accounts and lots are escaped in their keys, but items,
   locations, projects, accounts and addresses are not, so any other `%2F` may be what somebody typed.
+- **RVA49.** A source whose kind is a kind of record with a page is shown by the record's name with a link to it, when the
+  reader may read the record. What the asker calls it stands after the name when it says something that the name does not:
+  the name is the system's, the other words are nobody's but the asker's. A record that cannot be read, and a source of any
+  other kind, is shown by what the asker calls it, else by its id, as text.
+- **RVA50.** What a command of the product leaves empty is named under T61 when there is no value yet that it could clear: it
+  makes something new and names no record that is being worked on. It makes something new when its name says that it creates
+  or posts something (`customer.create`, `sales.post-invoice`), when it records a payment, or when it draws the id of what it
+  makes (`x-new-id`), and it does not expect a version. An invitation (`identity.invite-person`) does not: it takes the place of
+  the one that waits for the same e-mail. Any record that a field of the stored command names is one that is
+  being worked on, such as a draft, an order or a bank entry, but for those that a new record only names: customer, vendor,
+  contact, person, project, resource and its role, item, location, calendar, sales stage, country, bank account, currency, tax category,
+  account and posting group. So is a version, an id whose kind the contract does not say, and a field that the contract does
+  not know. What its lines name does not count: they are part of what is new. All other commands, those of a partner module and
+  those that the catalogue does not know have T58. An approver is told once too often rather than once too little.
 
 ## Known limits
 
