@@ -18,20 +18,22 @@ namespace NewDay.Modules.Manufacturing;
 /// <param name="Dimensions">The order's dimensions (WIP lines carry them).</param>
 /// <param name="ProductGroup">The product posting group of the output item.</param>
 public sealed record ProductionMovementDetail(
-    ProductionSharing Sharing,
-    IReadOnlyList<ProductionOutput> Outputs,
-    CostSheet? CostSheet,
-    ManufacturingPostingSetupState? Setup,
-    bool Standard,
-    IReadOnlyList<ProductionAllowance> Allowances,
-    decimal? Progress,
-    Dimensions Dimensions,
-    string ProductGroup)
+    [Label("en", "Cost sharing"), Label("et", "Kulu jagamine")] ProductionSharing Sharing,
+    [Label("en", "Outputs"), Label("et", "Toodang")] IReadOnlyList<ProductionOutput> Outputs,
+    [Label("en", "Standard cost basis"), Label("et", "Standardkulu alus")] CostSheet? CostSheet,
+    [Label("en", "Manufacturing posting setup"), Label("et", "Tootmise seadistus")] ManufacturingPostingSetupState? Setup,
+    [Label("en", "Standard cost"), Label("et", "Standardkulu")] bool Standard,
+    [Label("en", "Loss allowances"), Label("et", "Lubatud kadu")] IReadOnlyList<ProductionAllowance> Allowances,
+    [Label("en", "Progress"), Label("et", "Valmidusaste")] decimal? Progress,
+    [Label("en", "Dimensions"), Label("et", "Dimensioonid")] Dimensions Dimensions,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup)
 {
     /// <summary>The cost version of the cost sheet, or null.</summary>
+    [Label("en", "Cost version"), Label("et", "Kuluversioon")]
     public string? CostVersion { get; init; }
 
     /// <summary>A co-product order's number of batches (M3): its allowances are per batch; null for an order of one output item.</summary>
+    [Label("en", "Batches"), Label("et", "Partiide arv")]
     public decimal? Batches { get; init; }
 }
 
@@ -41,7 +43,12 @@ public sealed record ProductionMovementDetail(
 /// <param name="PerUnit">Quantity (or hours) per unit of output, scrap included.</param>
 /// <param name="Fixed">The fixed part (setup hours).</param>
 /// <param name="TolerancePercent">The abnormal tolerance in percent; null means no allowance is checked.</param>
-public sealed record ProductionAllowance(int? ComponentLineNo, int? OperationNo, decimal PerUnit, decimal Fixed, decimal? TolerancePercent);
+public sealed record ProductionAllowance(
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int? ComponentLineNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int? OperationNo,
+    [Label("en", "Per unit"), Label("et", "Ühiku kohta")] decimal PerUnit,
+    [Label("en", "Fixed part"), Label("et", "Fikseeritud osa")] decimal Fixed,
+    [Label("en", "Abnormal tolerance %"), Label("et", "Ebatavalise kao lubatud %")] decimal? TolerancePercent);
 
 /// <summary>Where a posted production line moved stock, so the posting can be reversed exactly.</summary>
 /// <param name="Line">The production posted line.</param>
@@ -70,44 +77,53 @@ public sealed record ProductionStockLine(int Line, string ItemNo, string Locatio
 /// <param name="LabourHours">The labour hours (signed).</param>
 /// <param name="Stock">The stock line a consumption took, so a notice finds it.</param>
 public sealed record ProductionCostLine(
-    string Key,
-    ProductionPostingKind Kind,
-    ProductionUnit? Unit,
-    CostElements Actual,
-    DateOnly Date,
-    string? ItemNo,
-    int? ComponentLineNo,
-    int? OperationNo,
-    decimal Quantity,
-    decimal Hours,
-    decimal LabourHours,
-    StockLineRef? Stock)
+    [Label("en", "Line"), Label("et", "Rida")] string Key,
+    [Label("en", "Kind"), Label("et", "Liik")] ProductionPostingKind Kind,
+    [Label("en", "Unit"), Label("et", "Ühik")] ProductionUnit? Unit,
+    [Label("en", "Actual cost"), Label("et", "Tegelik kulu")] CostElements Actual,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date,
+    [Label("en", "Item"), Label("et", "Kaup")] string? ItemNo,
+    [Label("en", "Component line"), Label("et", "Komponendi rida")] int? ComponentLineNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int? OperationNo,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
+    [Label("en", "Labour hours"), Label("et", "Töötunnid")] decimal LabourHours,
+    [Label("en", "Stock movement line"), Label("et", "Laoliikumise rida")] StockLineRef? Stock)
 {
     /// <summary>The notice deltas applied to the line, with their dates (the "as of" reads of the variance settlement).</summary>
+    [Label("en", "Cost changes"), Label("et", "Kulu muutused")]
     public IReadOnlyList<DatedDelta> Deltas { get; init; } = [];
 
     /// <summary>
     /// The key of the output line whose reversal took this line's units out of stock again; null on any other line, and on
     /// the lines written before #910, which <see cref="OutputReversals.Link"/> links.
     /// </summary>
+    [Label("en", "Reverses line"), Label("et", "Tühistab rea")]
     public string? Reverses { get; init; }
 }
 
 /// <summary>A cost change of a line on a date.</summary>
 /// <param name="Date">The notice's date.</param>
 /// <param name="Delta">The change by element.</param>
-public sealed record DatedDelta(DateOnly Date, CostElements Delta);
+public sealed record DatedDelta(
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date,
+    [Label("en", "Change"), Label("et", "Muutus")] CostElements Delta);
 
 /// <summary>The last movement row and notice a production cost stream processed with dates in a month: its fingerprint ≤ the month.</summary>
 /// <param name="Period">The month's first day.</param>
 /// <param name="Row">The last movement row version dated in the month.</param>
 /// <param name="Notice">The last notice number dated in the month.</param>
-public sealed record ProductionPeriodMark(DateOnly Period, long Row, long Notice);
+public sealed record ProductionPeriodMark(
+    [Label("en", "Month"), Label("et", "Kuu")] DateOnly Period,
+    [Label("en", "Last movement"), Label("et", "Viimane liikumine")] long Row,
+    [Label("en", "Last notice"), Label("et", "Viimane teade")] long Notice);
 
 /// <summary>A progress report as the cost stream keeps it.</summary>
 /// <param name="Date">Its date.</param>
 /// <param name="Progress">The progress.</param>
-public sealed record DatedProgress(DateOnly Date, decimal Progress);
+public sealed record DatedProgress(
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date,
+    [Label("en", "Progress"), Label("et", "Valmidusaste")] decimal Progress);
 
 /// <summary>One variance settlement of an order.</summary>
 /// <param name="Period">The month's first day.</param>

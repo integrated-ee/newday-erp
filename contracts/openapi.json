@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:de0e2a0e22172162",
+    "version": "sha256:106b35239108f88f",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -61645,14 +61645,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -61733,14 +61735,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -61927,14 +61931,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -62015,14 +62021,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -62273,14 +62281,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -100264,14 +100274,16 @@
                                     "title": "Kind",
                                     "type": "string",
                                     "x-labels": {
-                                      "en": "Kind"
+                                      "en": "Kind",
+                                      "et": "Liik"
                                     }
                                   },
                                   "id": {
                                     "title": "Id",
                                     "type": "string",
                                     "x-labels": {
-                                      "en": "Id"
+                                      "en": "Id",
+                                      "et": "Tunnus"
                                     }
                                   }
                                 },
@@ -101780,14 +101792,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -101964,14 +101978,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -103253,14 +103269,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -107490,14 +107508,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },
@@ -107611,14 +107631,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },
@@ -109125,14 +109147,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -109246,14 +109270,16 @@
                     "title": "Kind",
                     "type": "string",
                     "x-labels": {
-                      "en": "Kind"
+                      "en": "Kind",
+                      "et": "Liik"
                     }
                   },
                   "id": {
                     "title": "Id",
                     "type": "string",
                     "x-labels": {
-                      "en": "Id"
+                      "en": "Id",
+                      "et": "Tunnus"
                     }
                   }
                 },
@@ -109352,14 +109378,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -109393,14 +109421,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -109548,14 +109578,16 @@
                     "title": "Kind",
                     "type": "string",
                     "x-labels": {
-                      "en": "Kind"
+                      "en": "Kind",
+                      "et": "Liik"
                     }
                   },
                   "id": {
                     "title": "Id",
                     "type": "string",
                     "x-labels": {
-                      "en": "Id"
+                      "en": "Id",
+                      "et": "Tunnus"
                     }
                   }
                 },
@@ -110232,14 +110264,16 @@
                     "null"
                   ],
                   "x-labels": {
-                    "en": "Lot"
+                    "en": "Lot",
+                    "et": "Partii"
                   }
                 },
                 "quantity": {
                   "title": "Quantity",
                   "type": "number",
                   "x-labels": {
-                    "en": "Quantity"
+                    "en": "Quantity",
+                    "et": "Kogus"
                   }
                 }
               },
@@ -110374,14 +110408,16 @@
                     "null"
                   ],
                   "x-labels": {
-                    "en": "Lot"
+                    "en": "Lot",
+                    "et": "Partii"
                   }
                 },
                 "quantity": {
                   "title": "Quantity",
                   "type": "number",
                   "x-labels": {
-                    "en": "Quantity"
+                    "en": "Quantity",
+                    "et": "Kogus"
                   }
                 }
               },

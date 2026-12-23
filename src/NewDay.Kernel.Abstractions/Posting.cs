@@ -147,7 +147,9 @@ public sealed record JournalLine(
 /// <summary>A journal line's generic cost object (docs/specs/manufacturing.md decision 15): a kind and an id.</summary>
 /// <param name="Kind">The kind, e.g. <see cref="CostObjectKinds.ProductionOrder"/>.</param>
 /// <param name="Id">The id within the kind, e.g. the production order number.</param>
-public sealed record CostObjectRef(string Kind, string Id)
+public sealed record CostObjectRef(
+    [Label("en", "Kind"), Label("et", "Liik")] string Kind,
+    [Label("en", "Id"), Label("et", "Tunnus")] string Id)
 {
     /// <inheritdoc />
     public override string ToString() => $"{Kind}:{Id}";
@@ -192,6 +194,7 @@ public sealed partial record PartyRef
     }
 
     /// <summary>The kind, e.g. <c>customer</c>.</summary>
+    [Label("en", "Kind"), Label("et", "Liik")]
     public string Kind
     {
         get => _kind;
@@ -201,6 +204,7 @@ public sealed partial record PartyRef
     }
 
     /// <summary>The partner's id or number.</summary>
+    [Label("en", "Id"), Label("et", "Tunnus")]
     public string Id
     {
         get => _id;

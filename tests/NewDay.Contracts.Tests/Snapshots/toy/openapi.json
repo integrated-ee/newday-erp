@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:97c654b4b60b1738",
+    "version": "sha256:a956582d67d4a6de",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -3146,14 +3146,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3234,14 +3236,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3428,14 +3432,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3516,14 +3522,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -3774,14 +3782,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -6304,14 +6314,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },
