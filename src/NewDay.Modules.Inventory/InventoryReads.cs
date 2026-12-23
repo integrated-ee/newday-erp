@@ -85,6 +85,7 @@ public sealed record ItemListRow(
 /// <param name="LengthIsQuantity">True when the item's quantity is a length.</param>
 /// <param name="MethodChangedOn">The date of the costing method change that can be reversed, or null.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Item"), Label("et", "Kaup")]
 public sealed record ItemView(
     [Label("en", "Item no."), Label("et", "Kauba nr")] string No,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
@@ -125,6 +126,7 @@ public sealed record LocationBinView(
 /// <param name="Blocked">True when blocked.</param>
 /// <param name="Bins">The bins in creation order.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Location"), Label("et", "Ladu")]
 public sealed record LocationView(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
@@ -174,6 +176,7 @@ public sealed record StockDocumentViewLine(
 /// <param name="Reason">A count's reason.</param>
 /// <param name="Warnings">The document's warnings, e.g. <c>count.approver-is-counter</c>.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Stock document"), Label("et", "Laodokument")]
 public sealed record StockDocumentView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Kind"), Label("et", "Liik")] StockDocumentKind Kind,
@@ -297,6 +300,7 @@ public sealed record StockLedgerRow(
 /// <param name="Warnings">The setup's warnings, e.g. <c>inventory.unreferenced-balance</c>.</param>
 /// <param name="PurchasePriceVarianceAccount">The purchase price variance account of standard items, or null.</param>
 /// <param name="StandardRevaluationAccount">The standard revaluation account, or null.</param>
+[Label("en", "Inventory posting setup"), Label("et", "Varude konteerimise seadistus")]
 public sealed record InventoryPostingSetupView(
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
     [Label("en", "Inventory account"), Label("et", "Varude konto")] string InventoryAccount,

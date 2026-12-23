@@ -883,6 +883,7 @@ public sealed record ProductionPostingState(string DocumentNo, string OrderNo, P
 }
 
 /// <summary>production-movement/{company}:{order}:{version}: what production.adjust-cost reads.</summary>
+[Label("en", "Production order movement"), Label("et", "Tootmistellimuse liikumine")]
 public sealed record ProductionMovementRow(string OrderNo, long Version, ProductionMovementKind Kind, DateOnly PostingDate, string? DocumentNo, IReadOnlyList<ProductionPostedLine> Lines)
 {
     /// <summary>The order's data the cost stream needs (release, change, progress, close and reopen rows).</summary>
@@ -949,6 +950,7 @@ public sealed record ProductionOutputCost(
 public sealed record ProductionUnitPool(ProductionUnit Unit, CostElements Pool);
 
 /// <summary>production-cost-row/{company}:{orderNo}, written only by production.adjust-cost.</summary>
+[Label("en", "Production order cost"), Label("et", "Tootmistellimuse kulu")]
 public sealed record ProductionCostState(
     string OrderNo,
     long Position,

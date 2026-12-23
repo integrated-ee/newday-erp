@@ -8,6 +8,7 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="AutoSend">Whether postings are sent automatically.</param>
 /// <param name="Receive">Whether the channel is polled for received e-invoices.</param>
 /// <param name="Version">1 after the first save, plus one per change.</param>
+[Label("en", "E-invoicing setup"), Label("et", "Elektrooniliste arvete seadistus")]
 public sealed record EInvoicingSetup(string Channel, string Format, bool AutoSend, bool Receive, long Version);
 
 /// <summary>Where an outgoing e-invoice stands.</summary>

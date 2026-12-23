@@ -294,6 +294,7 @@ public sealed record TaxReturnStartChange(
 /// <param name="FirstPeriod">The effective first period.</param>
 /// <param name="Source">One of <see cref="TaxReturnStartSources"/>.</param>
 /// <param name="Changes">Every recorded change, oldest first.</param>
+[Label("en", "First VAT period"), Label("et", "Esimene deklareerimisperiood")]
 public sealed record TaxReturnStartView(
     [Label("en", "Id"), Label("et", "Id")] string Id,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,

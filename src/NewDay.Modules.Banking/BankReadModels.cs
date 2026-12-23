@@ -233,6 +233,7 @@ public sealed record PaymentFileListRow(
 /// <param name="LedgerBalance">As <see cref="BankAccountListRow.LedgerBalance"/>.</param>
 /// <param name="Difference">As <see cref="BankAccountListRow.Difference"/>.</param>
 /// <param name="UnclearedEntries">As <see cref="BankAccountListRow.UnclearedEntries"/>.</param>
+[Label("en", "Bank account"), Label("et", "Pangakonto")]
 public sealed record BankAccountView(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Name"), Label("et", "Nimi")] string Name,
@@ -263,6 +264,7 @@ public sealed record BankAccountView(
 /// <param name="UnclearedEntries">Entries unmatched or proposed.</param>
 /// <param name="Status"><c>imported</c> or <c>void</c>.</param>
 /// <param name="ContentHash">The statement's content hash.</param>
+[Label("en", "Bank statement"), Label("et", "Pangaväljavõte")]
 public sealed record BankStatementView(
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Statement"), Label("et", "Väljavõte")] string Title,
     [Label("en", "Bank account"), Label("et", "Pangakonto"), Reference(BankReadNames.Account)] string BankAccount,
@@ -323,6 +325,7 @@ public sealed record BankProposalApplicationView(
 /// <param name="ProposedBy">Who proposed the current proposal: <c>Built-in rule</c>, the bound provider's title or <c>External: {source}</c>; null without one.</param>
 /// <param name="ProposalExternalRef">An outside proposal's external reference (a label, plain text), or null.</param>
 /// <param name="ProposedByActor">Who saved an outside proposal: the principal's id (the web shows its display name from <c>GET /principals/{id}</c>); null otherwise.</param>
+[Label("en", "Bank entry"), Label("et", "Pangakanne")]
 public sealed record BankEntryView(
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Bank entry"), Label("et", "Pangakanne")] string Title,
     [Label("en", "Bank account"), Label("et", "Pangakonto"), Reference(BankReadNames.Account)] string BankAccount,
@@ -394,6 +397,7 @@ public sealed record PaymentFileLineView(
 /// <param name="Status"><c>created</c>, <c>sent</c> or <c>cancelled</c>.</param>
 /// <param name="Version">The current generation.</param>
 /// <param name="Lines">The transactions.</param>
+[Label("en", "Payment file"), Label("et", "Maksefail")]
 public sealed record PaymentFileView(
     [Label("en", "Message id"), Label("et", "Sõnumi tunnus")] string MessageId,
     [Label("en", "Bank account"), Label("et", "Pangakonto"), Reference(BankReadNames.Account)] string BankAccount,

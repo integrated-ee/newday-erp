@@ -634,6 +634,9 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   the command that sets the logo, and before its fields; when a request sets it more than once, at the last of them, whose
   picture the route of #920 gives. Until the picture is there the card says that it is loading. A request that was answered
   shows none, and no T45, as the route gives none then.
+- **RVA48** (#1055). A record without a title is named by its key as it is written there. Only a number that the approval draws
+  is shown as itself (2026/7, not `2026%2F7`): documents, bank accounts and lots are escaped in their keys, but items,
+  locations, projects, accounts and addresses are not, so any other `%2F` may be what somebody typed.
 
 ## Known limits
 
