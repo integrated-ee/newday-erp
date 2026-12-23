@@ -358,6 +358,30 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertDoneAsync(world);
     }
 
+    /// <summary>Throwaway probe for #1020, never merged: issues of one day that take from many layers each. Fails on purpose with what it saw.</summary>
+    [Theory]
+    [InlineData(4, 500)]
+    [InlineData(6, 500)]
+    [InlineData(6, 1)]
+    public async Task Issues_of_one_day_that_take_many_layers(int issues, int layersEach)
+    {
+        // [SCENARIO] Each piece came on a line of its own, so it is a layer. The issues are booked before the costing service gets to them.
+        await using var world = await CompanyAsync(
+            false,
+            [
+                Item(Long, "Many layers", "PCS", Goods, CostingMethod.Fifo),
+                .. Enumerable.Repeat(0, 6).Select(_ => StockIn(Nov(2), Plant, [.. Enumerable.Repeat(RLine(Long, 1m, 2.00m), 500)])),
+                .. Enumerable.Repeat(0, issues).Select(_ => StockOut(Nov(5), Plant, ILine(Long, layersEach))),
+            ]);
+        var failed = await Record.ExceptionAsync(() => ServeAsync(world));
+        var last = await world.Kernel.ExecuteAsync(Ctx, CommandPlan.Of(new AdjustCost(Id(), Long, Plant)), Ct);
+        var batches = (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Select(a => a.Lines.Count);
+        Assert.Fail(
+            $"MEASURED {issues} issues of {layersEach} layers: the service {(failed is null ? "is done" : "stopped: " + failed.Message)}. "
+            + $"By hand: {(last.Committed ? "committed" : string.Join(", ", last.Errors.Select(e => e.Code)))}. Lines of each batch: {string.Join(", ", batches)}. "
+            + $"Stock {await OnHandAsync(world, Plant)}.");
+    }
+
     /// <summary>STORE's inbox, and its notices.</summary>
     private static string Target => InventoryM2Streams.StockTarget(Long, Store);
 
