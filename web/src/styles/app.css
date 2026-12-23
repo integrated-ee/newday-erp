@@ -1521,6 +1521,12 @@ kbd {
   margin-left: auto;
 }
 
+/* Only the name goes on on a second line, never the currency or the star beside it. */
+.line-cards .field-required,
+.line-cards .input-suffix {
+  flex-shrink: 0;
+}
+
 .line-cards .lookup-list {
   max-width: 100%;
 }

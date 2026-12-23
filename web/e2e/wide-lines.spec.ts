@@ -101,6 +101,12 @@ const measure = (page: Page) =>
       if (out.length > 0) faults.push(`${out.length} controls or names stand out of their card`);
       const narrow = [...card.querySelectorAll('input:not([type=checkbox]), textarea, select')].map(place).filter(({ width }) => width > 0 && width < 72);
       if (narrow.length > 0) faults.push(`${narrow.length} fields of a card are narrower than 72 px`);
+      const broken = [...card.querySelectorAll('.input-suffix')].filter((currency) => {
+        const text = document.createRange();
+        text.selectNodeContents(currency);
+        return text.getClientRects().length > 1;
+      });
+      if (broken.length > 0) faults.push(`${broken.length} currencies of a card are broken over two lines`);
     }
     for (const editor of document.querySelectorAll('.lines-editor')) {
       const table = editor.querySelector('table')!;

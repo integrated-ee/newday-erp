@@ -128,22 +128,29 @@ test('#950 F43: a cell that only an open card shows is in the table too while th
 test('#950 F43: turning the phone gives the table and the cards again, and loses nothing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openInvoice(page);
-  await field(page, 'Description').fill('Consulting');
+  const text = 'Consulting services for November 2026';
+  await field(page, 'Description').fill(text);
   await field(page, 'Quantity').fill('12x');
   await field(page, 'Unit price').focus();
+  /** How much of the text its field does not show; the two borders of the field do not count. */
+  const cut = () => field(page, 'Description').evaluate((e) => Math.max(0, e.scrollHeight - e.clientHeight - 2));
   const same = async () => {
-    await expect(field(page, 'Description')).toHaveValue('Consulting');
+    await expect(field(page, 'Description')).toHaveValue(text);
+    await expect.poll(cut).toBe(0);
     await expect(field(page, 'Quantity')).toHaveValue('12x');
     await expect(page.getByText('Enter a number.')).toBeVisible();
     await expect(field(page, 'Unit price')).toBeFocused();
   };
   await expect(card(page, 1)).toBeVisible();
   await same();
+  const { height } = await boxOf(page, 'Description');
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(page.getByRole('columnheader', { name: 'Quantity' })).toBeVisible();
   await expect(card(page, 1)).toHaveCount(0);
   await same();
+  expect((await boxOf(page, 'Description')).height).toBeGreaterThan(height); // it wraps in its column
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(card(page, 1)).toBeVisible();
   await same();
+  await expect.poll(async () => (await boxOf(page, 'Description')).height).toBe(height);
 });

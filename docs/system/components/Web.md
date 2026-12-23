@@ -424,9 +424,9 @@ what is typed, a number that does not parse, and the cursor; the cell with the c
 `views/lineColumns.ts` says which cells a card has in view: the first five, those the line must have, and those that have or
 had a value or a mistake; the others are behind the card's own *More line fields*. The path of a mistake is matched with the
 whole name of a cell, which may have a dot (`lotAttributes.width`), for cards and columns alike. A widget on a card gets its
-whole name ("Quantity, Line 1") and in `labelHidden` the end of it that is not visible. The table has the role `presentation`
-and each row is a group, so no table is announced. Tests: `givenPhone` of `test/phone.ts`, and `e2e/line-cards.spec.ts` for
-what needs a browser.
+whole name ("Quantity, Line 1") and in `labelHidden` the end of it that is not visible. A text that wraps (`TextWidget`) takes
+its height again when its width changes. The table has the role `presentation` and each row is a group, so no table is
+announced. Tests: `givenPhone` of `test/phone.ts`, and `e2e/line-cards.spec.ts` for what needs a browser.
 **Lines wider than their place (#1072).** A form's lines table keeps the least widths of its cells
 ([form-usability](../../specs/form-usability.md) section 8). Where it does not fit beside the Simulation panel, the panel goes
 below the form first; then the table scrolls in its `.table-scroll` box; and a form whose lines need more than the usual
