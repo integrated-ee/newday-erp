@@ -561,7 +561,7 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   `ScanVersion`, `LaterVersions`, `ScanNotice` and `LaterNotices` of decision 100, #788: where its run's scan of
   movement rows and applied notices ended, so the next period's build starts there; null on a row written before #788)
   and
-  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CostCycleRow` and
+  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CycleChangedMemberRow` (`cost.cycle-changed-members`, #983; Manufacturing fills it), `CostCycleRow` and
   `CostCycleSystemRow`, the error codes (`CycleErrors`, en and et texts) and the notice conventions (source
   `cycle:{key}:{period}`, notes `{kind}@{item}|{location}`). Manufacturing registers the handler, records and reads.
 - **Slots.** `inventory.cycle-members` (`InventorySlots.CycleMembers`, chained, default false): is an item a member of a
