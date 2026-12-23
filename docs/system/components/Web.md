@@ -49,7 +49,8 @@
   case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
-  `company.archive` or `company.unarchive`, sent by the person or carried out by their approval (#116), the session reads
+  `company.set-country`, `company.archive` or `company.unarchive`, sent by the person or carried out by their approval
+  (#116), the session reads
   `/companies` again (`refreshingCompanies`; `foundCommitted` when the card finds the request approved and no answer said
   so: it was lost, or another person approved). After `company.archive` of the company the app is in, it moves to the
   first active company by name, remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the
