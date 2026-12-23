@@ -1458,8 +1458,8 @@ export function FormRenderer({
       );
     };
 
-    // The same rows are laid out as cards on a phone, so that turning it loses nothing that is typed, nor the cursor.
-    // Cards need no box that scrolls; it stays, without its style, for the same reason.
+    // The same rows are laid out as cards on a phone, so that turning it loses nothing that is typed, nor the cursor. A table
+    // that is wider than its place scrolls in the box (#1072). Cards need none; it stays, without its style, for the same reason.
     return (
       <div className="lines-editor" role="group" aria-label={label}>
         {named && <h2 className="lines-title">{label}</h2>}

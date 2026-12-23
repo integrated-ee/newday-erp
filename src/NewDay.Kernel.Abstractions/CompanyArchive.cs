@@ -21,6 +21,7 @@ public sealed class AllowedInArchivedCompanyAttribute : Attribute
 
 /// <summary>The state of a company's archive record (<see cref="CompanyArchive.RecordOf"/>).</summary>
 /// <param name="Archived">True while the company is archived.</param>
+[Label("en", "Company archive status"), Label("et", "Ettevõtte arhiivi olek")]
 public sealed record CompanyArchiveState(bool Archived);
 
 /// <summary>
@@ -92,6 +93,16 @@ public static class CompanyArchive
         "company-not-archived",
         new SuggestedCommand(ContractNameAttribute.Of(typeof(UnarchiveCompany))!, "A person with the company setup role can unarchive the company."),
         new Dictionary<string, string>(StringComparer.Ordinal) { ["command"] = command });
+
+    /// <summary>The refusal of archiving a company that no person could unarchive (<see cref="CompanyArchiveErrorCodes.NobodyCanUnarchive"/>).</summary>
+    /// <param name="policyRule">The code of the policy rule that lets nobody.</param>
+    public static TypedError NobodyCanUnarchiveError(string policyRule) => new(
+        CompanyArchiveErrorCodes.NobodyCanUnarchive,
+        $"By the policy rule {policyRule} no person can unarchive this company, so it cannot be archived.",
+        null,
+        "somebody-can-unarchive",
+        new SuggestedCommand(ContractNameAttribute.Of(typeof(UpdatePolicy))!, "Let a person unarchive the company, then archive it; the policy cannot be changed while the company is archived."),
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["policyRule"] = policyRule });
 
     /// <summary>
     /// The archived companies of <paramref name="tenant"/>, read from the committed archive records page by page. For
@@ -192,4 +203,24 @@ public static class CompanyArchiveErrorCodes
     [NextStep("en", "Archive or unarchive the company.")]
     [NextStep("et", "Arhiveeri ettevõte või taasta see arhiivist.")]
     public const string RestoreNotSupported = "company.archive-restore-not-supported";
+
+    /// <summary>
+    /// The company's policy lets no person unarchive it, so it is not archived (#994). No field; rule
+    /// <c>somebody-can-unarchive</c>; arg <c>policyRule</c>, the rule's code; suggests <c>policy.update</c>.
+    /// </summary>
+    [Text("en", "By the policy rule {policyRule} nobody could unarchive this company, so it cannot be archived.")]
+    [Text("et", "Poliitika reegli {policyRule} järgi ei saaks keegi seda ettevõtet arhiivist taastada, seega ei saa seda arhiveerida.")]
+    [NextStep("en", "Change the policy so that a person can unarchive the company, then archive it.")]
+    [NextStep("et", "Muuda poliitikat nii, et inimene saab ettevõtte arhiivist taastada, ja arhiveeri see siis.")]
+    public const string NobodyCanUnarchive = "company.nobody-can-unarchive";
+
+    /// <summary>
+    /// A warning of <c>company.archive</c>: the policy asks for a second person to unarchive the company, or lets only some
+    /// (#994). No field; rule <c>somebody-can-unarchive</c>; arg <c>policyRule</c>, the rule's code.
+    /// </summary>
+    [Text("en", "The policy rule {policyRule} limits who can unarchive this company, or asks for a second person. The policy cannot be changed while the company is archived.")]
+    [Text("et", "Poliitika reegel {policyRule} piirab, kes saab selle ettevõtte arhiivist taastada, või nõuab teist inimest. Arhiveeritud ettevõtte poliitikat ei saa muuta.")]
+    [NextStep("en", "Check that the people it needs have the company setup role.")]
+    [NextStep("et", "Kontrolli, et vajalikel inimestel on ettevõtte seadistamise roll.")]
+    public const string UnarchiveDependsOnPolicy = "company.unarchive-depends-on-policy";
 }

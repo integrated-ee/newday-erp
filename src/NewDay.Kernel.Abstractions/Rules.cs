@@ -183,6 +183,7 @@ public static class RuleBindings
 /// <summary>A version of a binding record.</summary>
 /// <param name="Slot">The slot name.</param>
 /// <param name="Provider">The bound provider's name, or <c>built-in</c>.</param>
+[Label("en", "Rule provider"), Label("et", "Reegli pakkuja")]
 public sealed record RuleBindingState(string Slot, string Provider);
 
 /// <summary>

@@ -20,7 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
-[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA47, the approval card),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA48, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -145,7 +145,7 @@ filled after mount; an empty list renders nothing. `WarningTexts` lists the text
 
 ## Events
 
-Not consumed. Event labels from the catalog name a command's result events (E21).
+Not consumed. Event labels from the catalog name a command's result events (E21), the kernel's own too (`messages.events`).
 
 ## Read side
 
@@ -431,8 +431,9 @@ below the form first; then the table scrolls in its `.table-scroll` box; and a f
 `.form-main`, `.form` and `.lines-editor` are flex columns and the columns of `.form-grid` are in percent: a grid counts a part
 that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
 `.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
-(`placeList`), again whenever something scrolls or the window changes. The list of any other picker stays in the window the
-same way. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in both languages.
+(`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
+the window changes. The list of any other picker stays in the window the same way. `e2e/wide-lines.spec.ts` opens every form
+with lines at 320 px and from 768 to 1920 px in both languages.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
@@ -465,11 +466,16 @@ decision 8a, E29–E33).
   keys of `en`. `{name}` placeholders.
 - Contract labels (commands, fields, options, views) come in both languages from the metadata (generated from C#
   attributes, ADR 0016); `text()` falls back to the other language.
+- A command is named by `commandLabelIn` (`src/i18n/serverText.ts`; `useSession().commandLabel`): the label of its catalog
+  entry, else the one in `messages.commands` (internal and kernel commands that a history or an approval names, #1022),
+  else the contract name.
 - Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
   dates and decimals formatted per language (`src/format/`). An argument with fixed values is shown by the words the
   catalogue has for its value (`errors[code].args`), in the form the sentence needs. A command or a route operation is named by
   its label (the session's `commandLabel`); one that nobody can send but somebody can approve has its label in
   `messages.commands` (#116).
+- The approval page names a record that a request saves by `recordLabel` (`src/approvals/labels.ts`): the label of its kind,
+  else the one in `messages.records` (#1027), else its stream category.
 - Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
 
 ## Extension points
@@ -858,7 +864,7 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 
 ## The approval card (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA47. Code in
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA48. Code in
 `src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
 
 **The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
@@ -892,6 +898,8 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
   before it has a label here.
+- A record whose title is not known is named by its key, as it is written there. Only a number that the approval draws is
+  shown without the escapes of the key, since not every kind of record escapes its keys (`madeBy`, RVA48).
 - A command that sets the company's logo has the picture under its name, as long as the request waits (RVA47): the queue's
   `WaitingCompanyLogo`, and only for a person who may use `documents.upload-logo`. Anyone else reads that they may not see
   it, and it is not asked for. A request that sets the logo more than once has the picture at the last such command, as the

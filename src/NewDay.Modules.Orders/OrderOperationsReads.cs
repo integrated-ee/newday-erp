@@ -96,6 +96,7 @@ public sealed record PurchaseReturnLineView(
 /// <param name="Status">Posted or reversed.</param>
 /// <param name="ReversedOn">The reversal date, or null.</param>
 /// <param name="Lines">The lines.</param>
+[Label("en", "Return to vendor"), Label("et", "Tagastus hankijale")]
 public sealed record PurchaseReturnView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Vendor"), Label("et", "Hankija"), Reference(PurchaseReadNames.Vendor)] Guid Vendor,
@@ -140,6 +141,7 @@ public sealed record SalesReturnLineView(
 /// <param name="Status">Posted or reversed.</param>
 /// <param name="ReversedOn">The reversal date, or null.</param>
 /// <param name="Lines">The lines.</param>
+[Label("en", "Customer return"), Label("et", "Kliendi tagastus")]
 public sealed record SalesReturnView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Customer"), Label("et", "Klient"), Reference(SalesReadNames.Customer)] Guid Customer,

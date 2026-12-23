@@ -155,15 +155,16 @@ stays there: none vanishes under the cursor. A button never hides just one cell:
 ## 8. Lines wider than their place (#1072)
 
 From 768 px up the lines of a form are a table, and its cells have a least width at which they can be read (#222). So a table
-needs from about 640 px (a sales invoice) to about 1,450 px (a purchase invoice). Only the narrow ones fitted: the others lay
-over the Simulation panel or made the whole page scroll sideways.
+needs from about 640 px (a sales invoice) to about 1,450 px (a purchase invoice), and a few need more. Only the narrow ones
+fitted: the others lay over the Simulation panel or made the whole page scroll sideways. In some windows, 1280 px among them,
+the panel also jumped between its place beside the form and the one below it, without end.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| F46 | Every form with lines, with and without *More line fields*, in a window of 768 px or more, in English and Estonian | Open it | The page is no wider than the window. The lines, their buttons and their totals are within the form's column, and never over the Simulation panel. No input of a line is over another one; nor on a phone |
-| F47 | Lines that do not fit beside the panel, such as a purchase invoice's at 1440 px | Open the form | The panel stands below the form, and the form has the whole width. Only when that is not enough either do the lines scroll sideways, in a box of their own |
+| F46 | Every form with lines, with and without *More line fields*, in a window of 768 px or more, in English and Estonian | Open it | The page is no wider than the window. The lines, their buttons and their totals are within the form's column, and never over the Simulation panel. No input of a line is over another one; nor on a phone. A date in a line is seen whole |
+| F47 | Lines that do not fit beside the panel, such as a purchase invoice's at 1440 px | Open the form | The panel stands below the form and stays there, and the form has the whole width. Only when that is not enough either do the lines scroll sideways, in a box of their own |
 | F48 | Lines that need more than the usual 1280 px, in a window that has it, such as a purchase invoice's at 1920 px | Open the form | The form is as wide as its lines need, and nothing scrolls sideways |
-| F49 | The cursor in a picker of a line | Open its list with arrow down or its button; then scroll the lines or the page | The whole list is seen, under its picker and from its left edge, or as far left of that as it needs to stay in the window (#218). It goes along with its picker |
+| F49 | The cursor in a picker of a line | Open its list with arrow down or its button; then scroll the lines or the page | Nothing covers the list or cuts it off. It stands under its picker and from its left edge, or as far left of that as it needs to stay in the window (#218). It goes along with its picker, also when an answer of the simulation moves the columns, but never leaves the lines on the left. It opens downwards, as before: near the lower edge of the window one scrolls to see the rest |
 | F50 | A page with a table in such a box | Print it | The box cuts nothing off |
 
 ## Not in this change

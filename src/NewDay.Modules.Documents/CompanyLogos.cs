@@ -52,6 +52,7 @@ public sealed record CompanyLogo(
 
 /// <summary>The logo record.</summary>
 /// <param name="Logo">The logo, or null after a clear.</param>
+[Label("en", "Company logo"), Label("et", "Ettevõtte logo")]
 public sealed record CompanyLogoState(CompanyLogo? Logo);
 
 /// <summary>The logo a document was issued with.</summary>

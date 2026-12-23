@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { operationPermittedBy, permittedBy } from '../auth/permissions';
 import type { ContractCatalog } from '../contracts/types';
 import { useI18n } from '../i18n';
+import { commandLabelIn } from '../i18n/serverText';
 import { cachedResolver, PrincipalProvider } from '../records/principals';
 import { validateView, type ViewDefinition } from '../views/viewDefinition';
 import { byName, currentCompany, firstActive } from './companies';
@@ -129,7 +130,7 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
 export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const { service, signInAgain, user } = useAuth();
   const userScopes = user?.scopes;
-  const { t, text, locale } = useI18n();
+  const { t, locale } = useI18n();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The views as the server sent them, so a new catalog (FF43) validates them again.
   const rawViews = useRef<readonly unknown[]>([]);
@@ -271,17 +272,13 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       },
       archiveMove,
       dismissArchiveMove,
-      commandLabel: (name) => {
-        const { commands, messages } = loaded.catalog;
-        const label = commands.find((c) => c.name === name)?.label ?? messages?.commands?.[name];
-        return label ? text(label) : name;
-      },
+      commandLabel: (name) => commandLabelIn(loaded.catalog, name, locale),
       userScopes: scopes,
       // Until the company's list answers, nothing is offered (no buttons that would vanish a moment later).
       permitted: permittedBy(loaded.catalog.commands, scopes, myList === undefined ? [] : myList),
       operationPermitted: operationPermittedBy(myList === undefined ? [] : myList),
     };
-  }, [loaded, active, locale, client, sessionClient, switchCompany, companiesChanged, contractsChanged, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
+  }, [loaded, active, locale, client, sessionClient, switchCompany, companiesChanged, contractsChanged, archiveMove, dismissArchiveMove, userScopes, myList, listed]);
 
   // Names of people and agents (ADR 0009 item 2): one request per id per company, cached for the session.
   const activeCompany = value?.company.id;

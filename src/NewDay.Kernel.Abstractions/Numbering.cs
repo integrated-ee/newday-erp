@@ -59,6 +59,7 @@ public sealed record NumberSeriesPrefix(string Code, string Prefix, NumberSeries
 /// </summary>
 /// <param name="Indexed">True once <c>number-series.index-prefixes</c> listed every series defined before the record existed.</param>
 /// <param name="Series">The series.</param>
+[Label("en", "Number series prefixes"), Label("et", "Numbriseeriate eesliited")]
 public sealed record NumberSeriesPrefixesState(bool Indexed, IReadOnlyList<NumberSeriesPrefix> Series);
 
 /// <summary>

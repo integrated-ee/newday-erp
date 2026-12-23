@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 // #1072 against the mock API (npm run test:e2e), spec docs/specs/form-usability.md F46 to F50: no form is wider than its window
-// because of its lines, the lines are never over the Simulation panel, no input of a line is over another one, and a picker's
-// list in a line is whole and at its picker. Every command with lines is opened, so a new one needs nothing here. How much room a
-// table needs depends on the fonts of the machine: the tests say what holds with any, not which form has its panel beside it at
-// which width. Below 768 px the lines are cards (F33, #950), and nothing stands out of its card.
+// because of its lines, the lines are never over the Simulation panel, which stays in one place, no input of a line is over
+// another one, and a picker's list in a line is whole and at its picker. Every command with lines is opened, so a new one needs
+// nothing here. How much room a table needs depends on the fonts of the machine: the tests say what holds with any, not which
+// form has its panel beside it at which width. Below 768 px the lines are cards (F33, #950), and nothing stands out of its card.
 
 const PHONES = [320, 767];
 const WIDTHS = [...PHONES, 768, 1280, 1440, 1920];
@@ -20,6 +20,9 @@ interface Command {
 const { commands } = JSON.parse(readFileSync(new URL('../../contracts/ui-metadata.json', import.meta.url), 'utf8')) as { commands: Command[] };
 const FORMS = ['/views/sales.invoice', ...commands.filter(({ schema }) => Object.values(schema.properties).some(({ items }) => items?.properties)).map(({ name }) => `/commands/${name}`)];
 
+/** The designed form of a credit memo takes the lines from its invoice and shows none. */
+const WITHOUT_LINES = ['/commands/sales.post-credit-memo'];
+
 /** How many tabs of the browser share the forms. */
 const TABS = 4;
 
@@ -31,15 +34,16 @@ async function signIn(page: Page, locale: 'en' | 'et') {
   await expect(page.locator('h1.page-title')).toBeVisible();
 }
 
-/** Opens a form, with a line in each of its lists and the fields behind *More fields*. */
+/** Opens a form, with a line in each of its lists and the fields behind *More fields*; false when it shows no lines. */
 async function open(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.locator('.lines-editor').first(), path).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator('.form-main'), path).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => {
     document.querySelectorAll('main details:not([open])').forEach((more) => more.setAttribute('open', ''));
     for (const editor of document.querySelectorAll('.lines-editor')) if (!editor.querySelector('tr[data-index]')) editor.querySelector<HTMLElement>('.lines-actions button')!.click();
   });
   await expect(page.locator('.lines-editor:not(:has(tr[data-index]))'), path).toHaveCount(0);
+  return (await page.locator('.lines-editor').count()) > 0;
 }
 
 /** Shows the cells behind *More line fields*, of the table or of each card; false when there are none. */
@@ -58,16 +62,25 @@ async function resize(page: Page, width: number) {
 
 /** What is wrong with the form's lines at this width (F46 to F48), and how many of its tables scroll. */
 const measure = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
     const faults: string[] = [];
     const place = (e: Element) => e.getBoundingClientRect();
+    const main = document.querySelector('.form-main')!;
+    const panel = document.querySelector('aside.preview');
+    const isBeside = () => panel !== null && place(panel).left > place(main).left + 1;
+    // The panel jumped between its two places without end where it was not known how wide the lines are.
+    const places = new Set([isBeside()]);
+    for (let frame = 0; frame < 10 && window.innerWidth > 1000; frame++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      places.add(isBeside());
+    }
+    if (places.size > 1) faults.push('the Simulation panel jumps between its place beside the form and below it');
     const { scrollWidth, clientWidth } = document.documentElement;
     if (scrollWidth > clientWidth) faults.push(`the page is ${scrollWidth - clientWidth} px too wide`);
     const layout = document.querySelector('.form-layout')!;
-    const form = place(document.querySelector('.form-main')!);
-    const panel = document.querySelector('aside.preview');
-    const panelLeft = panel ? place(panel).left : 0;
-    const beside = panelLeft > form.left + 1;
+    const form = place(main);
+    const beside = isBeside();
+    const panelLeft = beside ? place(panel!).left : 0;
     let scrolling = 0;
     for (const row of document.querySelectorAll('tr[data-index]')) {
       const inputs = [...row.querySelectorAll('input, textarea, select')].map(place);
@@ -92,7 +105,8 @@ const measure = (page: Page) =>
       if (box.scrollHeight > box.clientHeight + 1) faults.push('the lines scroll down in their box too');
       // The lines have all the room there is before they scroll.
       if (beside) faults.push('the lines scroll beside the Simulation panel');
-      const free = place(layout.parentElement!).right - place(layout).right;
+      const page = layout.parentElement!;
+      const free = place(page).right - parseFloat(getComputedStyle(page).paddingRight) - place(layout).right;
       if (free > 1) faults.push(`the lines scroll with ${Math.round(free)} px free on the right`);
     }
     return { faults, scrolling };
@@ -103,6 +117,7 @@ for (const locale of ['en', 'et'] as const) {
     test.setTimeout(300_000);
     const queue = [...FORMS];
     const faults: string[] = [];
+    const withoutLines: string[] = [];
     let measured = 0;
     let scrolling = 0;
     const check = async (page: Page, what: string) => {
@@ -119,16 +134,25 @@ for (const locale of ['en', 'et'] as const) {
         const page = await context.newPage();
         await signIn(page, locale);
         for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-          await open(page, path);
-          await check(page, path);
-          const inTable = await showMoreCells(page);
-          await resize(page, PHONES[0]!);
-          const onCards = await showMoreCells(page);
-          if (inTable || onCards) await check(page, `${path} with all its cells`);
+          try {
+            if (!(await open(page, path))) {
+              withoutLines.push(path);
+              continue;
+            }
+            await check(page, path);
+            const inTable = await showMoreCells(page);
+            await resize(page, PHONES[0]!);
+            const onCards = await showMoreCells(page);
+            if (inTable || onCards) await check(page, `${path} with all its cells`);
+          } catch (error) {
+            // One form that does not open must not hide what the others have shown.
+            faults.push(`${path}: ${String(error).split('\n')[0]}`);
+          }
         }
       }),
     );
 
+    expect(withoutLines).toEqual(WITHOUT_LINES);
     expect(FORMS.length).toBeGreaterThan(50);
     expect(measured).toBeGreaterThan(FORMS.length * WIDTHS.length);
     expect(scrolling, 'tables wider than the window').toBeGreaterThan(0);
@@ -143,10 +167,14 @@ const listFaults = (page: Page) =>
     const field = document.activeElement!.getBoundingClientRect();
     if (!list) return ['no list is open'];
     const { left, right, top, bottom, width } = list.getBoundingClientRect();
+    const wide = document.documentElement.clientWidth;
     const faults: string[] = [];
-    if (left < 0 || right > document.documentElement.clientWidth) faults.push(`it is outside the window (${Math.round(left)}-${Math.round(right)})`);
+    if (left < 0 || right > wide) faults.push(`it is outside the window (${Math.round(left)}-${Math.round(right)})`);
     if (Math.abs(top - field.bottom) > 4) faults.push(`it is ${Math.round(top - field.bottom)} px below its picker`);
-    if (left > field.left + 1 || right < field.right - 1) faults.push(`it is not under its picker (${Math.round(left)}-${Math.round(right)} for ${Math.round(field.left)}-${Math.round(field.right)})`);
+    // At the left edge of its picker, or as far left of it as it needs to end 8 px before the window does; never left of the lines.
+    const from = Math.max(field.left, document.activeElement!.closest('.table-scroll')!.getBoundingClientRect().left);
+    const expected = Math.min(from, wide - 8 - width);
+    if (Math.abs(left - expected) > 1 || right < field.right - 1) faults.push(`it starts at ${Math.round(left)} px, not at ${Math.round(expected)}, under its picker (${Math.round(field.left)}-${Math.round(field.right)})`);
     for (const [x, y] of [[left + 3, top + 6], [right - 3, top + 6], [left + width / 2, bottom - 6]] as const) {
       const seen = y < window.innerHeight ? document.elementFromPoint(x, y) : list;
       if (!seen || !list.contains(seen)) faults.push(`it is cut off or covered at ${Math.round(x)}, ${Math.round(y)}`);
@@ -154,7 +182,12 @@ const listFaults = (page: Page) =>
     return faults;
   });
 
-for (const command of ['purchase.post-invoice', 'sales.create-order', 'stock.post-receipt', 'journal.create-recurring']) {
+for (const [command, scrolls] of [
+  ['purchase.post-invoice', true],
+  ['sales.create-order', true],
+  ['stock.post-receipt', true],
+  ['journal.create-recurring', false],
+] as const) {
   test(`#1072 the list of a picker in a line is whole and at its picker (${command})`, async ({ page }) => {
     await signIn(page, 'en');
     await open(page, `/commands/${command}`);
@@ -162,6 +195,7 @@ for (const command of ['purchase.post-invoice', 'sales.create-order', 'stock.pos
     const list = page.locator('.lookup-list');
     const faults: string[] = [];
     let lists = 0;
+    let scrolled = 0;
     for (const width of [768, 1280, 1440]) {
       await resize(page, width);
       for (const picker of await pickers.all()) {
@@ -172,10 +206,13 @@ for (const command of ['purchase.post-invoice', 'sales.create-order', 'stock.pos
         await expect(list.getByText('Searching…')).toHaveCount(0);
         faults.push(...(await listFaults(page)).map((fault) => `${label} at ${width} px: ${fault}`));
         // The list goes along with its picker when the lines or the page scroll.
-        await page.evaluate(async () => {
-          document.querySelector('.lines-grid')!.parentElement!.scrollLeft += 20;
+        scrolled += await page.evaluate(async () => {
+          const box = document.querySelector('.lines-grid')!.parentElement!;
+          const before = box.scrollLeft;
+          box.scrollLeft += 20;
           window.scrollBy(0, 10);
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return box.scrollLeft - before;
         });
         faults.push(...(await listFaults(page)).map((fault) => `${label} at ${width} px, scrolled: ${fault}`));
         await picker.press('Escape');
@@ -184,9 +221,19 @@ for (const command of ['purchase.post-invoice', 'sales.create-order', 'stock.pos
       }
     }
     expect(lists).toBeGreaterThan(2);
+    if (scrolls) expect(scrolled, 'the lines scrolled under an open list').toBeGreaterThan(0);
     expect(faults, `${faults.length} faults:\n${faults.join('\n')}\n`).toEqual([]);
   });
 }
+
+test('#1072 a date in a line is seen whole (F46)', async ({ page }) => {
+  await signIn(page, 'en');
+  await open(page, '/commands/purchase.create-order');
+  await resize(page, 768);
+  const date = page.locator('tr[data-index="0"] .input-date').first();
+  await date.fill('2026-11-05');
+  expect(await date.evaluate((input) => input.scrollWidth - input.clientWidth)).toBe(0);
+});
 
 test('#1072 printed, no box cuts the lines off (F50)', async ({ page }) => {
   await signIn(page, 'en');
