@@ -30,7 +30,7 @@ namespace NewDay.Modules.EInvoicing;
 /// </summary>
 public static class EInvoicingServer
 {
-    /// <summary>Configuration key of the time between polls of the channels (a <see cref="TimeSpan"/>; default 10 minutes, open question 19).</summary>
+    /// <summary>Configuration key of the time between polls of the channels (a <see cref="TimeSpan"/>; default 10 minutes, open question 19; at most a day).</summary>
     public const string PollIntervalKey = "EInvoicing:PollInterval";
 
     /// <summary>Configuration key of the subscriber's wait between empty polls of the event log (default 2 s).</summary>
@@ -191,6 +191,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>The time from the end of one round through the waiting sends to the next one (spec e-invoice-channel-seams, decision 11).</summary>
     private static readonly TimeSpan RoundInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>The wait between empty polls of the event log.</summary>
+    private readonly TimeSpan _follow = PassInterval.Of(services.GetService<IConfiguration>(), EInvoicingServer.SubscriberIntervalKey, TimeSpan.FromSeconds(2));
+
+    /// <summary>The time between polls of the channels, never under the limit.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), EInvoicingServer.PollIntervalKey, TimeSpan.FromMinutes(10), atLeast: EInvoiceInboundWorker.MinimumPollInterval);
+
     private readonly ConcurrentDictionary<TenantId, (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound, EInvoiceDeliveries Deliveries)> _workers = new();
 
     /// <summary>This instance's name in the poll leases (for diagnostics).</summary>
@@ -271,7 +277,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _follow;
         return SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -583,7 +589,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     private async Task PollLoopAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(PollInterval());
+        using var timer = new PeriodicTimer(_poll);
         try
         {
             do
@@ -709,7 +715,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             var options = new EInvoiceWorkerOptions(
                 AttachPdf: installed.Documents && services.GetService<IPdfRenderer>() is not null,
                 Time: clock,
-                StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(PollInterval()),
+                StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(_poll),
                 Logger: logger);
             var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
             var outbound = new EInvoiceOutboundWorker(
@@ -728,13 +734,6 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         });
 
     private static TimeProvider ClockOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
-
-    /// <summary>The time between polls: <see cref="EInvoicingServer.PollIntervalKey"/>, never under the limit.</summary>
-    private TimeSpan PollInterval()
-    {
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.PollIntervalKey) ?? TimeSpan.FromMinutes(10);
-        return interval < EInvoiceInboundWorker.MinimumPollInterval ? EInvoiceInboundWorker.MinimumPollInterval : interval;
-    }
 
     // No method but LogFailed takes an exception, and that one never what a channel threw.
     [LoggerMessage(EventId = 4901, Level = LogLevel.Information, Message = "E-invoicing: {Kind} {DocumentType} {DocumentNo}")]
