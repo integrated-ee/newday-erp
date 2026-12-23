@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f85b5fbaea269886",
+  "version": "sha256:82e0c90b69ac6f3c",
   "languages": [
     "en",
     "et"
@@ -64768,6 +64768,36 @@
                   "x-labels": {
                     "en": "Share"
                   }
+                },
+                "late": {
+                  "title": "Late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Late"
+                  }
+                },
+                "poolLate": {
+                  "title": "Pool late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Pool late"
+                  }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
                 }
               },
               "required": [
@@ -64948,6 +64978,16 @@
               "en": "Pool revaluation"
             }
           },
+          "poolLate": {
+            "title": "Pool late",
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Pool late"
+            }
+          },
           "forwarding": {
             "title": "Forwarding",
             "type": "array",
@@ -64975,6 +65015,112 @@
                   "x-labels": {
                     "en": "Date"
                   }
+                },
+                "origin": {
+                  "title": "Origin",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "itemNo": {
+                      "title": "Item no",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Item no"
+                      }
+                    },
+                    "locationCode": {
+                      "title": "Location code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Location code"
+                      }
+                    },
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    }
+                  },
+                  "required": [
+                    "itemNo",
+                    "locationCode",
+                    "version",
+                    "line"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Origin"
+                  }
+                },
+                "note": {
+                  "title": "Note",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Note"
+                  }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
+                },
+                "search": {
+                  "title": "Search",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    },
+                    "quantity": {
+                      "title": "Quantity",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Quantity"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "line",
+                    "quantity"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Search"
+                  }
                 }
               },
               "required": [
@@ -64986,6 +65132,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "changedTo": {
+            "title": "Changed to",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Changed to"
             }
           },
           "backListedFrom": {
@@ -70517,6 +70673,17 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -142374,8 +142541,8 @@
       },
       "e-invoice.pdf-required": {
         "message": {
-          "en": "The channel needs a PDF with the electronic invoice.",
-          "et": "Kanal nõuab elektroonilise arvega koos PDF-i."
+          "en": "The electronic invoice is not sent without its PDF.",
+          "et": "Elektroonilist arvet ei saadeta ilma PDF-ita."
         }
       },
       "e-invoice.proposal-lines-invalid": {
