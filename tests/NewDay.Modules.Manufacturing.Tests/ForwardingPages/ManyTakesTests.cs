@@ -604,12 +604,12 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private static IEnumerable<decimal> Prices(int from, int count) => Enumerable.Range(from, count).Select(i => 1.00m + (i % 97 * 0.01m));
 
     /// <summary>How many lines each batch has that costed a line of this quantity.</summary>
-    private static async Task<int[]> BatchesAsync(World world, decimal quantity) =>
-        [.. (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == quantity)).Select(a => a.Lines.Count)];
+    private static async Task<IEnumerable<int>> BatchesAsync(World world, decimal quantity) =>
+        (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == quantity)).Select(a => a.Lines.Count);
 
     /// <summary>What the lines of this quantity cost, in the order they were booked.</summary>
-    private static async Task<decimal[]> CostsAsync(World world, decimal quantity) =>
-        [.. (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Lines).Where(l => l.Quantity == quantity).Select(l => l.Actual)];
+    private static async Task<IEnumerable<decimal>> CostsAsync(World world, decimal quantity) =>
+        (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Lines).Where(l => l.Quantity == quantity).Select(l => l.Actual);
 
     /// <summary>STORE's inbox, and its notices.</summary>
     private static string Target => InventoryM2Streams.StockTarget(Long, Store);
