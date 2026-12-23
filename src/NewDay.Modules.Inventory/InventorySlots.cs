@@ -70,10 +70,11 @@ public static class InventorySlots
     /// <summary>
     /// The command that reverses a document another module posted through the posting API (docs/specs/orders.md I3), e.g.
     /// <c>purchase.reverse-receipt</c> for a purchase receipt: chained, starting from null (no module owns the number).
-    /// <c>stock.reverse</c> of such a number is refused <c>stock.reverse-through-source</c>, suggesting the command.
+    /// <c>stock.reverse</c> of such a number is refused <c>stock.reverse-through-source</c>, suggesting the command. A later
+    /// provider keeps the command given: the document is reversed through its source (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<StockDocumentSourceRequest, string?> DocumentSources =
-        ProviderSlot.Chained<StockDocumentSourceRequest, string?>("inventory.document-sources", _ => null);
+        ProviderSlot.Chained<StockDocumentSourceRequest, string?>("inventory.document-sources", _ => null, keeps: command => [new KeptAnswer($"source command {command}")]);
 
     /// <summary>
     /// The record a stock ledger row of a reversal or a price difference opens, asked at read time: chained, starting from

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a73b129668bb4ebb",
+  "version": "sha256:d95c120044e5695b",
   "languages": [
     "en",
     "et"
@@ -142842,6 +142842,16 @@
           "et": "Vaikeväärtuse väli {field} käsul {command} on juba teise laienduse poolt hõivatud."
         }
       },
+      "extensions.defaulter-not-allowed": {
+        "message": {
+          "en": "An extension may not fill in values on {command}.",
+          "et": "Laiendus ei tohi käsu {command} väärtusi täita."
+        },
+        "nextStep": {
+          "en": "Ask the publisher for a corrected version of the extension.",
+          "et": "Küsi laienduse väljaandjalt parandatud versiooni."
+        }
+      },
       "extensions.digest-mismatch": {
         "message": {
           "en": "The WebAssembly binary does not match the digest declared in the manifest.",
@@ -144140,6 +144150,26 @@
         "message": {
           "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
           "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
+        }
+      },
+      "kernel.provider-answer-invalid": {
+        "message": {
+          "en": "The module {provider} gave an answer that cannot be used ({slot}).",
+          "et": "Mooduli {provider} vastust ei saa kasutada ({slot})."
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
+        }
+      },
+      "kernel.provider-dropped-answer": {
+        "message": {
+          "en": "The module {provider} removed or weakened what another module reported ({slot}): {problem}",
+          "et": "Moodul {provider} eemaldas või nõrgendas teise mooduli teadet ({slot}): {problem}"
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
         }
       },
       "kernel.reason-required": {
@@ -145684,6 +145714,10 @@
         "message": {
           "en": "Plugin {plugin} returned invalid output from {function}.",
           "et": "Plugin {plugin} tagastas funktsioonist {function} vigase väljundi."
+        },
+        "nextStep": {
+          "en": "Ask the publisher for a corrected version of the extension.",
+          "et": "Küsi laienduse väljaandjalt parandatud versiooni."
         }
       },
       "plugin.load-failed": {

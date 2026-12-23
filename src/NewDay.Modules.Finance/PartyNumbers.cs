@@ -37,9 +37,15 @@ public sealed record PartyNumberProblem(PartyNumber Number, string Code, string 
 /// </summary>
 public static class PartySlots
 {
-    /// <summary>The problems with a party's registration and VAT number; starts empty.</summary>
+    /// <summary>
+    /// The problems with a party's registration and VAT number; starts empty. A later provider keeps every problem (number
+    /// and code), since each refuses the command (spec period-close erratum #909).
+    /// </summary>
     public static readonly ProviderSlot<PartyNumbersRequest, IReadOnlyList<PartyNumberProblem>> Numbers =
-        ProviderSlot.Chained<PartyNumbersRequest, IReadOnlyList<PartyNumberProblem>>("finance.party-numbers", _ => []);
+        ProviderSlot.Chained<PartyNumbersRequest, IReadOnlyList<PartyNumberProblem>>(
+            "finance.party-numbers",
+            _ => [],
+            keeps: problems => problems.Select(p => new KeptAnswer($"{p.Code} ({p.Number})")));
 
     /// <summary>
     /// The form a party's registration number is stored in (spec docs/specs/registration-normalisation.md decision 1):

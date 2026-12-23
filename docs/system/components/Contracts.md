@@ -46,7 +46,7 @@ The component declares no commands; it carries every module's. Generation (`Cont
 1. Commands (the catalog's commands plus kernel commands offered with `Surface<T>`) and events, in ordinal name order.
 2. `SchemaGenerator` exports JSON Schema 2020-12 with .NET's `JsonSchemaExporter` and `ContractJson.Options`, then adds
    `title`, `description`, `x-labels`, `x-hints`, `x-scale` and `multipleOf` from `[Label]`, `[Hint]`, `[Scale]`.
-3. `ServerFilledMembers.Strip` removes `[ServerFilled]` members; `CommandUiHints.Apply` adds `x-money`,
+3. `ServerFilledSchema.Strip` removes `[ServerFilled]` members (the kernel's `ServerFilledMembers` names them, #854); `CommandUiHints.Apply` adds `x-money`,
    `x-currency-field`, `x-ui` (group, importance, widget, hidden), `x-new-id`, `x-required-unless` and root `x-groups`;
    misuse is a generation problem naming `{Type}.{Member}`. **Conditional requirement and per-command hiding (#468).**
    `[RequiredUnless(nameof(A), nameof(B), ...)]` on an optional member writes `x-required-unless: ["a", "b", ...]` (the
@@ -114,7 +114,8 @@ contracts stops the server at startup.
   Wasm partner module manifest (`PartnerCommandDefinition`, `PartnerEventDefinition`, `PartnerRecordDefinition`) flow
   through `ContractSet.Generate` into the same OpenAPI, MCP tools and UI metadata surfaces as compiled C# modules, and
   `CommandReader.Read` validates incoming JSON for `PartnerCommand` against the generated `FieldContract`s (required,
-  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties).
+  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties). The checks of a value and the count of a number's
+  decimals are the kernel's `CommandInputChecks`, which the plugin host asks too (#854).
 - **UI extensions (`ReadMetadata.cs`, `ContractSet.WithUiExtensions`, #553):** `ReadMetadata.Record` emits `sections`,
   `fieldOrder` and `hiddenFields` when present (omitted when empty) and validates field references; `ContractSet.WithUiExtensions`
   overlays company-level `RecordExtension`s deterministically onto `ToUiMetadata()` with a `~ui:<hash>` version suffix.

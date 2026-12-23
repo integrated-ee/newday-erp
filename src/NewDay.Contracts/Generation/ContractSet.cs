@@ -128,7 +128,7 @@ public sealed partial class ContractSet
                 c.Key,
                 SchemaGenerator.TypeLabels(c.Key),
                 SchemaGenerator.TypeHints(c.Key),
-                Root(CommandUiHints.Apply(ServerFilledMembers.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
+                Root(CommandUiHints.Apply(ServerFilledSchema.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
                 catalog.FeatureOf(c.Key)));
         var partnerCommands = catalog.PartnerCommands
             .Select(c => new CommandContract(
