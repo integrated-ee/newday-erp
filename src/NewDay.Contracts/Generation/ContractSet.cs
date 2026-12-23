@@ -196,6 +196,7 @@ public sealed partial class ContractSet
         var texts = MessageCatalog.Build(CodeAssemblies(catalog), problems);
         texts["commands"] = MessageCatalog.Labels(NamedOnly(catalog, commands));
         texts["events"] = MessageCatalog.Labels(LabelsOf(catalog.KernelEvents));
+        texts["records"] = MessageCatalog.Labels(LabelsOf(NamedRecords(catalog)));
         var messages = texts.ToJsonString();
         var rules = RuleContracts.Build(catalog, problems);
         var facts = PolicyFactsContracts.Build(catalog, problems);
@@ -250,6 +251,18 @@ public sealed partial class ContractSet
         return catalog.Commands.Concat(catalog.KernelCommands)
             .Where(c => InternalCommandAttribute.IsOn(c.Key) || (catalog.ModuleOf(c.Key) is null && !surfaced.ContainsKey(c.Key)))
             .Where(c => catalog.FeatureOf(c.Key) is null);
+    }
+
+    /// <summary>
+    /// The record categories that are no kind of record of their own (#1027), so <c>records</c> does not describe them, but an
+    /// approval names: company settings, indexes, internal rows. Only those whose state type says what it is called.
+    /// </summary>
+    private static IEnumerable<KeyValuePair<Type, string>> NamedRecords(ModuleCatalog catalog)
+    {
+        var described = catalog.RecordReads.Select(r => r.Category).ToHashSet(StringComparer.Ordinal);
+        return catalog.Records
+            .Where(r => !described.Contains(r.Key) && Attribute.IsDefined(r.Value, typeof(LabelAttribute), inherit: false))
+            .Select(r => KeyValuePair.Create(r.Value, r.Key));
     }
 
     /// <summary>The labels of <see cref="NamedCommands"/>, and of what a person approves and the operation that is the right to it.</summary>

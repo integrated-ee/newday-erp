@@ -482,6 +482,7 @@ function adaptMessages(raw: unknown): MessageCatalog | undefined {
     facts: section(raw.facts),
     values: section(raw.values),
     scopes: section(raw.scopes),
+    ...(isObject(raw.records) ? { records: Object.fromEntries(Object.entries(raw.records).map(([category, label]) => [category, adaptLabel(label, category)])) } : {}),
     ...(isObject(raw.commands) ? { commands: Object.fromEntries(Object.entries(raw.commands).map(([name, label]) => [name, adaptLabel(label, name)])) } : {}),
   };
 }

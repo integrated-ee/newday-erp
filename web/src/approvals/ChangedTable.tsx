@@ -13,7 +13,7 @@ import { recordForStreams } from '../records/recordModel';
 import type { EffectDifference, EffectStep, Place } from './compareEffects';
 import { ChangedRecord, madeBy, stepsRun, visibleProblem, type ShownEffect } from './Effect';
 import { useEntrySchema, useLineDetails, type Entry } from './journal';
-import { textOf, type Contract } from './labels';
+import type { Contract } from './labels';
 import { Empty, InTable, itemOf, MOST, numberShown, Said, useCard, useCut, Value } from './values';
 
 /** An effect that is no longer the one that was shown. */
@@ -127,7 +127,7 @@ function useRows({ before, now, changes }: Changed, commandId: string): Row[] {
       case 'records': {
         const record = step.records[at]!;
         const entity = recordForStreams([record.record], records, company.id)?.entity;
-        const label = textOf(records.find((r) => r.entity === entity)?.label, locale) ?? record.record.split('/')[0]!;
+        const label = contracts.recordLabel(record.record, locale);
         if (rest.length === 0) return { labels: [...command, label], sides, show: (side) => <ChangedRecord of={(side as typeof record).record} data={(side as typeof record).data} made={made} /> };
         if (rest[0] === 'record') return { labels: [...command, label], sides, show: (key) => <ChangedRecord of={String(key)} made={made} /> };
         if (rest[0] === 'version') return said([...command, label, t('history.version')], sides);

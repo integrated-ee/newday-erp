@@ -445,6 +445,8 @@ decision 8a, E29–E33).
   catalogue has for its value (`errors[code].args`), in the form the sentence needs. A command or a route operation is named by
   its label (the session's `commandLabel`); one that nobody can send but somebody can approve has its label in
   `messages.commands` (#116).
+- The approval page names a record that a request saves by `recordLabel` (`src/approvals/labels.ts`): the label of its kind,
+  else the one in `messages.records` (#1027), else its stream category.
 - Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
 
 ## Extension points
