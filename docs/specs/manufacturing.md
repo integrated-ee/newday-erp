@@ -4032,9 +4032,14 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
     batch has not read yet count too.
   - *Goods that come back* need two names for each layer they were taken from. With a late cost they need more: the take is found by
     halving among all takes of the layer, and every other document that brought goods of the same line back is read.
-- *Known limits (#1020).* A document is never split. So one whose goods leave more than about 2,500 layers of an item at a location is
-  still refused, and so is its reversal when they had a late cost. So is each line that takes goods of an item with lots or serial
-  numbers, while more than about 5,000 documents have layers open there.
+  - *A freight or a price difference* does not join a batch that has touched more than 2,500 names. A late cost goes on to a whole line
+    before the batch can stop, and each return of that line's goods needs three names.
+- *Known limits (#1020).* Some batches are still refused:
+  - A document whose goods leave more than about 2,500 layers of an item at a location, because a document is never split. So is its
+    reversal when the goods had a late cost.
+  - Each line that takes goods of an item with lots or serial numbers, while more than about 5,000 documents have layers open there.
+  - A late cost on a line whose goods came back on more than about 1,600 documents. From about 800 it depends on what the batch passed
+    on before that line.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost

@@ -155,7 +155,7 @@ postings of the same item and location serialise.
   lines (`CostAdjustment.MaxBatchLines`; the first movement always, so a 500-line document is a batch of its own; was
   1,000 before [manufacturing decision 101](../../specs/manufacturing.md), #788, so a batch touches about 2,000 names
   and stays under half the plan footprint limit; the worker's `toVersion` is at most `fromVersion` + 499), up to `toVersion` or, without it, until a movement row is missing. It ends
-  earlier before a movement for which there may be too few names left (`CostWork.HasRoomFor`: 11 for each of its lines and 600 for the rest of the batch, #943; since #1020 also 2 for each further layer its goods can leave or were taken from, the movements that opened the layers of an item with lots or serial numbers, and with a late cost the halving for a take and the source's other followers). Each line is
+  earlier before a movement for which there may be too few names left (`CostWork.HasRoomFor`: 11 for each of its lines and 600 for the rest of the batch, #943; since #1020 also 2 for each further layer its goods can leave or were taken from, the movements that opened the layers of an item with lots or serial numbers, and with a late cost the halving for a take and the source's other followers; a movement with a `revalue` line joins only up to `ForwardFootprint`). Each line is
   valued by the item's method: average from the pool (a same-stream `fixed` line capped at its paired line's actual
   cost), FIFO by takes from the oldest layers (a `fixed` line first from its own layer); `stated` lines open a layer or
   add to the pool; a cross-stream `follows` line takes its source line's actual cost from the source's cost movement

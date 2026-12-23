@@ -661,7 +661,8 @@ internal static class CostAdjustment
         /// </summary>
         public bool HasRoomFor(StockMovementRow row)
         {
-            if (!HasRoomFor(row.Lines.Count))
+            // A late cost goes on to a whole line before the batch can stop, and each return of the line's goods needs three names.
+            if (!HasRoomFor(row.Lines.Count) || (Names > ForwardFootprint && row.Lines.Any(l => l.Valuation == StockValuation.Revalue)))
             {
                 return false;
             }
