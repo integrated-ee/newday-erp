@@ -644,6 +644,7 @@ public sealed record BomWhereUsedState(string ComponentItemNo, string ItemNo, st
 /// <param name="Versions">The versions with status, valid-from, lines and who certified them.</param>
 /// <param name="HasDraft">"true" while a version is a draft (offers Certify; operations-web.md).</param>
 /// <param name="HasCertified">"true" while a version is certified (offers Close version; operations-web.md).</param>
+[Label("en", "BOM"), Label("et", "Kooslus")]
 public sealed record BomView(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Versions"), Label("et", "Versioonid")] IReadOnlyList<BomVersionState> Versions,
@@ -655,6 +656,7 @@ public sealed record BomView(
 /// <param name="Versions">The versions with status, valid-from, operations and who certified them.</param>
 /// <param name="HasDraft">"true" while a version is a draft (offers Certify; operations-web.md).</param>
 /// <param name="HasCertified">"true" while a version is certified (offers Close version; operations-web.md).</param>
+[Label("en", "Routing"), Label("et", "Marsruut")]
 public sealed record RoutingView(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Versions"), Label("et", "Versioonid")] IReadOnlyList<RoutingVersionState> Versions,

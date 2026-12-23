@@ -8,7 +8,7 @@ namespace NewDay.Contracts.Tests;
 /// docs/specs/explain-palette-et.md decision 7a, E37 and E38 (#1022): every command and event of the shipped distribution
 /// has an English and an Estonian label on its record, and the UI metadata carries the label of each, those that no
 /// surface describes too, so a history, an approval or a notice never shows a contract name. Decision 7c, E41 and E42 (#1027):
-/// so has every record category that is no kind of record of its own. No Docker.
+/// so has every record category that is no kind of record of its own, and E43 (#1048) every kind of record. No Docker.
 /// </summary>
 public sealed class ContractLabelTests
 {
@@ -120,6 +120,22 @@ public sealed class ContractLabelTests
         // Each stands in one place only: a kind of record has its label in `records`.
         Assert.Equal(records.Select(r => r.Key).Except(NeverMetRecords.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal), named.Select(n => n.Key));
         Assert.All(NeverMetRecords, e => Assert.True(records.Any(r => r.Key == e.Key) && !string.IsNullOrWhiteSpace(e.Value), e.Key));
+    }
+
+    [Fact]
+    public void E43_every_kind_of_record_has_both_labels_on_its_view()
+    {
+        var reads = Catalog.Value.RecordReads.Where(r => r.PartnerLabels is null).ToArray();
+
+        var missing = reads
+            .Where(r => new[] { "en", "et" }.Any(language =>
+                !Attribute.GetCustomAttributes(r.ViewType, typeof(LabelAttribute), inherit: false).Cast<LabelAttribute>().Any(l => l.Language == language)))
+            .Select(r => $"{r.Entity} ({r.ViewType.Name})")
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.NotEmpty(reads);
+        Assert.True(missing.Length == 0, "Kinds of record without [Label(\"en\", ...), Label(\"et\", ...)] on their view: " + string.Join(", ", missing));
     }
 
     [Theory]

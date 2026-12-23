@@ -1205,7 +1205,7 @@ public static class CycleSettlementStreams
 /// <param name="Version">The movement row.</param>
 /// <param name="Line">The line.</param>
 /// <param name="Delta">The change.</param>
-[Label("en", "Stock line in a cost cycle"), Label("et", "Laoliikumise rida tootmistsüklis")]
+[Label("en", "Stock line in a production cycle"), Label("et", "Laoliikumise rida tootmistsüklis")]
 public sealed record CostCycleLineState(string ItemNo, string LocationCode, long Version, int Line, decimal Delta);
 
 /// <summary>The cycle settlement log of a cycle (the stream <see cref="CostCycleSettled"/> is emitted on).</summary>
