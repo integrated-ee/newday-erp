@@ -156,7 +156,15 @@ public sealed record CostNoticeRun(
 
 /// <summary>cost-inbox/{company}:{target}: the counter, the applied number and the earliest date of an unapplied notice.</summary>
 [Label("en", "Cost changes to apply"), Label("et", "Rakendatavad kulumuudatused")]
-public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate);
+public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate)
+{
+    /// <summary>
+    /// How many lines of the next notice (<see cref="Applied"/> + 1) are applied already; null when none are. Only a notice of more than
+    /// 500 lines is applied in parts. Such a one was stored before #1005: since then a sender sends that change in several notices.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AppliedLines { get; init; }
+}
 
 /// <summary>cost-notice/{company}:{target}:{n}.</summary>
 [Label("en", "Cost change notice"), Label("et", "Kulumuudatuse teade")]

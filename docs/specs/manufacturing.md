@@ -720,9 +720,11 @@ carry more of the cost already spent. The two give the same result once the orde
 **Batches, dates and the guards** (reviews M1, M3, M4).
 - A `production.adjust-cost` batch is either a run of the order's movement rows of **one date**, or a **notice run**:
   `sources` = `{fromNotice, toNotice}`, consecutive notices of the order's inbox that all have **the same date** (at most
-  1,000). The same holds for `cost.adjust` on item streams: `sources` names a notice run of the stream's inbox.
+  1,000). The same holds for `cost.adjust` on item streams: `sources` names a notice run of the stream's inbox. There a
+  run has at most 500 lines (*Cost notices*).
 - A notice run's derived command id is a hash of (target, fromNotice, toNotice); a row batch's of (order, fromVersion,
-  toVersion), as part B.
+  toVersion), as part B. For an item stream the hash also has the version of its cost stream, which every batch raises:
+  two runs can have the same notice (*Cost notices*, #1005).
 - **`production.stale-batch`**: `fromVersion` or `fromNotice` is not the stream's next (another batch applied it); the
   worker drops it.
 - **`production.source-pending`**: a row batch dated d while the inbox holds an unapplied notice dated before d. The
@@ -945,10 +947,21 @@ cumulative quantity taken, and a **forwarding cursor**. Each take is its own row
 `cost-take/{company}:{item}:{location}:{version}:{line}:{n}`: the outbound line, its quantity, cumulative quantity T and
 the share forwarded so far. Emptied layers keep their rows, so a late cost can still find who took them.
 
-**Forwarding is paged.** A revaluation of a layer with many takes is forwarded **1,000 takes per batch**: the batch
-records R's new value and the cursor (the next take number), and the worker sends the next page as its own `cost.adjust`
-batch (derived id from the layer, R's version and the page). Each page's shares are cumulative from T, so pages never
-change each other's cents, and the layer is pending (for `cost.pending`) until its cursor reaches the last take.
+**Forwarding is paged.** A batch forwards to at most **1,000 takes, over all the layers it revalues**, one layer after
+another. It stops earlier once it has touched 2,500 names, half of what one plan may touch, but always has 500 names for
+the forwarding (as decision 99 has it for a cycle's page): a take with a document, an order or a sale of its own needs
+more names than another. *(#1005, decided by the orchestrator, 23 Dec 2026. It was 1,000 takes of each layer: freight on
+three receipt lines of 1,000 pieces each touched over 6,000 names and was refused `kernel.plan-too-large` for good.)*
+The batch records R's new value and, for each layer it did not finish, the cursor (the next take number), and the worker
+sends the next page as its own `cost.adjust` batch (derived id from the version of the item's cost stream). Each page's
+shares are cumulative from T, so pages never change each other's cents, and a layer is pending (for `cost.pending`) until
+its cursor reaches the last take. The pass over an average item's lines (`costing.md`, erratum #923), at most 500 lines a
+batch, stops at the same number of names. Not covered yet (#943): an average item **at the location where it was received**.
+There one batch shares the late cost out over every line since the receipt, so about 1,000 lines are still too many.
+A `cost.adjust` given by hand, with versions or sources, may come between two pages: what waits goes on waiting, and
+the next `cost.adjust` without them passes it on (#976). When the batch brings the same layer another late cost, the
+pages start again at the first take, and the takes still left get what they have not had yet, dated no earlier than
+either late cost.
 
 **A revaluation of a layer** changes R by Δ. The takes then get the cumulative share
 `share_j = round(R × T_j / in) − round(R × T_{j−1} / in)`, and the layer keeps R − round(R × T_n / in). A take's actual
@@ -977,10 +990,19 @@ The same holds for goods that come back: a `follows` line costed after its sourc
   line, element values of the change and its date. Targets are `stock:{item}:{location}` or `production:{order}`.
 - A source writes the next notice and the counter in its own command. Two sources writing the same target serialise
   on the counter; only cost commands do this, never postings.
+- **A notice to an item has at most 500 lines** *(#1005, decided by the orchestrator, 23 Dec 2026)*: a batch applies it
+  whole, and the one of an order that had reported 3,000 pieces one by one, with a line for each, was refused
+  `kernel.plan-too-large` for good. A source with more lines of one date writes several notices of that date, one after
+  another.
 - The target's command reads its counter with a version read and the notices after its applied number, at most 1,000
   per batch, and records the applied number. *A stock stream's notice run (`cost.adjust`) is at most 500 under decision
-  101 (#788); a production order's run (`CostNotices.Unapplied`) stays at 1,000.* The source's event lists the target in `dependants`, which wakes the
-  target's worker.
+  101 (#788), and since #1005 its notices have at most 500 lines together; a production order's run (`CostNotices.Unapplied`)
+  stays at 1,000, with any number of lines, because an order reads nothing for a line.* The source's event lists the target in
+  `dependants`, which wakes the target's worker.
+- *Books of before #1005* can hold a longer notice for an item. It is a run of its own and is applied 500 lines at a time.
+  Until the last of them the applied number stays below it, and the inbox says how many of its lines are applied. Nothing
+  is written to the notice, and later ones go behind it. A cycle is not settled meanwhile (`cost.cycle-pending`), whatever
+  the notice's date.
 - A target's batch is either a run of movement rows of one date (as part B) or a run of notices, dated the latest
   notice date. Every result is a function of totals, so the cents do not depend on how notices and movements are
   batched.
@@ -2051,7 +2073,7 @@ PLANT) and SH-12 10 Nov TP 2 lot TP-1 to C2.
 | MF168 | MF123 with every hop's worker redelivered and run twice | — | No cent changes: notices applied once, batches duplicates or stale |
 | MF169 | MO-6 released | A subcontract receipt on PO-6 and `production.close-order` MO-6, concurrently | Either the receipt commits first and the close after it, or the close commits and the receipt is refused `production.order-closed` |
 | MF170 | Concurrent consumption, output and shipment of the same lots | Trace afterwards | Every committed movement with a lot has its edge; no edge for a refused posting |
-| MF171 | A COST72-style load test (#487): one order with 2,000 outputs and 5,000 time postings over a month; a landed cost on a layer taken by 10,000 shipments; two workers per stream kind on two app servers | The workers to quiescence | Every command reads and writes O(batch): no batch over 1,000 rows, notices or takes; the layer forwards in 10 pages; at most one notice per target stream per batch; the close reads only the pending index. The business fingerprint equals a single worker's run. Throughput is recorded against #487's baseline |
+| MF171 | A COST72-style load test (#487): one order with 2,000 outputs and 5,000 time postings over a month; a landed cost on a layer taken by 10,000 shipments; two workers per stream kind on two app servers | The workers to quiescence | Every command reads and writes O(batch): no batch over 1,000 rows, notices or takes; the layer forwards in pages of at most 1,000 takes and about 2,500 names (#1005); at most one notice per target stream, date and 500 lines in a batch; the close reads only the pending index. The business fingerprint equals a single worker's run. Throughput is recorded against #487's baseline |
 
 ## 17. Read models and explain
 
@@ -2472,7 +2494,8 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
     posting before an order's last date is refused (`production.backdated`). *Reason: review M1–M3; one path to test.*
 47. **Take rows and paged forwarding**: each take is a `cost-take` row; forwarding pages 1,000 takes per batch with a
     cursor, one notice per target stream; a `production-pending` index and per-item graph rows. *Reason: review
-    M13; bounded writes at any history size.*
+    M13; bounded writes at any history size.* Amended by #1005: 1,000 takes over all the layers of a batch, a stop at 2,500
+    names, and at most 500 lines in a notice to an item (*Forwarding is paged*, *Cost notices*).
 48. **[Villem] Abnormal loss (IAS 2.16)**: consumption and hours above the allowance (BOM scrap and
     `abnormalTolerancePercent`) go to `abnormalLossAccount`, never to the units. *Reason: IAS 2.16 and RTJ 4.*
 49. **[Villem] The accounting policy section and `docs/policies/inventory-costing-policy.md`** state which IAS 2 / RTJ
@@ -3980,8 +4003,9 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
 - A batch ends at the movement that would take it past **500** lines (was 1,000).
 - The worker's `toVersion` is at most `fromVersion` + 499 (`CostingWorker.MaxBatchMovements` follows
   `CostAdjustment.MaxBatchLines`).
-- A stock stream's notice run applies at most 500 notices too: `cost.adjust` uses the same limit. A production
-  order's notice run (`production.adjust-cost`, `CostNotices.Unapplied`) stays at 1,000 (*Known limits*).
+- A stock stream's notice run applies at most 500 notices too: `cost.adjust` uses the same limit. Since #1005 that is
+  500 lines of notices. A production order's notice run (`production.adjust-cost`, `CostNotices.Unapplied`) stays at 1,000
+  (*Known limits*).
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
@@ -4082,9 +4106,9 @@ lines after it. They still grow with:
     month (a late charge, as MF219) on a busy member.
 - **The blocker's look-back**: when a period has no settlement, the blocker builds the system of each earlier open
   month (at most 24, E79).
-- **Not measured here**: `cost.adjust`'s forwarding of at most 1,000 takes per batch (`CostAdjustment.MaxForwardTakes`)
-  and a production order's notice run of up to 1,000 (`CostNotices.Unapplied`). Neither occurs in our tests at that
-  size.
+- **Not measured here**: a production order's notice run of up to 1,000 (`CostNotices.Unapplied`). It does not occur in
+  our tests at that size. `cost.adjust`'s forwarding was measured for #1005: a batch of several layers, or of a long
+  notice, touched over 5,000 names, and now stops at 2,500 (*Forwarding is paged*).
 
 A follow-up issue, filed with the implementation, covers:
 - the start value of a period without a previous stream row (new cycles over long-history members);

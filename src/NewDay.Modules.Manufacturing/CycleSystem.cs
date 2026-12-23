@@ -523,7 +523,8 @@ internal sealed class CycleSystem
 
         var target = InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode);
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, target));
-        if (inbox is not null && inbox.Applied < inbox.Counter && inbox.PendingMinDate is { } due && due <= End)
+        // One that is applied in part (#1005) is due whatever its date: some of it is in the stream's pool, and below only whole ones count.
+        if (inbox is not null && inbox.Applied < inbox.Counter && (inbox.AppliedLines is not null || (inbox.PendingMinDate is { } due && due <= End)))
         {
             Pending ??= (target, ContractNameAttribute.Of(typeof(AdjustCost))!);
         }
