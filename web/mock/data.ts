@@ -38,12 +38,6 @@ const periodReopen: CommandMeta = {
 /** Every command name the mock answers. */
 export const COMMAND_NAMES = new Set([...SERVER_METADATA.commands.map((c) => c.name), periodReopen.name]);
 
-/** A command's English label from the generated metadata, the title the server gives its approval in the queue; else its name. */
-export function commandLabelEn(command: string): string {
-  const meta = SERVER_METADATA.commands.find((c) => c.name === command) as { labels?: { en?: string } } | undefined;
-  return meta?.labels?.en ?? command;
-}
-
 /** The scope a command needs in the mock: the one the generated metadata names (the server's scope catalog), else by module. */
 export function scopeOf(command: string): string {
   const declared = (SERVER_METADATA.commands.find((c) => c.name === command) as { scopes?: string[] } | undefined)?.scopes?.[0];
@@ -821,7 +815,7 @@ export function seedQueue(): Record<string, QueueItem[]> {
         id: 'q-1',
         title: 'Proposal: create customer Saare Kala OÜ from the signed contract',
         command: 'customer.create',
-        actor: { kind: 'agent', name: 'Intake' },
+        actor: { kind: 'agent', name: 'intake' },
         createdAt: '2026-11-05T08:12:00Z',
         status: 'waiting',
       },
@@ -853,6 +847,7 @@ export const SEEDED_ROLE_PATTERNS: Readonly<Record<string, readonly string[]>> =
     'project.invoice-time-and-expenses', 'project.invoice-billing-plan', 'project.post-wip',
     'project-entry.record-time', 'project-entry.record-expense', 'project-entry.approve', 'project-entry.reject', 'project-entry.reverse',
     'cost.adjust',
+    'approval.approve', 'approval.reject', 'notice.dismiss',
   ],
 };
 

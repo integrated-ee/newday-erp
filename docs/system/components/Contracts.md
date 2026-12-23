@@ -494,7 +494,13 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
 - **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
   module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
   kernel stores it in (`PartnerCommand`, told by its `contractName`, so also for a module that is gone); whatever else is
-  stored is shown as it is. Its label and the names of its fields are the module's own.
+  stored is shown as it is. Its label and the names of its fields are the module's own: the UI metadata marks every command
+  and event that a partner module declares with `"partner": true` (`ContractSet.WithPartner`, RVA28), so a client can say
+  whose words they are. Nothing else has the member.
+- **What a client can name but not send.** `messages.commands` of the UI metadata has a label in every language for each
+  internal command with an `ApproverOperation`, its own, and for that operation, which one of its routes declares in
+  `EndpointContract.OperationLabels` (`ContractSet.ApproverLabels`, RVA37). `commands` lists neither. No other internal
+  command is named. `ApproverLabelTests` goes over all shipped ones.
 - **Sources** have the ids of `SourceIds.Shown`, for persons too.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An

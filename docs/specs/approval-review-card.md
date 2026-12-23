@@ -133,14 +133,14 @@ From top to bottom. One column at every width; no cards inside cards.
 6. **References show names.** A field that names a record by a UUID shows that record's title; when it cannot be read, the
    id. Otherwise the person cannot tell which customer is meant.
 7. **Every member of the stored input is shown.** A null in a member that can be cleared (`nullClears`) reads T40, since
-   approving clears the value; so does an empty list. False and 0 are shown. Only a null in a member that cannot be
-   cleared is left out: it changes nothing. A field without a label shows its contract name. Internal and partner
-   commands may have no field labels in the web app, and hiding the field would be worse.
+   approving clears the value; so does an empty list. False and 0 are shown. Every other member that the command leaves
+   empty is named in one line under its fields (T58, RVA38). A field without a label shows its contract name. Internal and
+   partner commands may have no field labels in the web app, and hiding the field would be worse.
 8. **Text from a request is only text.** It is shown as typed, never as markup. An address in it is not a link. It sits
    under a heading that says who wrote it and that the system has not checked it. Characters that change the direction of
-   text or cannot be seen (U+061C, U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) are shown as their code, for
-   example `[U+202E]`, and each value is isolated from the text around it. The only links on the card are made by the
-   app from a record's type and id. No text can press, prefill or preselect anything.
+   text or cannot be seen (RVA41) are shown as their code, for example `[U+202E]`, and each value is isolated from the text
+   around it. The only links on the card are made by the app from a record's type and id. No text can press, prefill or
+   preselect anything.
 9. **Long text and long lists are cut, and say so.** A value over 300 characters, more than 20 commands and more than 50
    journal lines are cut behind *Show all*. The headings give the full counts.
 
@@ -205,8 +205,8 @@ hide a real change:
 - Only a whole token is replaced: no letter or digit stands directly before or after it. The longest number goes first.
   So SI-1 is not found in SI-10.
 - Only in the keys of streams and records; in fields that hold a document number (text members named `no` or `number`, or
-  whose name ends in `No`); in the descriptions of journal lines, which often start with the document number; and in the
-  texts of warnings and errors.
+  whose name ends in `No`); in the descriptions of journal entries and of their lines, which often start with the document
+  number; and in the texts of warnings and errors and in their `args`.
 - `numbers` itself is compared by its series and order, not by sequence and value.
 - Never in `account` or another field that holds an account, never in an amount, a quantity or a date, and never inside a
   UUID. So the document number 1200 leaves account 1200 as it is.
@@ -258,7 +258,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV22 | The simulation is slow | The card is opened | The request is shown at once; T17 in the effect; *Approve* is disabled, *Reject* works |
 | RV23 | The simulation gets no answer | The card is opened | T18 and *Try again*; *Approve* is disabled, *Reject* works |
 | RV24 | An unknown id, or the company is switched on an open card | The page is shown | T19 and T30; nothing of another company's request |
-| RV25 | A request that changes a customer: the VAT number null, the payment terms 0, a yes-or-no field false; another request with an empty list and a null in a member that cannot be cleared | Each card is opened | *VAT number* T40, *Payment terms (days)* 0, and *No*; T40 for the list, and the last one is not shown |
+| RV25 | A request that changes a customer: the VAT number null, the payment terms 0, a yes-or-no field false; another request with an empty list and a null in a member that cannot be cleared | Each card is opened | *VAT number* T40, *Payment terms (days)* 0, and *No*; T40 for the list, and the last one is named in T58 (RVA38) |
 | RV26 | R1 | *Details* of the event *Sales invoice posted* is opened | Its fields by their labels, among them the due date, the customer's name and the lines. *Details* is closed at first, and works by keyboard |
 
 ### Who may not approve (A2)
@@ -284,7 +284,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV45 | The follow-ups or the policy facts changed | The card is opened | T27 with `approval.follow-ups-changed` or `approval.facts-changed` and its next step |
 | RV46 | R1 open for Peeter and Anne | Anne approves, then Peeter presses *Approve*; the same with Anne rejecting | His simulation is refused `approval.not-pending`, and the card reads the request again: T28 with Anne's name, or T29 with her name and reason, and not T27; no actions; T30. The invoice exists once, or not at all |
 | RV47 | R1; the right is taken away while the card is open | *Approve* | The server's 403 text; nothing is approved |
-| RV48 | R1 open with the number SI-1 in its effect, also in a journal line's description, and another document SI-10 named in a text; another invoice took SI-1. The same with the number 1200, and an entry on account 1200 | *Approve* | It is approved: only the drawn number differs. SI-10 and account 1200 were compared as they are |
+| RV48 | R1 open with the number SI-1 in its effect, also in the description of the journal entry and of a line and in the `args` of a warning, and another document SI-10 named in a text; another invoice took SI-1. The same with the number 1200, and an entry on account 1200 | *Approve* | It is approved: only the drawn number differs. SI-10 and account 1200 were compared as they are |
 | RV49 | As RV48, and the entry's account 1200 is another account now; or the text names SI-11 | *Approve* | Nothing is sent; T26 with that field, before and now |
 
 ### No answer (A2)
@@ -465,6 +465,10 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T53 | You are changing the request. It will be sent in your name, and the original is rejected. | Sa muudad taotlust. See saadetakse sinu nimel ja algne taotlus lükatakse tagasi. |
 | T54 | Your version waits for another person. Until then the original waits too. | Sinu variant ootab teist inimest. Seni ootab ka algne taotlus. |
 | T55 | This request approves one of your own, or your agent's. Another person has to approve it. | See taotlus kinnitab sinu enda või sinu agendi taotluse. Selle peab kinnitama teine inimene. |
+| T56 | This comes from the module “{module}”. Its name and the names of its fields are the module's own. | See tuleb moodulist „{module}”. Nimetus ja väljade nimed on mooduli enda antud. |
+| T57 | Comes from another request that this one approves | Tuleb teisest taotlusest, mille see taotlus kinnitab |
+| T58 | Left empty. A value that is there now may be cleared: {fields} | Tühjaks jäetud. Praegune väärtus võib kustuda: {fields} |
+| T59 | Closing entry | Sulgemiskanne |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -545,8 +549,78 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA10.** `commandId` is null when the input is withheld as `not-permitted`, and when what was stored has none. The id of
   an `email` source recorded before such ids were hashed is shown as its hash, to a person too (agent-redaction decision 8).
 
+## Errata to A2
+
+*Decided by the orchestrator, 22 Dec 2026*, while the tests and the code were written.
+
+- **RVA20.** The approval's own step (the first of the answer, with the card's command id) is not shown in the effect, not
+  marked T11 and not counted in T13. {steps} counts every other step, those that run along included.
+- **RVA21.** A number that a step drew is replaced in every step of the answer, since a later step can name it. In a text, a
+  date (`2026-12-22`) and an amount (`1200.00`) stay as they are, also when they hold the number. A member whose name says
+  that it holds an account stays too when it ends in `No` (`accountNo`, `bankAccountNo`).
+- **RVA22.** A row under T26 is a value where both sides have one. Something added or gone is one row wherever it stands in
+  its list, and does not make the rows after it differ.
+- **RVA23.** Each part of the card is a region named by its level-2 heading from A2 on (RV72 checks it in a browser).
+- **RVA24.** The queue names no person an agent acts for, so *From* (RV10) shows the person the agent is registered for, as
+  `GET /principals/{id}` answers.
+- **RVA25.** When the last simulation before the approval gets no answer, nothing was sent: T18 or T34 is shown.
+- **RVA26.** The number is also replaced in a journal entry's own description and in the `args` of a warning or an error, by
+  the same rule for whole tokens (RV48).
+- **RVA27.** The contracts have only English labels for the members of events and records. In Estonian the card takes the
+  label of a command's field with the same name if there is one that says the same (RVA40), else the English label.
+- **RVA28.** The UI metadata marks the commands and events of a partner module with `"partner": true`. The card says T56 with
+  the contract name, once under such a command in *What was asked* and once for each module under a step of the effect that
+  runs its command or writes its events. A module's labels name nothing of the product's, nor the product's anything of a
+  module's.
+- **RVA29.** Among the fields of a command its own `commandId` is not shown, nor the `approvalId` that T16 links to. A
+  null reads T40 in the effect, and in a member that the contract does not know. RVA38 and RVA39 say what a command
+  leaves empty.
+- **RVA30.** The limits of decision 9 hold for each list: 20 commands in *What was asked* and 20 steps in the effect, 20 events
+  and records of a step, 50 journal lines of a step, 50 rows of another table of lines and under T26, and 20 values of a
+  plain list or sources. The totals of an entry are those of all its lines.
+- **RVA31.** Rows under T26 that read the same are one row: a due date is in the event, in the document and in its open item.
+- **RVA32.** An event or a record whose content the server withholds in the effect has T15, as a withheld command has.
+- **RVA33.** The note of a rejection stands under T29, as text like the asker's words (decision 8).
+- **RVA34.** When the request itself cannot be read, the page says *Could not load the request.* / *Taotlust ei õnnestunud
+  laadida.*, with *Try again* and T30.
+- **RVA35.** The times in the queue are in the company's time zone, as on the card. They were in the browser's.
+- **RVA36.** A step that runs because the request approves another one has T57 in place of T11: a person asked for it, in that
+  request. It holds for that request's commands and for what they add. A step is known by its place: after the command that
+  approves the other request, up to the next command of this one. Which request it is and a link to it come with increment C.
+- **RVA37.** The UI metadata names in `messages.commands`, in every language, each internal command that a person can approve
+  (`ApproverOperation`, [invoice-logo-and-address](invoice-logo-and-address.md) erratum E2 of part B) and the operation that is the right
+  to it. No client can send them, so `commands` does not list them, but a card, a text or an error can name them.
+- **RVA38.** Every value that a command leaves empty is told. A null in a member that can be cleared (`nullClears`)
+  reads T40 in its place. All other members that are null are named by their labels in one line under the fields of the
+  command (T58), those inside an object of it too: *Address · City*. A member that the contract knows and that may be
+  null counts as null when the stored input does not have it; one that can be cleared keeps its value then, and is not
+  named. The same holds for a partner module's command. The arguments of a scheduled step are a command of their own,
+  with a line of their own.
+- **RVA39.** A table of lines has a column for every member that one of its rows has, and in a command also for those
+  that may be null. A cell without a value reads T40.
+- **RVA40.** Two labels say the same when their English words are the same, but for capitals, full stops and the word
+  *id*. Then the Estonian label of the field is taken for a member of an event or a record: first one of the same
+  module, then the most usual one.
+- **RVA41.** The characters of decision 8 are all that Unicode gives the property `Default_Ignorable_Code_Point` or
+  `Bidi_Control`. The names of people, agents and modules show them as their codes too, wherever the app names who did
+  something.
+- **RVA42.** Under the text of a journal line stands what else the line has: the global dimensions by their numbers, the
+  id of its set of dimensions, the tax date, the amount and the currency of the transaction, and the ledger; nothing is
+  said of what is empty. An entry that closes a year is marked T59. A row under T26 for a line or an entry says the
+  same.
+- **RVA43.** An effect that has changed (T26) can be approved one second after it is shown. A second press before that
+  was meant for the effect before it.
+- **RVA44.** When a request turns out to be approved and no answer told the app so, because it was lost or another
+  person approved the request, the app reads again what that changed, as after an answer: the companies when one was
+  archived or taken out of the archive, and the contracts when a feature or the release ring was changed. After another
+  person's answer the app stays in its company, also when that is archived now. When an answer is refused because the
+  company was archived since the card was opened, the card reads the request again too (decision 16): T28 or T29, or
+  that the company is archived.
+
 ## Known limits
 
+- The names of the global dimensions and what a set of dimensions holds are not on the card: no read gives them (RVA42).
+  Nor is the `kind` of an entry, a code for Explain (ADR 0044).
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
   still decides on the state at the commit.
 - Whoever loses the role with `identity.admin` keeps reading withheld inputs until their token is renewed (RVA4), as for the

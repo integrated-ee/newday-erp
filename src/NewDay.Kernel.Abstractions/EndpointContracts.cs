@@ -41,6 +41,13 @@ public sealed record EndpointContract(
     /// </summary>
     public string? Operation { get; init; }
 
+    /// <summary>
+    /// What <see cref="Operation"/> is called where a person reads of it, by language (<c>en</c>, <c>et</c>): in a missing
+    /// permission, in an approval (spec <c>docs/specs/approval-review-card.md</c> RVA37). Needed for the operation of an
+    /// <see cref="InternalCommandAttribute.ApproverOperation"/>; null for none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? OperationLabels { get; init; }
+
     /// <summary>True when the endpoint only reads and agents may use it: it becomes an MCP read tool named by <see cref="OperationId"/>.</summary>
     public bool AgentReadable { get; init; }
 
