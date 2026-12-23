@@ -222,9 +222,10 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [InlineData(CostingMethod.Average, true)]
     public async Task A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod method, bool before)
     {
-        // [SCENARIO] #1005. STORE got 3,000 and issued them on lines of 1. Six notices of one date tell it of the freight. Before #1005 a
-        // notice could have all 3,000 lines. STORE could not apply that one, so the books may still hold it: it is applied 500 lines at a
-        // time. The service ends whenever a batch is stored, before it hears so, and a new one starts over with every event.
+        // [SCENARIO] #1005. STORE got 3,000 and issued them on lines of 1. Notices of one date, each with at most 500 lines, tell it of the
+        // freight. Before #1005 a notice could have all 3,000 lines. STORE could not apply that one, so the books may still hold it: it is
+        // applied 500 lines at a time. The service ends whenever a batch is stored, before it hears so, and a new one starts over with
+        // every event.
         await using var world = await CompanyAsync(false, Received(1, 3000, IssuedAtStore, method));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
@@ -248,10 +249,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
             }
         }
 
+        var last = kernel.State<CostInboxState>(Inbox)!.Counter;
         (long, int?)[] steps = before
-            ? [(6, 500), (6, 1000), (6, 1500), (6, 2000), (6, 2500), (7, null)]
-            : [(1, null), (2, null), (3, null), (4, null), (5, null), (6, null)];
-        Assert.Equal(steps, kernel.RecordVersions.Where(v => v.Record == Inbox).TakeLast(6).Select(v => (CostInboxState)v.State).Select(i => (i.Applied, i.AppliedLines)));
+            ? [.. Enumerable.Range(1, 5).Select(part => (last - 1, (int?)(500 * part))), (last, null)]
+            : [.. Enumerable.Range(1, (int)last).Select(n => ((long)n, (int?)null))];
+        Assert.Equal(steps, kernel.RecordVersions.Where(v => v.Record == Inbox).TakeLast(steps.Length).Select(v => (CostInboxState)v.State).Select(i => (i.Applied, i.AppliedLines)));
         await ServeAsync(world);
         await AssertPassedOnAsync(world, method, expense, Late(3000));
     }
@@ -335,8 +337,8 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private static StreamId Notice(long n) => InventoryM2Streams.CostNotice(Company, Target, n);
 
     /// <summary>
-    /// A freight invoice for GR-5, passed on at PLANT and at SHOP and not at STORE yet: six notices wait there. With
-    /// <paramref name="before"/> it is one of 3,000 lines instead, as it could be before #1005, and the six count as applied.
+    /// A freight invoice for GR-5, passed on at PLANT and at SHOP and not at STORE yet: its notices of at most 500 lines wait there. With
+    /// <paramref name="before"/> it is one of 3,000 lines instead, as it could be before #1005, and the others count as applied.
     /// </summary>
     private static async Task<InMemoryKernel> SendFreightAsync(World world, string invoice, bool before)
     {
@@ -353,10 +355,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         if (before)
         {
-            var sent = Enumerable.Range(1, 6).Select(n => kernel.State<CostNoticeState>(Notice(n))!).ToArray();
-            Assert.Equal((6L, 3000), (kernel.State<CostInboxState>(Inbox)!.Counter, sent.Sum(n => n.Lines.Count)));
-            kernel.SeedRecord(Notice(7), sent[0] with { N = 7, Lines = [.. sent.SelectMany(n => n.Lines)] });
-            kernel.SeedRecord(Inbox, new CostInboxState(Target, 7, 6, Nov(10)));
+            var last = kernel.State<CostInboxState>(Inbox)!.Counter;
+            var sent = Enumerable.Range(1, (int)last).Select(n => kernel.State<CostNoticeState>(Notice(n))!).ToArray();
+            Assert.Equal((500, 3000), (sent.Max(n => n.Lines.Count), sent.Sum(n => n.Lines.Count)));
+            kernel.SeedRecord(Notice(last + 1), sent[0] with { N = last + 1, Lines = [.. sent.SelectMany(n => n.Lines)] });
+            kernel.SeedRecord(Inbox, new CostInboxState(Target, last + 1, last, Nov(10)));
         }
 
         return kernel;
