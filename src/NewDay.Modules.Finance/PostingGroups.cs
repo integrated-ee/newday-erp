@@ -106,7 +106,10 @@ public sealed record UpdateProductPostingGroup(
 [ContractName("posting.product-group-created")]
 [Label("et", "Toote konteerimisgrupp loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record ProductPostingGroupCreated(string Code, string Description, string? DefaultTaxCategory = null) : Event;
+public sealed record ProductPostingGroupCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Default tax category"), Label("et", "Vaikimisi maksukategooria")] string? DefaultTaxCategory = null) : Event;
 
 /// <summary>A product posting group changed; carries the whole new version.</summary>
 /// <param name="Code">The group code.</param>
@@ -116,7 +119,11 @@ public sealed record ProductPostingGroupCreated(string Code, string Description,
 [ContractName("posting.product-group-updated")]
 [Label("et", "Toote konteerimisgrupp muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record ProductPostingGroupUpdated(string Code, long Version, string Description, string? DefaultTaxCategory = null) : Event;
+public sealed record ProductPostingGroupUpdated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Default tax category"), Label("et", "Vaikimisi maksukategooria")] string? DefaultTaxCategory = null) : Event;
 
 /// <summary>The state of a product posting group.</summary>
 /// <param name="Code">The group code.</param>
@@ -133,7 +140,10 @@ public sealed record ProductPostingGroupState(string Code, string Description, l
 [ContractName("posting.customer-group-created")]
 [Label("et", "Kliendi konteerimisgrupp loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record CustomerPostingGroupCreated(string Code, string Description, string? ReceivablesAccount) : Event;
+public sealed record CustomerPostingGroupCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Receivables account"), Label("et", "Nõuete konto")] string? ReceivablesAccount) : Event;
 
 /// <summary>A customer posting group changed; carries the whole new version.</summary>
 /// <param name="Code">The group code.</param>
@@ -143,7 +153,11 @@ public sealed record CustomerPostingGroupCreated(string Code, string Description
 [ContractName("posting.customer-group-updated")]
 [Label("et", "Kliendi konteerimisgrupp muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record CustomerPostingGroupUpdated(string Code, long Version, string Description, string? ReceivablesAccount) : Event;
+public sealed record CustomerPostingGroupUpdated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Receivables account"), Label("et", "Nõuete konto")] string? ReceivablesAccount) : Event;
 
 /// <summary>A general posting setup row was set; carries the whole new version.</summary>
 /// <param name="BusinessGroup">The business posting group code.</param>
@@ -153,7 +167,12 @@ public sealed record CustomerPostingGroupUpdated(string Code, long Version, stri
 /// <param name="PurchaseAccount">The purchase account, or null.</param>
 [ContractName("posting.general-setup-set")]
 [Label("et", "Üldine konteerimise seadistus määratud")]
-public sealed record GeneralPostingSetupSet(string BusinessGroup, string ProductGroup, long Version, string? SalesAccount, string? PurchaseAccount) : Event;
+public sealed record GeneralPostingSetupSet(
+    [Label("en", "Business posting group"), Label("et", "Äri konteerimisgrupp")] string BusinessGroup,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Sales account"), Label("et", "Müügikonto")] string? SalesAccount,
+    [Label("en", "Purchase account"), Label("et", "Ostukonto")] string? PurchaseAccount) : Event;
 
 /// <summary>The state of a customer posting group.</summary>
 /// <param name="Code">The group code.</param>

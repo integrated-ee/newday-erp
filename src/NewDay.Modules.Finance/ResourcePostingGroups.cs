@@ -52,7 +52,11 @@ public sealed record UpdateResourcePostingGroup(
 [ContractName("posting.resource-group-created")]
 [Label("et", "Ressursi konteerimisgrupp loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record ResourcePostingGroupCreated(string Code, string Description, string? ProductGroup, string? CostAccount) : Event;
+public sealed record ResourcePostingGroupCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string? ProductGroup,
+    [Label("en", "Cost account"), Label("et", "Kulukonto")] string? CostAccount) : Event;
 
 /// <summary>A resource posting group changed; carries the whole new version.</summary>
 /// <param name="Code">The group code.</param>
@@ -63,7 +67,12 @@ public sealed record ResourcePostingGroupCreated(string Code, string Description
 [ContractName("posting.resource-group-updated")]
 [Label("et", "Ressursi konteerimisgrupp muudetud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record ResourcePostingGroupUpdated(string Code, long Version, string Description, string? ProductGroup, string? CostAccount) : Event;
+public sealed record ResourcePostingGroupUpdated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string? ProductGroup,
+    [Label("en", "Cost account"), Label("et", "Kulukonto")] string? CostAccount) : Event;
 
 /// <summary>The state of a resource posting group (stream <see cref="FinanceStreams.ResourcePostingGroup"/>).</summary>
 /// <param name="Code">The group code.</param>

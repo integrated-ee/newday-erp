@@ -59,7 +59,9 @@ public sealed record SetGlobalDimensions(
 [ContractName("dimension.created")]
 [Label("et", "Dimensioon loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record DimensionCreated(string Code, string Name) : Event;
+public sealed record DimensionCreated(
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name) : Event;
 
 /// <summary>A dimension value was created.</summary>
 /// <param name="DimensionCode">The dimension.</param>
@@ -68,7 +70,10 @@ public sealed record DimensionCreated(string Code, string Name) : Event;
 [ContractName("dimension.value-created")]
 [Label("et", "Dimensiooni väärtus loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
-public sealed record DimensionValueCreated(string DimensionCode, string Code, string Name) : Event;
+public sealed record DimensionValueCreated(
+    [Label("en", "Dimension"), Label("et", "Dimensioon")] string DimensionCode,
+    [Label("en", "Code"), Label("et", "Kood")] string Code,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name) : Event;
 
 /// <summary>The global dimension slots were set.</summary>
 /// <param name="Global1">Dimension of slot 1, or null.</param>
@@ -77,14 +82,20 @@ public sealed record DimensionValueCreated(string DimensionCode, string Code, st
 /// <param name="Global4">Dimension of slot 4, or null.</param>
 [ContractName("dimension.global-set")]
 [Label("et", "Globaalsed dimensioonid määratud")]
-public sealed record GlobalDimensionsSet(string? Global1, string? Global2, string? Global3, string? Global4) : Event;
+public sealed record GlobalDimensionsSet(
+    [Label("en", "Global dimension 1"), Label("et", "Globaalne dimensioon 1")] string? Global1,
+    [Label("en", "Global dimension 2"), Label("et", "Globaalne dimensioon 2")] string? Global2,
+    [Label("en", "Global dimension 3"), Label("et", "Globaalne dimensioon 3")] string? Global3,
+    [Label("en", "Global dimension 4"), Label("et", "Globaalne dimensioon 4")] string? Global4) : Event;
 
 /// <summary>A dimension set was used for the first time; records which values its id stands for.</summary>
 /// <param name="DimensionSetId">The set id (<see cref="DimensionSets.IdOf"/>).</param>
 /// <param name="Values">The values, ordered by dimension code (ordinal).</param>
 [ContractName("dimension.set-registered")]
 [Label("et", "Dimensioonide kombinatsioon registreeritud")]
-public sealed record DimensionSetRegistered(long DimensionSetId, IReadOnlyList<DimensionValueRef> Values) : Event;
+public sealed record DimensionSetRegistered(
+    [Label("en", "Dimension set"), Label("et", "Dimensioonide kombinatsioon")] long DimensionSetId,
+    [Label("en", "Values"), Label("et", "Väärtused")] IReadOnlyList<DimensionValueRef> Values) : Event;
 
 /// <summary>One dimension value on a line: which dimension and which of its values.</summary>
 /// <param name="Dimension">The dimension code.</param>

@@ -386,7 +386,7 @@ public sealed record SalesInvoiceDraftView(
     [Label("en", "Supply date"), Label("et", "Tarne kuupäev")] DateOnly? SupplyDate,
     [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
     [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
-    [Label("en", "Net currency"), Label("et", "Neto valuuta"), Hidden] string NetCurrency,
+    [Label("en", "Net currency"), Label("et", "Netosumma valuuta"), Hidden] string NetCurrency,
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
     [Label("en", "Quote"), Label("et", "Pakkumine"), Reference("sales-quote")] string? QuoteId,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
