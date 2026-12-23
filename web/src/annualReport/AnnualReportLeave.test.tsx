@@ -350,7 +350,8 @@ it('a line that somebody else changed just after the save is unsaved again', asy
   await waitFor(async () => expect(await picker()).toBeEnabled());
   await waitFor(() => expect(screen.queryByText('The mapping is saved.')).not.toBeInTheDocument());
   await WORK.mapping.kept();
-  expect(asksOnReload()).toBe(true);
+  // The tab tells the page, and the page its guard, in the renders after the one that shows it.
+  await waitFor(() => expect(asksOnReload()).toBe(true));
 });
 
 describe.each([
