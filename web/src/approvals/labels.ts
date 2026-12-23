@@ -24,7 +24,7 @@ const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, co
 
 /** What the fields of one name are called and hold, over the product's own commands. */
 interface Named {
-  labels: { texts: Texts; module: string; times: number }[];
+  labels: { texts: Texts; module: string }[];
   options: Map<string, Texts>;
   /** How many of them name a record of this entity. */
   references: Map<string, number>;
@@ -83,25 +83,22 @@ export class Contracts {
 
   /**
    * What a member is called: its own label in the reader's language; else, as only commands have labels in every language,
-   * that of a command's field of the same name that says the same in English (RVA40); else its own English one, else its
-   * contract name.
+   * what the commands call a field of its name that says the same in English, when they agree (RVA40); else its own English
+   * one, else its contract name.
    */
   label(name: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string {
     const texts = schema?.['x-labels'];
     return texts?.[locale] || (contract.own && texts?.en ? this.borrowed(name, texts.en, contract.module, locale) : undefined) || textOf(texts, locale) || name;
   }
 
+  /** One English word can be two things (a tax rate, an exchange rate), so a word is taken only when nothing contradicts it. */
   private borrowed(name: string, english: string, module: string | undefined, locale: Locale): string | undefined {
     const said = gist(english);
-    let best: { text: string; near: boolean; times: number } | undefined;
-    for (const { texts, module: from, times } of this.named.get(name)?.labels ?? []) {
-      const text = texts[locale];
-      if (!text || gist(texts.en) !== said) continue;
-      // The same module's words first, then the most usual ones.
-      const near = from === module;
-      if (!best || (near === best.near ? times > best.times : near)) best = { text, near, times };
-    }
-    return best?.text;
+    const same = (this.named.get(name)?.labels ?? []).filter(({ texts }) => texts[locale] && gist(texts.en) === said);
+    // What the commands of the same module say comes before what the others do.
+    const near = same.filter((label) => label.module === module);
+    const words = new Set((near.length > 0 ? near : same).map(({ texts }) => texts[locale]));
+    return words.size === 1 ? [...words][0] : undefined;
   }
 
   /** The words of one of the fixed values of a member; undefined for a free text, and for a value without words. */
@@ -133,9 +130,7 @@ export class Contracts {
     for (const [name, member] of Object.entries(schema?.properties ?? {})) {
       const named = this.nameOf(name);
       const texts = member['x-labels'];
-      const same = named.labels.find((l) => l.module === module && l.texts.en === texts?.en && l.texts.et === texts?.et);
-      if (same) same.times++;
-      else if (texts) named.labels.push({ texts, module, times: 1 });
+      if (texts) named.labels.push({ texts, module });
       const entity = member['x-reference'];
       if (entity !== undefined) named.references.set(entity, (named.references.get(entity) ?? 0) + 1);
       this.learn(member, module);

@@ -869,8 +869,9 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   automatically*, or, when it runs because the request approves another one, that it comes from another request (RVA36).
 - Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
   the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
-  nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
-  only; in Estonian they take the label of a command field of the same name that says the same in English (RVA27, RVA40).
+  nothing here, and what the catalogue does not know keeps its contract name. A member of an event that has an English label
+  only is called in Estonian what the commands call a field of its name that says the same in English, if they have one
+  word for it; otherwise it keeps its English label (`borrowed`, RVA27, RVA40).
 - Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
   contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
   fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null

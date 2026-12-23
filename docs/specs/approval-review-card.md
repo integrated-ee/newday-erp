@@ -571,8 +571,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA25.** When the last simulation before the approval gets no answer, nothing was sent: T18 or T34 is shown.
 - **RVA26.** The number is also replaced in a journal entry's own description and in the `args` of a warning or an error, by
   the same rule for whole tokens (RV48).
-- **RVA27.** The contracts have only English labels for the members of events and records. In Estonian the card takes the
-  label of a command's field with the same name if there is one that says the same (RVA40), else the English label.
+- **RVA27.** Where the contracts have only an English label for a member of an event or a record, the card takes in Estonian
+  what the commands call a field of the same name that says the same, when they agree (RVA40); else the English label.
 - **RVA28.** The UI metadata marks the commands and events of a partner module with `"partner": true`. The card says T56 with
   the contract name, once under such a command in *What was asked* and once for each module under a step of the effect that
   runs its command or writes its events. A module's labels name nothing of the product's, nor the product's anything of a
@@ -605,8 +605,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA39.** A table of lines has a column for every member that one of its rows has, and in a command also for those
   that may be null. A cell without a value reads T40.
 - **RVA40.** Two labels say the same when their English words are the same, but for capitals, full stops and the word
-  *id*. Then the Estonian label of the field is taken for a member of an event or a record: first one of the same
-  module, then the most usual one.
+  *id*. Then the Estonian label of the field is taken for a member of an event or a record, if there is one word for it: an
+  English word can be two things, as *Rate* is a tax rate and an exchange rate. What the commands of the same module say
+  counts first, and the others only when none of its commands has such a field. When they use two words, the member keeps
+  its English label.
 - **RVA41.** The characters of decision 8 are all that Unicode gives the property `Default_Ignorable_Code_Point` or
   `Bidi_Control`. The names of people, agents and modules show them as their codes too, wherever the app names who did
   something.
