@@ -17,6 +17,8 @@ export interface Contract {
   module: string | undefined;
   /** Whether it is a command: only of one is it told what it leaves empty (RVA38). */
   command: boolean;
+  /** Whether it is a command that makes something new, and so clears nothing by what it leaves empty (RVA50). */
+  makesNew?: boolean;
   label?: Texts;
 }
 
@@ -46,7 +48,7 @@ export class Contracts {
     for (const { name, label, module, partner, schema, fields } of catalog.commands) {
       const own = !partner;
       const whole = schema ?? schemaOfFields(fields);
-      this.commands.set(name, { label, schema: whole, module, own, command: true });
+      this.commands.set(name, { label, schema: whole, module, own, command: true, makesNew: own && makesNew(name, whole) });
       // A module's words are its own: they never name what the product writes.
       if (own) {
         this.learn(whole, module);
@@ -146,6 +148,15 @@ export class Contracts {
       this.learnOptions(field.fields ?? []);
     }
   }
+}
+
+/**
+ * Whether a command of the product makes something new: it draws the id of what it creates, or its name says that it creates,
+ * posts or records something. What is posted is never changed (design rule 4). One that expects a version changes what is there.
+ */
+function makesNew(name: string, { properties = {} }: ContractSchema): boolean {
+  if (Object.hasOwn(properties, 'expectedVersion')) return false;
+  return /\.(create|post|record)(-|$)/.test(name) || Object.values(properties).some((member) => member['x-new-id']);
 }
 
 /** What an English label says, without what does not change it: capitals, full stops and the word "id". */

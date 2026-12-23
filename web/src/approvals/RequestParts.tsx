@@ -15,7 +15,7 @@ import { usePrincipal } from '../records/principals';
 import { useSession } from '../shell/session';
 import { Tag } from '../widgets';
 import { fieldOf, textOf } from './labels';
-import { CommandFields, isNothing, isObject, MOST, Said, useCard, useCut, Value, type Member } from './values';
+import { CommandFields, isNothing, isObject, MOST, RecordName, Said, useCard, useCut, useTitle, Value, type Member } from './values';
 
 /** A part of the card: a region named by its heading. */
 export function Part({ title, busy, children }: { title: string; busy?: boolean; children: ReactNode }) {
@@ -94,10 +94,31 @@ export function Why({ request: { policy } }: { request: Approval }) {
   );
 }
 
+/**
+ * What the request is based on: a record by its name, with the link to its page (RVA49). What the asker calls it stands
+ * beside the name when it says something else, and in its place when the reader cannot read the record.
+ */
+function Source({ kind, id, label }: Approval['sources'][number]) {
+  const { locale } = useI18n();
+  const { records } = useCard();
+  const title = useTitle(kind, id);
+  const words = isNothing(label) ? '' : label!;
+  return (
+    <>
+      <span className="muted">{textOf(records.find((r) => r.entity === kind)?.label, locale) ?? visible(kind)}:</span> <RecordName entity={kind} id={id} title={words} />
+      {title && words && !title.toLowerCase().includes(words.trim().toLowerCase()) && (
+        <>
+          {' · '}
+          <Said text={words} />
+        </>
+      )}
+    </>
+  );
+}
+
 /** The asker's own words: the reason and what it is based on, as text nobody has checked (decision 8). */
 export function Words({ request: { reason, sources } }: { request: Approval }) {
-  const { t, locale } = useI18n();
-  const { records } = useCard();
+  const { t } = useI18n();
   const cut = useCut(sources.length, MOST.values);
   const silent = isNothing(reason);
   return (
@@ -114,9 +135,9 @@ export function Words({ request: { reason, sources } }: { request: Approval }) {
         <>
           <h3 className="section-subtitle">{t('card.sources')}</h3>
           <ul className="value-list">
-            {sources.slice(0, cut.shown).map(({ kind, id, label }, i) => (
+            {sources.slice(0, cut.shown).map((source, i) => (
               <li key={i} {...cut.item(i)}>
-                <span className="muted">{textOf(records.find((r) => r.entity === kind)?.label, locale) ?? visible(kind)}:</span> <Said text={label || id} />
+                <Source {...source} />
               </li>
             ))}
           </ul>

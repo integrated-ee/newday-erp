@@ -60,6 +60,7 @@ const shown = async (...of: Parameters<typeof page>) => (await page(...of)).rows
 const said = (en: string, more: ContractSchema = {}): ContractSchema => ({ 'x-labels': { en }, ...more });
 const maybe = (en: string, more: ContractSchema = {}): ContractSchema => said(en, { type: ['string', 'null'], ...more });
 const LEFT_EMPTY = 'Left empty. A value that is there now may be cleared: ';
+const NOTHING_TO_CLEAR = { en: 'Left empty: ', et: 'Tühjaks jäetud: ' };
 
 it('numbers: money with two decimals or all it has, a quantity as short as it is, and nothing rounded', async () => {
   const contract = described({
@@ -194,6 +195,30 @@ describe('what the product\'s own commands leave empty', () => {
 
   it.each([['en', 'Callback phone', LEFT_EMPTY], ['et', 'Tagasihelistamise telefon', 'Tühjaks jäetud. Praegune väärtus võib kustuda: ']] as const)('vendor.set-callback-phone with no phone (%s)', async (locale, phone, told) => {
     expect((await page({ vendorId: CUSTOMER, phone: null, expectedVersion: null }, contracts.command('vendor.set-callback-phone'), locale)).lines).toEqual([`${told}${phone}`]);
+  });
+
+  // RVA50: there is no value yet that could be cleared.
+  it.each([
+    ['en', 'sales.post-credit-memo', { invoiceNo: 'SI-1', postingDate: '2026-12-22' }, 'Document date, Reason, Issued no., Lines'],
+    ['et', 'sales.post-credit-memo', { invoiceNo: 'SI-1', postingDate: '2026-12-22' }, 'Dokumendi kuupäev, Põhjus, Väljastatud nr, Read'],
+    ['en', 'location.create', { code: 'TLN', name: 'Tallinn', bins: null }, 'Bins'],
+    ['en', 'payment.record-made', { vendorId: CUSTOMER, postingDate: '2026-12-22', bankAccount: 'BANK', amount: 5 }, 'Currency, Payment reference, Applies to, Bank statement entry, Amount in account currency'],
+  ] as const)('only the names, of a command that makes something new (%s, %s)', async (locale, command, value, empty) => {
+    expect((await page(value, contracts.command(command), locale)).lines).toEqual([`${NOTHING_TO_CLEAR[locale]}${empty}`]);
+  });
+
+  it('a command makes something new by its name or by the id it draws, but not when it can clear a value, expects a version, or is a module\'s', () => {
+    const makesNew = (name: string) => contracts.command(name).makesNew;
+    for (const name of ['sales.post-invoice', 'journal.post', 'customer.create', 'sales.create-order', 'crm.log-interaction']) expect([name, makesNew(name)]).toEqual([name, true]);
+    for (const name of ['customer.update', 'company.set-details', 'sales.save-invoice-draft', 'vendor.record-bank-account-callback', 'posting.set-general-setup']) expect([name, makesNew(name)]).toEqual([name, false]);
+
+    const canClear = ({ properties = {} }: ContractSchema): boolean => Object.values(properties).some((member) => member['x-null-clears'] || canClear(member) || canClear(member.items ?? {}));
+    const clearing = realCatalog.commands.filter(({ schema }) => canClear(schema!) || Object.hasOwn(schema!.properties!, 'expectedVersion')).map(({ name }) => name);
+    expect(clearing).toContain('customer.update');
+    expect(clearing.filter(makesNew)).toEqual([]);
+
+    const partner = Contracts.of({ ...realCatalog, commands: realCatalog.commands.map((command) => ({ ...command, partner: true })) });
+    expect(partner.command('sales.post-invoice').makesNew).toBe(false);
   });
 
   it('customer.update: what its contract says is cleared has a row, and what is left out of that keeps its value and is not named', async () => {
