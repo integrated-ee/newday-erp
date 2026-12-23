@@ -15,6 +15,7 @@ public sealed record TaxFiledPeriod(string ReturnCode, DateOnly PeriodStart);
 /// <c>company.set-country</c> asks (spec parties section 9). Empty once every filing was refused.
 /// </summary>
 /// <param name="Periods">The periods.</param>
+[Label("en", "Tax return periods filed"), Label("et", "Esitatud maksudeklaratsioonide perioodid")]
 public sealed record TaxFiledPeriods(IReadOnlyList<TaxFiledPeriod> Periods);
 
 public static partial class TaxReturnStreams

@@ -9,6 +9,7 @@ namespace NewDay.Modules.Reporting;
 /// </summary>
 /// <param name="Definition">The definition's code.</param>
 /// <param name="FiscalYearStart">The fiscal year's first day.</param>
+[Label("en", "Last annual report filed"), Label("et", "Viimane esitatud majandusaasta aruanne")]
 public sealed record AnnualReportFiledRow(string Definition, DateOnly FiscalYearStart);
 
 /// <summary>The annual report's part of <c>company.set-country</c>: refused once a report is filed. Pure.</summary>

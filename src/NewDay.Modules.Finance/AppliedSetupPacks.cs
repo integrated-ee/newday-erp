@@ -7,6 +7,7 @@ namespace NewDay.Modules.Finance;
 /// <c>company.set-country</c> finds them with one read, also packs that are no longer installed (spec parties section 9).
 /// </summary>
 /// <param name="Packs">The pack codes, in ordinal order.</param>
+[Label("en", "Applied country packs"), Label("et", "Rakendatud riigipaketid")]
 public sealed record AppliedSetupPacksRow(IReadOnlyList<string> Packs);
 
 /// <summary>The row of a company's applied packs and its fold.</summary>
