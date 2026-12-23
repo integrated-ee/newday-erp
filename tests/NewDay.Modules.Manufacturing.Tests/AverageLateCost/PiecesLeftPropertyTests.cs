@@ -109,6 +109,7 @@ public sealed class PiecesLeftPropertyTests(ITestOutputHelper output)
 
         var cases = $"In {Histories} histories {transfers} receipts gave pieces to a transfer that was reversed and {returns} to a customer's return that was reversed; {kept} kept a part of their late cost.";
         output.WriteLine(cases);
+        Assert.False(CountingReads.Mutant == 100, $"MEASURED {cases}");
         Assert.True(transfers > 0 && returns > 0 && kept > 0, cases);
     }
 

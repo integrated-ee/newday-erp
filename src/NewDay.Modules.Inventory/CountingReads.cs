@@ -10,6 +10,9 @@ namespace NewDay.Modules.Inventory;
 /// <param name="inner">The kernel's read context.</param>
 public sealed class CountingReads(IReadContext inner) : IReadContext
 {
+    /// <summary>Throwaway: the place that is broken on purpose, or 0.</summary>
+    public static int Mutant { get; set; }
+
     private readonly HashSet<StreamId> _names = [];
 
     /// <summary>The distinct names read so far.</summary>

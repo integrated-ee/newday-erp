@@ -1225,7 +1225,7 @@ internal static class CostAdjustment
                             with { ReturnedFrom = at.ReturnedFrom ?? (returned.Length > 0 ? at.Version : null) };
                     }
                 }
-                else if (!at.Returned && at.Others is { } others)
+                else if (!at.Returned && (at.Others ?? (CountingReads.Mutant == 11 ? new CostOtherGoods(0m) : null)) is { } others)
                 {
                     (others, var taken) = TakenOfReceipt(receipt, row.Version, others, movement, line);
                     at = at with { Others = others };
@@ -1237,9 +1237,9 @@ internal static class CostAdjustment
                     if (taken > 0m && Cross(line) is null)
                     {
                         // A customer's return that is reversed: beyond its own goods, so for the item's adjustment account, not the shipment's (#929).
-                        at = GiveShare(row, charge, at, movement, self, taken, new Route(null, false, null, Dimensions.None, null, null));
+                        at = GiveShare(row, charge, at, movement, self, taken, CountingReads.Mutant == 4 ? null : new Route(null, false, null, Dimensions.None, null, null));
                     }
-                    else if (taken > 0m && !CostedBeforeListing(self))
+                    else if (taken > 0m && CountingReads.Mutant != 12 && (CountingReads.Mutant == 8 || !CostedBeforeListing(self)))
                     {
                         at = GiveShare(row, charge, at, movement, self, taken);
                     }
@@ -1287,13 +1287,13 @@ internal static class CostAdjustment
             }
 
             var search = others.Search;
-            if ((others.Before ?? BeforeReceipt(receipt, last, ref search)) is not { } before)
+            if ((CountingReads.Mutant == 13 ? 0m : others.Before ?? BeforeReceipt(receipt, last, ref search)) is not { } before)
             {
                 return (others with { Search = search }, 0m);
             }
 
             var left = before + since;
-            return (new CostOtherGoods(0m) { Before = Math.Max(left, 0m) }, Math.Max(-left, 0m));
+            return (new CostOtherGoods(0m) { Before = CountingReads.Mutant == 6 ? left : Math.Max(left, 0m) }, Math.Max(-left, 0m));
         }
 
         /// <summary>
@@ -1303,8 +1303,8 @@ internal static class CostAdjustment
         /// </summary>
         private decimal ChangeOfOthers(StockLineRef receipt, StockMovementRow movement, StockMovementLine line) =>
             line.Valuation is StockValuation.Stated or StockValuation.Follows or StockValuation.Fixed
-            && (movement.Kind == StockMovementKind.TransferIn || BringsBack(line) is not { } source || source.Version < receipt.Version)
-                ? line.Quantity
+            && (movement.Kind == StockMovementKind.TransferIn || BringsBack(line) is not { } source || source.Version < receipt.Version || CountingReads.Mutant == 2)
+                ? (CountingReads.Mutant == 1 && line.Quantity > 0m ? 0m : line.Quantity)
                 : 0m;
 
         /// <summary>The quantity on hand just before a receipt, its movement's other lines included. Null when the search for it goes on in the next batch.</summary>
@@ -1312,15 +1312,16 @@ internal static class CostAdjustment
         {
             var movement = Row(receipt)!;
             var received = Math.Abs(movement.Lines[receipt.Line - 1].Quantity);
-            if (search is null && CostedRow(receipt with { Line = movement.Lines.Count }).OnHand is { } recorded)
+            if (search is null && CostedRow(receipt with { Line = CountingReads.Mutant == 3 ? receipt.Line : movement.Lines.Count }).OnHand is { } recorded)
             {
                 return recorded - received;
             }
 
-            var from = search ?? new CostQuantitySearch(receipt.Version + 1, 1, 0m);
+            var from = (CountingReads.Mutant == 9 ? null : search) ?? new CostQuantitySearch(receipt.Version + 1, 1, 0m);
+            _searchLeft = CountingReads.Mutant == 10 ? int.MaxValue : _searchLeft;
             var onHand = OnHandBefore(ref from, last, ref _searchLeft);
             search = onHand is null ? from : null;
-            return onHand - received;
+            return onHand - (CountingReads.Mutant == 7 ? 0m : received);
         }
 
         /// <summary>
@@ -1450,7 +1451,7 @@ internal static class CostAdjustment
                     ?? _reads.Get<CostLineState>(InventoryM2Streams.CostLine(_company, source.ItemNo, source.LocationCode, source.Version, source.Line))) is { } costLine)
             {
                 _crossFollowed[source] = costLine with { Followers = [.. costLine.Followers, self] };
-                var late = !_average ? 0m : (costLine.Late ?? 0m) + (costLine.Later is { } given and not 0m && !IsCycleMember() ? given : 0m);
+                var late = !_average ? 0m : (costLine.Late ?? 0m) + (costLine.Later is { } given and not 0m && CountingReads.Mutant != 5 && !IsCycleMember() ? given : 0m);
                 return (costLine.Actual.Total - late, late);
             }
 
