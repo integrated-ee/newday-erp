@@ -298,6 +298,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - **After the 24 hours the channel is called only when the database takes a row** *(#1061)*, which is tried right before the
       call. While nothing can be stored there is no call; then the one try that is left tells what became of the document. When
       the log delivers a request again whose row has waited 24 hours, the row is left to the rounds.
+      One gap is left: when the database fails between that row and the storing of the answer, the next round calls once more, and
+      the channel need not know the key any longer.
     - **Every text of a send that was given up after the channel was called** says that the document may have arrived
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
