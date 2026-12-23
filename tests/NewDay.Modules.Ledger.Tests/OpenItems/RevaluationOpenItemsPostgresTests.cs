@@ -343,14 +343,27 @@ public sealed class RevaluationOpenItemsPostgresTests(LedgerPostgres postgres) :
             }
             catch (Exception e)
             {
-                throw new InvalidOperationException("History: " + Json(new { history.Setup, history.Ops }), e);
+                throw WithHistory(history, e);
             }
         }
     }
 
     /// <summary>False for a history without any document, about 1 of 300: it has no row, so it would compare nothing (#1019).</summary>
-    private static bool HasRows((OpenItemsHistory.Setup Setup, OpenItemsHistory.Op[] Ops) history) =>
-        RowSnapshot(new OpenItemsHistory.Runner().Run(history.Setup, history.Ops).Kernel).Count > 0;
+    private static bool HasRows((OpenItemsHistory.Setup Setup, OpenItemsHistory.Op[] Ops) history)
+    {
+        try
+        {
+            return RowSnapshot(new OpenItemsHistory.Runner().Run(history.Setup, history.Ops).Kernel).Count > 0;
+        }
+        catch (Exception e)
+        {
+            throw WithHistory(history, e);
+        }
+    }
+
+    /// <summary>The failure with the history it came from, so that the history can be run again.</summary>
+    private static InvalidOperationException WithHistory((OpenItemsHistory.Setup Setup, OpenItemsHistory.Op[] Ops) history, Exception failure) =>
+        new("History: " + Json(new { history.Setup, history.Ops }), failure);
 
     private async Task SameOnPostgresAsync(OpenItemsHistory.Setup setup, OpenItemsHistory.Op[] ops)
     {
