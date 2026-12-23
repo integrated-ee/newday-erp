@@ -165,6 +165,8 @@ the answer for a record that does not exist, on REST and through the MCP read to
   command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
   the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
   no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **An error about these commands is told by its code** (`ScopeCatalog.IsGuardedError`: `identity.*`, `personal-data.*`). Its text,
+  where a schedule run stored before #741 still holds one, is for the same readers (`MayReadErrorText`, [Contracts](Contracts.md)).
 - **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
   what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
   step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
