@@ -85,6 +85,24 @@ public sealed class RulePlatformFaultTests
     }
 
     [Theory]
+    [InlineData("database")]
+    [InlineData("timeout")]
+    [InlineData("lost key")]
+    public async Task RB46_a_fault_in_a_providers_prefetch_comes_out_of_the_discovery_pass(string kind)
+    {
+        // [SCENARIO] RB46: only a discovery pass of the read side runs a prefetch.
+        var kernel = new InMemoryKernel(RuleToys.Modules(new RuleSpy(), new PrefetchFaultModule(() => _fault)));
+        GivenBound(kernel, PrefetchFaultModule.Provider);
+        var session = await ReadSideRules.For(kernel.Catalog, kernel, P).OpenAsync([RuleToys.DiscountSlot], 0, Ct);
+        Assert.True(session.NeedsDiscovery);
+        _fault = Fault(kind);
+
+        session.BeginPass(discovery: true);
+
+        Assert.Same(_fault, Assert.ThrowsAny<Exception>(() => session.Provide(RuleToys.Discount, new DiscountRequest(RuleToys.A, "C1"))));
+    }
+
+    [Theory]
     [InlineData(FaultPlace.BoundProvider, FaultToyModule.Provider)]
     [InlineData(FaultPlace.Refinement, "toy.fault")]
     public void RB47_a_pattern_that_takes_too_long_stays_the_providers_failure(FaultPlace place, string named)
@@ -96,6 +114,21 @@ public sealed class RulePlatformFaultTests
         var error = Refusal(kernel.Execute(P, CommandPlan.Of(new QuoteWithFault(Id()))), KernelErrorCodes.RuleProviderFailed);
 
         Assert.Equal(named, Arg(error, "provider"));
+    }
+
+    /// <summary>A named provider whose prefetch meets what <paramref name="meets"/> gives.</summary>
+    private sealed class PrefetchFaultModule(Func<Exception?> meets) : IModule, IChainedProvider<DiscountRequest, DiscountResult>, IRulePrefetch<DiscountRequest>
+    {
+        public const string Provider = "toy.prefetch-faulty";
+
+        public string Name => "toy.prefetch-fault";
+
+        public void Register(IModuleBuilder builder) =>
+            builder.Rule(RuleToys.Discount, new RuleProviderDefinition(Provider, RuleToys.T(Provider, Provider), RuleToys.T(Provider, Provider)), this);
+
+        public IReadOnlyList<StreamId> Prefetch(DiscountRequest request) => meets() is { } fault ? throw fault : [];
+
+        public DiscountResult Provide(DiscountRequest request, DiscountResult previous, IReadContext reads) => previous;
     }
 
     private sealed class DatabaseGoneException() : DbException("the connection is gone");
