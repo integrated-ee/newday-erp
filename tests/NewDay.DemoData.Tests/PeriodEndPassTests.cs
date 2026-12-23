@@ -65,7 +65,10 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // here the 6 lines of the opening stock. Plan and ledger unchanged; with only that member left out of the JSON, the old value
         // comes back exactly.
         // Was 9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c.
-        State: "bae6ce1bf8fa9a262346b59b1e8fd8d41f9d8cb1986bea59c17d2be47ecea0bf");
+        // Re-pinned for #923 (late costs of average items): each line of an average item in cost.applied gains onHand, the quantity on hand
+        // after it: 259 lines in 177 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
+        // Was bae6ce1bf8fa9a262346b59b1e8fd8d41f9d8cb1986bea59c17d2be47ecea0bf.
+        State: "deddd39cc60b5b04772f57f10533822fcdc79a8296a9e22e0a338ca84168e07c");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

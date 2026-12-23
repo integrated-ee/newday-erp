@@ -162,3 +162,6 @@ export function formatDateTime(timestamp: string, locale: Locale, timeZone?: str
   const iso = `${part('year')}-${part('month')}-${part('day')}`;
   return `${formatDate(iso, locale)} ${part('hour')}:${part('minute')}`;
 }
+
+/** The time of day of a UTC timestamp in `timeZone` (default: the browser's), 24-hour clock, minutes: "10:12". */
+export const formatTime = (timestamp: string, timeZone?: string): string => formatDateTime(timestamp, 'en', timeZone).slice(-5);

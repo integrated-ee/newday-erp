@@ -67,7 +67,7 @@ public sealed class SetupAndSendTests
         // [SCENARIO] N20: the command does no I/O; the event carries the whole checked model.
         var result = WithCompany().GivenExecuted(SetUp(), Si1()).When(Send());
 
-        result.ThenEventsIn(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Si1Model(), "Europe/Tallinn"));
+        result.ThenEventsIn(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Si1Model(), "Europe/Tallinn", EInvoiceEnvironments.Local));
         Assert.Single(result.Executed.Events);
         var state = result.Kernel.State<OutboundEInvoiceState>(Outbound())!;
         Assert.Equal(OutboundEInvoiceStatus.Requested, state.Status);
@@ -125,7 +125,7 @@ public sealed class SetupAndSendTests
         // [SCENARIO] N29 and N5: the model is rebuilt from the posted event, never from the customer's current record.
         var result = WithCompany().GivenExecuted(SetUp(), Si1(), Send(), Sent(1), CustomerMoves()).When(Send(reason: "Buyer lost it"));
 
-        result.ThenEventsIn(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 2, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, "Buyer lost it", Si1Model(), "Europe/Tallinn"));
+        result.ThenEventsIn(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 2, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, "Buyer lost it", Si1Model(), "Europe/Tallinn", EInvoiceEnvironments.Local));
         var state = result.Kernel.State<OutboundEInvoiceState>(Outbound())!;
         Assert.Equal(new[] { 1, 2 }, state.Attempts.Select(a => a.Attempt));
         Assert.Equal(OutboundEInvoiceStatus.Sent, state.Attempts[0].Status);

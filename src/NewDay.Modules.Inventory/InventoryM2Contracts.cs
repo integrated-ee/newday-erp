@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Inventory;
@@ -152,7 +153,15 @@ public sealed record CostNoticeRun(
     [Label("en", "To notice"), Label("et", "Kuni teateni")] long ToNotice);
 
 /// <summary>cost-inbox/{company}:{target}: the counter, the applied number and the earliest date of an unapplied notice.</summary>
-public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate);
+public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate)
+{
+    /// <summary>
+    /// How many lines of the next notice (<see cref="Applied"/> + 1) are applied already; null when none are. Only a notice of more than
+    /// 500 lines is applied in parts. Such a one was stored before #1005: since then a sender sends that change in several notices.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AppliedLines { get; init; }
+}
 
 /// <summary>cost-notice/{company}:{target}:{n}.</summary>
 public sealed record CostNoticeState(string Target, long N, string Source, DateOnly Date, IReadOnlyList<CostNoticeLine> Lines);
@@ -183,6 +192,24 @@ public sealed record CostLineState(string Stream, long Version, int Line, CostEl
     /// row written before #911, where an average outbound line's <see cref="Actual"/> is this part alone.
     /// </summary>
     public decimal? Later { get; init; }
+
+    /// <summary>
+    /// A line costed on average: its late part now, what notices of late costs gave its goods (#923), in <see cref="Actual"/> and not in
+    /// <see cref="Later"/>. Null when no notice changed it since it was costed (<see cref="CostMovementRow.Late"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Late { get; init; }
+
+    /// <summary>The location's late part after the line now; null when unchanged since it was costed (<see cref="CostMovementRow.PoolLate"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
+
+    /// <summary>
+    /// The reversal of a customer's return: the part of <see cref="Late"/> beyond the return's own, taken because its goods were the last
+    /// in stock. It is on the item's adjustment account, the rest on the shipment's (#929).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? LateBeyond { get; init; }
 }
 
 /// <summary>

@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { WarningList } from '../widgets/WarningList';
 import { IconArrowLeft, IconX } from '@tabler/icons-react';
@@ -314,7 +315,7 @@ function EntryBlock({
         )}
       </dl>
 
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption className="grid-caption">{t('explain.lines')}</caption>
           <thead>
@@ -366,7 +367,7 @@ function EntryBlock({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       {lineTarget && entry.lines.map((line) => <FactsTable key={line.index} line={line} />)}
     </section>
@@ -390,7 +391,7 @@ function FactsTable({ line }: { line: ExplainedLine }) {
     return raw;
   };
   return (
-    <div className="grid-scroll">
+    <ScrollBox>
       <table className="grid explain-fact-table">
         <caption className="grid-caption">{t('explain.facts')}</caption>
         <thead>
@@ -408,6 +409,6 @@ function FactsTable({ line }: { line: ExplainedLine }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }

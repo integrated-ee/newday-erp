@@ -29,12 +29,13 @@ internal sealed class CostLineExplainer : ILineExplainer
                 string.Create(CultureInfo.InvariantCulture, $"{batch.ItemNo} at {batch.LocationCode}, versions {batch.FromVersion}–{batch.ToVersion} ({InventoryRules.Day(batch.MovementDate)})"),
                 applied.Stream),
         };
-        foreach (var movement in batch.Lines.Where(l => l.Adjustment != 0).GroupBy(l => l.Version))
+        foreach (var movement in batch.Lines.Where(l => l.Adjustment != 0 || l.Late is not null).GroupBy(l => l.Version))
         {
             var lines = movement.Select(l =>
             {
                 var takes = l.Takes.Count == 0 ? "" : ", takes " + string.Join(", ", l.Takes.Select(t => string.Create(CultureInfo.InvariantCulture, $"{t.Quantity:0.######} × {Amount(t.Value)} (v{t.LayerVersion}/{t.LayerLine})")));
                 var later = l.Share is { } share and not 0m ? $", later costs of the goods {Amount(share)}" : "";
+                later += l.Late is { } late ? $", late costs from notices {Amount(late)}" : "";
                 return string.Create(CultureInfo.InvariantCulture, $"line {l.Line} {InventoryRules.Wire(l.Kind)}: provisional {Amount(l.Provisional)}, actual {Amount(l.Actual)}, adjustment {Amount(l.Adjustment)}{later}{takes}");
             });
             var document = movement.First().DocumentNo ?? "?";

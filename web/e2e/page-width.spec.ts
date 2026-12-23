@@ -7,6 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 // here; one with a parameter fails the test until it has a sample address in SAMPLES. The lists and records the mock has no
 // data for are made up from the contract. A table wider than the screen scrolls in its own box. The failure lists every page
 // that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only a notice.
+// #955: a table's box that scrolls can be scrolled with the keyboard, also in a browser that does not make such a box a Tab
+// stop by itself (Safari; Chromium, used here, does): it has a control inside, or is a Tab stop with a role and a name.
 
 const WIDTH = 320;
 
@@ -38,7 +40,7 @@ const APP_PAGES = [...(/APP_PAGES[^=]*=\s*Object\.freeze\(\{([^}]*)\}/.exec(sour
 const SIGN_IN = ['/signin', '/signin-callback', '/signout'];
 
 /** Addresses of the routes with a parameter, or of any address, that the app's own lists do not lead to. */
-const SAMPLES = ['/reports/aged/receivables', '/reports/aged/payables', '/no-such-page'];
+const SAMPLES = ['/reports/aged/receivables', '/reports/aged/payables', '/approvals/5a1e0000-0000-4000-8000-000000000001', '/no-such-page'];
 
 /** Whether `path` is an address of `route`; the last route, `*`, takes what no other does. */
 const isOf = (route: string, path: string) => new RegExp(`^${route.replace(/:[^/]+/g, '[^/]+')}$`).test(path.split('?')[0]!);
@@ -64,11 +66,14 @@ const sampleRow = (fields: Field[]) => Object.fromEntries(fields.map((f) => [f.n
 /** Pages with nothing but a notice, so their layout is not checked: a wrong address, and a report the mock lists without its figures. */
 const ONLY_NOTICE = ['/no-such-page', '/reports/run/PL'];
 
-/** Sales invoices: a record type the mock has none of at the start. */
+/** Sales invoices: a record type the mock has none of at the start. And one an agent asks for, the mock's first request: its card is in SAMPLES. */
 async function seed(page: Page) {
   await page.request.post('/api/__reset', { headers: { Authorization: API.Authorization } });
   const invoice = (n: number) => ({ commandId: `6f1d2c3b-0000-4000-8000-00000000093${n}`, customerId: 'cust-1', postingDate: '2026-11-05', currency: 'EUR', lines: [{ description: 'Consulting', quantity: 3, unitPrice: 100, productGroup: 'SERVICES', taxCategory: 'STANDARD' }] }); // prettier-ignore
   for (const n of [1, 2]) expect((await page.request.post('/api/commands/sales.post-invoice', { headers: API, data: invoice(n) })).ok()).toBe(true);
+  const rules = [{ code: 'agent-invoices', actorKind: 'agent', command: 'sales.post-invoice', level: 'approval-required' }];
+  expect((await page.request.post('/api/commands/policy.update', { headers: API, data: { commandId: '6f1d2c3b-0000-4000-8000-000000000116', rules } })).ok()).toBe(true);
+  expect((await page.request.post('/api/commands/sales.post-invoice', { headers: { ...API, Authorization: 'Bearer dev:intake' }, data: invoice(3) })).ok()).toBe(true);
 }
 
 /** Signs in with every list of the contract as a view, and rows and records for what the mock does not know. */
@@ -180,11 +185,16 @@ async function open(page: Page, path: string): Promise<boolean> {
   }, path);
   const complete = await settled(page);
   // The fields behind "More fields" count too.
-  await page.evaluate(() => document.querySelectorAll('main details').forEach((d) => d.setAttribute('open', '')));
+  await page.evaluate(async () => {
+    const more = document.querySelectorAll('main details:not([open])');
+    more.forEach((d) => d.setAttribute('open', ''));
+    // The boxes shown now measure themselves in the next frame.
+    if (more.length > 0) await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   return complete;
 }
 
-/** What is wrong with the page at this width: how wide it is, and controls that are outside the screen, cut or too small. */
+/** What is wrong with the page at this width: how wide it is, controls that are outside the screen, cut or too small, and boxes the keyboard cannot scroll. */
 async function problems(page: Page): Promise<string[]> {
   return page.evaluate((width) => {
     const found: string[] = [];
@@ -203,6 +213,16 @@ async function problems(page: Page): Promise<string[]> {
       const text = e.matches('input:not([type=checkbox], [type=radio], [type=file]), select, textarea');
       if (text && box.width < 72) found.push(`${name} is only ${Math.round(box.width)} px wide`);
     }
+    for (const box of document.querySelectorAll<HTMLElement>('main :is(.grid-scroll, .table-scroll)')) {
+      if (box.getBoundingClientRect().width === 0) continue;
+      const style = getComputedStyle(box);
+      const moves = (/auto|scroll/.test(style.overflowX) && box.scrollWidth > box.clientWidth) || (/auto|scroll/.test(style.overflowY) && box.scrollHeight > box.clientHeight);
+      const control = [...box.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')].some((e) => e.tabIndex >= 0 && !e.matches(':disabled, [type=hidden]'));
+      const name = box.getAttribute('aria-label') ?? document.getElementById(box.getAttribute('aria-labelledby') ?? '')?.textContent;
+      const text = `the box of "${box.querySelector('th')?.textContent}"`;
+      if (moves && !control && (box.getAttribute('tabindex') !== '0' || box.getAttribute('role') !== 'region' || !name?.trim())) found.push(`${text} scrolls but is no Tab stop with a role and a name`);
+      if ((!moves || control) && box.hasAttribute('tabindex')) found.push(`${text} is a Tab stop without need`);
+    }
     return found;
   }, WIDTH);
 }
@@ -215,6 +235,8 @@ async function onlyNotice(page: Page): Promise<string | null> {
     return main.querySelector('.notice-danger, .notice-warning, [role=alert]')?.textContent ?? null;
   });
 }
+
+const REGION = 'main :is(.grid-scroll, .table-scroll)[role=region]';
 
 /** How many tabs of the browser share the pages. */
 const TABS = 4;
@@ -229,6 +251,8 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   const notOpened: string[] = [];
   const onlyNotices = new Map<string, string>();
   const opened = new Set<string>();
+  /** Pages with a box that is scrolled with the keyboard by itself. */
+  const regions = new Set<string>();
   /** One record of each type, found in the lists. */
   const records = new Map<string, string>();
 
@@ -237,6 +261,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     checked.add(what);
     const notice = await onlyNotice(page);
     if (notice !== null) onlyNotices.set(what, notice);
+    if (opened.has(what) && (await page.locator(REGION).evaluateAll((all) => all.some((e) => e.scrollWidth > e.clientWidth)))) regions.add(what);
     // Two pages the mock has no data for show what is made up above.
     if (what === '/crm/follow-ups') await expect(page.locator('main table .group-row')).toHaveCount(1);
     if (what === '/setup/company-logo') await expect(page.locator('main .company-logo-picture')).toHaveCount(1);
@@ -308,6 +333,18 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   expect.soft(notOpened, 'pages that show nothing, or are not complete').toEqual([]);
   expect.soft([...onlyNotices.keys()].sort(), `pages that show only a notice:\n${[...onlyNotices].map((n) => n.join(': ')).join('\n')}\n`).toEqual(ONLY_NOTICE);
   expect(tooWide.sort(), `${tooWide.length} of ${checked.size} pages:\n${tooWide.join('\n')}\n`).toEqual([]);
+
+  // #955 on one of them: Tab gets to the box, and an arrow key scrolls it.
+  const [path] = [...regions].sort();
+  expect(path, 'a page whose table scrolls and has no control').toBeDefined();
+  const page = pages[0]!;
+  await page.bringToFront();
+  await open(page, path!);
+  const scrolled = () => page.evaluate((region) => (document.activeElement?.matches(region) ? document.activeElement.scrollLeft : -1), REGION);
+  for (let i = 0; i < 200 && (await scrolled()) < 0; i++) await page.keyboard.press('Tab');
+  expect(await scrolled(), `${path}: Tab gets to the box`).toBe(0);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(scrolled, `${path}: the arrow key scrolls the box`).toBeGreaterThan(0);
 });
 
 test(`#935 the shop floor's touch buttons stay 44 px high on a ${WIDTH} px screen`, async ({ page }) => {

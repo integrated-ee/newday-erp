@@ -1,5 +1,5 @@
 {
-  "version": "sha256:9c39fd065f4bd33c",
+  "version": "sha256:751fbb0771a00f60",
   "languages": [
     "en",
     "et"
@@ -64768,6 +64768,36 @@
                   "x-labels": {
                     "en": "Share"
                   }
+                },
+                "late": {
+                  "title": "Late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Late"
+                  }
+                },
+                "poolLate": {
+                  "title": "Pool late",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Pool late"
+                  }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
                 }
               },
               "required": [
@@ -64948,6 +64978,16 @@
               "en": "Pool revaluation"
             }
           },
+          "poolLate": {
+            "title": "Pool late",
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Pool late"
+            }
+          },
           "forwarding": {
             "title": "Forwarding",
             "type": "array",
@@ -64975,6 +65015,112 @@
                   "x-labels": {
                     "en": "Date"
                   }
+                },
+                "origin": {
+                  "title": "Origin",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "itemNo": {
+                      "title": "Item no",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Item no"
+                      }
+                    },
+                    "locationCode": {
+                      "title": "Location code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Location code"
+                      }
+                    },
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    }
+                  },
+                  "required": [
+                    "itemNo",
+                    "locationCode",
+                    "version",
+                    "line"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Origin"
+                  }
+                },
+                "note": {
+                  "title": "Note",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Note"
+                  }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
+                },
+                "search": {
+                  "title": "Search",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    },
+                    "quantity": {
+                      "title": "Quantity",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Quantity"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "line",
+                    "quantity"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Search"
+                  }
                 }
               },
               "required": [
@@ -64986,6 +65132,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "changedTo": {
+            "title": "Changed to",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Changed to"
             }
           },
           "backListedFrom": {
@@ -70517,6 +70673,17 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -103828,9 +103995,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -105462,9 +105649,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -140712,8 +140919,12 @@
       },
       "company.country-invalid": {
         "message": {
-          "en": "The country must be two uppercase letters.",
-          "et": "Riigikood peab koosnema kahest suurtähest."
+          "en": "The country must be a two-letter code of ISO 3166, in uppercase.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega."
+        },
+        "nextStep": {
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "company.currency-invalid": {
@@ -141726,12 +141937,12 @@
       },
       "customer.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "customer.invalid-email": {
@@ -142330,8 +142541,8 @@
       },
       "e-invoice.pdf-required": {
         "message": {
-          "en": "The channel needs a PDF with the electronic invoice.",
-          "et": "Kanal nõuab elektroonilise arvega koos PDF-i."
+          "en": "The electronic invoice is not sent without its PDF.",
+          "et": "Elektroonilist arvet ei saadeta ilma PDF-ita."
         }
       },
       "e-invoice.proposal-lines-invalid": {
@@ -149674,12 +149885,12 @@
       },
       "vendor.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "vendor.invalid-email": {
@@ -150680,6 +150891,16 @@
           "en": "Zero-rated",
           "et": "Nullmääraga"
         }
+      }
+    },
+    "commands": {
+      "documents.set-company-logo": {
+        "en": "Set company logo",
+        "et": "Määra ettevõtte logo"
+      },
+      "documents.upload-logo": {
+        "en": "Upload company logo",
+        "et": "Laadi üles ettevõtte logo"
       }
     },
     "scopes": {

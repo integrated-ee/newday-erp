@@ -1,5 +1,6 @@
 import { addDecimals, compareDecimals, formatDecimal, isCanonicalDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
+import { ScrollBox } from './ScrollBox';
 import { Tag } from './Tag';
 import type { JournalLinesTableProps } from './types';
 
@@ -12,7 +13,7 @@ const UNREADABLE = '—';
  * what the server returned: when an amount cannot be read exactly, or lines mix currencies, no total
  * and no balanced verdict is shown rather than a wrong one.
  */
-export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
+export function JournalLinesTable({ caption, lines, shown = lines.length, text = (said) => said, details, row }: JournalLinesTableProps) {
   const { locale, t } = useI18n();
   const currencies = [...new Set(lines.map((l) => l.currency))];
   const currency = currencies.length === 1 ? currencies[0] : undefined;
@@ -35,7 +36,7 @@ export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
           <Tag tone={balanced ? 'success' : 'danger'}>{balanced ? t('journal.balanced') : t('journal.notBalanced')}</Tag>
         </div>
       )}
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption className="grid-caption">{caption}</caption>
           <thead>
@@ -51,13 +52,16 @@ export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
             </tr>
           </thead>
           <tbody>
-            {lines.map((line, index) => (
-              <tr key={`${line.account}-${index}`}>
+            {lines.slice(0, shown).map((line, index) => (
+              <tr key={`${line.account}-${index}`} {...row?.(index)}>
                 <td>
                   <span className="journal-account">{line.account}</span>
-                  {line.accountName && <span className="journal-account-name"> {line.accountName}</span>}
+                  {line.accountName && <span className="journal-account-name"> {text(line.accountName)}</span>}
                 </td>
-                <td>{line.description ?? ''}</td>
+                <td>
+                  {line.description && text(line.description)}
+                  {details?.(index)}
+                </td>
                 <td data-align="right">
                   {show(line.debit)}
                   {!currency && compareDecimals(amount(line.debit), '0') !== 0 && ` ${line.currency}`}
@@ -79,7 +83,7 @@ export function JournalLinesTable({ caption, lines }: JournalLinesTableProps) {
             </tr>
           </tfoot>
         </table>
-      </div>
+      </ScrollBox>
     </div>
   );
 }

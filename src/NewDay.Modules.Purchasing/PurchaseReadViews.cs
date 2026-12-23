@@ -217,6 +217,8 @@ public sealed record PurchaseCreditMemoView(
 /// <param name="Balance">What the company owes the vendor, base currency, positive.</param>
 /// <param name="Number">The party's number, or null for one stored before numbers existed (spec slice-4/parties decision 8).</param>
 /// <param name="Blocked">True when no new invoices are accepted.</param>
+/// <param name="CountryCode">The country, or null.</param>
+/// <param name="UnknownCountry">True when the country stored is not a known code (<see cref="CountryCodes"/>): stored before the check, or restored (#903).</param>
 [Label("en", "Vendors")]
 [Label("et", "Hankijad")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -229,7 +231,9 @@ public sealed record VendorListRow(
     [Label("en", "Payment terms (days)"), Label("et", "Maksetähtaeg (päeva)")] int PaymentTermsDays,
     [Label("en", "Owed"), Label("et", "Võlg"), Money, ExplainBalance(PurchaseStreams.VendorPartyKind)] decimal Balance,
     [Label("en", "Number"), Label("et", "Number")] string? Number = null,
-    [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool Blocked = false);
+    [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool Blocked = false,
+    [Label("en", "Country"), Label("et", "Riik")] string? CountryCode = null,
+    [Label("en", "Unknown country code"), Label("et", "Tundmatu riigikood"), Filter] bool UnknownCountry = false);
 
 /// <summary>A row of <see cref="PurchaseReadNames.InvoiceList"/>.</summary>
 /// <param name="Id">The invoice number (the record id).</param>

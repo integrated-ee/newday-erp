@@ -138,10 +138,16 @@ handler (spec [mcp-parity](../../specs/mcp-parity.md) decision 6): `get_document
 | `POST /documents/{type}/{no}/preview` | `documents.preview` (scope `documents.write`, and a role whose patterns cover it: the seeded Bookkeeping set holds it); with `templateCode`, also `documents.admin` | body `DocumentPreviewRequest` (`format` pdf (default) or html, `templateCode`, `language`, `renderTime`); renders HTML or PDF without saving. An agent's HTML has no logo; its PDF has. 404 unknown document, 503 renderer unavailable, 422 otherwise |
 | `POST /documents/logo` | `documents.upload-logo` (scope `documents.admin`); a person | see [Company logo](#company-logo) |
 | `GET /documents/logo` | member operation `documents.read`; a person | the logo's bytes as the download `logo.png` or `logo.jpg`; 404 `company-logo.not-set`, 500 `company-logo.content-damaged` when they are missing or damaged |
+| `GET /documents/logo/approvals/{approvalId}` | `documents.upload-logo` (scope `documents.admin`); a person | the picture of a logo change that waits for approval; see [The approver sees the picture](#the-approver-sees-the-picture) |
 | `POST /attachments/content` | `attachment.upload`, `documents.write` | multipart upload, max 50 MiB. Media type is detected from the bytes (PDF, PNG, JPEG, TIFF, XML, CSV; never HTML or SVG). The file name is cleaned. 201 new, 200 duplicate |
 | `GET /attachments/{id}/content` | member operation `documents.read` | file bytes; content not from the render worker is refused to agents (403 `read.untrusted-content`) |
 | `POST /files` | `files.upload`, `inbox.write` | upload into the inbox (channel `Upload`) |
 | `GET /inbox/{itemId}/content` | | the item's file |
+
+A preview, an attachment's content, the logo and a waiting logo are written with `DocumentsServer.SafeDownload`:
+`Content-Security-Policy: sandbox; default-src 'none'`, `X-Content-Type-Options: nosniff` and `Cache-Control: private,
+no-store` (spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL47, #1011). So no cache, shared or the
+browser's own, keeps a file that was read with the caller's rights of that moment.
 
 `MultipartUpload` allows 4 concurrent uploads and waits up to 30 s for a slot, then answers 503 `upload.busy` with
 `Retry-After: 10`. Banking's statement upload uses it too (`InternalsVisibleTo NewDay.Modules.Banking`).
@@ -206,7 +212,35 @@ the bytes are checked (415 or 422); they are stored in the company's content sto
 damaged there earlier is found (500 `company-logo.content-damaged`, no command); `documents.set-company-logo` runs as
 the caller with a new command id, the file as its provenance source. The answer says whether the logo `changed`. When
 the policy makes the change wait: 202 (simulated: 200) with `changed: false` and the `approvalId`. A simulation stores nothing. The file name is only
-a cleaned label in the provenance. Both routes are on `McpParity.AllowList`, so there is no tool.
+a cleaned label in the provenance. The three logo routes are on `McpParity.AllowList`, so there is no tool. A person who
+approves the change, or lacks the right to it, reads *Set company logo* and *Upload company logo* (`OperationLabels` of the
+route, #116).
+
+### The approver sees the picture
+
+Spec CL39–CL47 (#920). `GET /documents/logo/approvals/{approvalId}` (`DocumentRoutes.WaitingLogo`) gives the picture that
+approving would make the logo, so the person who approves it sees it first. `MapContract` checks the route operation
+`documents.upload-logo` with the caller's rights of that moment, the same check an approver of the logo passes (erratum E2);
+the person who uploaded it passes it too. In this order:
+
+- An agent is refused (403 `read.untrusted-content`), whatever its rights.
+- The approval is read from its stream `approval/{company}:{id}` in the caller's company. The answer is 404
+  `approval.not-found` (field `approvalId`), the same body each time, when:
+  - there is none, or none of its steps is `documents.set-company-logo`;
+  - its id does not derive from the caller's tenant (`Approvals.Id` of tenant, company and plan), so it is another
+    tenant's. Every tenant shares one kernel database in development and tests, and its reads do not filter by tenant
+    (#266); CL41a;
+  - the caller may not read it with the check the other reads of an approval use (`IReadAccessPolicy.CheckContents`); CL41b.
+
+  So it does not say what else waits, or where. A plan that sets the logo twice shows the last picture.
+- When it was approved or rejected: 404 `approval.not-pending`, with the argument `status`, as the kernel words it.
+- The bytes are read by the hash of the stored command, never the logo in use, and the content store checks them against
+  that hash. When they are missing or changed, or the stored command no longer reads as one (CL43a): 500
+  `company-logo.content-damaged`.
+- The answer has the same headers as `GET /documents/logo` (one helper writes both): the download `logo.png` or
+  `logo.jpg` under the stored media type, sandboxed, not sniffed and kept in no cache.
+
+The web app shows it in the queue and on the approval card (Web.md).
 
 **The check** (`CompanyLogoImages.Check`) is pure and uses no image library. At most 2,000 pixels a side, read from the
 header before any picture data is unpacked.

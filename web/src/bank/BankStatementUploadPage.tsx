@@ -5,6 +5,7 @@ import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import { ErrorDisplay } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useProposedByText } from './proposedByDisplay';
 
 // Spec docs/specs/bank-web.md §6 (BW64-BW69, #370): the statement upload page. Picking a file sends it once as a
@@ -164,7 +165,7 @@ function StatementSection({ statement, onOpenRecord }: { statement: StatementUpl
               <dd className="numeric">{`${amount(preview.closingBalance)} ${preview.currency}`}</dd>
             </div>
           </dl>
-          <div className="table-scroll">
+          <ScrollBox className="table-scroll" label={t('bank.upload.lines')}>
             <table className="grid">
               <thead>
                 <tr>
@@ -191,7 +192,7 @@ function StatementSection({ statement, onOpenRecord }: { statement: StatementUpl
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </>
       )}
     </section>

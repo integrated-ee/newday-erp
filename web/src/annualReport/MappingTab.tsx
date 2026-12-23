@@ -6,8 +6,9 @@ import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
-import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, type Failure } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, useUnsaved, type Failure, type OnUnsaved } from './common';
 
 /*
  * The mapping of the accounts to the report's lines (spec docs/specs/annual-report.md AR63): every account with its line,
@@ -54,6 +55,7 @@ export function MappingTab({
   booksPrior,
   focus,
   onSaved,
+  onUnsaved,
 }: {
   client: AnnualReportsClient;
   preview: AnnualReportPreview;
@@ -61,12 +63,15 @@ export function MappingTab({
   booksPrior: AnnualReportFiscalYear | null;
   focus: FocusedAccount | null;
   onSaved: () => void;
+  onUnsaved: OnUnsaved;
 }) {
   const { t, locale } = useI18n();
   const { client: commands, company, permitted } = useSession();
   const filterId = useId();
+  const staleId = useId();
   const [mapping, setMapping] = useState<AnnualReportMapping | null>(null);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
+  const [reading, setReading] = useState(true);
   const [reads, setReads] = useState(0);
   const [changes, setChanges] = useState<Readonly<Record<string, string | null>>>({});
   const [unmappedOnly, setUnmappedOnly] = useState(false);
@@ -77,6 +82,13 @@ export function MappingTab({
   /** The mapping change a policy rule held for a person's approval (#812): its approval id; nothing is saved yet. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // What is shown may not be the server's (a save was sent, or the mapping could not be read again): a line chosen by it
+  // could undo what was saved without saying so. The choices made before stay, but nothing is chosen or saved until the
+  // mapping has been read (#959).
+  const blocked = reading || loadFailure !== null;
+  const blockedBy = loadFailure !== null ? staleId : undefined;
+  // What waits for approval is not lost.
+  useUnsaved('mapping', !saved && waiting === null && Object.keys(changes).length > 0, onUnsaved);
   // The same changes saved again while they wait for approval (or after no answer) are the same command (#812).
   const mappingIds = useBoundIds(oneId);
   const pickers = useRef(new Map<string, HTMLSelectElement>());
@@ -86,10 +98,13 @@ export function MappingTab({
 
   useEffect(() => {
     const abort = new AbortController();
-    setLoadFailure(null);
+    // What was read before stays, and so do the choices, until the new answer is here (#959).
+    setReading(true);
     client.getAnnualReportMapping(definition, start, company.id, abort.signal).then(
       (read) => {
         if (abort.signal.aborted) return;
+        setReading(false);
+        setLoadFailure(null);
         setMapping(read);
         // A choice the server now has is saved; one it does not have (the save never arrived) stays to be saved again.
         const now = new Map(read.accounts.map((a) => [a.account, a]));
@@ -102,15 +117,25 @@ export function MappingTab({
           ),
         );
       },
-      (error: unknown) => !abort.signal.aborted && setLoadFailure(failureOf(error)),
+      (error: unknown) => {
+        if (abort.signal.aborted) return;
+        setReading(false);
+        setLoadFailure(failureOf(error));
+      },
     );
     return () => abort.abort();
   }, [client, company.id, definition, start, reads]);
 
+  // Choices the server does not have after a save (another change came between) are unsaved again.
+  const unsavedLeft = saved && !blocked && Object.keys(changes).length > 0;
+  useEffect(() => {
+    if (unsavedLeft) setSaved(false);
+  }, [unsavedLeft]);
+
   // An error's button leads to its account (AR60): once per click, and the filter must not hide the row.
   const focused = useRef(0);
   useEffect(() => {
-    if (focus === null || mapping === null || focused.current === focus.n) return;
+    if (focus === null || mapping === null || blocked || focused.current === focus.n) return;
     const picker = pickers.current.get(focus.account);
     if (picker === undefined && unmappedOnly) {
       setUnmappedOnly(false);
@@ -118,7 +143,7 @@ export function MappingTab({
     }
     focused.current = focus.n;
     picker?.focus();
-  }, [focus, mapping, unmappedOnly]);
+  }, [focus, mapping, blocked, unmappedOnly]);
 
   const names = useMemo(() => lineLabels(preview.statements, locale), [preview.statements, locale]);
   // An account goes to a line of its category's statement, never to a total (decision 6).
@@ -130,7 +155,8 @@ export function MappingTab({
     return (account: AnnualReportMappingAccount) => (INCOME_STATEMENT.includes(account.category) ? change : balance);
   }, [preview.statements, locale]);
 
-  if (loadFailure !== null) return <FailureNotice failure={loadFailure} />;
+  const retry = () => setReads((n) => n + 1);
+  if (loadFailure !== null && (mapping === null || loadFailure.kind === 'forbidden')) return <FailureNotice failure={loadFailure} reading={reading} onRetry={retry} />;
   if (mapping === null) return <p className="muted">{t('app.loading')}</p>;
 
   const nameOf = (line: string | null) => (line === null ? t('annualReport.mapping.noLine') : (names.get(line) ?? line));
@@ -150,7 +176,7 @@ export function MappingTab({
   }
 
   async function simulate() {
-    if (busy || changed.length === 0) return;
+    if (busy || blocked || changed.length === 0) return;
     const body = { definition, rows: changed.map((a) => ({ account: a.account, line: changes[a.account] ?? null })) };
     const key = JSON.stringify(body);
     const payload = { commandId: mappingIds.for(key), ...body };
@@ -188,6 +214,7 @@ export function MappingTab({
         return;
       }
       setSaved(true);
+      setReading(true);
       setReads((n) => n + 1);
       onSaved();
     } catch {
@@ -200,6 +227,15 @@ export function MappingTab({
 
   return (
     <>
+      {loadFailure !== null && (
+        <FailureNotice
+          failure={loadFailure}
+          reading={reading}
+          stale={[t('annualReport.mapping.stale'), !saved && changed.length > 0 ? t('annualReport.mapping.kept') : ''].filter(Boolean).join(' ')}
+          staleId={staleId}
+          onRetry={retry}
+        />
+      )}
       <MessageList tone="danger" messages={refused} preview={preview} actionOf={() => null} />
       {requestFailed && (
         <p className="notice notice-danger" role="alert">
@@ -217,12 +253,12 @@ export function MappingTab({
           <input {...NO_AUTOFILL} id={filterId} type="checkbox" checked={unmappedOnly} onChange={(e) => setUnmappedOnly(e.target.checked)} /> {t('annualReport.mapping.unmapped')}
         </label>
         {mayChange && (
-          <button type="button" className="button button-primary" disabled={busy || changed.length === 0} onClick={() => void simulate()}>
+          <button type="button" className="button button-primary" disabled={busy || blocked || changed.length === 0} aria-describedby={blockedBy} onClick={() => void simulate()}>
             {t('annualReport.mapping.save')}
           </button>
         )}
       </div>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid annual-report-mapping" aria-label={t('annualReport.tab.mapping')}>
           <thead>
             <tr>
@@ -255,6 +291,8 @@ export function MappingTab({
                           else pickers.current.delete(a.account);
                         }}
                         className="input"
+                        disabled={blocked}
+                        aria-describedby={blockedBy}
                         aria-label={t('annualReport.mapping.lineOf', { account: a.account })}
                         value={chosen ?? ''}
                         onChange={(e) => choose(a, e.target.value === '' ? null : e.target.value)}
@@ -287,7 +325,7 @@ export function MappingTab({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       <ConfirmDialog
         open={pending !== null}
@@ -317,7 +355,7 @@ export function MappingTab({
             {pending.saves.length === 0 ? (
               <p>{t('annualReport.mapping.noRows')}</p>
             ) : (
-              <div className="grid-scroll">
+              <ScrollBox label={t('annualReport.mapping.saves')}>
                 <table className="grid">
                   <thead>
                     <tr>
@@ -334,7 +372,7 @@ export function MappingTab({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollBox>
             )}
           </>
         )}
