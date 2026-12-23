@@ -176,7 +176,10 @@ PostgreSQL) without loading past states.
 **Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
 `ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A
 schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos), the steps to run, the saver as
-principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
+principal and the saver's token scopes.
+The schedule's record (`ScheduleView`) has each step's arguments as JSON text, marked `[StoredArguments]`, so a reader that
+does not see text from outside gets them by the rules of the step's command (#960); `schedule.list` has only the commands' names.
+An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
 command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
 that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
 input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`. Nobody is signed

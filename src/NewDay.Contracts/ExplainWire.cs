@@ -228,8 +228,8 @@ internal static partial class ExplainWire
     /// <summary>
     /// Maps a history; with <paramref name="redact"/> (a reader that does not see untrusted text) each change's states are
     /// redacted by their state type, stored commands by their own command type (<paramref name="commandType"/>; nulled
-    /// whole when it is null or does not know the command), and every field change at, under or above an untrusted path
-    /// keeps its name with no values (spec agent-redaction decision 6). A field above one is a list or record written
+    /// whole when it is null or does not know the command), and every field change at, under or above an untrusted path,
+    /// of the state or of a command stored in it, keeps its name with no values (spec agent-redaction decision 6). A field above one is a list or record written
     /// whole (e.g. <c>statements</c>), so its value would carry the untrusted text.
     /// </summary>
     internal static HistoryResponse From(RecordHistory history, bool freeText, bool redact, Func<string, Type?>? commandType = null) =>
@@ -239,7 +239,16 @@ internal static partial class ExplainWire
     {
         var plain = From(change, freeText);
         var type = change.After?.GetType() ?? change.Before?.GetType();
-        if (type is null || ReadRedaction.CoveredPaths(type) is not { Count: > 0 } covered)
+        if (type is null || !ReadRedaction.Redacts(type))
+        {
+            return plain;
+        }
+
+        // What this change hides: the untrusted paths of its type, and those of the stored commands that its two states hold.
+        var (before, beforePaths) = RedactedState(change.Before, commandType);
+        var (after, afterPaths) = RedactedState(change.After, commandType);
+        string[] covered = [.. ReadRedaction.Paths(type).Concat(beforePaths).Concat(afterPaths).Distinct(StringComparer.Ordinal)];
+        if (covered.Length == 0)
         {
             return plain;
         }
@@ -257,14 +266,12 @@ internal static partial class ExplainWire
 
         var fields = change.Fields.Select(f => Hidden(f.Field) ? f with { Before = null, After = null } : f).ToArray();
         var named = change.Fields.Select(f => f.Field).Where(Hidden);
-        var (before, beforePaths) = RedactedState(change.Before, commandType);
-        var (after, afterPaths) = RedactedState(change.After, commandType);
         return plain with
         {
             Before = before,
             After = after,
             Fields = fields,
-            Redacted = [.. ReadRedaction.Paths(type).Concat(beforePaths).Concat(afterPaths).Concat(named).Distinct(StringComparer.Ordinal)],
+            Redacted = [.. covered.Concat(named).Distinct(StringComparer.Ordinal)],
         };
     }
 
