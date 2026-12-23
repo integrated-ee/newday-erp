@@ -62,6 +62,7 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -69,7 +70,7 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
             (lease, held) =>
             {
                 _lease = lease;
-                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, channels, recorded, ct), interval, Failed, held);
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, channels, recorded, ct), interval, Failed, held, wait);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
             stoppingToken).ConfigureAwait(false);

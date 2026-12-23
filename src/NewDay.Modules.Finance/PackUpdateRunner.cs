@@ -2,13 +2,15 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NewDay.Host;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Finance;
 
 /// <summary>
 /// The exceptions of the pack update worker counted per tenant, company, pack and version, in memory
-/// (docs/specs/auto-pack-updates.md section 6): at the third the worker records a refusal. A restart starts again.
+/// (docs/specs/auto-pack-updates.md section 6): at the third the worker records a refusal. A failure of the moment is not counted
+/// (<see cref="SubscriberFailures.Passes"/>, #1061). A restart starts again.
 /// </summary>
 public sealed class PackUpdateFailures
 {
@@ -32,7 +34,8 @@ public sealed class PackUpdateFailures
 /// nor was refused, it submits <c>countrypack.apply-additions</c> as an add-only plan of the system actor
 /// <see cref="SetupPacks.UpdateActor"/>, with ids derived from tenant, company, pack and version only. A typed refusal is
 /// recorded once with <c>countrypack.record-additions-refusal</c>; an exception is tried again on later ticks and recorded
-/// at the third. The edge: it does I/O through the kernel and the state store and decides nothing a handler decides.
+/// at the third, not counting failures of the moment. The edge: it does I/O through the kernel and the state store and decides
+/// nothing a handler decides.
 /// </summary>
 public sealed partial class PackUpdateRunner
 {
@@ -94,7 +97,7 @@ public sealed partial class PackUpdateRunner
                 }
                 catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
                 {
-                    // Nothing was written; the version stays due for the next tick, up to the third exception.
+                    // Nothing was written; the version stays due for the next tick, up to the third exception that counts.
                     LogFailed(_logger, applied.PackCode, version, company.Company.Value, _time.GetUtcNow(), e);
                 }
             }
@@ -116,13 +119,13 @@ public sealed partial class PackUpdateRunner
         {
             result = await _kernel.ExecuteAsync(context, plan, cancellationToken).ConfigureAwait(false);
 
-            // kernel.locks-exhausted is of the moment (period-close decision 18): counted as an exception, not recorded as
-            // the version's refusal.
+            // kernel.locks-exhausted is of the moment (period-close decision 18): thrown, not recorded as the version's refusal.
             TransientResultException.ThrowIfTransient(result);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            if (_failures.Add(tenant, company, code, version) < PackUpdateFailures.Tries)
+            // A failure of the moment says nothing about the pack: the version stays due, and the next tick tries it (#1061).
+            if (SubscriberFailures.Passes(e) || _failures.Add(tenant, company, code, version) < PackUpdateFailures.Tries)
             {
                 throw;
             }

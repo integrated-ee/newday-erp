@@ -90,6 +90,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -100,7 +101,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
                 // Both have ended before the lease is taken again.
                 await Task.WhenAll(
-                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held),
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held, wait),
                     _periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, _periodEndPass, held) : Task.CompletedTask).ConfigureAwait(false);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),

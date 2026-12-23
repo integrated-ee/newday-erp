@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using NewDay.Host;
 using NewDay.Kernel;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Finance;
@@ -365,7 +366,7 @@ public sealed class EInvoiceOutboundWorker
     }
 
     /// <summary>
-    /// Records a pending send request that lost its waiting row and is found when it was asked for
+    /// Records a pending send request that has no waiting row and is found when it was asked for
     /// <see cref="EInvoiceDeliveries.GiveUpAfter"/> ago or longer, while a try of its attempt may have reached the channel
     /// (<see cref="MayHaveBeenCalledAsync"/>): failed with <see cref="EInvoiceErrors.ChannelUnavailable"/>, without a call (spec
     /// e-invoice-channel-seams, decision 11a as changed on 23 Dec 2026). The channel may no longer know its key and would take
@@ -837,6 +838,11 @@ public sealed class EInvoiceOutboundWorker
 
             throw;
         }
+        catch (Exception e) when (SubscriberFailures.Passes(e))
+        {
+            // It looks like a failure of our database, which is waited for without a limit. This is the channel's own.
+            throw new EInvoiceCallFailedException(channel.Code, e);
+        }
     }
 
     private Task<T> WithinTheLimitAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken) =>
@@ -1254,6 +1260,16 @@ internal sealed class EInvoiceNotRecordedException(string what, IReadOnlyList<Ty
 internal sealed class EInvoiceAnswerNotRecordedException(bool accepted, Exception cause)
     : Exception($"The channel {(accepted ? "accepted" : "refused")} the e-invoice, but that could not be recorded: {EInvoiceCause.Of(cause)}", cause);
 
+/// <summary>
+/// A channel's call failed with something that would pass if our own database had said it, such as a time limit that ran out. It is
+/// the channel's, so it counts as a try: waited for without a limit, one operator could hold up the sends of every tenant (spec
+/// e-invoice-channel-seams, decision 13, #1061).
+/// </summary>
+/// <param name="channel">The channel's code.</param>
+/// <param name="cause">What the call failed with.</param>
+internal sealed class EInvoiceCallFailedException(string channel, Exception cause)
+    : Exception($"The call to the channel {channel} failed: {cause.GetType().Name}", cause);
+
 /// <summary>Calls to a channel that do not wait for ever (spec e-invoice-channel-seams, decision 11).</summary>
 internal static class EInvoiceCalls
 {
@@ -1659,7 +1675,9 @@ public sealed class EInvoiceInboundWorker
 /// as failed, a marked posting as a refused automatic send. A failure that says "not now" (an unreachable or paused channel, a
 /// receiver list that was never read, an answer that could not be recorded, a PDF that is not there or could not be made) is
 /// thrown on without counting: <see cref="EInvoiceDeliveries"/> lets the event wait (spec e-invoice-channel-seams, decisions 11,
-/// 13 and 14a). Counts are kept per event in memory, by its stream and version, so every tenant has its own.
+/// 13 and 14a). A failure of the moment, such as a database that is away (<see cref="SubscriberFailures.Passes"/>), is not counted
+/// either, unless it came out of the channel's call (<see cref="EInvoiceCallFailedException"/>): it is thrown on, and the event comes
+/// again (#1061). Counts are kept per event in memory, by its stream and version, so every tenant has its own.
 /// </summary>
 /// <param name="maxAttempts">Tries of an event before giving up; at least 1.</param>
 public sealed class EInvoiceRetries(int maxAttempts = 5)
@@ -1692,7 +1710,7 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         }
         catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
-            if (_failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) < MaxAttempts)
+            if (IsOfTheMoment(e) || _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) < MaxAttempts)
             {
                 throw;
             }
@@ -1703,6 +1721,9 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         Forget(recorded);
         return outcome;
     }
+
+    /// <summary>A failure of the moment that is ours, not the channel's.</summary>
+    private static bool IsOfTheMoment(Exception failure) => failure is not EInvoiceCallFailedException && SubscriberFailures.Passes(failure);
 
     /// <summary>Forgets the failures of an event that is done.</summary>
     /// <param name="recorded">The event.</param>

@@ -38,6 +38,7 @@ internal static partial class EInvoiceCause
     public static string Of(Exception exception) => exception switch
     {
         EInvoiceChannelRefusedException refused => Clean(refused.Problem.Message),
+        EInvoiceCallFailedException { InnerException: { } inner } => Of(inner),
         _ => IsOnPurpose(exception) ? Clean(exception.Message) : exception.GetType().Name,
     };
 
