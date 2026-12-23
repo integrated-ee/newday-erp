@@ -1085,13 +1085,12 @@ texts of SRE9 are the test author's choice.
   decision 3), but a set that breaks the rule is still read, and no later period is left out.
   - The periods are counted from the definition's first one, as section 5 says, so they do not depend on `from`, and no
     day is in two of them. The next period starts on the day after a period ends. When the version in force on that day
-    has no period starting then, it is the next day on which the version in force has one.
-  - So a return that is monthly, and quarterly from 1 August, has its months until July and then the quarters from
-    1 October. The walk of vat-returns-history decision 1 goes on from 1 August to 1 November there, to periods that
-    `get_tax_period` refuses (`vat.period-start-invalid`); this read does not follow it. The period list still shows
-    them (#908).
-  - August and September are then in no period. Their lines are in the accounts' `movement` and in no period's `ledger`,
-    so they show as `taxDateDifference`.
+    has no period starting then, the old length goes on: the next period is as long as the one that ended, until a
+    period of the version in force can start (erratum #991 of vat-returns-history).
+  - So a return that is monthly, and quarterly from 1 August, has its months until September and then the quarters from
+    1 October. The period list, the period page and filing have the same periods (#908).
+  - Every day from the return's first period on is in exactly one period, so a change of length leaves no tax out of the
+    returns and causes no `taxDateDifference`.
 - **SRE11 (how many are read at once; decided by the orchestrator, 22 Dec 2026).** A server process reads at most 2
   range reconciliations at once. The route, the tool, and all companies and tenants share the 2 places.
   - **Waiting.** A further one waits up to 30 seconds for a place, and nothing is read from the journal while it waits.
@@ -1119,7 +1118,7 @@ texts of SRE9 are the test author's choice.
 | SRE9d | KMD November filed; then a sale at 0 % dated in November, posted in December | As SRE9a | Every check's filed equals its declared, and next is `Amend`. False, `vat.amendment-pending` |
 | SRE9e | A filed period without a late document, whose return is computed otherwise now (the return's rules changed) | The return over that period | Next `Amend`. False, `vat.reconciliation-filed-differs` (`periods[0]`) |
 | SRE9f | A return without checks (VD) | A range with periods | The periods without checks, no totals or accounts. False, `vat.reconciliation-no-checks` |
-| SRE10a | A return that is monthly, and quarterly from 1 Aug 2026; 5.00 on the output tax account on 20 Nov that no document carries | June to December; then August to December | June, July and October–December; then October–December. The ledger difference of 5.00 shows in the October quarter; false |
+| SRE10a | A return that is monthly, and quarterly from 1 Aug 2026; 5.00 on the output tax account on 20 Nov that no document carries | June to December; then August to December | June, July, August, September and October–December; then August, September and October–December. The ledger difference of 5.00 shows in the October quarter, and there is no tax date difference; false |
 | SRE10b | The same, quarterly from 1 July 2026 | June to December | June, July–September and October–December, with the 5.00 in the last |
 | SRE10c | The same books; a return that is quarterly, and monthly from 1 Aug 2026 | June to December; then August to December | July–September, October, November and December; then October, November and December: August and September are in the July quarter, which starts before the range |
 | SRE11a | One place, no wait. One reconciliation is being read, asked for by the route or by the tool | Another, by the route and by the tool: for the same company, for another company, and in another tenant | Each is refused at once with `vat.reconciliation-busy`, and none has read the journal. When the first one has ended, each is answered |

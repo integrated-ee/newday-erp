@@ -90,6 +90,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -100,7 +101,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
                 // Both have ended before the lease is taken again.
                 await Task.WhenAll(
-                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held),
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held, wait),
                     _periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, _periodEndPass, held) : Task.CompletedTask).ConfigureAwait(false);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
@@ -260,8 +261,8 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
             cancellationToken.ThrowIfCancellationRequested();
 
-            // A poison event must not hold the subscriber: a transient failure is delivered again up to TransientAttempts
-            // times, any other failure is skipped at once. The order stays pending; its next event tries it again.
+            // A poison event must not hold the subscriber: a failure that passes is delivered again up to TransientAttempts times,
+            // and so is any other of the database (#1050). Any other failure is skipped at once. The order stays pending; its next event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
             if (IsTransient(e) && failures < TransientAttempts)
             {
@@ -288,14 +289,8 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
     }
 
-    /// <summary>A kernel conflict or a database error, also when wrapped or one of several: it may pass on the next delivery.</summary>
-    internal static bool IsTransient(Exception exception) => exception switch
-    {
-        KernelConflictException or TransientResultException or NpgsqlException => true,
-        AggregateException several => several.InnerExceptions.Any(IsTransient),
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
-        _ => false,
-    };
+    /// <summary>A failure that passes, or any other error of the database.</summary>
+    internal static bool IsTransient(Exception exception) => SubscriberFailures.PassesOrIsOfTheDatabase(exception);
 
     [LoggerMessage(EventId = 5405, Level = LogLevel.Error, Message = "Production costing failed on {ContractName} at log position {Position} ({Attempts} attempt(s)); the event is skipped and the order stays pending until its next event")]
     private static partial void LogSkipped(ILogger logger, string contractName, long position, int attempts, Exception exception);

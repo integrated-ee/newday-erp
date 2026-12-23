@@ -515,7 +515,8 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
     Any other refusal of a part, or a transient error thrown while running it, also stops that statement:
     - the failed part is listed with `committed` false and its errors. A transient error is a
       `KernelConflictException` that outlasted the kernel's retries, a `TransientResultException` (#318's full lock
-      table) or a database exception (`NpgsqlException`). It is listed as `bank-file.import-failed` (field
+      table), a time limit that ran out (`TimeoutException`, not that of a text pattern, #1050) or a database exception
+      (`NpgsqlException`), also wrapped or one of several. It is listed as `bank-file.import-failed` (field
       `statementId`, rule `statement-import-runs`), whose text says the part may not have been written and the file
       can be uploaded again;
     - later parts are not tried and not listed;

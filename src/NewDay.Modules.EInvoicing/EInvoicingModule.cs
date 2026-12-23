@@ -34,6 +34,7 @@ public sealed class EInvoicingModule : IHostedModule, IInboundClassifierSource
             .Event<EInvoiceAutoSendRefused>()
             .Event<EInvoiceAutoSendRequested>()
             .Event<EInvoiceDeliveryStatusRecorded>()
+            .Event<EInvoiceDeliveryUnconfirmed>()
             .Event<EInvoiceReceived>()
             .Event<InboundEInvoiceVendorAssigned>()
             .Event<InboundPurchaseInvoiceProposed>()
@@ -57,6 +58,10 @@ public sealed class EInvoicingModule : IHostedModule, IInboundClassifierSource
 
             // The open inbound e-invoices the close warning reads (#773), in 16 bucket rows per company; state-aware keys (ADR 0045).
             .SyncProjectionByKeys<InboundOpenRow>(InboundOpenSet.Category, InboundOpenSet.Events, InboundOpenSet.Keys, InboundOpenSet.Fold)
+
+            // The open deliveries the status refresh asks about, with the times they changed (spec e-invoice-channel-seams,
+            // decision 51, #1028): a read model, since only the log has the times; the commands that send and record lock nothing more.
+            .ReadModel<EInvoiceOpenDelivery>(EInvoicingReadNames.OpenDeliveries, OpenDeliveries.Version, OpenDeliveries.Apply)
             .Provide(PeriodSlots.CloseBlockers, new EInvoicingCloseBlockers())
             .Handle<SetUpEInvoicing>(EInvoicingHandlers.SetUp)
             .Handle<SendEInvoice>(EInvoicingHandlers.Send)
@@ -64,6 +69,7 @@ public sealed class EInvoicingModule : IHostedModule, IInboundClassifierSource
             .Handle<RecordEInvoiceSendFailure>(EInvoicingHandlers.RecordFailure)
             .Handle<RecordEInvoiceAutoSendRefusal>(EInvoicingHandlers.RecordAutoSendRefusal)
             .Handle<RecordEInvoiceDeliveryStatus>(EInvoicingHandlers.RecordDeliveryStatus)
+            .Handle<RecordEInvoiceDeliveryUnconfirmed>(EInvoicingHandlers.RecordDeliveryUnconfirmed)
             .Handle<ReceiveEInvoice>(EInvoicingHandlers.Receive)
             .Handle<AssignInboundEInvoiceVendor>(EInvoicingHandlers.AssignVendor)
             .Handle<ProposeInboundPurchaseInvoice>(EInvoicingHandlers.Propose)

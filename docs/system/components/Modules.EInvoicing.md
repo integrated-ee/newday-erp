@@ -14,7 +14,8 @@
 [documents-as-posted](../../specs/documents-as-posted.md), [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md) (IN26–IN28),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md) (SCM45), [annex-internal-pairs](../../specs/annex-internal-pairs.md) (decisions 3, 5),
 [list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 1–14, ES1–ES29u, #84; decision 30, #339),
-[invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (decision A10, #503).
+[invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (decision A10, #503); e-invoice-channel-seams amendment of
+23 Dec 2026 (decisions 50–56, ES160–ES174, the open deliveries, #1028).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
 [0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md),
 [0045](../../adr/0045-state-aware-projection-keys.md) (state-aware keys of the open set, #773).
@@ -24,8 +25,12 @@
 
 - **Setup**: per company, one channel, one format, `autoSend` and `receive` flags.
 - **Outbound e-invoice**: one per sales document (`sales-invoice` or `sales-credit-memo`); a list of **attempts**,
-  each `requested`, then `sent` or `failed`, then possibly `delivered` or `receiver-rejected`. `refused` when an
-  automatic send ended without an attempt and the document says why (see "When a document is not sent").
+  each `requested`, then `sent` or `failed`, then possibly `delivered` or `receiver-rejected`, or `unconfirmed` when no
+  delivery report came within 7 days of its sending (#1028; a later report still makes it `delivered` or
+  `receiver-rejected`). `refused` when an automatic send ended without an attempt and the document says why (see "When a
+  document is not sent").
+- **Open delivery**: the latest attempt of an e-invoice while it is `sent`, or `delivered` or `receiver-rejected` within
+  30 days of its last report: what the delivery-status refresh asks the channel about (#1028, below).
 - **Auto-send marker**: `e-invoice.auto-send-requested`, written in the posting's own commit when the setup the
   posting read had `autoSend` on. Only a marked posting is ever sent automatically.
 - **Inbound e-invoice**: a received file, stored by SHA-256, parsed into typed fields only. Status `received`,
@@ -75,7 +80,8 @@ rather than one row because a discard or a reopen locks only its inbound e-invoi
 number and month rows, so one company row would make them wait for each other; each such command touches one
 e-invoice, so the open set adds one name to its plan. Existing databases
 build the rows on first use (the kernel folds a category that is not yet built); no migration. Read model `e-invoicing.inbound-order` (v3) orders inbound e-invoices by
-received time and status for the inbound list.
+received time and status for the inbound list. Read model `e-invoicing.open-deliveries` (v1) is the index of open deliveries
+the status refresh reads (#1028, "Open deliveries" below).
 
 ## Commands
 
@@ -86,7 +92,8 @@ received time and status for the inbound list.
 | `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent, the channel's environment). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-send-failure` | internal | Records a failed attempt (code, message, field, rule). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-auto-send-refusal` | internal | Records why a marked posting was not sent automatically (status `refused`): the broken rules, or one problem from the table below. | `e-invoice.send-pending` if an attempt exists |
-| `e-invoice.record-delivery-status` | internal | `delivered` or `receiver-rejected` for a sent attempt; same status and detail: no-op. | `e-invoice.attempt-not-sent` |
+| `e-invoice.record-delivery-status` | internal | `delivered` or `receiver-rejected` for a sent attempt, also one marked `unconfirmed` (the report clears its error); same status and detail: no-op. | `e-invoice.attempt-not-sent` |
+| `e-invoice.record-delivery-unconfirmed` | internal, outbound worker (#1028) | Marks the latest attempt, sent without a report, `unconfirmed` (event `e-invoice.delivery-unconfirmed`, attempt and days); the attempt's error `e-invoice.delivery-unconfirmed` says to ask the customer and to send it again with a reason if it did not arrive. Marked already: no-op. | `e-invoice.attempt-not-awaiting-report` (field `attempt`: not the latest attempt, or not `sent`) |
 | `e-invoice.receive` | internal, inbound worker or inbox hand-on | Records a received file. Invoice notes are dropped (design rule 7). Computes problems and per-line suggested tax categories. A hand-on from the inbox uses channel `inbox`, the item's id as message id and a derived inbound id, and completes the inbox item in the same commit; an item whose sender is not authenticated gets no vendor and a `e-invoice.sender-not-authenticated` problem. | `e-invoice.field-invalid`, `e-invoice.inbound-exists`, `e-invoice.duplicate-file`, `e-invoice.duplicate-number`, `e-invoice.vendor-not-found`, `e-invoice.vendor-mismatch`, `e-invoice.sender-not-authenticated`, inbox hand-on mismatches |
 | `e-invoice.record-duplicate` | internal | Records a file whose seller number another open inbound holds, status `duplicate`, `DuplicateOf` = the holder. | `e-invoice.not-a-duplicate`, `e-invoice.duplicate-file`, `e-invoice.inbound-exists` |
 | `e-invoice.accept-duplicate` | person, reason | The duplicate becomes received and takes the seller number. | `e-invoice.needs-person`, `e-invoice.not-a-duplicate`, `e-invoice.duplicate-number` (holder still open: discard it first) |
@@ -125,7 +132,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | The channel answered, and that could not be recorded | tried again under the same key until it is recorded; never given up | (an automatic send is a request by then) |
 | The document's PDF could not be made (#907) | the request waits and the PDF is asked for again; after 24 hours the attempt fails, `e-invoice.pdf-required`, "not sent" (or "not known whether it arrived" after a try that may have reached the channel) | (an automatic send is a request by then) |
 | The document's PDF is not there yet, for example because the renderer cannot be reached (#907, #971) | the request waits in a row from its first delivery and is looked for again within seconds; nothing is asked for; after 24 hours the attempt fails, `e-invoice.pdf-required`, as above | (an automatic send is a request by then) |
-| It keeps failing for another reason (5 tries) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
+| It keeps failing for another reason (5 tries; a failure of the moment, such as a database that is away, is none, #1061) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
 | Model breaks an EN 16931 or format rule, or the format is no longer installed | refused `e-invoice.business-rule`, `e-invoice.format-unknown` | refusal recorded, status `refused` |
 | An attempt is pending | refused `e-invoice.send-pending` | ignored (an outbound state exists) |
 | Sent before | needs a reason | ignored |
@@ -140,7 +147,8 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | `e-invoice.duplicate-accepted` | number row (names the row key it takes); not folded into the open set (an e-invoice with a parsed invoice is open before and after, one without is open neither time) |
 | `e-invoice.inbound-discarded`, `e-invoice.inbound-reopened` | inbound state; the open set (it leaves, it comes back) |
 | `e-invoice.inbound-converted` | inbound state; it leaves the open set, so the close warning stops listing it |
-| others | this module's folds and read model only |
+| `e-invoice.sent`, `e-invoice.delivery-status-recorded`, `e-invoice.delivery-unconfirmed`, `e-invoice.send-requested`, `e-invoice.send-failed` | outbound state; the open deliveries read model (#1028): a sending opens its `s|` row, a report of its attempt, a new request, a failure or the marking closes it, and each report adds a `c|` row |
+| others | this module's folds and read models only |
 
 ## Read side
 
@@ -148,7 +156,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 |---|---|---|
 | `inbound-e-invoice` | record | Received e-invoice with history and attachments; actions: create purchase invoice (prefilled vendor, number, dates, currency, lines), assign vendor, propose, discard (while not converted), reopen (when discarded), receive duplicate anyway (when duplicate). |
 | `e-invoice.inbound-list` | query + grid view | Newest or oldest received first, filter by status; from the `e-invoicing.inbound-order` read model, status checked on each row. |
-| `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was asked in from its request on, so also while it is pending and after it failed, and then the one it was sent in (ES7a, #971); one recorded before #84 has none. |
+| `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was asked in from its request on, so also while it is pending and after it failed, and then the one it was sent in (ES7a, #971); one recorded before #84 has none. Status `unconfirmed` reads "Delivery not confirmed" ("Kohaletoimetamine kinnitamata"), with the attempt's error as the error (#1028). |
 | `e-invoice.outbound-list` | query | Outbound e-invoices of the company (in-memory filter over at most 5000 states). |
 | Sales record extensions | `sales-invoice`, `sales-credit-memo` | Related list "E-invoice" and a "Send e-invoice" action (for a credit memo only when it credits an invoice). |
 
@@ -219,7 +227,7 @@ Hosted by `EInvoicingServer` only with a PostgreSQL kernel.
 | Rounds through the waiting sends (the same worker, under the same lease) | At the start, then a minute after the last round ended, by the server's clock (`TimeProvider`), looked at every second. In between, a short round as soon as the short wait of a send whose PDF is not there yet is over (`EInvoicePdfWaits`, by the time that really passes) | `EInvoiceDeliveries.RetryDueAsync` for every tenant with a waiting send, the one due longest first; the short round (`RetryPdfWaitsAsync`) tries only those rows, and only when they are due. Follows events, so like the send loop it is not held back by `TenancyGuard` and goes on for an archived company. |
 | Poll loop | `PeriodicTimer`, `EInvoicing:PollInterval` (default 10 min, at least 2 min, at most a day: with a longer one the server does not start, #951) over every tenant (from the host's `TenancyGuard`: none while the one-tenant-per-database check fails, #449) and every company with a setup that is not archived | First the receiver registers that are due (`EInvoiceRegisterSync`), then the inbound poll (`EInvoiceInboundWorker`, actor `e-invoicing.receive`) for setups with `receive` and the delivery-status refresh for all. A failure of one register or company stops neither the other step nor the others. |
 | Inbound poll | Lease kind `inbound`: one instance per company, at most once per 2 min, lease 5 min renewed before each message | Stores file and PDF first, parses (a format that throws makes it `unreadable`), matches a vendor by registration then VAT number (never by name, only when unique and not contradicted), runs `e-invoice.receive`; a refused duplicate number becomes `e-invoice.record-duplicate`. A message already recorded is skipped (the channel has no "mark as read"). |
-| Delivery-status refresh | Lease kind `delivery-status`, interval max(poll interval / 2, 2 min) | Asks only about sent attempts not final, or final within 30 days of their last status change; renews the lease before each question and after each answer, and drops an answer if the lease was lost. |
+| Delivery-status refresh | Lease kind `delivery-status`, interval max(poll interval / 2, 2 min) | Reads only the open deliveries and the states of those that are due, less often as they age; marks a sending without a report `unconfirmed` after 7 days ("Open deliveries" below, #1028). Takes the lease only when something can be asked; renews it before each question and after each answer, and drops an answer if the lease was lost. |
 | Inbox hand-on (`EInvoiceInboxWorker`, subscriber `e-invoicing.inbox`, actor `e-invoicing.inbox`) | Inbox items of kind `e-invoice` (when the Inbox module is installed); under a lease of its own | Parses the item and runs `e-invoice.receive` on channel `inbox`. Asks before the command, or the refusal of an item, whether this instance still has the lease (#906). |
 
 **Tables.** The module's tables are the host's (schema `e_invoicing`, no kernel migration, no business data).
@@ -325,12 +333,16 @@ country, or the company's own when it is unknown.
   (`EInvoiceWorkerOptions.CallTimeout`) counts as unreachable, whether or not the connector heeds the cancellation. Sends go
   one after the other over all channels, so an operator that hangs holds the others up for 3 minutes, and then its pause
   leaves them at least one.
-- A row that has waited 24 hours is given up at its next failure, whatever that is, also when its channel is paused: a
+- A row that has waited 24 hours is given up at its next failure, unless that is one of the moment that is ours (`EInvoiceRetries.IsOfTheMoment`), also when its channel is paused: a
   request as `e-invoice.channel-unavailable`, with a text that says it is not known whether the e-invoice arrived, so a
   resend needs a reason; a posting as `e-invoice.receiver-check-unavailable`.
 - **Once the channel has answered,** yes or no, its row is never given up, whatever fails afterwards: storing the answer, the
   next try, or the operator for longer than a day. The same message goes again under the same key until the answer is
   recorded. The row says so (`answered`), so a restart does not forget it, and only the rounds try it.
+- **A failure of the moment is no try** (`SubscriberFailures.Passes`, [Host](Host.md), #1061): the event comes again from the log,
+  without a row, since a row needs the same database; a row moves to its next pause, and its 24 hours stay. What the channel's
+  call throws is always a try, also a time limit of the connector's own (`EInvoiceCallFailedException`): it says nothing about our
+  database, and waiting for one operator would hold up the sends of every tenant (WL38).
 - An event that the log delivers again leaves its row as it is. A row whose event is not in the log is removed after 24 hours
   with an Error in the log (4917), for there is no document to show it on. When the log cannot be read, every row stays.
 - A clock that was set back holds nothing up: a next try more than 30 minutes ahead is due, and a pause or a first failure
@@ -404,6 +416,15 @@ loop knows this when a poll finds nothing after every event the log had could be
   arrived and that the operator or the buyer should be asked first (ES29w1a, #971). One without a pin gets its row at any age
   (ES29w1b).
 - An older request without a row fails as above, without a call.
+- **The log keeps the same limit** (`EInvoiceDeliveries.DeliverAsync`, #1061, WL41). A request that comes again from the log has no
+  row when that could not be written. Before the call the worker looks whether its attempt is pinned: then it fails in the same way
+  once it is 24 hours old, and a row that it gets later counts from the request. When the content store cannot say, that counts as
+  pinned, for an old request after 5 tries; one that is away for the moment is waited for. A row that has waited 24 hours is left to
+  the rounds.
+- **After the 24 hours no call without a database that takes a row** (`EnsureWritableAsync`, WL41): the row is saved as it is right
+  before the call. Else each round would call the channel anew, while it need not know the key any longer. What is left: the row can
+  be stored and what became of the call can not. Then the channel is called at each pause until that is recorded (#1090). A row that is still
+  there after its 24 hours is an error in the log each hour (4926).
 - Each request is handled in turn with the log and the rounds. Before its row is written the worker asks again whether it has
   one and whether it is still pending. Two servers that start at once give each request one row (ES29w6).
 - Only two requests are left out until the server starts again, each logged once (4924): one whose stream has no send
@@ -452,7 +473,7 @@ log cannot be read, such as "run the migration first".
 | Polling any listing in any order records each number once | `EInvoicingPropertyTests.Polling_any_listing_in_any_order_records_each_number_once`, `DuplicatePropertyTests` |
 | Retrying the whole outbound flow from the log changes nothing | `EInvoicingPropertyTests.Retrying_the_whole_outbound_flow_from_the_log_changes_nothing` |
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
-| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
+| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered or our own database fails each time; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
 | A row never goes to another environment than it was made for, and no delivery is asked about in another one | `SendReviewTests` (ES29k, ES29k1) |
 | No request is left behind (#925): once the send loop has started, every pending request has a row or has failed on the document, and no request is offered to a channel of another environment than the one it was asked in | `SendRecoveryTests` (ES29w–ES29w8), `EInvoiceChannelSeamHostTests` (ES29w6, ES29w9) |
 | Only the instance that has the lease calls: after its connection was cut nothing is called until it has the lease again, and two servers send every document in one call | `EInvoiceChannelSeamHostTests` (ES29l, ES29l1), `SubscriberLeaseTests` (ES29l2, ES29l3) |
@@ -465,12 +486,62 @@ log cannot be read, such as "run the migration first".
 | An automatic send that is refused shows on the document, whoever refuses it, and in the log with its code | `SendReviewTests` (ES29n), `EInvoiceChannelSeamHostTests` (ES29n1) |
 | A server does not start with a channel or a setting it must not have, nor without the tables when it may not create them | `EInvoiceChannelSeamHostTests` (ES4, ES5, ES29w9), `EInvoiceServerStartTests` (ES4a, ES16a), `EInvoiceTablesMigrationTests` |
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
+| The index is the open deliveries: for any history of sends, reports, failures and markings, a new worker's first refresh asks about exactly the open ones, each once; the rows are decision 51's; a rebuild from the log gives the same rows (#1028) | `OpenDeliveryPropertyTests`; `OpenDeliveryTests` (ES160–ES172a, ES166a, ES168a–ES168c, ES174a), `OpenDeliveryPostgresTests` (ES174, ES174b), `OpenDeliveryContractTests` (ES173) |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
 | A credit note carries the seller's accounts printed on the credit memo's own snapshot; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
 | Close warning | `PeriodCloseInboundTests` (PC53), `InboundCloseOpenSetTests` (PC53–PC55 on the open set) |
 | The open set holds exactly the open inbound e-invoices, each once, as they leave it and come back; replay rebuilds it; the warning from it equals the full scan for any period; the close reads no converted, discarded, unreadable or out-of-period e-invoice; assigning a vendor or proposing lines writes no row (#773) | `InboundCloseOpenSetPropertyTests` (`The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_inbound_e_invoice`, `The_close_warning_equals_the_full_scan_for_any_period`); `InboundCloseOpenSetTests` |
 | The close's footprint does not grow with closed e-invoices: 300 discarded add at most 2 names; on PostgreSQL a month with 200 discarded closes under a limit of 150 | `InboundCloseOpenSetTests.Three_hundred_discarded_e_invoices_in_the_period_add_nothing_to_the_close_footprint`; `InboundCloseOpenSetPostgresTests.A_month_with_hundreds_of_discarded_e_invoices_closes_under_a_small_footprint_limit` |
 | On PostgreSQL the open set and the warnings are the in-memory kernel's; a database written without the open set gets it before its first command; an e-invoice received, converted, discarded or reopened between the close's phases makes it rerun | `InboundCloseOpenSetPostgresTests` |
+
+## Open deliveries (#1028)
+
+The delivery-status refresh used to read every outbound state of the company, and the events of each delivered or
+rejected one, every few minutes. It now reads an index (spec e-invoice-channel-seams, decisions 50–56).
+
+- **The index** is the asynchronous read model `e-invoicing.open-deliveries` (v1, `OpenDeliveries.Apply`), rows
+  `EInvoiceOpenDelivery(DocumentType, DocumentNo, Attempt, Status, At)` with `At` the event's commit time:
+  `s|{stream key}` for a latest attempt sent without a report (written by `e-invoice.sent`, removed by a report of the
+  same attempt, a new request, a failure and `e-invoice.delivery-unconfirmed`), and `c|{company}|{time}|{stream key}|{version}`
+  for each recorded report (UTC to the tick, so the keys sort by time; never removed). A read model and not a synchronous
+  projection because only the log has the times, and so the commands that send and record lock nothing more. On PostgreSQL
+  the worker reads it through `CatchUpReadModelStore`, caught up before every read; in memory, the kernel's.
+- **The read has a time limit** (`EInvoiceWorkerOptions.IndexReadTimeout`, default 30 s, real time; review of #1077). A
+  catch-up waits while a transaction elsewhere on the server holds the log's high-water mark back, and an event of a module
+  that is no longer installed stops it. When the rows cannot be read within the limit, or at all, the refresh of the
+  company logs a warning (event 4930), asks and marks nothing, and returns without failing, so the hosted poll goes on to
+  the next company; it has not finished, so what was due stays due (ES174a, ES174b).
+- **What is read.** The company's `s|` rows and its `c|` rows of the last `StatusWindow` (30 days), so a delivered
+  e-invoice costs nothing once its last report is older. Of each e-invoice the row of its latest attempt, and of that
+  attempt the latest time. Only the due ones' states are read; the state decides: an e-invoice whose latest attempt is
+  another one, or no longer open, is skipped. No outbound stream is listed and no stream's events are read.
+- **When it is asked** (decision 52), by its age since its last change (the sending, or the latest report): at every
+  refresh under an hour; then when a full hour, and from a day on a full day, of its age has come since this worker last
+  finished a refresh of the company. `EInvoiceOutboundWorker` keeps that time per company in memory (the time the refresh
+  started), so a server that has just started asks about every open delivery once, and with several servers one may be
+  asked twice in an hour or a day. A refresh that fails, is throttled or in progress elsewhere, loses its lease, cannot read
+  the index or gets no answer from a channel has not finished: what was due stays due (ES168 to ES168c, ES174a). A refresh
+  with nothing due takes no lease and calls nothing (N117).
+- **A channel that does not answer** (unreachable, failing, or past the time limit of a question) is asked nothing more in
+  that refresh, and its failure is logged as a warning (event 4931); the other channels' e-invoices are still asked about.
+  At the end the refresh raises the first failure, as before (N116, N122, ES29q2), so the hosted worker still logs the
+  refresh as failed (ES168c).
+- **No report after 7 days** (decision 53, `EInvoiceWorkerOptions.SentWindow`): a sending without a report is due at every
+  refresh once it is that old; it is asked once more, and when the channel still knows nothing the worker runs
+  `e-invoice.record-delivery-unconfirmed` (one derived command id per attempt, so another instance's marking is a retry;
+  outcome `DeliveryUnconfirmed`). An attempt sent to another environment of its channel, or without a message id, is never
+  asked and is marked at the same point, without a call and without a lease. An attempt whose channel did not answer in
+  that refresh is marked too, once its window has passed, with a warning that the channel did not answer (event 4932).
+- **No connection for the channel** (review of #1077): the worker cannot tell a connection that was taken away from one
+  whose settings are missing or unreadable, so such an attempt is never asked about and never marked. It stays due, and
+  the worker logs how many due open deliveries of the company went through the channel, at most once a day per company and
+  channel (event 4933, ES166a).
+- **Why not a replaceable rule (#549):** the 7 days and the intervals say how often this server calls the operator and when
+  it stops; they decide no amount, posting or document, and any later report changes the status they lead to. They are
+  settings of the worker for the whole server.
+- **Books from before the upgrade** (decision 55): the first start builds the read model from the whole log, with the
+  times the events were committed; nothing is migrated. An e-invoice sent more than 7 days before without a report is
+  asked about once at the first refresh and then marked; one whose last report is older than 30 days is not asked.
 
 ## Person item name (#508)
 
@@ -537,7 +608,7 @@ keeps the model it was built with. Proved by `BuyerAddressEInvoiceTests` and `Bu
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command. The auto-send
 worker (`EInvoiceOutboundWorker.AutoSendAsync`) throws `TransientResultException` when `e-invoice.send` or the
 `e-invoice.record-auto-send-refusal` that would follow it gets such an answer: no `EInvoiceAutoSendRefused`, the document
-is not Refused, and `EInvoiceRetries` delivers the posting again (counted as an attempt, as a kernel conflict is); the
+is not Refused, and `EInvoiceRetries` delivers the posting again (no attempt, as a kernel conflict is none, #1061); the
 redelivery sends under the same derived id. An operator's answer to a send that gets it is recorded at a later try ("Sends
 that wait"). The other workers already throw on any unexpected refusal (receiving an inbound message, recording a duplicate)
 or record nothing (delivery status), so they need no change.
@@ -573,3 +644,7 @@ or record nothing (delivery status), so they need no change.
   places: the `e-invoice.send-requested` event, the state row of the `e-invoicing.outbound` stream (the model last
   requested) and the stored file. The second line, the city and the postal code are there since #503.
 - `e-invoicing.inbound-by-month` is no longer read since #773; it stays registered until a follow-up removes it.
+- The status refresh's schedule is kept per server process (#1028): with more than one server an open delivery may be
+  asked about twice in an hour or a day, and a server that starts asks about every open delivery once. The first start
+  after #1028 builds `e-invoicing.open-deliveries` from the whole log. Nothing lets a person ask about an `unconfirmed`
+  e-invoice again, and the period close does not warn about them (spec e-invoice-channel-seams, amendment of 23 Dec 2026).

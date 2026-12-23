@@ -39,10 +39,24 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
 - **Versions of a return** (`TaxReturnVersions`, spec vat-returns-history decisions 1–3) — the definitions slot may
   offer several definitions with one code: the versions of that return. A period uses the version with the greatest
   `ValidFrom` on or before its start (on a tie, the later in slot order); the return's **first period** is the earliest
-  `ValidFrom`. Walks over periods step by the period's version's `PeriodMonths`. `TaxReturnVersions.Returns` groups
+  `ValidFrom`. `TaxReturnVersions.Returns` groups
   the slot's answer by code (first appearance order, versions oldest first); `TaxReturnVersions.Problems` is the
   conformance check (same period length, each `ValidFrom` a period start, no two versions on one date), used by tests,
-  never at run time.
+  never at run time: a pack whose versions differ in length loads.
+- **Periods of a return** (`TaxReturnVersions.Periods`, SRE10 of standard-reports and erratum #908 of
+  vat-returns-history) — the one answer to which periods a return has, with each one's last day and version; `PeriodOf`
+  and `StartProblem` ask it which period a day is in and whether one starts on a day. They are counted from the return's
+  first period, and the day after one ends starts the next, so every day from then on is in exactly one. A period has the
+  length of the version in force on its first day when that version has a period starting then; otherwise the old length
+  goes on, as long as the period that just ended (#991): monthly, and quarterly from 1 August, has months until September.
+  It is read with the version in force on its first day (boxes, labels, format, due rule) to its end; the definition it
+  carries (`TaxReturnPeriod.Version`) has the period's length as `PeriodMonths`. A localization gets the period of a day from
+  the public `TaxReturnVersions.PeriodOf(reads, company, code, date)`; it also gives the periods before the company's own
+  first period, so ask `TaxReturnStarts.Effective` too. A version of 0 months ends the return: the running period ends and
+  none begins while it is in force. The period list, the period page, filing and
+  amending, the reconciliation, the home figure, the close warnings, setting the first period, late documents and marked
+  corrections all use it. A day inside a longer period that is still running starts none and is refused
+  `vat.period-start-invalid`.
 - **Effective first period** (`TaxReturnStarts.Effective`, decisions 13–14) — per company and return: the last
   `vat.first-period-set`, else the `tax-returns.legacy-first-period` answer, else the return's first period; never
   earlier than the return's first period. A period before it without a counting filing of its own is treated as filed
@@ -290,8 +304,8 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
 (`RecordReadDefinition.LocatedByRead` with a state-row probe first). A return whose first period was recorded is located
 from its state row alone. A return the company's localization defines but nobody changed (a company created before first
 periods were recorded) has no row; for it the probe runs the read, which asks committed reads and the definitions slot,
-so citing it as a provenance source costs that read, as before, and is accepted. A read that fails or throws means "not
-located" (an unknown code is refused as before). `tax-period` uses the kernel's key-form probe.
+so citing it as a provenance source costs that read, as before, and is accepted. A read that fails for its own
+reason means "not located" (an unknown code is refused as before); a fault of the platform comes out (#1062). `tax-period` uses the kernel's key-form probe.
 
 ## Extension points
 
@@ -307,7 +321,7 @@ Declared extension points (shown on the System and modules page): `tax-returns.v
 | `tax-returns.legacy-first-period` | chained | null | the first period of a return for a company that recorded none (a company created before #495) |
 | `tax-returns.first-period-changes` | chained | none | answered by this module from `tax-return-start/{company}:{code}`; `TaxReturnStarts.Effective` reads the recorded changes through it, so a localization's rule that asks for the first period (EE's late purchase rule) works in a kernel without this module, falling back to the legacy answer or the return's first period |
 | `tax-returns.period-warnings` | chained | none | `TaxPeriodWarningRequest` (company, country, definition, period start, next step, today) → warnings appended last to the period's preview; asked by `TaxReturnReader.PeriodAsync` only, never by a command or simulation |
-| `tax-returns.period-status` | chained | `Open` | answered by this module from the period stream (a value read of the status only), for rules elsewhere (e.g. a localization's reporting-date rule); a later provider keeps the status or gives a later one, so a filed period is not open again (#909) |
+| `tax-returns.period-status` | chained | `Open` | answered by this module from the period stream (a value read of the status only), for rules elsewhere (e.g. a localization's reporting-date rule), which get the period's first day from `TaxReturnVersions.PeriodOf`; a later provider keeps the status or gives a later one, so a filed period is not open again (#909) |
 
 Filled from elsewhere: `period.close-blockers` (`TaxReturnCloseBlockers`), and contributors on `sales.post-invoice`,
 `sales.post-credit-memo`, `purchase.post-invoice`, `purchase.post-credit-memo`,
@@ -354,7 +368,8 @@ to the second `FindAsync` of step 4, is recorded, although the lease was lost me
 submitted and the filing stays `Pending` for whoever has the lease next (#906, [Host](Host.md), *Subscriber leases*).
 
 Deferring throws `TaxFilingDeferredException` (reason `QueryFailed`, `InProgress`, `UnknownDelivery`): nothing is
-submitted or recorded, the filing stays pending, the event is delivered again. The worker keeps nothing in memory
+submitted or recorded, the filing stays pending, the event is delivered again. When that lasts for an hour the log has an
+error ([Host](Host.md), `LongWait`), but not for `InProgress`: an authority that is at work asks for the wait. The worker keeps nothing in memory
 between deliveries (DF31). Which channel implementations exist is decided by the server; see
 [Localization.EE](Localization.EE.md) for the only one today (a local fake).
 
@@ -373,6 +388,7 @@ between deliveries (DF31). Which channel implementations exist is decided by the
 | Over a range: opening + movement + settlements = closing for each check's accounts, each period's figures equal its page's, totals are the sums, both kernels agree | `Reconciliation/RangeReconciliationPropertyTests` (SR122), `RangeReconciliationTests`, `RangeReconciliationPostgresTests` (SR126), `Estonia/Reconciliation/*` (SR60–SR68, SR133) |
 | The same identity while a posting commits during the read | `Reconciliation/RangeReconciliationSnapshotPostgresTests` |
 | `reconciles` over a range is true only when everything was compared and nothing needs an amendment; each reason has its warning | `Reconciliation/RangeReconciliationVerdictTests` (SRE9), `RangeReconciliationPropertyTests`, `Estonia/Reconciliation/VatReconciliationAmendmentTests` |
+| The period list, the pages, filing and the reconciliation have the same periods, for any history of versions, and every day is in exactly one | `History/OnePeriodAnswerTests` (VH90–VH100) |
 | The periods of a range do not depend on where it starts, also when their length changes | `Reconciliation/RangePeriodLengthTests` (SRE10) |
 | A server reads at most two reconciliations over a range at once, for all tenants, REST and MCP; each place is freed whatever ends its read | `tests/NewDay.Host.Tests/VatReconciliationBusyTests`, `Reconciliation/RangeReconciliationLimitTests` (SRE11) |
 | The files of filed periods are never all in memory; no read starts over per customer | `Reconciliation/RangeReconciliationStatesTests`, `Estonia/Reconciliation/VatReconciliationReadCostTests` (SR133) |

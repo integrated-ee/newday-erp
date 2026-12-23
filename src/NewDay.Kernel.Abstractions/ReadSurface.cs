@@ -493,8 +493,8 @@ public sealed record RecordReadDefinition
     /// for a type whose existence cannot always be told from state rows (#745). The probe runs <paramref name="first"/>
     /// (a state-row probe, e.g. <see cref="LocateRows"/>) when given and returns what it locates; otherwise (or when it
     /// locates nothing) it runs the read and returns its snapshot's stream, so that existence check costs a full read, as
-    /// it did before the probe. A read that throws (other than for cancellation) means "not located": null, never an
-    /// exception. Prefer <see cref="LocateRows"/> or a declared <see cref="Locate"/>.
+    /// it did before the probe. A read that fails for a reason of its own means "not located": null. A fault of the platform
+    /// (<see cref="PlatformFaults"/>: a database that is away, a lost key, a cancellation) comes out, since nobody could look (#1062). Prefer <see cref="LocateRows"/> or a declared <see cref="Locate"/>.
     /// </summary>
     /// <param name="first">A state-row probe tried before the read; null to always run the read.</param>
     /// <returns>A copy of this definition whose probe ends in its read.</returns>
@@ -514,8 +514,8 @@ public sealed record RecordReadDefinition
                 {
                     return (await read(scope, id, ct).ConfigureAwait(false))?.Stream;
                 }
-#pragma warning disable CA1031 // A read that fails shows nothing exists: "not located", as provenance sources always treated it.
-                catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning disable CA1031 // A read that fails for its own reason shows nothing exists: "not located", as provenance sources always treated it.
+                catch (Exception e) when (!PlatformFaults.Is(e))
 #pragma warning restore CA1031
                 {
                     return null;

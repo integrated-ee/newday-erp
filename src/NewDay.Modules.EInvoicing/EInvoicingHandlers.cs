@@ -245,7 +245,9 @@ internal static class EInvoicingHandlers
     {
         var stream = EInvoicingStreams.Outbound(reads.Context.Company, c.DocumentType, c.DocumentNo);
         var attempt = reads.Get<OutboundEInvoiceState>(stream)?.Attempts.FirstOrDefault(a => a.Attempt == c.Attempt);
-        if (attempt is null || attempt.Status is not (OutboundEInvoiceStatus.Sent or OutboundEInvoiceStatus.Delivered or OutboundEInvoiceStatus.ReceiverRejected))
+
+        // A report of an attempt marked unconfirmed is recorded too (spec e-invoice-channel-seams, decision 53): it was sent.
+        if (attempt is null || attempt.Status is not (OutboundEInvoiceStatus.Sent or OutboundEInvoiceStatus.Delivered or OutboundEInvoiceStatus.ReceiverRejected or OutboundEInvoiceStatus.Unconfirmed))
         {
             return Decision.Refuse(new TypedError(
                 EInvoiceErrors.AttemptNotSent,
@@ -262,6 +264,31 @@ internal static class EInvoicingHandlers
         }
 
         return Decision.Emit(stream, new EInvoiceDeliveryStatusRecorded(c.DocumentType, c.DocumentNo, c.Attempt, c.Status, detail));
+    }
+
+    /// <summary>
+    /// Marks the latest attempt, sent without a report, unconfirmed (spec e-invoice-channel-seams, decision 53). One marked already
+    /// records nothing; any other attempt is refused.
+    /// </summary>
+    public static Decision RecordDeliveryUnconfirmed(RecordEInvoiceDeliveryUnconfirmed c, IReadContext reads)
+    {
+        var stream = EInvoicingStreams.Outbound(reads.Context.Company, c.DocumentType, c.DocumentNo);
+        var latest = reads.Get<OutboundEInvoiceState>(stream) is { Attempts: [.., var last] } ? last : null;
+        if (latest is { Status: OutboundEInvoiceStatus.Unconfirmed } && latest.Attempt == c.Attempt)
+        {
+            return Decision.None;
+        }
+
+        if (latest is null || latest.Attempt != c.Attempt || latest.Status != OutboundEInvoiceStatus.Sent)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.NotAwaitingReport,
+                string.Create(CultureInfo.InvariantCulture, $"Attempt {c.Attempt} of {c.DocumentNo} is not its latest attempt sent without a delivery report, so it is not marked unconfirmed."),
+                "attempt",
+                "attempt-awaits-report"));
+        }
+
+        return Decision.Emit(stream, new EInvoiceDeliveryUnconfirmed(c.DocumentType, c.DocumentNo, c.Attempt, c.Days));
     }
 
     /// <summary>
@@ -1181,7 +1208,13 @@ internal static class EInvoicingHandlers
             case EInvoiceSendFailed failed when state is not null:
                 return Update(state, failed.Attempt, a => a with { Status = OutboundEInvoiceStatus.Failed, Error = new EInvoiceProblem(failed.Code, failed.Message, failed.Field, failed.Rule) });
             case EInvoiceDeliveryStatusRecorded delivery when state is not null:
-                return Update(state, delivery.Attempt, a => a with { Status = Status(delivery.Status), Detail = delivery.Detail });
+                // A report clears the error an unconfirmed attempt had (decision 53); a sent attempt has none.
+                return Update(state, delivery.Attempt, a => a with { Status = Status(delivery.Status), Detail = delivery.Detail, Error = null });
+            case EInvoiceDeliveryUnconfirmed unconfirmed when state is not null:
+                return Update(
+                    state,
+                    unconfirmed.Attempt,
+                    a => a with { Status = OutboundEInvoiceStatus.Unconfirmed, Error = new EInvoiceProblem(EInvoiceErrors.DeliveryUnconfirmed, EInvoiceTexts.DeliveryUnconfirmed(unconfirmed.Days)) });
             case EInvoiceAutoSendRefused refused:
                 var refusing = state ?? Empty(refused.DocumentType, refused.DocumentNo);
                 return refusing.Attempts.Count > 0 ? refusing : refusing with { Status = OutboundEInvoiceStatus.Refused, Refusal = [.. refused.Problems] };

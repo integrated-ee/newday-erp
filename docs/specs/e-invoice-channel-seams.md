@@ -263,10 +263,14 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       15; its failure is logged the first time only *(23 Dec, review of #1010)*. The others get their rows. A listing that
       fails, of the tenants or of one tenant's requests, is logged the first time since that listing last worked, also when
       the search was unfinished already *(23 Dec, review of #1010)*.
+    - **The log goes by the same 24 hours** *(#1061)* when it delivers a request again that has no row, because none could be written.
+      When the content store fails and so cannot say whether a try may have reached the channel, that uses up the 5 tries of
+      decision 13, and then counts as "may have".
     - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
       receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
-    whatever the failure. **A round that ends because the channel is unreachable, or because of the pause,** also gives
+    whatever the failure, unless it is one of the moment that is ours *(#1061)*: then the row stays and the log has
+    an error each hour. **A round that ends because the channel is unreachable, or because of the pause,** also gives
     up every row of that channel that is due and has waited 24 hours, without a call. The checks before the call still come
     first, so a finished attempt is `AlreadyRecorded`. Otherwise new events that keep starting the pause could hold such a
     row for ever.
@@ -292,11 +296,18 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       operator has answered, so this holds after a restart and while the operator is out for longer than a day. It holds for a
       refusal that could not be stored as well. Only the rounds try such a row: its failures have no limit, and a delivery from
       the log that fails without a limit would block the log *(open points)*.
+    - **After the 24 hours the channel is called only when the database takes a row** *(#1061)*, which is tried right before the
+      call. While nothing can be stored there is no call; then the one try that is left tells what became of the document. When
+      the log delivers a request again whose row has waited 24 hours, the row is left to the rounds.
+      One gap is left: a row can be stored and what became of the call can not, because the database fails in between or refuses
+      it. Then the channel is called again at each pause until that is recorded (#1090), and it need not know the key any longer. The log has
+      an error each hour meanwhile.
     - **Every text of a send that was given up after the channel was called** says that the document may have arrived
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
       read is another matter: the row stays.
-13. **Other failures keep their limits:** 5 tries for an unexpected error. A PDF that is not there yet gets a row at its
+13. **Other failures keep their limits:** 5 tries for an unexpected error, and for whatever the channel's call throws. A failure of
+    the moment that is ours, such as a database that is away, is no try *(#1061)*, also not the last one after 24 hours. A PDF that is not there yet gets a row at its
     first delivery (decision 14a; it used to fail, #907; the 30 deliveries were dropped on 23 Dec, see the erratum). Outside a
     round the event is delivered again as today. What is given up is always visible:
     - An automatic send that used up its 5 tries becomes `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`.
@@ -674,6 +685,9 @@ too many connections, a full disk), it is read-only for now (a standby, or a ser
 statement, conflicts go on for longer than the kernel's own attempts, or the lock table is full. Nothing behind the event could
 be done meanwhile either. `SubscriberFailures.Passes` is the one place that knows these failures. It asks the database driver
 which of its errors are transient, and adds two that the driver does not count: 25006 (read-only) and 57014 (statement ended).
+A time limit that ran out passes too, also when no error of the database is around it (#1050): a lock or a server that did not
+answer in time may do so later. The time limit of a text pattern does not, since the same text takes as long each time. Of
+several failures together, one that passes is enough.
 
 **Any other failure may come each time**: a value that the database refuses, a right that is missing, a bug. The event gets a
 number of attempts, and then the worker goes on. It may do that only where the work is found again, or where a person sees
@@ -684,8 +698,8 @@ that it was not done.
 | `number-series.index` | Waited for | 3 attempts, then an error in the log. The pass over the companies goes on with the next one and comes back to those that failed, with 3 attempts for each. A round that the database ended is none | The next pass: at the next start, or when the lease is taken again. Or the company's next number series |
 | `documents.render` | Waited for | 5 attempts, then `documents.document-render-failed` with `document.render-error` (D23a) | A person, on the document: *Render again* |
 | `documents.email` | Waited for | The message waits by itself, at most 15 minutes between two tries, and the others go on. After 5 attempts `email.failed` with `email.send-failed`. A message that the mail server took is never failed (E58): its record is tried until it is stored. While two records are missing, nothing new is sent (below) | A person, on the document; the worker, for a message that was taken |
-| `bank.inbox`, `e-invoicing.inbox` | Counts as an attempt; waited for when the attempts are over and that cannot be recorded (WL16) | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
-| `e-invoicing.send` | Counts as an attempt | 5 attempts, then `e-invoice.send-failed`, or `e-invoice.auto-send-refused` for a document that is sent by itself | A person, on the document |
+| `bank.inbox`, `e-invoicing.inbox` | Waited for *(#1061)*. A content store that cannot be read counts as an attempt, unless a time limit ran out | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
+| `e-invoicing.send` | Waited for *(#1061)*, for at most 24 hours when the request may have reached the operator (WL41). What the operator's call throws counts as an attempt | 5 attempts, then `e-invoice.send-failed`, or `e-invoice.auto-send-refused` for a document that is sent by itself | A person, on the document |
 | `inventory.costing`, `manufacturing.costing` | 3 attempts, then an error in the log | The same for an error of the database; at the first attempt for any other | The next pass over the pending items (#924); the order's next event. The close shows both as pending |
 | `tax-returns.filing` | Waited for | **Waited for too.** A return that is left out would never be filed, and nobody would know | #444 is to give it another way |
 
@@ -704,13 +718,31 @@ the sending stops and a line when it goes on, and the home queue shows each mess
 **What the renderer or the mail server answered** is stored without the character U+0000, with U+FFFD in its place. PostgreSQL
 cannot store that character, so with it in an answer somebody outside could cause an error that comes each time.
 
-**The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for.
+**A country pack** follows no log, but it asks the same question *(#1061)*: a failure of the moment is no try of the version, which
+stays due for the next tick (auto-pack-updates, AP43a). The other companies go on.
 
-WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 on PostgreSQL, WL22 on both.
+**The limit.** Work that takes longer than its time limit each time is waited for, whether the limit is the driver's, the server's or
+its own, without an end by rendering, e-mail, the inbox workers, e-invoice sending, tax filing and the number series index, and what is behind it waits
+too, for every tenant. So that somebody sees it, the log has an error when one event has waited for an hour, and again each hour:
+the worker, the event and the types of the failure, nothing of its content (WL40). A wait that the other side asks for is a normal
+one and gives no such error: a tax authority that is still at work on a return. A failed tick of the pack updates is an error in
+the log each time.
+A failure that no worker expected is an error in the log each time already. While the database is away altogether, no worker has a
+lease, and the log has a warning at each try to get one.
+The pass of the number series index does not wait: it ends its round there, and gives up after five rounds. The companies behind that
+one then get their index at the next start, under the next lease, or with their next number series.
+
+**The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
+other error of the database, is listed as failed after those that are in the books (bank.md, B127), so that nobody has to guess
+which ones are. `SubscriberFailures.PassesOrIsOfTheDatabase` is the check of the upload and of the two costing workers.
+
+WL17, WL21, WL23, WL30, WL34, WL35, WL37, WL38, WL40 and WL41 are on the in-memory kernel or on none, WL18 to WL20, WL24 to WL27,
+WL31 to WL33 and WL36 on
+PostgreSQL, WL22 and WL39 on both.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, a read-only database, a statement that was ended, conflicts that do not end, a full lock table. No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
+| WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, a read-only database, a statement that was ended, conflicts that do not end, a full lock table, a time limit that ran out (WL30). No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
 | WL18 | A new company; the connection is lost, or a failover ends the session, each time its number series index is made, more often than an event has attempts | The database can again | The index is made; nothing was skipped |
 | WL19 | Two new companies; the database refuses the first one's index each time | The worker follows the log; later a server starts for which the database takes it | The second one's index is made and the worker reaches the end of the log. The log has an error with the first company and the failure. The next start makes its index |
 | WL20 | Three companies without an index; the database refuses the first one's each time; or the connection is lost at the first one, twice; or lost once, and then the first one is refused each time; or the first one is refused each time while the connection is lost at the second one, three times | A server starts | The other two get theirs in the same round. The first has 3 attempts, and then the log has an error with it. When the connection is lost, the round ends there and starts again; that is no attempt of the company, and one that has had its 3 is left out |
@@ -721,6 +753,18 @@ WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 o
 | WL25 | The mail server took a message; its record is refused, or the connection is lost before it. This server loses its lease, and another one sends the message and records it. The same again with a second message. Messages 2 and 3 are requested while the other server has the lease | This server has its lease again | 3 is sent at once: an answer that another server has recorded since does not count, and the log has no error that nothing new is sent. This server sends neither message again |
 | WL26 | An earlier server left two requested messages, and the stored request of the first cannot be read; or a message waits, and the search for requested messages fails each time | A server starts; time passes | The second one is sent; the message that waits has its turn. The log has the unreadable message once, and the search that failed once a minute. The unreadable one stays `requested` |
 | WL27 | A message fails each time for a reason of its own | It is tried until it is given up, or, once the mail server took it, until it is recorded | The log has an error with the failure for the first attempt and when the attempts have run out, and a warning without the stack for each other one |
+| WL30 | A time limit that ran out, plain and inside another; the time limit of a text pattern; several failures together | It is asked whether they pass | Yes; no; yes when any of them does, whichever comes first |
+| WL31 | A new company; its number series index runs into a time limit, more often than an event has attempts | It goes through | The index is made; nothing was skipped |
+| WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets, each time, a value that the database refuses, or a text pattern that takes too long | The costing worker gets the event | The third delivery costs the second item; the event is skipped after 3 attempts, after 1, and the item waits for the next pass |
+| WL33 | An event that settles overhead; one order runs into a time limit each time, or the database refuses a value; or a text pattern takes too long | The production costing worker gets the event | It is skipped after 3 attempts; after 1 |
+| WL34 | A file with statement A in three parts and statement B; the third part of A runs into a time limit, or the database refuses it | It is uploaded; it is uploaded again | Parts 1 and 2 and B are listed as imported, part 3 as `bank-file.import-failed`; then part 3 is imported and nothing is there twice. A text pattern that takes too long fails the request as any bug does |
+| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern, or a renderer or mail server that was reached and did not answer in time | It is asked whether they wait for it | Yes; no; no, also inside another exception |
+| WL36 | An inbox item; the database is away, or its time limit runs out, more often than an item has attempts | The worker gets the item each time; then the database can again | The item is handed on; it has no refusal |
+| WL37 | A send request, new or with a waiting row; the database fails before the call, more often than a request has tries | It comes again from the log, or in rounds; then the database can again | It is sent once. No `e-invoice.send-failed`, and no row for the one from the log |
+| WL38 | The channel's call for SI-1, a send or a receiver check, throws a time limit or an error of a database each time, plain or inside another | The log delivers SI-1; then SI-2 | SI-1 is given up after 5 tries, as `e-invoice.channel-rejected`. SI-2 goes on. A request that has waited 24 hours is given up at the first such try, also when the operator gave no answer in time |
+| WL39 | An inbox item, or a send request; failures of the moment and bugs, mixed | It comes again | Only the bugs use up the attempts: it is given up at the tenth, or at the fifth |
+| WL40 | A worker that waits for one event | An hour passes; another; the event is done and another one fails; the log itself cannot be read meanwhile; or it waits because a tax authority is still at work, or it fails on a bug | One error in the log for each full hour, with the worker, the event and the types of the failure, and nothing of its content. The hour begins anew with another event, not with a log that cannot be read. Under a new lease an event waits only when it is delivered again. None for the authority at work or the bug; an authority that cannot be asked gives it. Every worker under a lease has this. A waiting row that is still there after its 24 hours is such an error too, each hour |
+| WL41 | SI-1 requested; the operator accepts it, and for 25 hours neither the answer nor a row can be stored. Or rows can be stored again after 23 hours, and the operator cannot be reached. Or SI-1 is 30 hours old and never reached the operator. Or nobody can say whether it did. Or the operator is away at first, so SI-1 has a row, and then it accepts while nothing can be stored for 30 hours | The log delivers SI-1 each hour, and the rounds try the row | No call after 24 hours; then `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and it is not known whether it arrived. Or a row whose 24 hours count from the request. Or it is sent. Or it fails as in the first case. Or, with the row, no call after 24 hours while nothing can be stored; then one, and `e-invoice.sent` |
 
 ### Erratum, 23 Dec 2026: whose event it is (#998)
 
@@ -1481,3 +1525,207 @@ guard's. A problem beside an invoice uses `EInvoiceParseResult` as it is: it alr
     settings and secrets, and to carry `EInvoicing:RequiredChannels` for the server and the migration job. That is a change
     of its own, and it has to come before the live server relies on the check.
   - A document VAT block without `SumBeforeVAT`. The schema allows it; it is refused as today.
+
+## Amendment, 23 Dec 2026: a delivery is asked about only while it is open (#1028)
+
+### For Villem
+
+**Status.** Proposed, 23 Dec 2026 (#1028), and built with it. It adds decisions 50 to 56 and scenarios ES160 to ES174.
+It changes open question 29 of `docs/specs/slice-3/e-invoicing.md` in two points: how often a delivery is asked about,
+and that an e-invoice without a report is no longer asked about for ever.
+
+1. **New Day asks the operator about a sent e-invoice less often as it gets older:** every few minutes in its first hour,
+   then once an hour until it is a day old, then once a day. A delivery report starts the count again. Today it asks about
+   every open e-invoice every few minutes, and to find them it reads every e-invoice the company ever sent, each time.
+2. **An e-invoice with no delivery report 7 days after it was sent shows "Delivery not confirmed",** and New Day stops
+   asking. Its line says what to do: ask the customer whether the invoice arrived, and if it did not, send it again with a
+   reason. Today such an e-invoice stays "Sent" and is asked about for ever.
+3. **A delivered or rejected e-invoice is still asked about for 30 days after its last change,** as today, so a later
+   rejection by the customer still shows. After its first day it is asked about once a day.
+4. **E-invoices sent before the upgrade follow the same rule, from their real dates.** One that has had no report for more
+   than 7 days is asked about once more and then shows "Delivery not confirmed". Nothing has to be done by hand.
+
+What you should know:
+
+- **"Delivery not confirmed" does not say that the invoice did not arrive.** It says that the operator did not tell. It is
+  a prompt to check with the customer.
+- **With more than one server, an e-invoice may be asked about twice in an hour or a day,** because each server remembers
+  only its own rounds. A server that has just started asks about every open e-invoice once.
+- **An e-invoice sent to another environment of the operator** (a test send seen from the live server, or the other way
+  round) cannot be asked about here, as today. After 7 days it shows "Delivery not confirmed" as well, because no report
+  can come.
+- **An e-invoice that went through a connection this server does not have is left as it is:** not asked about and not
+  marked, because a connection can be missing only because its settings are missing or cannot be read. The log says so
+  once a day until the connection is back.
+- **When the operator does not answer,** New Day still asks the other connections, and asks the silent one again at the
+  next refresh. An e-invoice whose 7 days have passed is marked "Delivery not confirmed" even then, and the log says that
+  the operator did not answer.
+- **When New Day cannot read its own list of open deliveries within 30 seconds** (another long job holds the database
+  back, or the list cannot be built at all), it skips that company's refresh with a warning in the log and goes on to the
+  next company. Nothing is asked or marked, and nothing is lost: what was due is asked at the next refresh.
+
+### Decisions: asking only about open deliveries
+
+50. **Open deliveries.** The delivery of an e-invoice is open while its latest attempt is `sent`, `delivered` or
+    `receiver-rejected`; a `delivered` or `receiver-rejected` one only until `StatusWindow` (30 days) after its last change.
+    It is no longer open when a newer attempt is requested, when the attempt fails, or when it is marked `unconfirmed`
+    (decision 53). The refresh asks only about open deliveries, and reads only them.
+51. **The index of open deliveries** is the asynchronous read model `e-invoicing.open-deliveries` (version 1), folded from
+    the outbound streams' events and the times they were committed. A row holds the document type and number, the
+    attempt, its status and a time.
+    - `s|{stream key}`: the latest attempt was sent at that time and has no report. `e-invoice.sent` writes it. A report of
+      the same attempt, a new request, a failure and `e-invoice.delivery-unconfirmed` remove it.
+    - `c|{company}|{time}|{stream key}|{version}`: a report of the attempt was recorded at that time (UTC,
+      `yyyy-MM-ddTHH:mm:ss.fffffffZ`, so the keys sort by time; the stream version keeps two reports of the same instant
+      apart). These rows stay. The refresh reads only those of the last `StatusWindow`, so a delivered e-invoice costs
+      nothing once 30 days have passed, and nothing has to close it.
+    - The refresh of a company reads its `s|` rows and its `c|` rows from now minus `StatusWindow` on. Of each e-invoice
+      it takes the row of the latest attempt, and of that attempt the latest time, so a report of an earlier attempt is
+      left out.
+    - It reads the state of an e-invoice only when the row says it is due (decision 52), and goes by that state: when the
+      latest attempt is no longer the row's, or no longer open, the e-invoice is skipped.
+    - A read model, not a synchronous projection: the refresh needs the time of each change, and only the log has it. The
+      store catches the model up before every read, so the refresh still sees every commit. The commands that send and
+      record lock no extra row.
+    - The read has a time limit, `EInvoiceWorkerOptions.IndexReadTimeout` (default 30 seconds, real time). A catch-up waits
+      while a transaction elsewhere on the server holds the log's high-water mark back, for as long as that runs; and an
+      event in the log that no installed module knows stops it. When the index cannot be read within the limit, or at all,
+      the refresh of the company asks and marks nothing and logs a warning with the reason. It returns without failing, so
+      the poll goes on to the other companies, and it has not finished, so what was due stays due (ES174a, ES174b).
+52. **When an open delivery is asked about.** Its age counts from its last change: the sending, or the latest recorded
+    report.
+    - Under an hour old: at every refresh.
+    - From an hour to a day: at the first refresh after each full hour of its age.
+    - From a day on: at the first refresh after each full day.
+    "After" means since the server last finished a refresh of the company. A server's first refresh of a company after it
+    starts asks about every open delivery once. A refresh that fails, is throttled, loses its lease, cannot read the index
+    or gets no answer from a channel has not finished, so what was due in it is due in the next one (ES168 to ES168c).
+    - The refresh interval and the lease are unchanged (N112 to N123). The lease is taken only when something is due. With
+      nothing due, nothing is called, no lease is taken and no interval is used (N117).
+53. **A sent attempt without a report.** Once `SentWindow` has passed since its sending (default 7 days,
+    `EInvoiceWorkerOptions.SentWindow`), it is due at every refresh. It is asked about once more, and a report that comes
+    then is recorded as any report. When the channel still knows nothing, the worker runs
+    `e-invoice.record-delivery-unconfirmed`. Its event `e-invoice.delivery-unconfirmed` (attempt, days) makes the status of
+    the attempt, and of the e-invoice, `unconfirmed`. The attempt's error is `e-invoice.delivery-unconfirmed`: "No delivery
+    report came within 7 days of sending, so the channel is no longer asked about it. Ask the customer whether the
+    e-invoice arrived; if it did not, send it again with a reason." (The number of days is the event's.) A later report of
+    the attempt clears the error.
+    - **An attempt this server cannot ask about** (sent to another environment of its channel, ES29k1, or without a
+      message id) is marked at the same point, without a call.
+    - **An attempt whose channel this server has no connection for** is not asked about and not marked: the worker cannot
+      tell a connection that was taken away from one whose settings are missing or cannot be read, and only the second is
+      likely. It stays due, and the worker logs a warning that names the channel and how many open deliveries of the
+      company went through it, at most once a day per company and channel, until the connection is back (ES166a).
+    - **A channel that does not answer** (it cannot be reached, it fails, or the time limit of a question runs out) is
+      asked nothing more in that refresh; the other channels are asked. Then the refresh raises the first failure, as
+      before (N116, ES168), and has not finished. An attempt of that channel whose `SentWindow` has passed is marked as
+      well, after the same window, whether or not its own question was the one that failed, and the worker logs a warning
+      that says the channel did not answer (ES168c).
+    - The command is internal, like the other `e-invoice.record-*` commands: only the outbound worker runs it, and it has
+      no scope. For an attempt that is not the latest one, or not `sent`, it refuses with
+      `e-invoice.attempt-not-awaiting-report` (field `attempt`). For an attempt that is `unconfirmed` already it records
+      nothing.
+    - The status's labels are "Delivery not confirmed" and "Kohaletoimetamine kinnitamata".
+    - Sending again needs a reason, as after any attempt. `e-invoice.record-delivery-status` still records a report for an
+      `unconfirmed` attempt. Nothing asks for one now, but a way to ask again would need it.
+    - **Not a replaceable rule (#549).** The 7 days and the intervals say how often this server's worker calls the operator
+      and when it stops, outside the deterministic core. They decide no amount, posting or document, and the status they
+      lead to is changed by any later report. So they are settings of the worker for the whole server (`SentWindow`; the
+      intervals are fixed), like the refresh interval and the lease, not a rule per company behind an extension point.
+54. **A delivered or rejected one** is asked about on decision 52's intervals until `StatusWindow` (30 days) after its last
+    change, and then no more. Only the intervals are new (open question 29). Nothing is recorded when the asking ends.
+55. **Books from before the upgrade.** The read model is new, so the first start builds it from the whole log, as it does
+    every new read model. E-invoices sent before the upgrade are in it with the times their events were committed. A
+    delivered or rejected one is asked about until 30 days after its last change. A sent one without a report is asked
+    about until 7 days after its sending; one that is older already is asked about once at the first refresh and then
+    marked. Nothing is migrated, and an e-invoice whose asking ended before the upgrade gets no event.
+56. **What does not change:** the lease, the throttle and what a refresh logs (N112 to N123), the environment rule
+    (ES29k1), the time limit of a question (ES29q1, ES29q2), and the id of a recorded report. Decision 26 and ES60 are not
+    built yet. When they are, a send on a channel without delivery status has to stay out of the index, or its `s|` row
+    would be read at every refresh.
+
+### Scenarios
+
+Notation and test data as above. SI-1 is sent at T, and a report is recorded at D. A worker refreshes the company without
+a lease store unless a row says otherwise; "asked" means one status call for the message, "not asked" also means no outcome
+and, for a worker with a lease store, no lease.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| ES160 | SI-1 sent at T, no report | The worker refreshes at T + 1 min, T + 30 min and T + 59 min | Asked at each |
+| ES161 | ES160 | Then at T + 61 min, T + 90 min and T + 3 h 10 min | Asked at T + 61 min (its first hour came), not at T + 90 min, and once at T + 3 h 10 min (its second and third hours came) |
+| ES162 | SI-1 sent at T; the worker refreshed at T + 23 h 59 min | Refreshes at T + 24 h 1 min, T + 36 h and T + 3 d 1 h | Asked, not asked, asked once |
+| ES163 | SI-1 reported delivered at D; the worker refreshed at D | Refreshes at D + 40 min, D + 80 min, D + 110 min, D + 29 d 1 min and D + 30 d 1 min | Asked, asked (its first hour came), not asked, asked (its 29th day came), not asked. With a lease store, the last takes no lease (N117) |
+| ES163a | SI-1 reported delivered at D, and rejected ("Wrong buyer") at D + 5 d; the worker refreshed at D and at D + 5 d 5 min | A refresh at D + 5 d 30 min | Asked: the rejection is 30 minutes old. Counted from D, nothing would be due before D + 6 d |
+| ES164 | SI-1 sent at T, no report; the worker refreshed at T + 6 d 23 h | A refresh at T + 7 d 1 min; then at T + 7 d 2 min and T + 8 d | Asked once; `e-invoice.delivery-unconfirmed` (attempt 1, days 7); the status of SI-1 and of its attempt `unconfirmed`, the error `e-invoice.delivery-unconfirmed` with decision 53's text; the outcome `DeliveryUnconfirmed`. Then not asked, twice |
+| ES165 | ES164, but at T + 7 d 1 min the channel reports SI-1 delivered | The refresh | `delivered` recorded, the outcome `StatusRecorded`, nothing marked |
+| ES166 | SI-1 sent at T to the `test` environment while the worker's channel is `local` | Refreshes at T + 1 h and T + 7 d 1 min, with a lease store | Never asked. At T + 1 h no outcome and no lease. At T + 7 d 1 min it is marked `unconfirmed` without a call, and no lease is taken |
+| ES166a | SI-1 sent at T through a channel the worker has no connection for | Refreshes at T + 1 h, T + 7 d 1 min, T + 7 d 2 min and T + 8 d 2 min, with a lease store | Never asked, never marked, no outcome and no lease; SI-1 stays `sent`. A warning that names the channel at T + 1 h, T + 7 d 1 min and T + 8 d 2 min, none at T + 7 d 2 min |
+| ES167 | SI-1 reported delivered 2 h ago and SI-2 3 d ago; a worker that has not refreshed the company yet (a server that just started) | Its first refresh; its next, 2 min later | Both asked once; then neither |
+| ES168 | SI-1 sent at T; the worker refreshed at T + 23 h 50 min; the channel cannot be reached at T + 24 h 5 min | A refresh at T + 24 h 5 min, then at T + 24 h 15 min | The first raises `EInvoiceChannelUnavailableException`; the second asks: the day's point is still due |
+| ES168a | SI-1 sent at T; the worker refreshed at T + 50 min, with a lease store; another instance began a refresh of the company at T + 60 min | A refresh at T + 61 min, then at T + 63 min | The first is `Throttled` and asks nothing; the second asks: the hour's point is still due |
+| ES168b | ES168a without the other instance; at T + 61 min the question stalls past the lease, and another instance takes the company over and ends | A refresh at T + 61 min, then at T + 70 min | The first asks, and drops the answer (N123); the second asks again: the hour's point is still due |
+| ES168c | SI-1 and SI-3 went through `fake`, SI-2 through `second`; SI-1 and SI-2 sent at U, SI-3 at U − 7 d + 55 min; the worker refreshed at U + 50 min; at U + 61 min `fake` cannot be reached and `second` reports SI-2 delivered | A refresh at U + 61 min, then at U + 65 min with `fake` back | The first asks `fake` about SI-1 only and `second` about SI-2, records SI-2 delivered, marks SI-3 `unconfirmed` (days 7) with a warning that says `fake` did not answer, and raises `EInvoiceChannelUnavailableException`. The second asks `fake` about SI-1: the hour's point is still due |
+| ES169 | 20 e-invoices reported delivered 31 to 50 days ago; SI-21 to SI-23 sent at T | A refresh at T + 1 min | Asked three times. The refresh reads the state of SI-21 to SI-23 and of no other e-invoice, lists no outbound stream and reads no stream's events |
+| ES170 | Books from before the upgrade: SI-1 reported delivered 10 days ago, SI-2 sent 8 days ago without a report, SI-3 reported delivered 40 days ago, SI-4 sent 2 days ago; the read model built from that log, as at the first start | The first refresh of a new worker | SI-1, SI-2 and SI-4 asked, SI-3 not; SI-2 marked `unconfirmed` (days 7) |
+| ES171 | SI-1 `unconfirmed` | A person sends it again with the reason "Customer asked"; it is sent at U | Attempt 2, asked about from U on, as in ES160 |
+| ES172 | SI-1 sent; separately: reported delivered; failed; only requested; never sent as an e-invoice; `unconfirmed` already; attempt 1 while attempt 2 is sent | `e-invoice.record-delivery-unconfirmed` for attempt 1 | Sent: `e-invoice.delivery-unconfirmed` (attempt 1, days 7), the status `unconfirmed` with the error, and simulate equals commit. Delivered, failed, requested, none, and an earlier attempt: `e-invoice.attempt-not-awaiting-report` (field `attempt`). Unconfirmed already: nothing |
+| ES172a | SI-1 `unconfirmed` | `e-invoice.record-delivery-status` delivered for attempt 1 | Recorded: the status `delivered`, and the attempt has no error |
+| ES173 | — | The contracts | `e-invoice.record-delivery-unconfirmed` is internal and has no scope; `e-invoice.delivery-unconfirmed` is an event; `unconfirmed` is an option of the e-invoice status in the record and in the list, with decision 53's labels |
+| ES174 | PostgreSQL: SI-1 sent at T; SI-2 reported delivered 31 days before; SI-3 sent 30 days before, without a report | A worker built on the PostgreSQL kernel refreshes at T + 1 min | SI-1 and SI-3 asked, SI-2 not; SI-3 marked `unconfirmed`. The worker read the read model, caught up |
+| ES174a | SI-1 sent at T; the worker refreshed at T + 50 min; at T + 61 min its read of the index does not end, or fails because an event in the log belongs to no installed module | A refresh at T + 61 min with a limit of 1 s, then at T + 65 min with the index readable | The first returns within the limit, without failing: nothing asked or marked, no outcome, a warning for the company. The second asks: the hour's point is still due |
+| ES174b | PostgreSQL: SI-1 requested; a transaction elsewhere on the server has an id and stays open; then SI-1 is sent | A refresh with a limit of 2 s; the transaction ends; another refresh | The first returns after the limit, without failing: nothing asked, a warning. The second asks about SI-1 |
+
+### Invariants (property-tested)
+
+- **The index is the open deliveries.** For any order of requests, sends, reports, failures and markings of a few
+  e-invoices, at any times, the first refresh of a new worker asks about exactly the deliveries decision 50 gives from the
+  outbound states and the times of their events: each open one once, about its latest attempt. The `s|` rows are the
+  e-invoices whose latest attempt is `sent`, with the time of its sending, and there is one `c|` row per recorded report.
+- **Replay.** Rebuilding the read model from the log gives the same rows.
+
+### Public signatures
+
+```csharp
+namespace NewDay.Modules.EInvoicing;
+
+public sealed record EInvoiceWorkerOptions(/* as today */, TimeSpan? SentWindow = null, TimeSpan? IndexReadTimeout = null)
+{
+    public static TimeSpan DefaultSentWindow { get; }                     // 7 days
+    public static TimeSpan DefaultIndexReadTimeout { get; }               // 30 seconds
+}
+
+[ContractName("e-invoice.record-delivery-unconfirmed")] [InternalCommand]
+public sealed record RecordEInvoiceDeliveryUnconfirmed(Guid CommandId, string DocumentType, string DocumentNo, int Attempt, int Days) : Command(CommandId);
+
+[ContractName("e-invoice.delivery-unconfirmed")]
+public sealed record EInvoiceDeliveryUnconfirmed(string DocumentType, string DocumentNo, int Attempt, int Days) : Event;
+
+public enum OutboundEInvoiceStatus { /* as today */, Unconfirmed }
+public enum EInvoiceOutcomeKind { /* as today */, DeliveryUnconfirmed }
+
+public static class EInvoiceErrors
+{
+    public const string DeliveryUnconfirmed = "e-invoice.delivery-unconfirmed";      // the attempt's error
+    public const string NotAwaitingReport = "e-invoice.attempt-not-awaiting-report"; // the command's refusal
+}
+
+public static class EInvoicingReadNames { public const string OpenDeliveries = "e-invoicing.open-deliveries"; }
+
+/// A row of the read model OpenDeliveries.
+public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo, int Attempt, OutboundEInvoiceStatus Status, DateTimeOffset At);
+```
+
+### Existing tests, documentation, and what is left out
+
+- **Tests that change on purpose:** the list of internal commands (`InternalCommandContractTests`, IC1), which gains the
+  new command, and the contract snapshots. `OutboundWorkerTests.N31_nothing_known_yet_records_nothing` gives its worker the
+  test's clock: on the system clock the attempt it sends at the test's start is weeks old, so decision 53 would mark it.
+- **Must not change:** N31, N112 to N123, ES29k1, ES29q1, ES29q2, the status window in `PoisonTests`, and the
+  `StatusRefresh*` tests. A refresh whose only channel does not answer still raises its failure (N116, N122, ES29q2,
+  ES168).
+- **Changed by the review of #1077:** ES166 covered both kinds of attempt that cannot be asked about and marked both. An
+  attempt through a channel without a connection is now ES166a and is not marked; ES166 keeps the other environment.
+- **Documentation:** `Modules.EInvoicing.md` and the generated reference.
+- **Not in this amendment:** a way for a person to ask about an `unconfirmed` e-invoice again; a warning at the period
+  close for `unconfirmed` e-invoices; decision 26.

@@ -174,26 +174,33 @@ public sealed partial class SubscriberLease : IAsyncDisposable
     /// <param name="interval">The wait between empty polls.</param>
     /// <param name="failed">Told every failure, and how many there were in a row; returns how long to wait.</param>
     /// <param name="held">The token that <see cref="RunWhileHeldAsync"/> gave the work.</param>
+    /// <param name="wait">Says in the log when one event waits long. A worker keeps the same one over its leases, and gives it always.</param>
     public async Task FollowAsync(
         EventSubscriber subscriber,
         Func<RecordedEvent, CancellationToken, Task> handler,
         TimeSpan interval,
         Func<int, Exception, TimeSpan> failed,
-        CancellationToken held)
+        CancellationToken held,
+        LongWait? wait = null)
     {
         ArgumentNullException.ThrowIfNull(subscriber);
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(failed);
+        wait?.LeaseTaken();
         var failures = 0;
         while (!held.IsCancellationRequested)
         {
+            RecordedEvent? handling = null;
             try
             {
                 await EnsureHeldAsync(held).ConfigureAwait(false);
                 var delivered = await subscriber.PollAsync(
                     async (recorded, ct) =>
                     {
+                        handling = recorded;
                         await handler(recorded, ct).ConfigureAwait(false);
+                        handling = null;
+                        wait?.Done(recorded);
                         failures = 0;
                     },
                     cancellationToken: held).ConfigureAwait(false);
@@ -204,6 +211,7 @@ public sealed partial class SubscriberLease : IAsyncDisposable
             }
             catch (Exception e) when (!held.IsCancellationRequested)
             {
+                wait?.Failed(handling, e);
                 await Task.Delay(failed(++failures, e), held).ConfigureAwait(false);
             }
         }

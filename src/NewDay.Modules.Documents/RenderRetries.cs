@@ -46,11 +46,24 @@ public sealed class RenderRetries(int maxAttempts = RenderRetries.DefaultMaxAtte
     public bool IsTransient(Exception exception) => exception switch
     {
         PdfRendererUnavailableException unavailable => unavailable.IsConnectionFailure,
-        TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        _ when RendererFailureIn(exception) is { } inside => inside.IsConnectionFailure,
         _ when SubscriberFailures.Passes(exception) => true,
         _ when exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsTransient(inner) => true,
         _ => isTransient?.Invoke(exception) ?? false,
     };
+
+    /// <summary>The renderer's own failure inside another one: it knows better than its cause whether to wait.</summary>
+    private static PdfRendererUnavailableException? RendererFailureIn(Exception exception)
+    {
+        var inner = exception.InnerException;
+        while (inner is not (null or PdfRendererUnavailableException))
+        {
+            inner = inner.InnerException;
+        }
+
+        return (PdfRendererUnavailableException?)inner;
+    }
 
     /// <summary>
     /// Handles one event with the worker. Rethrows a failure that is to be retried (the subscriber delivers the event
