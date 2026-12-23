@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:6d0bca2066d8b171",
+    "version": "sha256:43e32d0b5621ed74",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -60616,55 +60616,60 @@
                               "type": "object",
                               "properties": {
                                 "global1": {
-                                  "title": "Global 1",
+                                  "title": "Global dimension 1",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 1"
+                                    "en": "Global dimension 1",
+                                    "et": "Globaalne dimensioon 1"
                                   }
                                 },
                                 "global2": {
-                                  "title": "Global 2",
+                                  "title": "Global dimension 2",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 2"
+                                    "en": "Global dimension 2",
+                                    "et": "Globaalne dimensioon 2"
                                   }
                                 },
                                 "global3": {
-                                  "title": "Global 3",
+                                  "title": "Global dimension 3",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 3"
+                                    "en": "Global dimension 3",
+                                    "et": "Globaalne dimensioon 3"
                                   }
                                 },
                                 "global4": {
-                                  "title": "Global 4",
+                                  "title": "Global dimension 4",
                                   "type": [
                                     "string",
                                     "null"
                                   ],
                                   "default": null,
                                   "x-labels": {
-                                    "en": "Global 4"
+                                    "en": "Global dimension 4",
+                                    "et": "Globaalne dimensioon 4"
                                   }
                                 },
                                 "dimensionSetId": {
-                                  "title": "Dimension set id",
+                                  "title": "Dimension set",
                                   "type": "integer",
                                   "default": 0,
                                   "x-labels": {
-                                    "en": "Dimension set id"
+                                    "en": "Dimension set",
+                                    "et": "Dimensioonide kombinatsioon"
                                   }
                                 }
                               },
@@ -61733,14 +61738,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -61821,14 +61828,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -62015,14 +62024,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -62103,14 +62114,16 @@
                         "title": "Kind",
                         "type": "string",
                         "x-labels": {
-                          "en": "Kind"
+                          "en": "Kind",
+                          "et": "Liik"
                         }
                       },
                       "id": {
                         "title": "Id",
                         "type": "string",
                         "x-labels": {
-                          "en": "Id"
+                          "en": "Id",
+                          "et": "Tunnus"
                         }
                       }
                     },
@@ -62361,14 +62374,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -62417,55 +62432,60 @@
                         "type": "object",
                         "properties": {
                           "global1": {
-                            "title": "Global 1",
+                            "title": "Global dimension 1",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 1"
+                              "en": "Global dimension 1",
+                              "et": "Globaalne dimensioon 1"
                             }
                           },
                           "global2": {
-                            "title": "Global 2",
+                            "title": "Global dimension 2",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 2"
+                              "en": "Global dimension 2",
+                              "et": "Globaalne dimensioon 2"
                             }
                           },
                           "global3": {
-                            "title": "Global 3",
+                            "title": "Global dimension 3",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 3"
+                              "en": "Global dimension 3",
+                              "et": "Globaalne dimensioon 3"
                             }
                           },
                           "global4": {
-                            "title": "Global 4",
+                            "title": "Global dimension 4",
                             "type": [
                               "string",
                               "null"
                             ],
                             "default": null,
                             "x-labels": {
-                              "en": "Global 4"
+                              "en": "Global dimension 4",
+                              "et": "Globaalne dimensioon 4"
                             }
                           },
                           "dimensionSetId": {
-                            "title": "Dimension set id",
+                            "title": "Dimension set",
                             "type": "integer",
                             "default": 0,
                             "x-labels": {
-                              "en": "Dimension set id"
+                              "en": "Dimension set",
+                              "et": "Dimensioonide kombinatsioon"
                             }
                           }
                         },
@@ -67367,7 +67387,7 @@
             "type": "string",
             "x-labels": {
               "en": "Base currency",
-              "et": "Arvestusvaluuta"
+              "et": "Põhivaluuta"
             }
           },
           "country": {
@@ -67399,7 +67419,7 @@
             "default": 2,
             "x-labels": {
               "en": "Base currency decimals",
-              "et": "Arvestusvaluuta komakohad"
+              "et": "Põhivaluuta komakohad"
             }
           },
           "timeZone": {
@@ -93088,12 +93108,12 @@
         "type": "object",
         "properties": {
           "category": {
-            "title": "Category",
+            "title": "Tax category",
             "type": "string",
             "x-reference": "tax-category",
             "x-labels": {
-              "en": "Category",
-              "et": "Kategooria"
+              "en": "Tax category",
+              "et": "Maksukategooria"
             }
           },
           "validFrom": {
@@ -96575,13 +96595,14 @@
                                   }
                                 },
                                 "rate": {
-                                  "title": "Rate",
+                                  "title": "Tax rate (%)",
                                   "type": [
                                     "number",
                                     "null"
                                   ],
                                   "x-labels": {
-                                    "en": "Rate"
+                                    "en": "Tax rate (%)",
+                                    "et": "Maksumäär (%)"
                                   }
                                 },
                                 "base": {
@@ -96861,13 +96882,14 @@
                                         }
                                       },
                                       "rate": {
-                                        "title": "Rate",
+                                        "title": "Tax rate (%)",
                                         "type": [
                                           "number",
                                           "null"
                                         ],
                                         "x-labels": {
-                                          "en": "Rate"
+                                          "en": "Tax rate (%)",
+                                          "et": "Maksumäär (%)"
                                         }
                                       },
                                       "base": {
@@ -97136,13 +97158,14 @@
                                   }
                                 },
                                 "rate": {
-                                  "title": "Rate",
+                                  "title": "Tax rate (%)",
                                   "type": [
                                     "number",
                                     "null"
                                   ],
                                   "x-labels": {
-                                    "en": "Rate"
+                                    "en": "Tax rate (%)",
+                                    "et": "Maksumäär (%)"
                                   }
                                 },
                                 "base": {
@@ -97257,13 +97280,14 @@
                                   }
                                 },
                                 "rate": {
-                                  "title": "Rate",
+                                  "title": "Tax rate (%)",
                                   "type": [
                                     "number",
                                     "null"
                                   ],
                                   "x-labels": {
-                                    "en": "Rate"
+                                    "en": "Tax rate (%)",
+                                    "et": "Maksumäär (%)"
                                   }
                                 },
                                 "base": {
@@ -98008,13 +98032,14 @@
                                 }
                               },
                               "rate": {
-                                "title": "Rate",
+                                "title": "Tax rate (%)",
                                 "type": [
                                   "number",
                                   "null"
                                 ],
                                 "x-labels": {
-                                  "en": "Rate"
+                                  "en": "Tax rate (%)",
+                                  "et": "Maksumäär (%)"
                                 }
                               },
                               "base": {
@@ -98294,13 +98319,14 @@
                                       }
                                     },
                                     "rate": {
-                                      "title": "Rate",
+                                      "title": "Tax rate (%)",
                                       "type": [
                                         "number",
                                         "null"
                                       ],
                                       "x-labels": {
-                                        "en": "Rate"
+                                        "en": "Tax rate (%)",
+                                        "et": "Maksumäär (%)"
                                       }
                                     },
                                     "base": {
@@ -98686,13 +98712,14 @@
                                 }
                               },
                               "rate": {
-                                "title": "Rate",
+                                "title": "Tax rate (%)",
                                 "type": [
                                   "number",
                                   "null"
                                 ],
                                 "x-labels": {
-                                  "en": "Rate"
+                                  "en": "Tax rate (%)",
+                                  "et": "Maksumäär (%)"
                                 }
                               },
                               "base": {
@@ -98807,13 +98834,14 @@
                                 }
                               },
                               "rate": {
-                                "title": "Rate",
+                                "title": "Tax rate (%)",
                                 "type": [
                                   "number",
                                   "null"
                                 ],
                                 "x-labels": {
-                                  "en": "Rate"
+                                  "en": "Tax rate (%)",
+                                  "et": "Maksumäär (%)"
                                 }
                               },
                               "base": {
@@ -100357,14 +100385,16 @@
                                     "title": "Kind",
                                     "type": "string",
                                     "x-labels": {
-                                      "en": "Kind"
+                                      "en": "Kind",
+                                      "et": "Liik"
                                     }
                                   },
                                   "id": {
                                     "title": "Id",
                                     "type": "string",
                                     "x-labels": {
-                                      "en": "Id"
+                                      "en": "Id",
+                                      "et": "Tunnus"
                                     }
                                   }
                                 },
@@ -101873,14 +101903,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -102057,14 +102089,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -103346,14 +103380,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -107583,14 +107619,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },
@@ -107704,14 +107742,16 @@
                 "title": "Kind",
                 "type": "string",
                 "x-labels": {
-                  "en": "Kind"
+                  "en": "Kind",
+                  "et": "Liik"
                 }
               },
               "id": {
                 "title": "Id",
                 "type": "string",
                 "x-labels": {
-                  "en": "Id"
+                  "en": "Id",
+                  "et": "Tunnus"
                 }
               }
             },
@@ -109218,14 +109258,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -109339,14 +109381,16 @@
                     "title": "Kind",
                     "type": "string",
                     "x-labels": {
-                      "en": "Kind"
+                      "en": "Kind",
+                      "et": "Liik"
                     }
                   },
                   "id": {
                     "title": "Id",
                     "type": "string",
                     "x-labels": {
-                      "en": "Id"
+                      "en": "Id",
+                      "et": "Tunnus"
                     }
                   }
                 },
@@ -109445,14 +109489,16 @@
                       "title": "Kind",
                       "type": "string",
                       "x-labels": {
-                        "en": "Kind"
+                        "en": "Kind",
+                        "et": "Liik"
                       }
                     },
                     "id": {
                       "title": "Id",
                       "type": "string",
                       "x-labels": {
-                        "en": "Id"
+                        "en": "Id",
+                        "et": "Tunnus"
                       }
                     }
                   },
@@ -109486,14 +109532,16 @@
                             "title": "Kind",
                             "type": "string",
                             "x-labels": {
-                              "en": "Kind"
+                              "en": "Kind",
+                              "et": "Liik"
                             }
                           },
                           "id": {
                             "title": "Id",
                             "type": "string",
                             "x-labels": {
-                              "en": "Id"
+                              "en": "Id",
+                              "et": "Tunnus"
                             }
                           }
                         },
@@ -109641,14 +109689,16 @@
                     "title": "Kind",
                     "type": "string",
                     "x-labels": {
-                      "en": "Kind"
+                      "en": "Kind",
+                      "et": "Liik"
                     }
                   },
                   "id": {
                     "title": "Id",
                     "type": "string",
                     "x-labels": {
-                      "en": "Id"
+                      "en": "Id",
+                      "et": "Tunnus"
                     }
                   }
                 },
@@ -110325,14 +110375,16 @@
                     "null"
                   ],
                   "x-labels": {
-                    "en": "Lot"
+                    "en": "Lot",
+                    "et": "Partii"
                   }
                 },
                 "quantity": {
                   "title": "Quantity",
                   "type": "number",
                   "x-labels": {
-                    "en": "Quantity"
+                    "en": "Quantity",
+                    "et": "Kogus"
                   }
                 }
               },
@@ -110467,14 +110519,16 @@
                     "null"
                   ],
                   "x-labels": {
-                    "en": "Lot"
+                    "en": "Lot",
+                    "et": "Partii"
                   }
                 },
                 "quantity": {
                   "title": "Quantity",
                   "type": "number",
                   "x-labels": {
-                    "en": "Quantity"
+                    "en": "Quantity",
+                    "et": "Kogus"
                   }
                 }
               },

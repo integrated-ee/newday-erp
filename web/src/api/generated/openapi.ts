@@ -954,7 +954,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;
@@ -1024,7 +1024,7 @@ export interface components {
                                 documentNet: number;
                                 /** Document total */
                                 documentTotal: number;
-                                /** Rate */
+                                /** Tax rate (%) */
                                 rate: number | null;
                                 /** Base */
                                 base: number;
@@ -1085,7 +1085,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;
@@ -1115,7 +1115,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;
@@ -1297,7 +1297,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;
@@ -1367,7 +1367,7 @@ export interface components {
                                 documentNet: number;
                                 /** Document total */
                                 documentTotal: number;
-                                /** Rate */
+                                /** Tax rate (%) */
                                 rate: number | null;
                                 /** Base */
                                 base: number;
@@ -1467,7 +1467,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;
@@ -1497,7 +1497,7 @@ export interface components {
                             documentNet: number;
                             /** Document total */
                             documentTotal: number;
-                            /** Rate */
+                            /** Tax rate (%) */
                             rate: number | null;
                             /** Base */
                             base: number;

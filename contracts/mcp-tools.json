@@ -46519,7 +46519,7 @@
         "type": "object",
         "properties": {
           "category": {
-            "title": "Category",
+            "title": "Tax category",
             "type": "string"
           },
           "validFrom": {
