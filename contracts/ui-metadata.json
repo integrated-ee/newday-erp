@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3196b1ba2518e8ec",
+  "version": "sha256:243a4c71fd3c9e39",
   "languages": [
     "en",
     "et"
@@ -5215,11 +5215,16 @@
           },
           "country": {
             "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
             "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "fiscalYearStart": {
@@ -5343,7 +5348,10 @@
             "en": "Country",
             "et": "Riik"
           },
-          "hints": {},
+          "hints": {
+            "en": "Two-letter ISO 3166 country code.",
+            "et": "Kahetäheline ISO 3166 riigikood."
+          },
           "scale": null,
           "options": null,
           "reference": "country"

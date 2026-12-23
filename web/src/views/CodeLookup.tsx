@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
-import { foldText } from '../shell/paletteSearch';
 import { LookupWidget, type LookupOption } from '../widgets';
+import { foldTyped as fold, nameWithCode } from '../widgets/foldTyped';
 import type { LookupWidgetProps } from '../widgets/types';
 
 export type CodeLookupProps = Omit<LookupWidgetProps, 'value' | 'search' | 'searchKey'> & {
@@ -28,8 +28,6 @@ function namer(locale: string, codesOf: string): (code: string) => string | unde
     return () => undefined; // a type this browser does not know
   }
 }
-
-const fold = (text: string) => foldText(text.trim()).replaceAll('\u2019', "'");
 
 /**
  * A picker of standard codes, e.g. countries (#1014): the server says which codes there are, the browser names them in the
@@ -74,7 +72,7 @@ export function CodeLookup({ value, codesOf, load, help, ...rest }: CodeLookupPr
         const name = nameOf(id);
         return name ? { id, label: name, detail: id } : { id, label: id };
       })
-      .filter((o) => fold(o.label).includes(typed) || fold(o.id).startsWith(typed))
+      .filter((o) => fold(o.label).includes(typed) || fold(o.id).startsWith(typed) || fold(nameWithCode(o.label, o.id)) === typed)
       .sort((a, b) => rank(a) - rank(b) || collator.compare(a.label, b.label));
   };
 
@@ -83,8 +81,8 @@ export function CodeLookup({ value, codesOf, load, help, ...rest }: CodeLookupPr
   return (
     <LookupWidget
       {...rest}
-      value={code === '' ? null : { id: code, label: known ? `${known} (${code})` : code }}
-      help={unlisted ? t('widget.codeNotListed', { code }) : help}
+      value={code === '' ? null : { id: code, label: known ? nameWithCode(known, code) : code }}
+      help={unlisted ? t('widget.codeNotListed', { code }) : codesOf === 'region' ? t('widget.typeNameOrCode') : help}
       search={search}
       searchKey={locale}
     />

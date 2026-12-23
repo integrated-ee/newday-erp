@@ -66,6 +66,9 @@ public sealed record ReadRouteParameter(string Name, string Description, string 
 public static class ReadRoutes
 {
     private const string ReadAccess = "The caller may not read the books of this company (auth.not-permitted).";
+    /// <summary>What a lookup with <see cref="LookupDefinition.CodesOf"/> answers, for both descriptions of the lookup route.</summary>
+    private const string StandardCodes = "A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none.";
+
     private const string CompanyRequired = "No company is named (auth.company-required): send X-Company-Id.";
     private const string NotSignedIn = "Not signed in (auth.unauthenticated).";
     private const string Unavailable = "No kernel is configured on this server (read.not-available).";
@@ -112,14 +115,14 @@ public static class ReadRoutes
             Refusals = [new(400, CompanyRequired), new(401, NotSignedIn), new(403, ReadAccess), new(404, "No such record in this company (record.not-found)."), new(503, Unavailable)],
         },
         new("GET", ReadPaths.Lookup, "lookup", "Look up values",
-            "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100.",
+            "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. " + StandardCodes,
             typeof(LookupReadInput), typeof(IReadOnlyList<LookupOptionResponse>))
         {
             Target = ReadTarget.Lookup,
-            RestDescription = "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
+            RestDescription = "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one. " + StandardCodes,
             Refusals =
             [
-                new(400, "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required)."),
+                new(400, "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required; not for a lookup that holds no company's data, such as country)."),
                 new(401, NotSignedIn),
                 new(403, ReadAccess),
                 new(404, "No such lookup (lookup.not-found)."),

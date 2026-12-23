@@ -26,6 +26,10 @@ public sealed class CountryLookupHostTests(Postgres postgres) : IClassFixture<Po
         await AssertSameAsRestAsync(rest, tool, "lookup country");
         Assert.Equal<string?>(CountryCodes.All, Column(Structured(tool)["items"], "id"));
         Assert.Equal(2, Column(await OkAsync(host, "/lookup/country?limit=2", token), "id").Length);
+
+        // Naming a company the caller has no role in is refused, though none need be named.
+        using var foreign = await GetAsync(host, "/lookup/country", token, Guid.NewGuid().ToString("D"));
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
     }
 
     [Fact]

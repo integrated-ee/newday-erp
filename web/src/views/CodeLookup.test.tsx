@@ -12,9 +12,9 @@ import { FormRenderer } from './FormRenderer';
 const catalog = adaptCatalog(parseJsonExact(readFileSync(resolve(process.cwd(), '../contracts/ui-metadata.json'), 'utf-8')));
 const CODES = ['DE', 'EE', 'GB', 'NE', 'NG', 'XQ'];
 
-function form(name: string, prefill?: Record<string, unknown>, locale: Locale = 'en') {
+function form(name: string, prefill?: Record<string, unknown>, locale: Locale = 'en', codes = CODES) {
   const client = fakeClient();
-  client.lookup.mockImplementation(async (entity) => (entity === 'country' ? CODES.map((id) => ({ id, label: id })) : []));
+  client.lookup.mockImplementation(async (entity) => (entity === 'country' ? codes.map((id) => ({ id, label: id })) : []));
   const command = catalog.commands.find((c) => c.name === name)!;
   const view = renderIn(<FormRenderer command={command} client={client} companyId="co" initialValues={prefill} onDone={() => {}} />, locale);
   return { ...view, client, country: () => screen.getByRole('combobox', { name: locale === 'et' ? /^Riik/ : /^Country/ }) };
@@ -90,4 +90,45 @@ it('P69 when the list cannot be read, the code shows without a note, and the nex
   await user.click(country);
   await user.keyboard('{ArrowDown}');
   await waitFor(() => expect(country).toHaveValue('United Kingdom (GB)'));
+});
+
+it('P68 the help says what to type, in both languages', async () => {
+  const { country, unmount } = form('company.create');
+  expect(country()).toHaveAccessibleDescription('Type the name or the two-letter code.');
+  unmount();
+  const et = form('company.create', undefined, 'et');
+  expect(et.country()).toHaveAccessibleDescription('Sisesta nimi või kahetäheline kood.');
+});
+
+it.each([
+  ['en', 'curacao', 'Curaçao (CW)'],
+  ['en', 'Turkiye', 'Türkiye (TR)'],
+  ['en', "Cote d'Iv", 'Côte d’Ivoire (CI)'],
+  ['et', 'lati', 'Läti (LV)'],
+  ['en', 'Türkiye (TR)', 'Türkiye (TR)'],
+] as const)('P68 %s: "%s" is taken as %s without the accents, and so is the field\'s own text', async (locale, typed, shown) => {
+  const { user, country } = form('company.create', undefined, locale, ['CI', 'CW', 'LV', 'TR']);
+  await user.type(country(), typed);
+  await user.tab();
+  await waitFor(() => expect(country()).toHaveValue(shown));
+  expect(country()).toBeValid();
+});
+
+it('P68 the option the arrow keys are on is scrolled into view', async () => {
+  const seen: string[] = [];
+  const before = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, options) {
+    seen.push(`${this.textContent} ${JSON.stringify(options)}`);
+  };
+  try {
+    const { user, country } = form('company.create');
+    await user.click(country());
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(offered()).toHaveLength(6));
+    seen.length = 0;
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}');
+    expect(seen).toEqual(['EstoniaEE', 'GermanyDE', 'EstoniaEE'].map((o) => `${o} {"block":"nearest"}`));
+  } finally {
+    Element.prototype.scrollIntoView = before;
+  }
 });

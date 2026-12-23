@@ -41,7 +41,7 @@ public sealed record CreateCompany(
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
     [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNo,
     [Label("en", "Base currency"), Label("et", "Arvestusvaluuta")] string BaseCurrency,
-    [Label("en", "Country"), Label("et", "Riik"), Reference(FinanceReadNames.Country)] string Country,
+    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] string Country,
     [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
     [Label("en", "Base currency decimals"), Label("et", "Arvestusvaluuta komakohad")] int BaseCurrencyDecimals = 2,
     [Label("en", "Time zone"), Label("et", "Ajavöönd")] string? TimeZone = null) : Command(CommandId), ICreatesCompany;

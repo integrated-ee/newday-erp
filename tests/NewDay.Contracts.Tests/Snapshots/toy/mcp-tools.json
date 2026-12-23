@@ -751,7 +751,7 @@
     {
       "name": "lookup",
       "title": "Look up values",
-      "description": "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. Reading only: calling it changes nothing.",
+      "description": "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none. Reading only: calling it changes nothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
