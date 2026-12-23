@@ -429,9 +429,12 @@ columns *Rule, Module, Answered by, Other providers* / *Reegel, Moodul, Otsustaj
 | RB43 | A bound to a provider that throws `InvalidOperationException` | `toy.quote` | `kernel.rule-provider-failed` (args `slot`, `provider`); the exception is logged, not returned |
 | RB44 | G-TOY with a refinement returning −1 | `toy.quote` in A, unbound | `kernel.rule-result-invalid` with `provider` = the refinement's module name |
 | RB45 | G-TOY plus an exclusive slot `toy.none` with no provider. A bound to a provider that asks `toy.none`; separately, to one that asks `toy.discount` again for company B | `toy.quote` | First: `kernel.no-provider`, not `kernel.rule-provider-failed`. Second: `kernel.rule-company-mismatch`, raised once and not wrapped in `kernel.rule-provider-failed` (decision 11) |
-| RB46 | A bound to a provider, or `toy.discount` with a refinement, whose read meets a database error, a database that does not answer in time or a lost key; one of our modules or a plugin | The command, simulated and executed; a read-side session, in a discovery pass and in a real one | The same exception as from a handler that meets it: no `kernel.rule-*` refusal, nothing written; the same plan sent again when the fault is gone commits |
+| RB46 | A bound to a provider, `toy.discount` with an ordinary or a statutory refinement, a provider with a prefetch, or a rule with a result check, where that step meets a database error, a database that does not answer in time or a lost key; one of our modules or a plugin | The command, simulated and executed; a read-side session, in a discovery pass and in a real one | The same exception as from a handler that meets it: no `kernel.rule-*` refusal, nothing written; the same plan sent again when the fault is gone commits |
 | RB47 | A provider, then a refinement, that throws `RegexMatchTimeoutException` | The command | `kernel.rule-provider-failed`: a text and its pattern are no fault of the platform |
 | RB48 | (PostgreSQL) The rule meets a serialization failure or a deadlock once; separately, a full lock table | The command | The plan runs again and commits once; separately, `kernel.locks-exhausted`; both as from a handler |
+
+One limit of RB46: when a policy's figures ask a rule that meets such a fault, the command is still refused with
+`kernel.policy-facts-failed` (#1049).
 
 ### 6. Concurrency, simulation, replay
 
