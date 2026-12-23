@@ -570,11 +570,13 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertDoneAsync(world);
     }
 
-    [Fact]
-    public async Task A_shipment_with_1500_returns_gets_one_more_on_a_day_with_a_large_issue()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_comes_to_a_shipment_with_1500_returns_after_a_large_issue_is_costed(bool freight)
     {
         // [SCENARIO] #1020. The freight on a shipment's goods comes back with them, and each return gets what the ones before it did not. So to cost one more the
-        // batch reads all 1,500. The issue booked before it that day takes 2,000 layers, which need 4,000 names.
+        // batch reads all 1,500. A further freight goes on to all of them at once. The issue booked before it that day takes 2,000 layers, which need 4,000 names.
         await using var world = await CompanyAsync(
             false,
             Received(
@@ -588,13 +590,13 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
                 ]));
         await ServeAsync(world);
         await RunAsync(world, StockOut(Nov(12), Plant, ILine(Long, 2000m)));
-        await RunAsync(world, new PostSalesReturnReceipt(Id(), C1, Nov(12), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)]));
+        await RunAsync(world, freight ? ChargeInvoice(V4, "F-2", Nov(12), "GR-5", 1, Late(1600)) : new PostSalesReturnReceipt(Id(), C1, Nov(12), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)]));
         await ServeAsync(world);
 
-        // 16.07 of freight on 1,600: 1,500 pieces bring 15.07 back, and one more brings 0.01.
+        // 16.07 of freight on 1,600: 1,500 pieces bring 15.07 back, and one more brings 0.01. Of both freights, 32.14, they have 30.13; 2.01 is for the 100 that are out.
         Assert.Equal([1], await BatchesAsync(world, -2000m));
         Assert.Equal([3000m + 15.07m + Prices(0, 500).Sum()], await CostsAsync(world, -2000m));
-        Assert.Equal(2.01m, await OnHandAsync(world, Plant));
+        Assert.Equal(freight ? (0m, 2.01m) : (2.01m, 0.99m), (await OnHandAsync(world, Plant), await BalanceAsync(world, Cogs)));
         await AssertDoneAsync(world);
     }
 
