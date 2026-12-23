@@ -24,6 +24,7 @@ public sealed class InternalCommandContractTests
         "e-invoice.receive",
         "e-invoice.record-auto-send-refusal",
         "e-invoice.record-delivery-status",
+        "e-invoice.record-delivery-unconfirmed", // #1028, decision 53
         "e-invoice.record-duplicate",
         "e-invoice.record-send-failure",
         "e-invoice.record-sent",
