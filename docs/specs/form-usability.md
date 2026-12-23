@@ -54,7 +54,8 @@ starting point). A committed form is clean again.
 | F13 | Dirty invoice form | Browser Back | The same dialog |
 | F14 | Dirty form | Reload or close the tab | `beforeunload` is cancelled, so the browser asks (the only place a browser prompt is used) |
 | F15 | Dirty form with a refusal that suggests a next step | Click the Next step button | The same dialog; Stay keeps the invoice |
-| F16 | A clean form (just opened, only defaults) or a committed one | Navigate, Back, reload | No question |
+| F15a | Dirty form (#1009) | Choose another company in the header or the palette | The same dialog. Stay: the company, the form, its values and the cursor remain. Leave: the other company opens. When the form is posted while the question is open, the question goes and the company stays |
+| F16 | A clean form (just opened, only defaults) or a committed one | Navigate, Back, reload, another company | No question |
 | F17 | Any | Any of the above | `window.confirm` and `window.alert` are never called |
 
 Estonian: "Lahkuda kinnitamata?" — "Sisestatud andmed ei ole kinnitatud ja lähevad kaotsi." — **Jää** / **Lahku**.

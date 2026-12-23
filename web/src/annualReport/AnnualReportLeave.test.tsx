@@ -3,6 +3,7 @@ import type { AnnualReportsClient } from '../api/annualReports';
 import type { AuthUser } from '../auth/auth';
 import type { Locale } from '../contracts/types';
 import { MESSAGES } from '../i18n/messages';
+import { AskFirstContext } from '../shell/LeaveGuard';
 import type { Session } from '../shell/session';
 import { arGivens, arUnmapped, type ArWorld } from '../test/annualReportFixtures';
 import { annualReportClient, FILER_SCOPES, renderAnnualReport, sessionWith } from '../test/annualReportPages';
@@ -393,4 +394,28 @@ it.each([
   expect(screen.getByRole('combobox', { name: 'Fiscal year' })).toHaveValue('2026-01-01');
   expect(screen.getByRole('combobox', { name: 'Report form' })).toHaveValue('T-AR');
   await WORK.comparatives.kept();
+});
+
+describe.each(BOTH)('unsaved %s and another company (#1009)', (work) => {
+  it('asks the page\'s own question; Stay keeps the work, Leave switches', async () => {
+    const switches: string[] = [];
+    const client = annualReportClient(arUnmapped());
+    auth.user = userWith(FILER_SCOPES);
+    session.value = sessionWith(client);
+    const place: { current: ((go: () => void) => void) | null } = { current: null };
+    const page = { client, ...renderAnnualReport('en', (ui) => <AskFirstContext.Provider value={place}>{ui}</AskFirstContext.Provider>) };
+    await screen.findByRole('tab', { name: tabName('en', work) });
+    expect(place.current, 'nothing to ask on a page without unsaved work').toBeNull();
+    await WORK[work].change(page);
+
+    act(() => place.current!(() => switches.push('other')));
+    await page.user.click(button(await question(), 'leave.stay'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await WORK[work].kept();
+    expect(switches).toEqual([]);
+
+    act(() => place.current!(() => switches.push('other')));
+    await page.user.click(button(await question(), 'leave.leave'));
+    expect(switches).toEqual(['other']);
+  });
 });

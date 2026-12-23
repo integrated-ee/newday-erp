@@ -1,14 +1,30 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { useBlocker, useNavigate } from 'react-router';
 import type { CommitLanding } from './landing';
 import { useI18n } from '../i18n';
 import { FormRenderer } from '../views/FormRenderer';
 import type { FormRendererProps } from '../views/rendererTypes';
 
+/** Asks the page's question and runs `go` when the person chooses Leave. */
+type AskFirst = (go: () => void) => void;
+
+/**
+ * Where the page with unsaved work says so to the app frame (#1009): a company switch is no navigation, so no blocker sees it,
+ * and it takes the page down. The frame gives the place (`useAskFirst`); a guard with unsaved work fills it.
+ */
+export const AskFirstContext = createContext<RefObject<AskFirst | null> | null>(null);
+
+/** For the app frame: the place for `AskFirstContext`, and a function that runs `go` at once, or after the page's question. */
+export function useAskFirst(): [RefObject<AskFirst | null>, AskFirst] {
+  const place = useRef<AskFirst | null>(null);
+  const askFirst = useCallback<AskFirst>((go) => (place.current ? place.current(go) : go()), []);
+  return [place, askFirst];
+}
+
 /**
  * Asks before an unposted form is thrown away (#237, spec form-usability F12–F17): a link, Back or a Next
- * step button shows an in-app "Leave without posting?" with Stay focused; reload or closing the tab cancels
+ * step button, or another company (#1009), shows an in-app "Leave without posting?" with Stay focused; reload or closing the tab cancels
  * `beforeunload`, so the browser asks (the only browser prompt). Never `window.confirm`. Needs a data
  * router (`createBrowserRouter`), for `useBlocker`.
  */
@@ -32,7 +48,35 @@ export function LeaveGuard({ dirty, ...question }: { dirty: boolean } & LeaveQue
     if (blocked && !dirty) blocker.proceed?.();
   }, [blocked, dirty, blocker]);
 
-  return <LeaveDialog open={blocked} onStay={() => blocker.reset?.()} onLeave={() => blocker.proceed?.()} {...question} />;
+  // Another company waits for the answer. When the work is saved meanwhile the question goes, and the page stays with what the
+  // save says: unlike a link, the switch would take that away, or open the new record in a company that does not have it.
+  const [waiting, setWaiting] = useState<{ go: () => void } | null>(null);
+  const place = useContext(AskFirstContext);
+  useEffect(() => {
+    if (!dirty || !place) return;
+    const ask: AskFirst = (go) => setWaiting({ go });
+    place.current = ask;
+    return () => {
+      if (place.current === ask) place.current = null;
+      setWaiting(null);
+    };
+  }, [dirty, place]);
+
+  return (
+    <LeaveDialog
+      open={blocked || waiting !== null}
+      onStay={() => {
+        setWaiting(null);
+        if (blocked) blocker.reset?.();
+      }}
+      onLeave={() => {
+        setWaiting(null);
+        if (blocked) blocker.proceed?.();
+        else waiting?.go();
+      }}
+      {...question}
+    />
+  );
 }
 
 /** What the question says, for a page that does not post a form, and where its fields are. */
@@ -51,9 +95,12 @@ export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'for
   const editing = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && event.target.closest(area)) editing.current = event.target;
+    const note = (target: EventTarget | null) => {
+      if (target instanceof HTMLElement && target.closest(area)) editing.current = target;
     };
+    const onFocusIn = (event: FocusEvent) => note(event.target);
+    // A form puts the cursor in its first field before this listens.
+    note(document.activeElement);
     document.addEventListener('focusin', onFocusIn);
     return () => document.removeEventListener('focusin', onFocusIn);
   }, [area]);

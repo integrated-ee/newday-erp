@@ -1,4 +1,5 @@
 import { webcrypto } from 'node:crypto';
+import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AnnualReportPage } from '../annualReport/pages';
 import { parseJsonExact } from '../api/adapt';
@@ -92,7 +93,7 @@ export function sessionWith(client: FakeAnnualReportClient, scopes: readonly str
 }
 
 /** The page in a data router, as in the app: its leave guard needs one (#988). Another page is before it in the history. */
-export function renderAnnualReport(locale: Locale = 'en') {
+export function renderAnnualReport(locale: Locale = 'en', around: (ui: ReactElement) => ReactElement = (ui) => ui) {
   const router = createMemoryRouter(
     [
       { path: '/annual-report', element: <AnnualReportPage /> },
@@ -102,5 +103,5 @@ export function renderAnnualReport(locale: Locale = 'en') {
     ],
     { initialEntries: ['/elsewhere', '/annual-report'], initialIndex: 1 },
   );
-  return { router, ...renderIn(<RouterProvider router={router} />, locale) };
+  return { router, ...renderIn(around(<RouterProvider router={router} />), locale) };
 }
