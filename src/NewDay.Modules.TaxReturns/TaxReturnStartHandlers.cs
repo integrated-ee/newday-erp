@@ -129,7 +129,7 @@ internal static class TaxReturnStartHandlers
 /// decision 14): one <c>vat.first-period-set</c> (<c>company-created</c>, no previous value) per return offered to the
 /// command's country, in <c>tax-return-start/{CreateCompany.CompanyId}:{code}</c>. Keyed on the command's company, never
 /// the context's: <c>company.create</c> is tenant-wide. The value is the later of the return's first period and the
-/// start of the period that contains the company's first fiscal year start (the next period when none does).
+/// start of the period that contains the company's first fiscal year start.
 /// </summary>
 internal sealed class FirstPeriodOnCompanyCreate : IContributor<CreateCompany>
 {
