@@ -22,6 +22,7 @@ import { listCreateAction } from '../views/listCreate';
 import { listActionPrefill, offeredListActions, readEveryRow } from '../views/listActions';
 import type { ViewDefinition } from '../views/viewDefinition';
 import { Tag } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { GuardedFormRenderer } from './LeaveGuard';
 import { listViewForEntity, navPath } from './navigation';
@@ -73,7 +74,7 @@ export function HomePage() {
         {items === null && !failed && <p className="muted">{t('app.loading')}</p>}
         {items !== null && items.length === 0 && <p className="empty">{t('home.empty')}</p>}
         {items !== null && items.length > 0 && (
-          <div className="grid-scroll">
+          <ScrollBox>
             <table className="grid">
               <caption className="visually-hidden">{t('home.title')}</caption>
               <thead>
@@ -108,7 +109,7 @@ export function HomePage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         )}
       </div>
     </div>

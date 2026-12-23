@@ -8,6 +8,7 @@ import { useSession } from '../shell/session';
 import { labelIn, money } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { lineLabels, MessageList, SET_COMPARATIVES, takesAmounts, useUnsaved, type OnUnsaved } from './common';
 import { computeTotals } from './totals';
@@ -221,7 +222,7 @@ export function ComparativesTab({ preview, onSaved, onUnsaved }: { preview: Annu
             <h2 id={titleId} className="section-title">
               {labelIn(statement.labels, locale, statement.code)}
             </h2>
-            <div className="grid-scroll">
+            <ScrollBox>
               <table className="grid report-table annual-report-entry" aria-labelledby={titleId}>
                 <thead>
                   <tr>
@@ -284,7 +285,7 @@ export function ComparativesTab({ preview, onSaved, onUnsaved }: { preview: Annu
                   })}
                 </tbody>
               </table>
-            </div>
+            </ScrollBox>
           </section>
         );
       })}
