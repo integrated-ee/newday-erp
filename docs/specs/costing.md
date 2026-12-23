@@ -167,7 +167,7 @@ CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.0
 | COST92 | C | *Found in the review.* G-F; WIDGET taken in COST83's ways on average, then `item.change-costing-method` to FIFO, or that and its reversal (no other change is allowed) | The goods brought back; without freight, or with it before the taking, before the change, after the change or after the reversal | Every balance is as if the goods had never been taken, with the same change. Without freight: stock 20.00 (the customer's return of 1 of 4: 14.00). 4 shipped, 1 returned, freight, the change, the return and then the shipment reversed: stock 25.00, COGS 0.00 |
 | COST93 | C | *Found in the review.* PostgreSQL, books written before the fix: all 10 WIDGET to SHOP and back; of 10 WIDGET-2, 4 shipped, 1 returned and 7 issued, 10 more received, the return reversed | After the upgrade, freight 5.00 on WIDGET, then on the first WIDGET-2 | WIDGET: PLANT 25.00, SHOP 0.00. WIDGET-2: COGS 2.00 (all 4), 4000 +3.00 (6 of the 7), stock 18.00 as before |
 | COST94 | C | *Found in the review.* G-F; WIDGET 4 shipped, 1 returned, freight 5.00; with and without the return reversed. COST84's KIT that came back | The effect of a method change at past dates; `cost.layers` | The carrying value counts the returned goods' share once: 7 at 17.50, after the return's reversal 6 at 15.00. Each layer: value left 0.80, later costs left 0.20; an average pool has no such amount |
-| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again |
+| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again (*at the product's limit of 5,000 names nothing is refused since #943: a batch ends at 2,500*) |
 
 COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
 changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
@@ -343,6 +343,9 @@ same posting date as the first one. A movement is **never split**. The batch **e
 - the next movement with another posting date;
 - the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
   its own, and documents have at most 500 lines (*500 lines under `manufacturing.md` decision 101, #788*);
+- the next movement for which the batch may have too few names left (*`manufacturing.md`, C4, #943*);
+- a movement with a late cost of an average item that the batch does not share out to the end (*`manufacturing.md`,
+  Forwarding is paged, #943*);
 - a cross-stream `follows` line whose source is not yet costed.
 
 `cost.applied.toVersion` records where the batch really ended. The worker continues from there.
@@ -355,6 +358,7 @@ same posting date as the first one. A movement is **never split**. The batch **e
 | Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
 | The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
 | `sources` with a notice that names a movement not costed yet (*erratum of 22 Dec 2026, #889, below*) | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of that movement), suggesting `cost.adjust` for the item and location |
+| Movements given while a late cost of the average item is still shared out there (*`manufacturing.md`, Forwarding is paged, #943*) | Not refused. The batch goes on with the late cost and costs none of the movements, with the warning `cost.late-cost-first` (`fromVersion`, args `item`, `location`, `version` of the movement to cost next) |
 | Movements given while a cost notice is dated before them and the next notice can be applied (*the same erratum*) | `cost.source-pending` (`itemNo`, rule `notices-first`, args `item`, `location`, `date` of the earliest notice), suggesting the same |
 | An unknown item or location | `item.not-found`, `location.not-found` |
 
@@ -850,4 +854,5 @@ The spike's broken variants carry over as tests that must each fail a check:
 | `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
 | `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
 | `cost.source-pending` | The cost of {item} at {location} must be brought up to date in order first. | Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada. |
+| `cost.late-cost-first` | A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet. | Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata. |
 | `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

@@ -652,7 +652,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
   effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
 - **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
   periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
-  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending` (also while a member's long notice from before #1005 is applied in part, whatever its date: the re-take takes only whole notices back out of the pool), `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending` (also while a member's long notice from before #1005 is applied in part, whatever its date: the re-take takes only whole notices back out of the pool; and while a late cost is passed on only in part in a member's stream, #943: its lines have only some of it), `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
   With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
   `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
   its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.

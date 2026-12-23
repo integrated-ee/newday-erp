@@ -65121,6 +65121,72 @@
                   "x-labels": {
                     "en": "Search"
                   }
+                },
+                "sharing": {
+                  "title": "Sharing",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    },
+                    "quantity": {
+                      "title": "Quantity",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Quantity"
+                      }
+                    },
+                    "returnedFrom": {
+                      "title": "Returned from",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Returned from"
+                      }
+                    },
+                    "returned": {
+                      "title": "Returned",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Returned"
+                      }
+                    },
+                    "listing": {
+                      "title": "Listing",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Listing"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "line",
+                    "quantity"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Sharing"
+                  }
                 }
               },
               "required": [
@@ -141449,6 +141515,16 @@
         "nextStep": {
           "en": "Nothing to do.",
           "et": "Midagi pole vaja teha."
+        }
+      },
+      "cost.late-cost-first": {
+        "message": {
+          "en": "A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet.",
+          "et": "Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata."
+        },
+        "nextStep": {
+          "en": "Send a new cost.adjust with the same versions, or with only item {item} and location {location}.",
+          "et": "Saada uus kulu korrigeerimine samade versioonidega või ainult kauba {item} ja laoga {location}."
         }
       },
       "cost.pending": {
