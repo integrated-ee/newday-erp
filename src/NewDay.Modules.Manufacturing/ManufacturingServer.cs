@@ -264,7 +264,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             // and so is any other of the database, since no pass finds the order again (#1050). Any other failure is skipped at
             // once. The order stays pending; its next event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
-            if (SubscriberFailures.PassesOrIsOfTheDatabase(e) && failures < TransientAttempts)
+            if (IsTransient(e) && failures < TransientAttempts)
             {
                 throw;
             }
@@ -288,6 +288,9 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             }
         }
     }
+
+    /// <summary>A failure that passes, or any other error of the database: no pass finds a skipped order again.</summary>
+    internal static bool IsTransient(Exception exception) => SubscriberFailures.PassesOrIsOfTheDatabase(exception);
 
     [LoggerMessage(EventId = 5405, Level = LogLevel.Error, Message = "Production costing failed on {ContractName} at log position {Position} ({Attempts} attempt(s)); the event is skipped and the order stays pending until its next event")]
     private static partial void LogSkipped(ILogger logger, string contractName, long position, int attempts, Exception exception);
