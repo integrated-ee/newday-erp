@@ -1,5 +1,5 @@
 {
-  "version": "sha256:df65c6ab5fa17ee7",
+  "version": "sha256:82e0c90b69ac6f3c",
   "languages": [
     "en",
     "et"
@@ -150857,6 +150857,16 @@
           "en": "Zero-rated",
           "et": "Nullmääraga"
         }
+      }
+    },
+    "commands": {
+      "documents.set-company-logo": {
+        "en": "Set company logo",
+        "et": "Määra ettevõtte logo"
+      },
+      "documents.upload-logo": {
+        "en": "Upload company logo",
+        "et": "Laadi üles ettevõtte logo"
       }
     },
     "scopes": {

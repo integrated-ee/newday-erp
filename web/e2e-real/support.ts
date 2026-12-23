@@ -139,13 +139,16 @@ export function webToken(browser: Browser, request: APIRequestContext, user = 'a
   return accessToken(browser, request, { clientId: 'newday-web', redirectUri: `${servers().web}/signin-callback`, scope, user });
 }
 
-/** accountant@dev's MCP agent (newday-mcp, loopback redirect on any port, consent). */
-export function mcpToken(browser: Browser, request: APIRequestContext) {
+/**
+ * accountant@dev's MCP agent (newday-mcp, loopback redirect on any port, consent). This waits for the page that asks for the
+ * consent, and the server remembers one for its scopes: each test needs a `scope` that no test before it was allowed.
+ */
+export function mcpToken(browser: Browser, request: APIRequestContext, scope = 'openid customer.write sales.post') {
   const { server } = servers();
   return accessToken(browser, request, {
     clientId: 'newday-mcp',
     redirectUri: 'http://127.0.0.1:53682/callback',
-    scope: 'openid customer.write sales.post',
+    scope,
     resource: `${server}/mcp`,
     user: 'accountant@dev',
     consent: true,
