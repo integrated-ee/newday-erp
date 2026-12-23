@@ -956,7 +956,8 @@ The batch records R's new value and, for each layer it did not finish, the curso
 sends the next page as its own `cost.adjust` batch (derived id from the version of the item's cost stream). Each page's
 shares are cumulative from T, so pages never change each other's cents, and a layer is pending (for `cost.pending`) until
 its cursor reaches the last take. The pass over an average item's lines (`costing.md`, erratum #923), at most 500 lines a
-batch, stops at the same number of names.
+batch, stops at the same number of names. Not covered yet (#943): an average item **at the location where it was received**.
+There one batch shares the late cost out over every line since the receipt, so about 1,000 lines are still too many.
 A `cost.adjust` given by hand, with versions or sources, may come between two pages: what waits goes on waiting, and
 the next `cost.adjust` without them passes it on (#976). When the batch brings the same layer another late cost, the
 pages start again at the first take, and the takes still left get what they have not had yet, dated no earlier than

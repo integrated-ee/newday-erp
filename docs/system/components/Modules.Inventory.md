@@ -278,7 +278,8 @@ postings of the same item and location serialise.
     most 1,000 takes per batch, over all its layers (`CostAdjustment.MaxForwardTakes`), and no more once the batch has touched
     2,500 names (`ForwardFootprint`, half of what a plan may; at least 500 of them for the forwarding, `MinForwardNames`; #1005).
     The names are counted, not estimated: what was read (`CountingReads`, a public wrapper of the kernel's read context that
-    the cycle settlement uses too) plus the rows the batch writes without reading them. The rest waits in
+    the cycle settlement uses too) plus the rows the batch writes without reading them. Not covered yet (#943): an average
+    item's late cost at the location where the item was received, which one batch shares out over every line since. The rest waits in
     `CostState.Forwarding`, a layer the batch did not get to as well, and the next `cost.adjust` with no versions continues it
     first. The note of a layer that waits (`CostForwarding.Note`) goes with it, for explain. A batch given by hand, with versions or sources, leaves what waits in the state (#976);
     when it brings a waiting layer another late cost, the pages start again at its first take and the takes left get what
