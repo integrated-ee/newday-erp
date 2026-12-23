@@ -206,8 +206,11 @@ defaulters, custom fields, validators and the handler, a step whose context name
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
 and audit and an archive committed between the phases reruns the decision. Not gated: the empty company (tenant-level
 commands run without one), the system actor (workers that follow events finish committed work; work the system starts
-on its own leaves archived companies out itself, below), and commands whose type carries
-`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`.
+on its own leaves archived companies out itself, below), commands whose type carries
+`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`, and
+`approval.approve` / `approval.reject` of an approval that waits in that company for exactly one command,
+`company.unarchive` (#885; read as a value, so an answer given at the same moment reruns the decision). Every other
+approval is refused like any command, and the approver's rights, four eyes and the signed-in rule hold as always.
 `ModuleCatalog.CheckArchiveExemptions` makes the attribute on a module's command a catalog problem. **Schedules:**
 `ScheduleRunner` skips an archived company's schedules before resolving rejected occurrences (no `Missed` rows), never
 catches up after an unarchive (the run window starts no earlier than the latest unarchive's commit time), and a step
@@ -326,7 +329,9 @@ consume them; no module reacts to them.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  as field changes; the reason and source labels an approval keeps of its plan are left out of its states and fields
+  unless free text is asked for, as a command's own are,
+  [ADR 0005](../../adr/0005-record-and-explain-ui.md) decision 2). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
   every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
   rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
   (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
@@ -349,6 +354,12 @@ consume them; no module reacts to them.
   index (erratum E86). Explain reads the page first and, when it holds every matching entry (a first page, not
   truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
   once (E93).
+- **`CarriedCommands`**: the contract names of the commands an approval (its steps and follow-ups) or a schedule (its
+  steps) carries, from its state, its view or the command and event that make it. One stored step, and a command, count
+  themselves. A `schedule.create` or `schedule.update` counts with the steps of the schedule it saves, stored or not. Null when
+  they cannot be told: a type it does not know, or a stored schedule command that no longer reads. Pure; who may read such a
+  record is the host's to say
+  ([Host](Host.md#records-about-access-and-personal-data), spec [identity](../../specs/slice-2/identity.md), I61).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
   `journal_line_by_account` and `account_cost_object_balance` (migration 18, #538: O(1) primary-ledger referenced vs unreferenced balance per `(company, account)`). `RebuildAccountBalancesAsync` rebuilds all three from the journal; `EntryQuery.WithoutCostObject` filters to lines with `cost_object_kind IS NULL`.
@@ -734,7 +745,8 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
   declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
   an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
-  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  (they never run). A provider, refinement, rule provider or rule declaration on a slot of `HostSlots` (`company.member`) from a module that is not
+  an `IHostModule` is a problem that names the module and the slot (`ModuleCatalog.HostSlots.cs`, #945). Each module that provides a rule gets one System page provision: titled with its named providers'
   titles, or with the module's title when it only refines.
 - **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
