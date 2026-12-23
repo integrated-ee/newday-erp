@@ -201,8 +201,7 @@ already costed the goods that left, so they got none of it; a worker that was be
    *A customer's return that is reversed* gives its share to the shipment's account, also when its goods are the last in stock
    and the reversal takes the whole value (#929). Only what goes beyond that share is the item's adjustment account's. This holds at
    the receipt's own location too.
-   *Known limit (#932):* a return costed while the item was average and reversed after the change to FIFO. When its goods are the
-   last in stock, its share stays on the item's adjustment account.
+   After a change to FIFO too (#932, COST134).
 4. **Date.** The later of the notice's date and the movement's date, then the first day the period accepts `cost.adjust`.
 5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
    (decision 26), standard items, and the cycle settlement of cycle members. *A new member:* an item can have late parts from before it
@@ -241,7 +240,7 @@ already costed the goods that left, so they got none of it; a worker that was be
      themselves."
 9. **A method change** (`item.change-costing-method`, average to FIFO) closes both pools into the layer it opens, and its reversal gives
    both back. Goods that left before the change and come back after it bring back what they took. A late cost that is booked after
-   the change, for a receipt before it, is not decided here: today all of it stays on the price-difference account.
+   the change, for a receipt before it: see the next erratum (#932).
 10. **Explain.** The `CA` line of a share names the late cost and the transfer it came through, as it does for FIFO items.
 
 Given **G-A**: `manufacturing.md`'s G-STOCK, late-cost rule 2; WIDGET (average) 10 at 8.00 received at PLANT on 2 Nov, 2 of them moved to
@@ -285,6 +284,94 @@ COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two w
 average item received at several locations, moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs on any of the receipts, credits and method changes, item
 costing stopping at random. Every balance equals that of a worker that kept up, to the cent, quantity 0 has value 0, a replay
 rebuilds the state, and every event again changes nothing.
+
+**Erratum, 22 Dec 2026 (#932, decided by the decision lead, 22 Dec 2026): a late cost for goods booked before a change of the costing
+method.** All of it stayed on the price-difference account, although the goods were still there. Now:
+
+> A late cost for goods booked before the change is shared as if the item were still an average item, up to the change. The part of the
+> goods that were on hand then goes to the layer the change opened, and from there the FIFO rule holds.
+
+1. **Goods that had left before the change** take their part by the average rules: at the receipt's own location the oldest takings after
+   the receipt first, up to the quantity received (decision 26); at a location that got the goods by a transfer, as #923 says. If they
+   came back before the change, they count as on hand. If they come back after it, they bring their part to their new layer (#911).
+2. **The rest revalues the layer of the change**, spread over all its units. What was taken from that layer since gets its share by
+   quantity, and later takings get theirs.
+3. **With `openingValue: fifo`** the layer holds the goods that the opening value counted, which are the last ones received. So only the
+   units of the receipt that it did *not* count can have left before the change; they take their part oldest taking first, also at a
+   location that got the goods by a transfer. The restatement and its equity account are not touched.
+   - *Goods that came back before the change* (case 11) count as if they had never left: the layer gets the share of the quantity that
+     came back. What was issued and did not come back keeps its share where the issue put it.
+   - *Two transfers to one location* (case 12): each names its own takings. Where the opening value cannot tell them apart, the
+     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs, and for two
+     lines of one document with the item: the first line's goods left first, as the opening value counts them (COST151). A plain
+     stock receipt can have no late cost and names none.
+4. **Late-cost rule 1:** goods that had left before the change get nothing and their part stays on the price-difference account, as for
+   an average item. The rest follows FIFO under rule 1: freight goes to the whole layer and what was taken from it, a price difference
+   only to what is still on hand.
+5. **The order of booking decides, not the date.** The share's date is as before: the later of the late cost's date and the movement's.
+6. **The change reversed.** A late cost booked before the change or after its reversal is an average item's, as if nothing had changed.
+   With one booked in between the reversal is refused, `item.moved-since-method-change`, as after any other booking; also when it was
+   credited. No other pair of methods has earlier goods: the method then changes only while the item has never moved.
+7. **A customer's return from before the change, reversed after it** (found in the review of #923, decided by the orchestrator): the
+   shipment's account gets back what the return cost at the change, late costs included, and what the layers the reversal takes the
+   goods from have got in late costs for those units since; at most what the goods cost now. The rest of the reversal's cost is on the
+   item's adjustment account. In #923's review example (10 at 2.00, 4 shipped, 6 issued, 1 returned, freight 5.00) that is 2.00 for the
+   shipment and 15.00 on 4000, at every point of the freight and however far behind costing was. So #929's rule (#923, point 3) also
+   holds across the change. If the customer returns those goods again, they bring back both parts, so the shipment keeps nothing of them.
+   *Exception:* with `openingValue: fifo` and goods bought at different prices the reversal takes them at the restated price, but they come
+   back again at the shipment's own cost. The difference per unit stays on the shipment's account, with the opposite in the stock's value
+   (COST142: 0.24). *Known limit, open: #1075.*
+8. **A transfer from before the change, sent back after it** (case 13): the share travels back with the goods to the layer they make, by
+   quantity. What was issued at the other location in between keeps its share there. The freight can be booked before or after that.
+   Sent back *before* the change, it follows the average rules (point 1): it has no share of a late cost that comes afterwards
+   (#911, point 5; #923, point 7).
+9. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
+   What the layer's takings get counts towards the same batch, whose names are limited too (#943); the next batch goes on from there. Under late-cost rule 1 the movements after a price difference wait until
+   it is shared: `cost.adjust` for them is refused, `cost.source-pending`.
+10. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
+    booked after the fix is shared by the new rule, although its late cost never reached the stock: the stock is then too low by the
+    credit. A person issues the units and receives them back at what they should cost, both against that account. The release note says so.
+
+COST124's cases. WIDGET (average): 10 received at PLANT at 8.00, 2 of them moved to SHOP on 28 Nov, FIFO from 29 Nov, then freight of 10.00
+on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO from 1 Jan, freight of 10.00 in January.
+
+| Case | Then | Result |
+| --- | --- | --- |
+| 1 | Nothing else | PLANT 8 pieces, 72.00; SHOP 2 pieces, 18.00; 4020 0.00 |
+| 2 | SHOP issues 1, before or after the change | 4000 9.00, SHOP 9.00, PLANT 72.00 |
+| 3 | PLANT issues 2 after the change, before or after the freight | 4000 18.00, PLANT 6 pieces, 54.00, SHOP 18.00 |
+| 4 | The 2 are sent back after the change, before or after the freight | PLANT 90.00, SHOP 0.00 |
+| 5 | Case 2, then the freight credited | 4000 8.00, SHOP 8.00, PLANT 64.00 |
+| 6 | Case 3 under late-cost rule 1 | *Freight:* 4000 18.00, PLANT 54.00, SHOP 16.00, 2.00 stays on 4020. *A price difference of 10.00 after the issue:* 4000 16.00, PLANT 54.00, SHOP 16.00, 4.00 stays on 4020 |
+| 7 | No move. PLANT had 10 more at 8.00 before the receipt; it issues 5 before the change and 5 after | 4000 45.00 and 41.67; PLANT 10 pieces, 83.33 |
+| 8 | No move. PLANT issues 4 before the change, the issue is reversed after it, before or after the freight | 4000 0.00; layers of 6 pieces, 54.00, and 4 pieces, 36.00 |
+| 9 | GLUE, freight on the receipt of 1 Dec | `carrying`: 4000 +10.00, layer 150.00. `fifo`: layer 210.00, 4000 unchanged, 2900 stays at −50.00 |
+| 10 | GLUE, freight on the receipt of 1 Nov | 4000 +10.00; layer 150.00 with `carrying`, 200.00 with `fifo` |
+| 11 | No move, `fifo` from 1 Jan. PLANT issues 4 and then 3, and the 4 come back, all in December | 4000 27.00; layer of 7 pieces, 63.00 |
+| 12 | `fifo` from 1 Jan. PLANT gets 10 more at 8.00 after the receipt. It moves 8 to SHOP and then 4, of which 2 are the receipt's; SHOP consumes 8 and then issues 2, all in December | WIP 72.00 (the first transfer's 8.00); 4000 17.00 and SHOP 2 pieces, 17.00 (1.00 each, of the second's 2.00); PLANT 8 pieces, 64.00 |
+| 13 | 4 moved to SHOP instead of 2. After the change SHOP issues 3 and gets 3 others at 8.00; then the transfer is sent back, before or after the freight | The issue 27.00; PLANT 10 pieces, 87.00, of them 4 at 33.00; SHOP 0.00 |
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST124 | C | As above | Each case, costing keeping up | The amounts of the table; `cost.layers` shows the same quantity and value |
+| COST125 | C | As above | Each case, item costing stopped before any of its bookings and started after any later one (the change itself needs settled costs) | The same amounts every time |
+| COST126 | C | Cases 7 and 8 | `cost.layers`; the `CA` lines | Case 8 has two layers, 6 at 54.00 and 4 at 36.00. Case 7's shares are 5.00 and 1.67 |
+| COST127 | C | 10 WIDGET at PLANT, or 5 of them at SHOP; 2 taken out by an issue, count, shipment, consumption, transfer or purchase return, before the change of 1 Jan or after it; both opening values | Freight; then the 2 come back | Every piece costs 9.00 wherever it is; then every balance is as if the 2 had never been taken |
+| COST128 | C | 2 at SHOP, 1 of them issued; freight 10.00 before the change. Or 4 to SHOP before the change, 3 of them to STORE after it, 2 of those issued | After the change freight 5.00, the goods invoice 10.00 higher, the first freight credited. Or freight 10.00 twice | Every piece costs 9.50: PLANT 76.00, SHOP 9.50, 4000 9.50, 4020 0.00. Or 10.00: PLANT 60.00, SHOP 10.00, STORE 10.00, 4000 20.00 |
+| COST129 | C | The change, both opening values | Freight, also credited, then the change reversed; or the change reversed first and then freight | `item.moved-since-method-change` (`itemNo`), nothing written, the item stays FIFO. Or the balances of a company that never changed |
+| COST130 | C | PostgreSQL, books written before the fix: case 1 with 10.00 on 4020, and a second freight of 10.00 that nothing has costed | Every event again to new workers; the first freight credited; a person's issues and receipts | PLANT 72.00, SHOP 18.00, 4020 10.00; then 64.00, 16.00, 10.00; then 72.00, 18.00, 0.00 |
+| COST131 | C | 1 issued at SHOP on 28 Nov, 1 on 10 Dec, freight dated 5 Dec; case 2 | The shares' dates; the `CA` line explained | 5 Dec and 10 Dec; it names the freight invoice, the transfer and the issue |
+| COST132 | C | 1,200 WIDGET at PLANT, or moved to SHOP; 1,100 issued on lines of 1 before the change; freight 12.00; the worker stopped | `cost.adjust` until nothing is pending, simulated and executed | At most 500 shares a batch, 1,100 in all, the location pending between them. 4000 +11.00; 100 pieces and 801.00 stay |
+| COST133 | C | **Property.** Random histories with other goods, transfers, takings, goods brought back, freight and credits before and after the change, both opening values, costing stopping at random | — | Every balance is that of a worker that kept up; quantity 0 has value 0; a replay rebuilds the state and every event again changes nothing. A freight after the change adds to each balance what the rule says, calculated apart from the code. Just before or just after a `carrying` change it gives the same, apart from some cents |
+| COST134 | C | 10 WIDGET at PLANT at 8.00; 4 shipped, 6 or 3 issued, C1 returns 1; FIFO; the return reversed | Freight 10.00 before the return, after it, after the change, or after the reversal; costing keeping up, and behind | COGS has the shipment's 4.00; 4000 has the issue only, 54.00 or 27.00; 0.00 or 3 pieces and 27.00 stay |
+| COST139 | C | *Found in the review.* 10 WIDGET at PLANT at 8.00; 4 shipped, C1 returns 1; FIFO, or no change; the return reversed; C1 returns all 4 | Freight 10.00 before the change, after it, after the reversal, or at the end; costing keeping up, and behind | PLANT 90.00; COGS, 1510 and 4000 0.00 |
+| COST140 | C | *Found in the review.* 5,000 WIDGET at 8.00; 490, 300 or no shipments of 1, FIFO, then 1,000 more, each a document of its own | Freight 50.00 | Every `cost.adjust` stays within the limit; each piece has 0.01 |
+| COST141 | C | *Found in the review.* Late-cost rule 1, 800 of 1,200 issued before the change, a price difference after it, then an issue of 200 | `cost.adjust` by hand for the price difference, then for the issue | The second is refused, `cost.source-pending`, until the price difference is shared; the amounts are the worker's |
+| COST142 | C | *Found in the review.* 10 WIDGET at 8.00 and 10 at 6.00; 4 shipped at 7.00, C1 returns 1; FIFO from 1 Jan; the return reversed; C1 returns all 4 | With and without freight 10.00 after the reversal | `carrying`: nothing stays on the shipment. `fifo`: −0.24 stays (point 7, exception) |
+| COST143 | C | *Found in the review.* COST140 with the 5,000 moved to SHOP and shipped from there; 490, 300 or 1,000 before the change | Freight 50.00 | As COST140 |
+| COST151 | C | One receipt with WIDGET on two lines at 8.00, 1 piece and then 2, or 1 and then 1; 1 issued, then 1 shipped; FIFO from 1 Jan with `fifo` | Freight 1.00 on the first line, or on the second | On the first: 4000 has all of it. On the second: the shipment and the piece on hand have 0.50 each, or the shipment 1.00 where nothing is on hand |
+
+COST124, COST125 and COST133 also hold on PostgreSQL, case 2 with two workers at once.
 
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 
