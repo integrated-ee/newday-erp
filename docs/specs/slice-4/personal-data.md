@@ -328,6 +328,23 @@ both kernels with `Localization.EE` installed.
 | PD83 | A, with or without the Estonian pack applied | The retention for a record dated 5 Nov 2026 is 31 Dec 2033 (decision 9); for one dated 5 Nov 2027 (year 2027 opened) 31 Dec 2034 |
 | PD84 | F, no pack applied | No answer for any record date: whatever asks the slot gets `kernel.no-provider`, as PD22; A in the same tenant still gets PD83's answer |
 
+### Added for #969 (a module that cannot answer)
+
+Finding, erasing and exporting ask `person-data.subjects` what each module knows about a person. When a module cannot
+answer (it refuses, fails, or gives an answer that cannot be used), the whole request is refused with
+`personal-data.provider-failed`: no field, args `slot` and `provider` (the module), and as rule the module's own when it
+names one, else `provider-answers`. Its part is never left out unsaid. The module's own text and exception stay out of
+the error and the log, since they may hold the person's data. `FindSubjectsAsync` throws it as `QueryRefusedException`,
+which the read surface answers with 400; no REST or MCP route offers the search yet. The two commands are refused with
+it as with any other error. A failing database and a lost key (PD64) stay faults. Test data: P (new e-mail), Q and
+contact C with P's e-mail, linked to P, and a module whose provider fails for P with P's name in its text; both kernels.
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD110 | the provider refuses with a rule, throws, asks a slot nobody provides, or answers without the linked subjects; find P's e-mail; find Q's phone | `personal-data.provider-failed` naming the module and the rule, with nothing of P or C in the error or the exception; Q is found as before |
+| PD111 | it fails for P only; find C's name | refused the same way: C's facts link P |
+| PD112 | as PD110; `person-data.erase` and `person-data.export` of Q and P, simulated and executed | the same error each time; nothing is written and both keys stay active |
+
 ### Added for #752 (document numbers, dates and moments in list index keys)
 
 **The bug.** The list index check (decision 3) compares a sealed text without a letter (a postal code, a registration
