@@ -28,7 +28,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
     private static IModule[] Modules(int names = Names) => [.. TestModules().Select(m => m is InventoryModule ? new InventoryModule(new CostingOptions { PageBudget = names }) : m)];
 
     /// <summary>A company in memory with the short pages, on the M1 givens.</summary>
-    private static ManufacturingHarness Company(params IEnumerable<Command> goods)
+    internal static ManufacturingHarness Company(params IEnumerable<Command> goods)
     {
         var h = new ManufacturingHarness(ClockedKernel(Givens(), Modules()), ManufacturingTestData.Company);
         Post(h, goods);
@@ -143,10 +143,10 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
         Assert.Equal(last, h.Kernel.State<CostInboxState>(inbox)!.Applied);
         Assert.Contains(Cost(h, W, Shop).Forwarding, f => f.Sharing is not null);
 
-        // What a batch shares out and what it passes on of the notice count together.
+        // What a batch shares out and what it passes on of the notice count together: 8 names, besides the about 11 of every batch.
         h.StartCosting();
-        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Lines.Count: 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
-        Assert.True(names.Max() <= 30, $"The names of the batches: {string.Join(", ", names)}.");
+        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Lines.Count: 0, FromNotice: 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
+        Assert.True(names.Length >= 5 && names.Max() <= 20, $"The names of the batches: {string.Join(", ", names)}.");
         Assert.Equal(Balances(JournalOf(NewHarness([.. goods, .. freights]))), Balances(JournalOf(h)));
         await AssertSettledAsync(h, (W, Plant), (W, Shop));
     }
@@ -253,7 +253,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
     private static IEnumerable<CostApplied> Batches(InMemoryKernel kernel) => kernel.Log.Select(e => e.Event).OfType<CostApplied>();
 
     /// <summary>What every line costs now, and what later costs gave its goods. A line that none changed has only its cost movement.</summary>
-    private static (string Line, decimal Cost, decimal Later)[] LineCosts(InMemoryKernel kernel)
+    internal static (string Line, decimal Cost, decimal Later)[] LineCosts(InMemoryKernel kernel)
     {
         var states = kernel.Streams().Values.Select(s => s.State).ToArray();
         var changed = states.OfType<CostLineState>().ToDictionary(l => (l.Stream, l.Version, l.Line));
