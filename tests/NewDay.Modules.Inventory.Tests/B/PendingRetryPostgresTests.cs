@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -106,6 +107,44 @@ public sealed class PendingRetryPostgresTests(InventoryPostgres postgres) : ICla
 
         await server.CostedAsync(Shop, conflict);
         Assert.Equal(0L, await server.PositionAsync(F, bug));
+    }
+
+    [Fact]
+    public async Task WL32_an_event_whose_costing_ran_into_a_time_limit_is_delivered_again()
+    {
+        // [SCENARIO] WL32 (docs/specs/e-invoice-channel-seams.md): one item of the event fails on a bug, the other runs into a time
+        // limit twice, not wrapped in an error of the database. The third delivery costs it. No pass runs.
+        var database = await LeftBehindAsync();
+        var late = 0;
+        await using var server = await Server.StartAsync(database, Off, c =>
+            c.LocationCode == Main ? new InvalidOperationException("injected")
+            : c.LocationCode == Store && Interlocked.Increment(ref late) <= 2 ? new TimeoutException("injected")
+            : null);
+
+        await OkAsync(server.Kernel, new SoftClosePeriod(Id(), Nov(1), ["cost.adjust"]));
+
+        await server.CostedAsync(Shop, Store);
+        Assert.Equal(0L, await server.PositionAsync(F, Main));
+    }
+
+    [Theory]
+    [InlineData("a pattern that takes too long", 1)]
+    [InlineData("a value that the database refuses", 3)]
+    public async Task WL32_an_event_that_fails_each_time_is_skipped_after_its_attempts(string trouble, int attempts)
+    {
+        // [SCENARIO] WL32: the item stays pending for the next pass, and the log says how many attempts there were.
+        var database = await LeftBehindAsync();
+        await using var server = await Server.StartAsync(database, Off, c => c.LocationCode != Main ? null : trouble switch
+        {
+            "a pattern that takes too long" => new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1)),
+            _ => new PostgresException("injected", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation),
+        });
+
+        await OkAsync(server.Kernel, new SoftClosePeriod(Id(), Nov(1), ["cost.adjust"]));
+
+        await server.UntilAsync(() => Task.FromResult(server.Trouble.Any(t => t.Contains(" 5305 ", StringComparison.Ordinal))), "No event was skipped");
+        Assert.All(server.Trouble.Where(t => t.Contains(" 5305 ", StringComparison.Ordinal)), t => Assert.Contains($"({attempts} attempt(s))", t, StringComparison.Ordinal));
+        Assert.Equal(0L, await server.PositionAsync(F, Main));
     }
 
     [Fact]

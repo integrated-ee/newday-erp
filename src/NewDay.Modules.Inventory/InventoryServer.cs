@@ -71,7 +71,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>The subscriber's and the lease's name.</summary>
     public const string SubscriberName = "inventory.costing";
 
-    /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
+    /// <summary>Attempts per event for a transient failure (a kernel conflict, a time limit that ran out, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
     /// <summary>The waits between the polls and between the passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
@@ -97,6 +97,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -107,7 +108,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
 
                 // All three have ended before the lease is given back or taken again.
                 await Task.WhenAll(
-                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held),
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held, wait),
                     PassLoopAsync(_cyclePass, (now, ct) => CyclePassAsync(kernel, now, ct), LogCyclePassFailed, held),
                     PassLoopAsync(_pendingPass, (_, ct) => PendingPassAsync(kernel, ct), LogPendingPassFailed, held)).ConfigureAwait(false);
             },
@@ -248,12 +249,12 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
             cancellationToken.ThrowIfCancellationRequested();
 
-            // A poison event must not hold the subscriber (every item and tenant behind it): a transient failure is
+            // A poison event must not hold the subscriber (every item and tenant behind it): a failure that passes or that is the database's is
             // delivered again (the caller backs off) up to TransientAttempts times, any other failure is skipped at once.
             // A skipped item and location stays cost pending, so the close still shows it; the next pass, its next movement or
             // a period event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
-            if (IsTransient(e) && failures < TransientAttempts)
+            if (SubscriberFailures.PassesOrIsOfTheDatabase(e) && failures < TransientAttempts)
             {
                 throw;
             }
@@ -292,15 +293,6 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             }
         }
     }
-
-    /// <summary>A kernel conflict or a database error, also when wrapped or one of several: it may pass on the next delivery.</summary>
-    private static bool IsTransient(Exception exception) => exception switch
-    {
-        KernelConflictException or TransientResultException or NpgsqlException => true,
-        AggregateException several => several.InnerExceptions.Any(IsTransient),
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
-        _ => false,
-    };
 
     [LoggerMessage(EventId = 5305, Level = LogLevel.Error, Message = "Costing: {Item} at {Location} of company {Company} failed on {ContractName} at log position {Position} ({Attempts} attempt(s)); the event is skipped and the item stays cost pending until the next pass, its next movement or a period event")]
     private static partial void LogSkipped(ILogger logger, string item, string location, string company, string contractName, long position, int attempts, Exception exception);

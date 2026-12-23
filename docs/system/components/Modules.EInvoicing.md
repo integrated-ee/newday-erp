@@ -132,7 +132,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | The channel answered, and that could not be recorded | tried again under the same key until it is recorded; never given up | (an automatic send is a request by then) |
 | The document's PDF could not be made (#907) | the request waits and the PDF is asked for again; after 24 hours the attempt fails, `e-invoice.pdf-required`, "not sent" (or "not known whether it arrived" after a try that may have reached the channel) | (an automatic send is a request by then) |
 | The document's PDF is not there yet, for example because the renderer cannot be reached (#907, #971) | the request waits in a row from its first delivery and is looked for again within seconds; nothing is asked for; after 24 hours the attempt fails, `e-invoice.pdf-required`, as above | (an automatic send is a request by then) |
-| It keeps failing for another reason (5 tries) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
+| It keeps failing for another reason (5 tries; a failure of the moment, such as a database that is away, is none, #1061) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
 | Model breaks an EN 16931 or format rule, or the format is no longer installed | refused `e-invoice.business-rule`, `e-invoice.format-unknown` | refusal recorded, status `refused` |
 | An attempt is pending | refused `e-invoice.send-pending` | ignored (an outbound state exists) |
 | Sent before | needs a reason | ignored |
@@ -333,12 +333,16 @@ country, or the company's own when it is unknown.
   (`EInvoiceWorkerOptions.CallTimeout`) counts as unreachable, whether or not the connector heeds the cancellation. Sends go
   one after the other over all channels, so an operator that hangs holds the others up for 3 minutes, and then its pause
   leaves them at least one.
-- A row that has waited 24 hours is given up at its next failure, whatever that is, also when its channel is paused: a
+- A row that has waited 24 hours is given up at its next failure, unless that is one of the moment that is ours (`EInvoiceRetries.IsOfTheMoment`), also when its channel is paused: a
   request as `e-invoice.channel-unavailable`, with a text that says it is not known whether the e-invoice arrived, so a
   resend needs a reason; a posting as `e-invoice.receiver-check-unavailable`.
 - **Once the channel has answered,** yes or no, its row is never given up, whatever fails afterwards: storing the answer, the
   next try, or the operator for longer than a day. The same message goes again under the same key until the answer is
   recorded. The row says so (`answered`), so a restart does not forget it, and only the rounds try it.
+- **A failure of the moment is no try** (`SubscriberFailures.Passes`, [Host](Host.md), #1061): the event comes again from the log,
+  without a row, since a row needs the same database; a row moves to its next pause, and its 24 hours stay. What the channel's
+  call throws is always a try, also a time limit of the connector's own (`EInvoiceCallFailedException`): it says nothing about our
+  database, and waiting for one operator would hold up the sends of every tenant (WL38).
 - An event that the log delivers again leaves its row as it is. A row whose event is not in the log is removed after 24 hours
   with an Error in the log (4917), for there is no document to show it on. When the log cannot be read, every row stays.
 - A clock that was set back holds nothing up: a next try more than 30 minutes ahead is due, and a pause or a first failure
@@ -412,6 +416,15 @@ loop knows this when a poll finds nothing after every event the log had could be
   arrived and that the operator or the buyer should be asked first (ES29w1a, #971). One without a pin gets its row at any age
   (ES29w1b).
 - An older request without a row fails as above, without a call.
+- **The log keeps the same limit** (`EInvoiceDeliveries.DeliverAsync`, #1061, WL41). A request that comes again from the log has no
+  row when that could not be written. Before the call the worker looks whether its attempt is pinned: then it fails in the same way
+  once it is 24 hours old, and a row that it gets later counts from the request. When the content store cannot say, that counts as
+  pinned, for an old request after 5 tries; one that is away for the moment is waited for. A row that has waited 24 hours is left to
+  the rounds.
+- **After the 24 hours no call without a database that takes a row** (`EnsureWritableAsync`, WL41): the row is saved as it is right
+  before the call. Else each round would call the channel anew, while it need not know the key any longer. What is left: the row can
+  be stored and what became of the call can not. Then the channel is called at each pause until that is recorded (#1090). A row that is still
+  there after its 24 hours is an error in the log each hour (4926).
 - Each request is handled in turn with the log and the rounds. Before its row is written the worker asks again whether it has
   one and whether it is still pending. Two servers that start at once give each request one row (ES29w6).
 - Only two requests are left out until the server starts again, each logged once (4924): one whose stream has no send
@@ -460,7 +473,7 @@ log cannot be read, such as "run the migration first".
 | Polling any listing in any order records each number once | `EInvoicingPropertyTests.Polling_any_listing_in_any_order_records_each_number_once`, `DuplicatePropertyTests` |
 | Retrying the whole outbound flow from the log changes nothing | `EInvoicingPropertyTests.Retrying_the_whole_outbound_flow_from_the_log_changes_nothing` |
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
-| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
+| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered or our own database fails each time; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
 | A row never goes to another environment than it was made for, and no delivery is asked about in another one | `SendReviewTests` (ES29k, ES29k1) |
 | No request is left behind (#925): once the send loop has started, every pending request has a row or has failed on the document, and no request is offered to a channel of another environment than the one it was asked in | `SendRecoveryTests` (ES29w–ES29w8), `EInvoiceChannelSeamHostTests` (ES29w6, ES29w9) |
 | Only the instance that has the lease calls: after its connection was cut nothing is called until it has the lease again, and two servers send every document in one call | `EInvoiceChannelSeamHostTests` (ES29l, ES29l1), `SubscriberLeaseTests` (ES29l2, ES29l3) |
@@ -595,7 +608,7 @@ keeps the model it was built with. Proved by `BuyerAddressEInvoiceTests` and `Bu
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command. The auto-send
 worker (`EInvoiceOutboundWorker.AutoSendAsync`) throws `TransientResultException` when `e-invoice.send` or the
 `e-invoice.record-auto-send-refusal` that would follow it gets such an answer: no `EInvoiceAutoSendRefused`, the document
-is not Refused, and `EInvoiceRetries` delivers the posting again (counted as an attempt, as a kernel conflict is); the
+is not Refused, and `EInvoiceRetries` delivers the posting again (no attempt, as a kernel conflict is none, #1061); the
 redelivery sends under the same derived id. An operator's answer to a send that gets it is recorded at a later try ("Sends
 that wait"). The other workers already throw on any unexpected refusal (receiving an inbound message, recording a duplicate)
 or record nothing (delivery status), so they need no change.

@@ -445,7 +445,8 @@ without names, to the forms and over MCP (#1014, P66–P69). Tests:
   (`country-packs`, System) with the reason `Country pack {code} {from} → {version}: automatic additions.` and a
   vouched source `country-pack:{code}@{version}`; plan and command ids derive from tenant, company, pack and version,
   so several servers commit one run. A refusal is recorded once (`countrypack.record-additions-refusal`); an exception
-  is counted in memory per (tenant, company, pack, version) and recorded at the third. Never inside a person's command.
+  is counted in memory per (tenant, company, pack, version) and recorded at the third; a failure of the moment is not counted
+  (`SubscriberFailures.Passes`, [Host](Host.md), #1061). Never inside a person's command.
 - **The number series index (#549).** `FinanceServer` also registers `NumberSeriesIndexService` when the host has a
   database ([reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §3,
   "Building it once"). One server at a time does the work, under the lease `number-series.index`. When it gets the lease, at
@@ -458,11 +459,11 @@ without names, to the forms and over MCP (#1014, P66–P69). Tests:
   run, [migration off](../../specs/migration-off.md), #643), it does the same after each
   `company.created` and each `number-series.defined` of a company not indexed yet. It runs as the system actor
   `number-series.index`; the command id derives from tenant, company and the record's version, so a repeat is a
-  duplicate. An event whose work fails because the database is away or too busy (`SubscriberFailures.Passes`,
+  duplicate. An event whose work fails because the database is away or too busy, or a time limit ran out (not that of a text pattern; `SubscriberFailures.Passes`,
   [Host](Host.md)) is delivered again until it succeeds. After any other failure, also an error that the database would give
   each time, it is left after three attempts (error 2624), so that one company never holds up those of all tenants (#964).
   The pass does the same: it goes on with the next company and comes back to those that failed, with three attempts for
-  each, then error 2627. When the database is away the round ends and starts again, five times in all; that is no attempt
+  each, then error 2627. After a failure that passes the round ends and starts again, five times in all; that is no attempt
   of a company. The pass at the next start, or under the next lease, finds a company that was left. The worker asks before
   each command whether the lease is still held and stops when it is not (#906). It finds the tenant of an event with
   `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore does not hold it up (#998).
@@ -507,8 +508,8 @@ company up to date (CA41).
 ## Transient kernel answers (#318)
 
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command:
-`PackUpdateRunner` counts it as a failed try (as an exception) instead of recording it as the version's refusal
-(`countrypack.record-additions-refusal`), and `NumberSeriesIndexService` throws `TransientResultException` for
+`PackUpdateRunner` tries the version again at the next tick, without counting a try (#1061), instead of recording it as the version's
+refusal (`countrypack.record-additions-refusal`), and `NumberSeriesIndexService` throws `TransientResultException` for
 `number-series.index-prefixes`, which its subscriber counts as transient and delivers again.
 
 ## Known limits and follow-ups

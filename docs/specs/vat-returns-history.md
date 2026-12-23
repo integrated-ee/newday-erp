@@ -124,7 +124,8 @@ and credit notes. The 9 % rate itself did not change.
    - For a period, the core uses the version with the greatest `ValidFrom` on or before the period's start. If two
      versions have the same `ValidFrom`, the one later in the slot's order wins.
    - A walk over periods (the list, the close warnings, the home figure) starts at the return's first period and steps
-     by the `PeriodMonths` of the version of the period it is on.
+     by the `PeriodMonths` of the version of the period it is on. *(Changed by errata #908 and #991 below: one function
+     gives the periods, and an old length goes on until a period of the new one can start.)*
    - These two rules are the run-time answer even for a set that fails the conformance check (decision 3), for example
      a partner plugin's: the core never throws on a malformed set, it resolves it deterministically.
    - The `TaxReturnDefinition` record gains no field. The first-period setting (decision 13) is the only new contract.
@@ -648,6 +649,74 @@ with the test module's legacy answer.
 7. **An agent's simulation of a person-only command (decision 17).** **Decided by the orchestrator, 4 Dec 2026:** as
    VR57, the simulation is refused with `vat.person-required`; agents preview the change with
    `FirstPeriodChangeAsync`.
+
+## Erratum #908 (22 Dec 2026): one answer to "which periods does this return have"
+
+The period list walked the periods as decision 1 says, stepping by the length of the period it is on; the period page
+asked whether a period starts on the day. When a new version has another length the two differ: monthly, and quarterly
+from 1 August 2026, the list showed a period 1 August to 31 October that its page refused.
+
+- **The rule** is SRE10 of [standard-reports](standard-reports.md): a new length applies from the next period start of
+  the new version. The periods are counted from the return's first one. The next starts on the day after a period ends,
+  and when the version in force on that day has no period starting then, the old length goes on (erratum #991). This replaces the walk of decision 1. A period keeps the version in force on its first day, to its end.
+- **One function** gives a return's periods, and everything that needs one asks it: the period list, the period page,
+  filing and amending, the reconciliation, the home figure, the close warnings, the first period and its change
+  (decisions 13 and 17), and which period a tax line belongs to (late documents, corrections). A day that starts none of
+  them is refused `vat.period-start-invalid`, also when a period of the version's length would start on it: with
+  quarters, and months from 1 August, August is in the July quarter and is no period of its own.
+- **Decision 3 stands.** `TaxReturnVersions.Problems` is a check that the tests of our packs run; loading a pack does not
+  run it and refuses nothing.
+- For a return whose versions have one length, the first of them valid from the first day of a period, nothing changes.
+  When the first version is valid from a day inside a period, the first period is the next one that starts: a quarterly
+  return valid from 1 February starts on 1 April, and `company.create` records 1 April (before: 1 February, which starts
+  no period). No shipped return does either.
+
+Returns: MQ is monthly from 1 January 2026 and quarterly from 1 August; QM is quarterly and monthly from 1 August.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| VH90 | A sale in each month of 2026; today 15 Jan 2027 | The period list of MQ and of QM | MQ: January to September, October–December, January–March 2027 (#991). QM: the quarters from January, April and July; October, November, December, January. Each opens on its page with the same start and end; no other month start does (`vat.period-start-invalid`, `periodStart`) |
+| VH91 | as VH90 | Each month start until November is filed, simulated | It is accepted exactly for the periods of the list; otherwise `vat.period-start-invalid`, nothing written |
+| VH92 | QM, July–September filed; then a sale dated 20 August | List and page | The July quarter has 1 late document and can be amended; nothing else has one |
+| VH93 | QM; the only sale is dated 5 August | The home figure on 10 October; closing August, then September | The July quarter; no warning for QM in August, `vat.period-not-filed` for the July quarter in September |
+| VH94 | QM | `vat.set-first-period` 1 August / 1 July | `vat.period-start-invalid` (`firstPeriod`) / accepted |
+
+**Invariant (property-tested).** For random versions of 1, 3, 6 and 12 months, the first from any month: every day from the first period's start on
+is in exactly one period (#991); the list, the pages, filing and the reconciliation have the same periods; and each one
+listed opens.
+
+## Erratum #991 (23 Dec 2026): no days between the last old and the first new period
+
+By SRE10 as it was, a return that is monthly, and quarterly from 1 August, had August and September in no period, so their
+tax was in no return. Decided by the orchestrator, 23 Dec 2026:
+
+- **The old length goes on until a period of the new length can start.** The day after a period ends starts the next one.
+  Its length is that of the version in force on that day, when that version has a period starting then; otherwise it is
+  the length of the period that just ended. A period that has begun runs to its end.
+- **Only the length goes on.** Such a period has, like every other, the version in force on its first day: its boxes,
+  labels, format and due rule. For MQ, August is a month on the form in force from 1 August.
+- **After two changes** the length that goes on is the one of the period that just ended, not that of a version that never
+  had a period: monthly, yearly from March and quarterly from August has months until September.
+- **A version of 0 months ends the return**, as before this erratum: the running period ends, and none begins while that
+  version is in force.
+- For a return whose versions have one length, or change it on a day where the new length starts, this erratum changes
+  nothing. No shipped return changes its length.
+
+Returns as in erratum #908. In VH97 each return begins on 1 January 2026.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| VH95 | MQ and QM | The page of each period | Each has the labels of the version in force on its first day: for MQ, January to July the monthly version's, August, September and the quarters the quarterly one's; for QM, the July quarter the quarterly version's, October the monthly one's |
+| VH96 | MQ alone; a sale of 100.00 on 5 August | The home figure on 10 October; closing August; August filed, then a sale dated 20 August; `vat.set-first-period` 1 August / 1 November | August; `vat.period-not-filed` for August; August has 1 late document and can be amended; accepted / `vat.period-start-invalid` (`firstPeriod`) |
+| VH97 | Yearly, monthly from 1 May; quarterly, monthly from 1 May; monthly, quarterly from 1 February, half-yearly from 1 May; monthly, yearly from 1 March, quarterly from 1 August; monthly, quarterly from 1 July; quarterly, yearly from 1 April | The periods from January 2026 to December 2027 | The year 2026, then months; January–March and April–June, then months from July; January to March, April–June, then half-years from July; January to September, then quarters; January to June, then quarters; the quarters of 2026, then the year 2027. The list, pages, filing and reconciliation agree |
+| VH98 | MQ, QM, and QF: quarterly, valid from 1 February 2026 | `company.create` with a first fiscal year from 1 January, 1 August and 1 November 2026 | The first periods recorded: MQ 1 January, 1 August, 1 October; QM 1 January, 1 July, 1 November; QF 1 April, 1 July, 1 October |
+| VH99 | MQ and QM; August of MQ filed | `vat.set-first-period` 1 October 2026 for each | Accepted with `vat.first-period-hides-periods`: MQ the months January to September without August; QM the quarters from January, April and July |
+| VH100 | MQ and QM with an annex that leaves marked pairs out; an invoice of 5 August, credited in full on 10 September; then July–September of QM, and August and September of MQ filed | The pair is marked an internal correction | The July quarter of QM has 1 late document, the credit memo. MQ has none: the pair spans two of its periods |
+| VH101 | Quarterly, and a version of 0 months from 1 August 2026 | The periods of 2026 | The quarters from January, April and July, the last one to 30 September; then none. No month from August on opens or files (`vat.period-start-invalid`, `periodStart`) |
+
+**Open.** There is no slot for another rule. How periods follow each other is tax law and comes with the country's package,
+not a company's choice: the package chooses the versions it offers and their `ValidFrom`. If a country needs another rule,
+it gets a slot then.
 
 ## EE pack v20 (#498, #499)
 

@@ -60,43 +60,109 @@ public static class TaxReturnVersions
     /// <summary>The version of a period of <paramref name="set"/>, or its first version for a date before the return's first period.</summary>
     internal static TaxReturnDefinition At(TaxReturnVersionSet set, DateOnly date) => For(set.Versions, set.Code, date) ?? set.Versions[0];
 
-    /// <summary>The first day of the period of <paramref name="set"/> that contains <paramref name="date"/>, by the length of the version there.</summary>
-    internal static DateOnly PeriodStartOf(TaxReturnVersionSet set, DateOnly date) => TaxReturnCalculator.PeriodStartOf(At(set, date), date);
-
-    /// <summary>The months from the period starting <paramref name="start"/> to the next one, by the version of that period (at least 1).</summary>
-    internal static int Step(TaxReturnVersionSet set, DateOnly start) => Math.Max(1, At(set, start).PeriodMonths);
-
     /// <summary>
-    /// The periods of <paramref name="set"/> whose first day is in [<paramref name="from"/>, <paramref name="to"/>], oldest
-    /// first and at most <paramref name="most"/> of them. They are counted from the return's first period, so they do not
-    /// depend on the range: a period starts on the day after the one before it ends or, when the version in force then has
-    /// no period starting on it, on the next day on which the version in force has one (spec standard-reports SRE10). A
-    /// period that ends on the calendar's last day (31 December 9999) is left out: its end is counted back from a day that
-    /// does not exist.
+    /// The periods of <paramref name="set"/>, oldest first and as far as the reader goes: the one answer to which periods a
+    /// return has (spec standard-reports SRE10, vat-returns-history errata #908 and #991). They are counted from the return's
+    /// first period, and the day after a period ends starts the next one, so every day from then on is in exactly one. A
+    /// period has the length of the version in force on its first day when that version has a period starting then; otherwise
+    /// the old length goes on: it is as long as the period that just ended. Either way it is read with the version in force on
+    /// its first day, to its end. A version with no length (0 months) ends the return: the running period ends, and none begins
+    /// while that version is in force. A period that ends on the calendar's last day (31 December 9999) is left out: its end
+    /// is counted back from a day that does not exist.
     /// </summary>
-    internal static IReadOnlyList<TaxPeriodDates> PeriodsBetween(TaxReturnVersionSet set, DateOnly from, DateOnly to, int most)
+    internal static IEnumerable<TaxReturnPeriod> Periods(TaxReturnVersionSet set)
     {
-        var periods = new List<TaxPeriodDates>();
         var start = new DateOnly(set.FirstPeriod.Year, set.FirstPeriod.Month, 1);
-        while (start <= to && periods.Count < most)
+
+        // The length of the period that just ended; 0 before the first one and while the return has ended.
+        var length = 0;
+        while (true)
         {
             var version = At(set, start);
-            var starts = start >= set.FirstPeriod && TaxReturnCalculator.IsPeriodStart(version, start);
-            var step = starts ? version.PeriodMonths : 1;
-            if (start > DateOnly.MaxValue.AddMonths(-step))
+            if (start >= set.FirstPeriod && TaxReturnCalculator.IsPeriodStart(version, start))
             {
-                break;
+                length = version.PeriodMonths;
+            }
+            else if (version.PeriodMonths <= 0)
+            {
+                length = 0;
             }
 
-            if (starts && start >= from)
+            // No period can follow: the calendar ends, or the last version has no length.
+            var step = Math.Max(1, length);
+            if (start > DateOnly.MaxValue.AddMonths(-step) || (version.PeriodMonths <= 0 && ReferenceEquals(version, set.Versions[^1])))
             {
-                periods.Add(new TaxPeriodDates(start, TaxReturnCalculator.PeriodEnd(version, start)));
+                yield break;
+            }
+
+            if (length > 0)
+            {
+                var read = version.PeriodMonths == length ? version : version with { PeriodMonths = length };
+                yield return new TaxReturnPeriod(start, TaxReturnCalculator.PeriodEnd(read, start), read);
             }
 
             start = start.AddMonths(step);
         }
+    }
 
-        return periods;
+    /// <summary>
+    /// The period of a company's return that contains <paramref name="date"/>: for a localization's rule that starts from a
+    /// day, for example to ask <see cref="TaxReturnSlots.PeriodStatus"/>, which takes a period's first day. Never work it out
+    /// from a version's length: an earlier period may still be running, or an old length going on (erratum #991). It
+    /// also gives the periods before the company's own first period, so ask <see cref="TaxReturnStarts.Effective"/> too. Null
+    /// when the return is not offered to the company, the day is before the return's first period, or the return has ended.
+    /// </summary>
+    /// <param name="reads">The read context.</param>
+    /// <param name="company">The company.</param>
+    /// <param name="returnCode">The return code.</param>
+    /// <param name="date">The day.</param>
+    public static TaxReturnPeriod? PeriodOf(IReadContext reads, CompanyId company, string returnCode, DateOnly date) =>
+        TaxReturnStarts.Resolve(reads, company, returnCode).Set is { } set ? PeriodOf(set, date) : null;
+
+    /// <summary>The period of <paramref name="set"/> that contains <paramref name="date"/>; null for a day before the return's first period or after it has ended.</summary>
+    internal static TaxReturnPeriod? PeriodOf(TaxReturnVersionSet set, DateOnly date) =>
+        Periods(set).FirstOrDefault(p => p.End >= date) is { } period && period.Start <= date ? period : null;
+
+    /// <summary>
+    /// Why no period of <paramref name="set"/> may be asked for by <paramref name="start"/>: it is not the first day of one
+    /// (<see cref="TaxReturnErrors.PeriodStartInvalid"/>), or it is before the return's first period
+    /// (<see cref="TaxReturnErrors.PeriodBeforeDefinition"/>). Null when a period starts then.
+    /// </summary>
+    internal static TypedError? StartProblem(TaxReturnVersionSet set, DateOnly start, string field)
+    {
+        var period = PeriodOf(set, start);
+        if (period?.Start == start)
+        {
+            return null;
+        }
+
+        var version = At(set, start);
+        if (version.PeriodMonths > 0 && !TaxReturnCalculator.IsPeriodStart(version, start) && (period is null || period.Version.PeriodMonths == version.PeriodMonths))
+        {
+            return new TypedError(
+                TaxReturnErrors.PeriodStartInvalid,
+                string.Create(CultureInfo.InvariantCulture, $"{start:yyyy-MM-dd} is not the first day of a {set.Code} period ({version.PeriodMonths} month(s) from 1 January)."),
+                field,
+                "period-start");
+        }
+
+        if (start < set.FirstPeriod)
+        {
+            return new TypedError(
+                TaxReturnErrors.PeriodBeforeDefinition,
+                string.Create(CultureInfo.InvariantCulture, $"The {set.Code} return applies to periods from {set.FirstPeriod:yyyy-MM-dd}."),
+                field,
+                "period-in-definition");
+        }
+
+        // The length of the day's period is not that of the version in force on the day, so the message names the period.
+        return new TypedError(
+            TaxReturnErrors.PeriodStartInvalid,
+            period is null
+                ? string.Create(CultureInfo.InvariantCulture, $"No {set.Code} period starts on {start:yyyy-MM-dd}.")
+                : string.Create(CultureInfo.InvariantCulture, $"{start:yyyy-MM-dd} is not the first day of a {set.Code} period: it is in the one from {period.Start:yyyy-MM-dd} to {period.End:yyyy-MM-dd}."),
+            field,
+            "period-start");
     }
 
     /// <summary>
@@ -138,6 +204,15 @@ public static class TaxReturnVersions
         return problems;
     }
 }
+
+/// <summary>A period of a return with the version it is read with, the one in force on its first day.</summary>
+/// <param name="Start">Its first day.</param>
+/// <param name="End">Its last day.</param>
+/// <param name="Version">
+/// Its definition: that version, with this period's length as its <see cref="TaxReturnDefinition.PeriodMonths"/> (the version's
+/// own length differs while an old length goes on, #991), so whatever reads the period with it gets the period's days.
+/// </param>
+public sealed record TaxReturnPeriod(DateOnly Start, DateOnly End, TaxReturnDefinition Version);
 
 /// <summary>One return of the definitions slot: its code, first period and versions oldest first.</summary>
 /// <param name="Code">The return code.</param>

@@ -62,6 +62,7 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger, IsLongWait);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -69,7 +70,7 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
             (lease, held) =>
             {
                 _lease = lease;
-                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, channels, recorded, ct), interval, Failed, held);
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, channels, recorded, ct), interval, Failed, held, wait);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
             stoppingToken).ConfigureAwait(false);
@@ -98,6 +99,13 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
             return TaxFilingHosting.Backoff(interval, failures);
         }
     }
+
+    /// <summary>
+    /// Whether a wait for this failure must be seen when it lasts (<see cref="LongWait"/>, #1061): a failure of the moment, and an
+    /// authority that cannot be asked or does not know the submission. One that says that it is still at work asks for the wait.
+    /// </summary>
+    internal static bool IsLongWait(Exception failure) =>
+        failure is TaxFilingDeferredException deferred ? deferred.Reason != TaxFilingDeferral.InProgress : SubscriberFailures.Passes(failure);
 
     /// <summary>Throws when another instance may be submitting by now.</summary>
     private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>

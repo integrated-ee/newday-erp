@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -146,6 +147,46 @@ public sealed class CostFailurePostgresTests(ManufacturingPostgres postgres) : I
         Assert.Contains("test.refused", logs.Entries.First(e => e.Id == Refused).Message, StringComparison.Ordinal);
         Assert.Contains("Committed", logs.Entries.Single(e => e.Id == Outcome).Message, StringComparison.Ordinal);
         Assert.Contains(Mo1, logs.Entries.Single(e => e.Id == Skipped).Failure, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a time limit", 3)]
+    [InlineData("a value that the database refuses", 3)]
+    [InlineData("a pattern that takes too long", 1)]
+    public async Task WL33_the_host_delivers_an_event_again_for_a_time_limit_and_for_any_error_of_the_database(string kind, int attempts)
+    {
+        // [SCENARIO] WL33 (docs/specs/e-invoice-channel-seams.md): no pass finds a skipped order again, so an error of the database that
+        // may come each time has its three attempts too. A pattern takes as long for the same text each time.
+        var database = await postgres.CreateDatabaseAsync();
+        var trouble = new Trouble(() => kind switch
+        {
+            "a time limit" => new TimeoutException("injected"),
+            "a pattern that takes too long" => new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1)),
+            _ => new PostgresException("injected", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation),
+        });
+        await using var pg = await ThreeOrdersAsync(database, trouble);
+        var logs = new Logs();
+        using var host = Host(pg, database, logs);
+        await host.StartAsync(Ct);
+        try
+        {
+            // The service has had everything before MO-4's release once that is costed.
+            await OkAsync(pg, CreateOrder(T, 1m, Nov(6)));
+            await OkAsync(pg, Release("MO-4", Nov(6)));
+            await UntilAsync(() => logs.Entries.Any(e => e.Id == Outcome && e.Message.Contains("MO-4", StringComparison.Ordinal)), "MO-4 was not costed", logs);
+            trouble.Arm();
+            logs.Entries.Clear();
+
+            await OkAsync(pg, FixedOverheadPassKit.Settle(Nov1, 70.00m));
+            await UntilAsync(() => logs.Entries.Any(e => e.Id == Skipped), "The event was not skipped", logs);
+        }
+        finally
+        {
+            await host.StopAsync(Ct);
+        }
+
+        Assert.Equal(attempts - 1, logs.Entries.Count(e => e.Id == Failed));
+        Assert.Contains($"({attempts} attempt(s))", Assert.Single(logs.Entries, e => e.Id == Skipped).Message, StringComparison.Ordinal);
     }
 
     // The event ids of ProductionCostingService's log lines.

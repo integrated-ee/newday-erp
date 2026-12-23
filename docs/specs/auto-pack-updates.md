@@ -404,7 +404,8 @@ This is a runtime backstop. These tests keep it from ever firing:
 - **When the refusal itself is refused** with `countrypack.already-applied` or `countrypack.additions-already-applied`,
   the worker treats the pack as done (ruling M6).
 - **An exception** (not a typed refusal) leaves nothing written, and the company and version stay due for the next
-  tick. The worker counts failures per (tenant, company, pack, version) in memory. At the **third** it records a
+  tick. The worker counts failures per (tenant, company, pack, version) in memory, but not a failure of the moment, such as a
+  database that is away *(#1061)*: that says nothing about the pack. At the **third** it records a
   refusal with one reason, `countrypack.additions-failed` (no message, since an exception's text may hold anything),
   and logs the exception. A restart starts the count again, so a lasting exception is tried at most three times per
   process run.
@@ -615,7 +616,7 @@ Each decision gives what the spec does and the ruling of 4 Dec 2026, made on the
 7. **Packs never applied (EU in section 8).** Not applied automatically and **not counted** on the home item.
    The page row's *Not applied* with *Apply pack* is enough. **Ruled (M5): as specified.**
 8. **Failure policy.** A typed refusal is recorded once, and that version is not tried again. An exception gets three
-   tries per process run. A refusal that arrives after a person applied is refused `countrypack.already-applied` and
+   tries per process run; a failure of the moment is none *(#1061)*. A refusal that arrives after a person applied is refused `countrypack.already-applied` and
    treated as done (M6). **Ruled: as specified.**
 9. **The kernel's add-only plan.** `[AddOnlyPlan]` on `countrypack.apply-additions`. The kernel refuses that command
    outside the first step of an `AddOnly` plan, and refuses an `AddOnly` plan that starts with anything else. Only the
@@ -712,6 +713,7 @@ follow-up writes. It excludes three things:
 | AP41 | AP40 | `RunAsync` again; a second runner at the same time | No new commit: `Duplicate` or `countrypack.additions-already-applied`, treated as done; no refusal recorded |
 | AP42 | A company whose toy step `account:2000` is refused (`toy.blocked`) | `RunAsync`; then again | First: nothing of the additions committed; `countrypack.additions-refused` with reason `toy.blocked`, step key `account:2000` (matched by its `AutoStepCommandId`), actor `country-packs`. Second: no plan submitted for that version |
 | AP43 | A runner whose kernel throws for C1 | `RunAsync` three times | Nothing written twice; after the third, `countrypack.additions-refused` with one reason `countrypack.additions-failed` (no message). Another company in the same tenant is updated on the first tick |
+| AP43a | A runner whose kernel fails for C1 with a time limit, a conflict or a full lock table *(#1061)*; or with two bugs, a time limit and a bug | `RunAsync` four times; then the kernel works | No refusal; another company is updated on the first tick; then C1 is. Or `countrypack.additions-failed` at the third bug |
 | AP44 | AP42, then XL v3 installed | `RunAsync` | The v3 additions run (new ids) |
 | AP45 | Two hosts on one PostgreSQL database (Testcontainers), C1 at XL 1 | Both workers start | One commit of the additions; the other host records no refusal; the activity log has one `countrypack.apply-additions` row and one per step |
 | AP46 | A person applies XL to C1 while the worker runs (forced interleaving) | Both commit or retry | The same final state as a full apply of v2. Either the worker gets `countrypack.already-applied` (done), or the person's apply runs only what is still missing. Every step command id is committed at most once |

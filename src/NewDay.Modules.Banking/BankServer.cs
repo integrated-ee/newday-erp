@@ -14,7 +14,6 @@ using NewDay.Kernel.Postgres;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Documents.Inbox;
 using NewDay.Modules.Finance;
-using Npgsql;
 
 namespace NewDay.Modules.Banking;
 
@@ -308,9 +307,9 @@ public static partial class BankServer
                         goOn = committed || await InTheBooksAsync(committedReads, context, account.BankAccount, part, executed.Errors, aborted).ConfigureAwait(false);
                     }
                 }
-                catch (Exception e) when (!aborted.IsCancellationRequested && IsTransient(e))
+                catch (Exception e) when (!aborted.IsCancellationRequested && SubscriberFailures.PassesOrIsOfTheDatabase(e))
                 {
-                    // A transient failure stops the statement at this part, listed with the error (B127), and the file's next
+                    // A failure of the moment, or any other of the database, stops the statement at this part, listed with the error (B127), and the file's next
                     // statement goes on; a simulation goes on with the next part. Any other exception fails the request.
                     LogPartFailed(services.GetService<ILoggerFactory>()?.CreateLogger(typeof(BankServer).FullName!) ?? NullLogger.Instance, part.StatementId, e);
                     result = new StatementUploadResult(part.StatementId, part.Iban, account.BankAccount, command.CommandId, false, [ImportFailed(part.StatementId)], StatementHash(part));
@@ -486,17 +485,6 @@ public static partial class BankServer
         var hash = await committed.ReadCommittedAsync(context, reads => BankStatementHandlers.LiveStatement(bankAccount, part.StatementId, reads)?.Statement.ContentHash, cancellationToken).ConfigureAwait(false);
         return hash is not null && hash == StatementHash(part);
     }
-
-    /// <summary>
-    /// True for a failure of the moment, also when wrapped: a kernel conflict that outlasted the kernel's retries, a
-    /// transient result (a full lock table) or a database error. Classified as the inventory worker classifies them.
-    /// </summary>
-    private static bool IsTransient(Exception exception) => exception switch
-    {
-        KernelConflictException or TransientResultException or NpgsqlException => true,
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
-        _ => false,
-    };
 
     /// <summary>
     /// The error of a part whose run failed for a reason of the moment (B127). A transient failure can come after the

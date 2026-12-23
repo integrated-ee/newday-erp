@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using NewDay.Host;
 using NewDay.Kernel;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Finance;
@@ -194,11 +195,11 @@ public sealed class EInvoiceOutboundWorker
         + ArrivalUnknown + " Ask the operator or the buyer before sending it again.";
 
     /// <summary>
-    /// Why a pending request that lost its waiting row is not sent again a day or more after it was asked for (spec
+    /// Why a pending request without a waiting row is not sent again a day or more after it was asked for (spec
     /// e-invoice-channel-seams, decision 11a as changed on 23 Dec 2026).
     /// </summary>
     private const string LostRow =
-        "The request had lost its waiting row and was found more than 24 hours after it was made. A try of it may have reached the channel, so it was not sent again by itself"
+        "The request was made more than 24 hours ago and could not be completed. A try of it may have reached the channel, so it was not sent again by itself"
         + ArrivalUnknown + " Ask the operator or the buyer before sending it again.";
 
     /// <summary>Creates the worker.</summary>
@@ -404,7 +405,7 @@ public sealed class EInvoiceOutboundWorker
     }
 
     /// <summary>
-    /// Records a pending send request that lost its waiting row and is found when it was asked for
+    /// Records a pending send request that has no waiting row and is found when it was asked for
     /// <see cref="EInvoiceDeliveries.GiveUpAfter"/> ago or longer, while a try of its attempt may have reached the channel
     /// (<see cref="MayHaveBeenCalledAsync"/>): failed with <see cref="EInvoiceErrors.ChannelUnavailable"/>, without a call (spec
     /// e-invoice-channel-seams, decision 11a as changed on 23 Dec 2026). The channel may no longer know its key and would take
@@ -547,6 +548,19 @@ public sealed class EInvoiceOutboundWorker
         if (_options.Logger is { } logger)
         {
             EInvoiceWorkerLog.StillWaiting(logger, stream, version, next, cause);
+        }
+    }
+
+    /// <summary>Logs that a waiting event is still there after its 24 hours, which no document shows: a person should look.</summary>
+    /// <param name="stream">The event's stream.</param>
+    /// <param name="version">The event's version.</param>
+    /// <param name="hours">How long it has waited.</param>
+    /// <param name="cause">Why (<see cref="EInvoiceCause.ForLog"/>).</param>
+    internal void LogWaitsTooLong(StreamId stream, long version, int hours, string cause)
+    {
+        if (_options.Logger is { } logger)
+        {
+            EInvoiceWorkerLog.WaitsTooLong(logger, stream, version, hours, cause);
         }
     }
 
@@ -1125,6 +1139,11 @@ public sealed class EInvoiceOutboundWorker
 
             throw;
         }
+        catch (Exception e) when (SubscriberFailures.Passes(e) && !cancellationToken.IsCancellationRequested)
+        {
+            // It looks like a failure of our database, which is waited for without a limit. This is the channel's own.
+            throw new EInvoiceCallFailedException(channel.Code, e);
+        }
     }
 
     private Task<T> WithinTheLimitAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken) =>
@@ -1529,6 +1548,9 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
     public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
 
+    [LoggerMessage(EventId = 4926, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} has waited {Hours} h and has not ended, on the document or otherwise: {Cause}")]
+    public static partial void WaitsTooLong(ILogger logger, StreamId stream, long version, int hours, string cause);
+
     [LoggerMessage(EventId = 4920, Level = LogLevel.Warning, Message = "E-invoicing: the PDF of {DocumentType} {DocumentNo} could not be asked for again ({Code}); its e-invoice waits, and its next try asks again")]
     public static partial void PdfNotAskedFor(ILogger logger, string documentType, string documentNo, string code);
 
@@ -1562,6 +1584,16 @@ internal sealed class EInvoiceNotRecordedException(string what, IReadOnlyList<Ty
 /// <param name="cause">Why its answer could not be recorded.</param>
 internal sealed class EInvoiceAnswerNotRecordedException(bool accepted, Exception cause)
     : Exception($"The channel {(accepted ? "accepted" : "refused")} the e-invoice, but that could not be recorded: {EInvoiceCause.Of(cause)}", cause);
+
+/// <summary>
+/// A channel's call failed with something that would pass if our own database had said it, such as a time limit that ran out. It is
+/// the channel's, so it counts as a try: waited for without a limit, one operator could hold up the sends of every tenant (spec
+/// e-invoice-channel-seams, decision 13, #1061).
+/// </summary>
+/// <param name="channel">The channel's code.</param>
+/// <param name="cause">What the call failed with.</param>
+internal sealed class EInvoiceCallFailedException(string channel, Exception cause)
+    : Exception($"The call to the channel {channel} failed: {cause.GetType().Name}", cause);
 
 /// <summary>Calls to a channel that do not wait for ever (spec e-invoice-channel-seams, decision 11).</summary>
 internal static class EInvoiceCalls
@@ -1968,7 +2000,9 @@ public sealed class EInvoiceInboundWorker
 /// as failed, a marked posting as a refused automatic send. A failure that says "not now" (an unreachable or paused channel, a
 /// receiver list that was never read, an answer that could not be recorded, a PDF that is not there or could not be made) is
 /// thrown on without counting: <see cref="EInvoiceDeliveries"/> lets the event wait (spec e-invoice-channel-seams, decisions 11,
-/// 13 and 14a). Counts are kept per event in memory, by its stream and version, so every tenant has its own.
+/// 13 and 14a). A failure of the moment, such as a database that is away (<see cref="SubscriberFailures.Passes"/>), is not counted
+/// either, unless it came out of the channel's call (<see cref="EInvoiceCallFailedException"/>): it is thrown on, and the event comes
+/// again (#1061). Counts are kept per event in memory, by its stream and version, so every tenant has its own.
 /// </summary>
 /// <param name="maxAttempts">Tries of an event before giving up; at least 1.</param>
 public sealed class EInvoiceRetries(int maxAttempts = 5)
@@ -2001,7 +2035,7 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         }
         catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
-            if (_failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) < MaxAttempts)
+            if (IsOfTheMoment(e) || !UsesUpTheLast(recorded))
             {
                 throw;
             }
@@ -2012,6 +2046,17 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
         Forget(recorded);
         return outcome;
     }
+
+    /// <summary>Counts a failure of the event; true when that was its last try.</summary>
+    /// <param name="recorded">The event.</param>
+    internal bool UsesUpTheLast(RecordedEvent recorded) => _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) >= MaxAttempts;
+
+    /// <summary>
+    /// A failure of the moment that is ours. What the channel's call throws and what says "not now" (<see cref="EInvoiceDeliveries.MustWait"/>)
+    /// is not, though the time limit of a call may be inside it.
+    /// </summary>
+    internal static bool IsOfTheMoment(Exception failure) =>
+        failure is not EInvoiceCallFailedException && !EInvoiceDeliveries.MustWait(failure) && SubscriberFailures.Passes(failure);
 
     /// <summary>Forgets the failures of an event that is done.</summary>
     /// <param name="recorded">The event.</param>

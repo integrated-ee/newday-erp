@@ -195,8 +195,8 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   year-end stream), `project-billing-settings` (one record per company keyed by the company alone: every id),
   `tax-treatment-mapping` (`eu` and `non-eu` only) and `company-bank-account` and `bank-statement` (key parts escaped as
   sent, never unescaped first). The one exception to "never runs the read" is `definition.LocatedByRead(first)`: it runs
-  the state-row probe `first` and, when that locates nothing, the full read, a read that throws meaning "not located"
-  (null). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
+  the state-row probe `first` and, when that locates nothing, the full read, a read that fails for its own reason meaning
+  "not located" (null); a fault of the platform (`PlatformFaults`) comes out (#1062). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
   return its localization defines but nobody changed (a company created before first periods were recorded) has no row,
   and its read answers it through committed reads and the definitions slot. The probe is what provenance sources and the
   activity log's record filter use (Contracts, Kernel). The conformance test over the three demo companies
@@ -410,7 +410,7 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
 - **Exceptions.** `RuleRefusedException` carries a rule's `TypedError`; `StreamNotLoadedException` (now shared, public)
   says a read-side view has not loaded a stream yet. Both pass through every provider step untouched, as do
   `MissingProviderException` and `OperationCanceledException`. `PlatformFaults.Is` names what the plugin host, the rule
-  engine, a policy's figures and the search for a person let through because it is not the hook's fault: these signals, a database error or timeout and a
+  engine, a policy's figures, the search for a person and the look-up of a source (#1062) let through because it is not the hook's fault: these signals, a database error or timeout and a
   lost key (#1026). A pattern that takes too long to match (`RegexMatchTimeoutException`) is not among them.
 - **Read side.** `ReadScope.Rules` (`IReadSideRules`) opens an `IRuleSession` for the slots a read-side computation
   asks: `IsBuiltIn`, `BoundProvider` (the provider the binding loaded at open names; null for none or `built-in`; #549),

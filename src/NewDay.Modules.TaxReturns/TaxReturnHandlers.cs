@@ -595,27 +595,13 @@ internal static partial class TaxReturnHandlers
             return (company, null, problems);
         }
 
-        // The period's version (spec vat-returns-history decision 1); before the first period, the first version.
-        var definition = TaxReturnVersions.At(set, periodStart);
-        if (!TaxReturnCalculator.IsPeriodStart(definition, periodStart))
+        // The period's own definition (spec vat-returns-history decision 1); with a problem, the version in force on the day.
+        if (TaxReturnVersions.StartProblem(set, periodStart, "periodStart") is { } problem)
         {
-            return (company, definition, [new TypedError(
-                TaxReturnErrors.PeriodStartInvalid,
-                string.Create(CultureInfo.InvariantCulture, $"{periodStart:yyyy-MM-dd} is not the first day of a {definition.Code} period ({definition.PeriodMonths} month(s) from 1 January)."),
-                "periodStart",
-                "period-start")]);
+            return (company, TaxReturnVersions.At(set, periodStart), [problem]);
         }
 
-        if (periodStart < set.FirstPeriod)
-        {
-            return (company, definition, [new TypedError(
-                TaxReturnErrors.PeriodBeforeDefinition,
-                string.Create(CultureInfo.InvariantCulture, $"The {definition.Code} return applies to periods from {set.FirstPeriod:yyyy-MM-dd}."),
-                "periodStart",
-                "period-in-definition")]);
-        }
-
-        return (company, definition, []);
+        return (company, TaxReturnVersions.PeriodOf(set, periodStart)!.Version, []);
     }
 
     /// <summary>The channels of the company that carry the definition's format, in the slot's order (<c>manual</c> first).</summary>
@@ -870,11 +856,9 @@ internal sealed class AmendmentDueContributor<TCommand> : IContributor<TCommand>
                 // Only where the version of the line's period selects it (spec vat-returns-web: a late domestic invoice
                 // raises no EU sales list amendment; vat-returns-history decision 2: each period its own version).
                 var starts = lines
-                    .Select(l => (Line: l, Start: TaxReturnVersions.PeriodStartOf(set, l.TaxDate)))
-                    .Where(x => x.Start >= set.FirstPeriod
-                        && TaxReturnVersions.For(set.Versions, set.Code, x.Start) is { } version
-                        && TaxReturnCalculator.Selects(version, x.Line, treatment))
-                    .Select(x => x.Start)
+                    .Select(l => (Line: l, Period: TaxReturnVersions.PeriodOf(set, l.TaxDate)))
+                    .Where(x => x.Period is { } period && TaxReturnCalculator.Selects(period.Version, x.Line, treatment))
+                    .Select(x => x.Period!.Start)
                     .Distinct()
                     .Order();
                 foreach (var start in starts)
@@ -937,15 +921,15 @@ internal sealed class InternalCorrectionAmendmentDueContributor<TCommand> : ICon
             foreach (var set in returns)
             {
                 // A pair that spans two periods changes no annex; one period's version decides (vat-returns-history decision 2).
-                var starts = lines.Select(l => TaxReturnVersions.PeriodStartOf(set, l.TaxDate)).Distinct().ToArray();
-                if (starts.Length != 1 || starts[0] < set.FirstPeriod || TaxReturnVersions.For(set.Versions, set.Code, starts[0]) is not { } definition)
+                if (TaxReturnVersions.PeriodOf(set, lines[0].TaxDate) is not { } pairPeriod
+                    || lines.Any(l => l.TaxDate < pairPeriod.Start || l.TaxDate > pairPeriod.End))
                 {
                     continue;
                 }
 
                 // Only where an annex that leaves pairs out covers a line of the pair (review m3): an exempt sale or a
                 // natural person's documents are on no such annex, so the mark changes nothing filed.
-                if (!definition.Annexes.Any(a =>
+                if (!pairPeriod.Version.Annexes.Any(a =>
                     a.InternalPairs == TaxReturnInternalPairs.Omit
                     && a.Grouping == TaxReturnAnnexGrouping.PerDocument
                     && a.Direction == mark.Direction
@@ -954,10 +938,10 @@ internal sealed class InternalCorrectionAmendmentDueContributor<TCommand> : ICon
                     continue;
                 }
 
-                var stream = TaxReturnStreams.Period(company, set.Code, starts[0]);
+                var stream = TaxReturnStreams.Period(company, set.Code, pairPeriod.Start);
                 if (reads.Get<TaxPeriodState>(stream) is { } period && TaxReturnFolds.Counting(period) is not null)
                 {
-                    events.Add(new EmittedEvent(stream, new TaxReturnAmendmentDue(set.Code, starts[0], mark.CreditMemo)));
+                    events.Add(new EmittedEvent(stream, new TaxReturnAmendmentDue(set.Code, pairPeriod.Start, mark.CreditMemo)));
                 }
             }
         }

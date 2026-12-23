@@ -150,7 +150,7 @@ public sealed class TaxReturnStartProbeTests
         {
             expected = (await record.Read(throwing, Kmd, Ct))?.Stream;
         }
-#pragma warning disable CA1031 // Whatever the read throws, the probe must answer "not located" instead.
+#pragma warning disable CA1031 // Whatever the read fails with for a reason of its own, the probe must answer "not located" instead.
         catch (Exception)
 #pragma warning restore CA1031
         {
