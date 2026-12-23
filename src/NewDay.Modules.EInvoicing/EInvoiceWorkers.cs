@@ -1723,7 +1723,7 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
     }
 
     /// <summary>A failure of the moment that is ours, not the channel's.</summary>
-    private static bool IsOfTheMoment(Exception failure) => failure is not EInvoiceCallFailedException && SubscriberFailures.Passes(failure);
+    internal static bool IsOfTheMoment(Exception failure) => failure is not EInvoiceCallFailedException && SubscriberFailures.Passes(failure);
 
     /// <summary>Forgets the failures of an event that is done.</summary>
     /// <param name="recorded">The event.</param>

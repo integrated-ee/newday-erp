@@ -715,7 +715,8 @@ stays due for the next tick (auto-pack-updates, AP43a). The other companies go o
 **The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for without an
 end by rendering, e-mail, the inbox workers, e-invoice sending, tax filing and the number series index, and what is behind it waits
 too, for every tenant. So that somebody sees it, the log has an error when one event has waited for an hour, and again each hour:
-the worker, the event and the types of the failure, nothing of its content (WL40). A failed tick of the pack updates is an error in
+the worker, the event and the types of the failure, nothing of its content (WL40). A wait that the other side asks for is a normal
+one and gives no such error: a tax authority that is still at work on a return. A failed tick of the pack updates is an error in
 the log each time.
 
 **The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
@@ -749,7 +750,7 @@ PostgreSQL, WL22 and WL39 on both.
 | WL37 | A send request, new or with a waiting row; the database fails before the call, more often than a request has tries | It comes again from the log, or in rounds; then the database can again | It is sent once. No `e-invoice.send-failed`, and no row for the one from the log |
 | WL38 | The channel's call for SI-1, a send or a receiver check, throws a time limit or an error of a database each time, plain or inside another | The log delivers SI-1; then SI-2 | SI-1 is given up after 5 tries, as `e-invoice.channel-rejected`. SI-2 goes on |
 | WL39 | An inbox item, or a send request; failures of the moment and bugs, mixed | It comes again | Only the bugs use up the attempts: it is given up at the tenth, or at the fifth |
-| WL40 | A worker that waits for one event | An hour passes; another; the event is done and another one fails; the log itself cannot be read meanwhile | One error in the log for each full hour, with the worker, the event and the types of the failure, and nothing of its content. The hour begins anew with another event, not with a log that cannot be read. Every worker under a lease has this |
+| WL40 | A worker that waits for one event | An hour passes; another; the event is done and another one fails; the log itself cannot be read meanwhile; or it waits because a tax authority is still at work, or it fails on a bug | One error in the log for each full hour, with the worker, the event and the types of the failure, and nothing of its content. The hour begins anew with another event, not with a log that cannot be read. None for the authority at work or the bug; an authority that cannot be asked gives it. Every worker under a lease has this |
 | WL41 | SI-1 requested; the operator accepts it, and for 25 hours neither the answer nor a row can be stored. Or rows can be stored again after 23 hours, and the operator cannot be reached. Or SI-1 is 30 hours old and never reached the operator. Or nobody can say whether it did | The log delivers SI-1 each hour | No call after 24 hours; then `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and it is not known whether it arrived. Or a row whose 24 hours count from the request. Or it is sent. Or it fails as in the first case |
 
 ### Erratum, 23 Dec 2026: whose event it is (#998)

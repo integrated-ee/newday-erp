@@ -16,10 +16,10 @@ public sealed class LongWaitTests
 
     private readonly LineLog _log = new();
 
-    private LongWait Wait() => new("test.worker", _log, _clock);
+    private LongWait Wait() => new("test.worker", _log, time: _clock);
 
     private static RecordedEvent At(long position) => new(
-        StreamId.For("test.thing", Secret), 1, position, new Guid($"00000000-0000-4000-8000-{position:D12}"), "test.happened", new Happened(), DateTimeOffset.UnixEpoch);
+        StreamId.For("test.thing", Secret), position, position, new Guid($"00000000-0000-4000-8000-{position:D12}"), "test.happened", new Happened(), DateTimeOffset.UnixEpoch);
 
     private static Exception Failure() => new InvalidOperationException(Secret, new PostgresException(Secret, "FATAL", "FATAL", PostgresErrorCodes.AdminShutdown));
 
@@ -83,6 +83,24 @@ public sealed class LongWaitTests
         wait.Failed(null, Failure());
 
         Assert.Contains("position 7", Assert.Single(_log.Lines).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WL40_a_failure_that_the_worker_does_not_wait_for_without_a_limit_is_not_told_and_ends_the_hour()
+    {
+        // [SCENARIO] WL40: a bug uses up attempts, and a wait that the other side asks for is a normal one.
+        var wait = Wait();
+        for (var hour = 0; hour < 5; hour++)
+        {
+            wait.Failed(At(7), new InvalidOperationException(Secret));
+            _clock.Pass(TimeSpan.FromHours(1));
+        }
+
+        wait.Failed(At(7), Failure());
+        _clock.Pass(TimeSpan.FromMinutes(59));
+        wait.Failed(At(7), Failure());
+
+        Assert.Empty(_log.Lines);
     }
 
     private sealed record Happened : Event;

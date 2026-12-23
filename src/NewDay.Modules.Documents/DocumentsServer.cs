@@ -465,7 +465,7 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
         var retries = new RenderRetries(configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts);
-        var wait = new LongWait(SubscriberName, logger);
+        var wait = new LongWait(SubscriberName, logger, retries.IsTransient);
 
         // One instance renders at a time: a second server waits on the lock, so two do not render the same event.
         await SubscriberLease.RunWhileHeldAsync(

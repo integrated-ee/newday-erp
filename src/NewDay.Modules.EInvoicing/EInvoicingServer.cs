@@ -278,7 +278,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _follow;
-        var wait = new LongWait(SubscriberName, logger);
+        var wait = new LongWait(SubscriberName, logger, EInvoiceRetries.IsOfTheMoment);
         return SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,

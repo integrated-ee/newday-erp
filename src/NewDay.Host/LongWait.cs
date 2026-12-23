@@ -15,12 +15,17 @@ namespace NewDay.Host;
 /// </summary>
 /// <param name="worker">The subscriber's name.</param>
 /// <param name="logger">The worker's log.</param>
+/// <param name="waitsFor">
+/// The failures that the worker waits for without a limit; <see cref="SubscriberFailures.Passes"/> when null. Any other one is not
+/// told and ends the hour: it uses up attempts, or it is a wait that the other side asked for.
+/// </param>
 /// <param name="time">The time that really passes; the system's when null.</param>
-public sealed partial class LongWait(string worker, ILogger logger, TimeProvider? time = null)
+public sealed partial class LongWait(string worker, ILogger logger, Func<Exception, bool>? waitsFor = null, TimeProvider? time = null)
 {
     /// <summary>How long one event waits before each line.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
+    private readonly Func<Exception, bool> _waitsFor = waitsFor ?? SubscriberFailures.Passes;
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private RecordedEvent? _waiting;
     private long _since;
@@ -32,6 +37,16 @@ public sealed partial class LongWait(string worker, ILogger logger, TimeProvider
     public void Failed(RecordedEvent? recorded, Exception failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
+        if (!_waitsFor(failure))
+        {
+            if (recorded is not null)
+            {
+                _waiting = null;
+            }
+
+            return;
+        }
+
         if (recorded is not null && !IsWaiting(recorded))
         {
             (_waiting, _since, _told) = (recorded, _time.GetTimestamp(), 0);

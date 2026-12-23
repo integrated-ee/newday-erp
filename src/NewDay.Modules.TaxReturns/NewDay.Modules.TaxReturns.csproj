@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Modules.TaxReturns.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
     <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />

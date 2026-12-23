@@ -129,10 +129,11 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>True once the log says that nothing new is sent.</summary>
     private bool _stopped;
 
-    private readonly LongWait _wait = new(EmailHosting.SubscriberName, logger);
-
     /// <summary>The request of the message that is being tried; null between two.</summary>
     private RecordedEvent? _trying;
+
+    /// <summary>Says when one message waits long for the mail server or the database.</summary>
+    private LongWait? _wait;
 
     /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
     private volatile SubscriberLease? _lease;
@@ -152,6 +153,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var subscriber = kernel.Subscriber(EmailHosting.SubscriberName);
         var interval = _poll;
         var retries = new EmailRetries(configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts) { Clock = clock };
+        _wait = new LongWait(EmailHosting.SubscriberName, logger, retries.IsTransient);
         var context = new Loop(kernel, transport, sender, retries, clock, interval);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
@@ -219,7 +221,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
                 // A background service that lets an exception out stops the host: log, back off, try again.
                 failures++;
                 LogFailed(logger, failures, e);
-                _wait.Failed(_trying, e);
+                _wait?.Failed(_trying, e);
                 _trying = null;
                 await Task.Delay(EmailRetries.Backoff(loop.Interval, failures), held).ConfigureAwait(false);
             }
@@ -291,7 +293,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>The message has had its turn: a failure that passes no longer waits for it.</summary>
     private void Tried(RecordedEvent request)
     {
-        _wait.Done(request);
+        _wait?.Done(request);
         _trying = null;
     }
 
