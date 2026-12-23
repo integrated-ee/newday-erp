@@ -95,8 +95,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         // [SCENARIO] #1005. A small part: each order takes 1 of the receipt with a document of its own, and gets a notice of its own. The
         // average one went to SHOP first. A notice brings the freight there, and a batch goes over the 500 lines after it, with 5 names for
         // each. (Where an average item was received, one batch shares its freight out, however many lines there are: #943.)
-        var at = method == CostingMethod.Fifo ? Plant : Shop;
-        Command[] moved = at == Shop ? [new PostStockTransfer(Id(), Nov(3), Plant, Shop, [new StockTransferLine(Long, 1000m)])] : [];
+        var (at, moved) = ForOrders(method, 1000);
         await using var world = await CompanyAsync(false, Received(1, 1000, [.. MadeOfLong, .. moved], method));
         for (var i = 0; i < 1000; i++)
         {
@@ -117,6 +116,37 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         Assert.Equal((2000m + Late(1000), 0m, 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant), await OnHandAsync(world, Shop)));
         var orders = (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().ToArray();
         Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged)));
+        await AssertDoneAsync(world);
+    }
+
+    [Theory]
+    [InlineData(CostingMethod.Fifo)]
+    [InlineData(CostingMethod.Average)]
+    public async Task Freight_on_a_receipt_that_600_orders_used_and_gave_back_stays_with_the_goods(CostingMethod method)
+    {
+        // [SCENARIO] #1005. The freight goes to each order with its piece and comes back with it, and the order hears of both. A line needs
+        // more names than most here, so a batch has its number of them long before its number of takes or lines.
+        var (at, moved) = ForOrders(method, 600);
+        await using var world = await CompanyAsync(false, Received(1, 600, [.. MadeOfLong, .. moved], method));
+        var used = new List<string>();
+        for (var i = 0; i < 600; i++)
+        {
+            var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 1m, Nov(3), location: at)));
+            await RunAsync(world, Release(order, Nov(3)));
+            used.Add(PostingNo(await RunAsync(world, Consume(order, Nov(4), Comp(1, 1m)))));
+        }
+
+        foreach (var posting in used)
+        {
+            await RunAsync(world, ReversePosting(posting, Nov(5)));
+        }
+
+        await ServeAsync(world);
+        await RunAsync(world, Freight(1, 600));
+        await ServeAsync(world);
+
+        Assert.Equal((0m, 1200m + Late(600)), (await BalanceAsync(world, Wip), await OnHandAsync(world, at)));
+        Assert.Equal(Enumerable.Repeat(0m, 600), (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().Select(o => o.Charged));
         await AssertDoneAsync(world);
     }
 
@@ -423,6 +453,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         new CreateLocation(Id(), Store, "Store"), new PostStockTransfer(Id(), Nov(3), Plant, Shop, [new StockTransferLine(Long, 3000m)]),
         .. Moved(Shop, Store), .. Issued(Store, 3000),
     ];
+
+    /// <summary>Where orders take LONG from: a FIFO item where it was received, an average one at SHOP, where it went on one line.</summary>
+    private static (string At, Command[] Moved) ForOrders(CostingMethod method, int pieces) => method == CostingMethod.Fifo
+        ? (Plant, [])
+        : (Shop, [new PostStockTransfer(Id(), Nov(3), Plant, Shop, [new StockTransferLine(Long, pieces)])]);
 
     /// <summary>3,000 go from one location to another on 3 Nov, on lines of 1.</summary>
     private static Command[] Moved(string from, string to) =>
