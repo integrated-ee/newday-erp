@@ -8,9 +8,12 @@ namespace NewDay.Modules.Inventory;
 /// </summary>
 public static class CostNotices
 {
-    /// <summary>Adds a notice to a target's inbox: the notice row and the inbox's counter and pending date.</summary>
+    /// <summary>
+    /// Adds one notice to a target's inbox, however many lines it has: the notice row and the inbox's counter and pending date. Only for an
+    /// order, which reads nothing for a line. An item's change goes through <see cref="SendAll"/>.
+    /// </summary>
     /// <param name="company">The company.</param>
-    /// <param name="target">The target (<c>production:{order}</c> or <c>stock:{item}:{location}</c>).</param>
+    /// <param name="target">The target (<c>production:{order}</c>).</param>
     /// <param name="source">The sender.</param>
     /// <param name="date">The notice's date.</param>
     /// <param name="lines">The deltas per line.</param>

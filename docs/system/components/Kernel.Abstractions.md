@@ -83,7 +83,7 @@
   so it records nothing. Both have defaults, so other implementations of `IReadContext` keep compiling: `Exists` reads
   through `Use`, and `TakesAttachments` throws `NotSupportedException` like `GetWithVersion`, never answering a "no" a
   context without a catalog does not know (`ExistsAndTakesAttachmentsDefaultTests`). The modules' own wrappers
-  (`CountingReads` in Manufacturing, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
+  (`CountingReads` in Inventory, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
   implementation.
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
   `Prefetch(streams)` is a hint that these streams are about to be read (#786,
