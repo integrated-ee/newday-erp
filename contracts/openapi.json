@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:013ccc838b9d46b0",
+    "version": "sha256:bbf9abb8a38b7177",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -5952,6 +5952,206 @@
             }
           }
         }
+      }
+    },
+    "/commands/company.set-country": {
+      "post": {
+        "operationId": "company_set_country",
+        "summary": "Correct company country",
+        "description": "Correct company country. Executes and commits the command. A reason is required: give provenance.reason.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.set-country"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/company.set-country/simulate": {
+      "post": {
+        "operationId": "company_set_country_simulate",
+        "summary": "Correct company country (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.set-country"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
       }
     },
     "/commands/company.set-details": {
@@ -67544,6 +67744,64 @@
         "x-labels": {
           "en": "Restore company details version",
           "et": "Taasta ettevõtte andmete versioon"
+        }
+      },
+      "company.set-country": {
+        "title": "Correct company country",
+        "x-contract": "company.set-country",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "country": {
+            "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
+            "type": "string",
+            "x-reference": "country",
+            "x-labels": {
+              "en": "Country",
+              "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
+            }
+          },
+          "expectedVersion": {
+            "title": "Expected version",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Expected version",
+              "et": "Oodatav versioon"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "country",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Correct company country",
+          "et": "Paranda ettevõtte riik"
         }
       },
       "company.set-details": {

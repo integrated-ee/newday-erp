@@ -62,7 +62,7 @@ public sealed partial class ManufacturingM2PostgresTests(ManufacturingPostgres p
     private static async Task DrainAsync(PostgresKernel pg, CostingWorker costing, ProductionCostingWorker production)
     {
         var delivered = 0;
-        while (true)
+        for (var round = 1; ; round = NextRound(round))
         {
             var log = await pg.ReadLogAsync(Ct);
             if (delivered >= log.Count)

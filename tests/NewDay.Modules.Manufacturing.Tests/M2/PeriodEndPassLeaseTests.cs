@@ -90,7 +90,7 @@ public sealed class PeriodEndPassLeaseTests(ManufacturingPostgres postgres) : IC
         await OkAsync(kernel, Output(order, Nov(5), 10m, lot: "T-1"));
         var costing = new CostingWorker(kernel, kernel, Ctx.Tenant);
         var production = new ProductionCostingWorker(kernel, kernel, Ctx.Tenant);
-        for (var delivered = 0; ;)
+        for (var (delivered, round) = (0, 1); ; round = NextRound(round))
         {
             var log = await kernel.ReadLogAsync(Ct);
             if (delivered == log.Count)

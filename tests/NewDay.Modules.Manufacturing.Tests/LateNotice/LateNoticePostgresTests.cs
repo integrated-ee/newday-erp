@@ -58,7 +58,7 @@ public sealed class LateNoticePostgresTests(ManufacturingPostgres postgres) : IC
         /// <summary>Gives the items' worker, and the production worker unless it is behind, every event they have not had, until none is left.</summary>
         public async Task QuiesceAsync(bool production = true)
         {
-            for (var log = await kernel.ReadLogAsync(Ct); _costed < log.Count || (production && _produced < log.Count); log = await kernel.ReadLogAsync(Ct))
+            for (var (log, round) = (await kernel.ReadLogAsync(Ct), 1); _costed < log.Count || (production && _produced < log.Count); (log, round) = (await kernel.ReadLogAsync(Ct), NextRound(round)))
             {
                 for (; _costed < log.Count; _costed++)
                 {

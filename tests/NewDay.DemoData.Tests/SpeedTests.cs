@@ -23,7 +23,8 @@ public sealed class SpeedTests(SmallRunFixture fixture, ITestOutputHelper output
         Assert.Equal(report.Lanes.Select(l => l.Lane).Order(StringComparer.Ordinal), timings.Lanes.Select(l => l.Name).Order(StringComparer.Ordinal));
         Assert.Contains(timings.Lanes, l => l.Name == "people/1");
         Assert.Contains(timings.Lanes, l => l.Name == "bank");
-        Assert.True(timings.Stages.Count >= 5, "Fewer than five stages are timed.");
+        // Snapshot and Verify (#916) are timed after the stages; they are not counted as stages.
+        Assert.True(timings.Stages.Count(s => s.Name is not ("Snapshot" or "Verify")) >= 5, "Fewer than five stages are timed.");
         Assert.InRange(timings.PlansPerSecond, double.Epsilon, double.MaxValue);
         Assert.True(timings.StepsPerSecond >= timings.PlansPerSecond);
         Assert.Equal(10, timings.SlowestPlans.Count);

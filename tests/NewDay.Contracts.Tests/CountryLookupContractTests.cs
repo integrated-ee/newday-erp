@@ -10,6 +10,7 @@ public sealed class CountryLookupContractTests
 
     [Theory]
     [InlineData("company.create", "country")]
+    [InlineData("company.set-country", "country")]
     [InlineData("customer.create", "countryCode")]
     [InlineData("customer.update", "countryCode")]
     [InlineData("vendor.create", "countryCode")]

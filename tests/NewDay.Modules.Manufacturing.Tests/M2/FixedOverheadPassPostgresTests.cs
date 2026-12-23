@@ -106,7 +106,7 @@ public sealed class FixedOverheadPassPostgresTests(ManufacturingPostgres postgre
         var costing = new CostingWorker(pg, pg, Ctx.Tenant);
         var production = new ProductionCostingWorker(pg, pg, Ctx.Tenant);
         var delivered = 0;
-        while (true)
+        for (var round = 1; ; round = NextRound(round))
         {
             var log = await pg.ReadLogAsync(Ct);
             if (delivered >= log.Count)
