@@ -487,7 +487,7 @@ The answer about the lease is true for the moment it is given. In two rare cases
 A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
 side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
-**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL35).
+**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL41).
 The log is one for all tenants and comes in order, so an event that comes again holds up everything behind it.
 `SubscriberFailures.Passes` is true for a failure that passes, also when it is inside another or one of several:
 - an error that Npgsql calls transient: a lost connection, a failover, too many connections, a full disk, its own time limit for
@@ -501,9 +501,17 @@ The log is one for all tenants and comes in order, so an event that comes again 
 Any other failure, such as a value that the database refuses, may come each time. A worker then gives the event a number of
 attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
 rendering, e-mail and the inbox workers ask this method. `PassesOrIsOfTheDatabase` is also true for any other error of the
-database: both costing workers ask it, and so does the upload of a bank statement, which must list the parts that are in the books. Costing and e-invoice sending leave an event after a few attempts
-whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
+database: both costing workers ask it, and so does the upload of a bank statement, which must list the parts that are in the
+books. The pack updates and e-invoice sending ask `Passes` too (#1061), but what the operator's call throws always uses up a
+try. Costing leaves an event after a few attempts whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
 #444 is to give it another way. The spec has the table.
+
+**A wait has no limit, so it is seen** (`LongWait`, #1061, WL40). When a worker has waited an hour for the same event, for a failure that it
+waits for without a limit (by default what `Passes`; rendering and e-mail also count a renderer or a mail server that is away), the log gets an error
+(4641) with the worker, the event's contract name, log position and command id, and the types of the exceptions with the database's
+code; never a message, a stream key or anything of the event. It comes again each hour. `SubscriberLease.FollowAsync` takes one, and
+the e-mail and e-invoicing workers, which follow the log their own way, have one too. It lives as long as the worker, also over a
+lease that is lost and taken again; a restart begins the hour anew.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
