@@ -210,7 +210,7 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    button, a lookup that adds one more, no record twice), errors on one pick (`countedBy[1]`) show on the picker, and
    `buildPayload` / `serializeCommand` send an array of the picked ids (one pick is still an array). Every change runs simulate after 150 ms (aborting the previous call); the preview shows the server's
    journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`); a company switch is no
-   navigation, so the guard gives its question to the app frame (`AskFirstContext`), which asks before it switches (#1009). In a lines grid
+   navigation, so the guard gives its question to the app frame (`AskFirstContext`), which asks before it switches (#1009); the current company chosen again only reads a failed command list again. After Leave the cursor goes to `#main` when the next page takes it nowhere itself. In a lines grid
    (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
    removes the line. The cursor moves in the commit that draws the new line (a layout effect, #901), so a render that was
    already under way cannot take the request. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only

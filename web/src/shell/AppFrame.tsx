@@ -229,7 +229,11 @@ export function AppFrame() {
   const { catalog, views, companies, company, switchCompany, commandLabel, userScopes, permitted, archiveMove, dismissArchiveMove } = useSession();
   // The switch takes the page down: with unsaved work on it, the page asks first (#1009).
   const [askPlace, askFirst] = useAskFirst();
-  const chooseCompany = useCallback((id: string) => id !== company.id && askFirst(() => switchCompany(id)), [company.id, askFirst, switchCompany]);
+  // The company the app is in, chosen again, keeps the page and only reads a failed command list again (ui-permissions U81).
+  const chooseCompany = useCallback(
+    (id: string) => (id === company.id ? switchCompany(id) : askFirst(() => switchCompany(id))),
+    [company.id, askFirst, switchCompany],
+  );
   // The switcher's list split by `archived` (spec company-archive CA49, CA50), each part in the session's order (by name).
   const activeCompanies = useMemo(() => companies.filter((c) => !isArchived(c)), [companies]);
   const archivedCompanies = useMemo(() => companies.filter(isArchived), [companies]);

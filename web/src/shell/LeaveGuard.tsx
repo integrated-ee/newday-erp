@@ -52,9 +52,17 @@ export function LeaveGuard({ dirty, ...question }: { dirty: boolean } & LeaveQue
   // save says: unlike a link, the switch would take that away, or open the new record in a company that does not have it.
   const [waiting, setWaiting] = useState<{ go: () => void } | null>(null);
   const place = useContext(AskFirstContext);
+  // One question at a time: the last choice is the one that Leave carries out.
+  const dropLink = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    dropLink.current = () => blocked && blocker.reset?.();
+  }, [blocked, blocker]);
   useEffect(() => {
     if (!dirty || !place) return;
-    const ask: AskFirst = (go) => setWaiting({ go });
+    const ask: AskFirst = (go) => {
+      dropLink.current();
+      setWaiting({ go });
+    };
     place.current = ask;
     return () => {
       if (place.current === ask) place.current = null;
@@ -74,6 +82,7 @@ export function LeaveGuard({ dirty, ...question }: { dirty: boolean } & LeaveQue
         if (blocked) blocker.proceed?.();
         else waiting?.go();
       }}
+      leavesPage
       {...question}
     />
   );
@@ -87,12 +96,22 @@ interface LeaveQuestion {
   area?: string;
 }
 
+interface LeaveDialogProps extends LeaveQuestion {
+  open: boolean;
+  onStay: () => void;
+  onLeave: () => void;
+  /** Leave goes to another page: the cursor does not go back to a field of this one. */
+  leavesPage?: boolean;
+}
+
 /** The question itself, also for a choice on the page that would throw the work away (#988). */
-export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'form' }: { open: boolean; onStay: () => void; onLeave: () => void } & LeaveQuestion) {
+export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'form', leavesPage = false }: LeaveDialogProps) {
   const { t } = useI18n();
   const stay = useRef<HTMLButtonElement>(null);
   /** The field the person was editing: Stay puts the cursor back there (not on the link that was clicked). */
   const editing = useRef<HTMLElement | null>(null);
+  /** The person left the page: the field goes with it, so the cursor goes to the page that comes. */
+  const left = useRef(false);
 
   useEffect(() => {
     const note = (target: EventTarget | null) => {
@@ -114,12 +133,15 @@ export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'for
           role="alertdialog"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
+            left.current = false;
             stay.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const field = editing.current;
-            if (field?.isConnected) field.focus();
+            if (!left.current && field?.isConnected) field.focus();
+            // Not when the next page has put the cursor somewhere itself.
+            else if (document.activeElement === null || document.activeElement === document.body) document.getElementById('main')?.focus();
           }}
         >
           <Dialog.Title className="dialog-title">{title ?? t('leave.title')}</Dialog.Title>
@@ -128,7 +150,11 @@ export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'for
             <button ref={stay} type="button" className="button button-primary" onClick={onStay}>
               {t('leave.stay')}
             </button>
-            <button type="button" className="button" onClick={onLeave}>
+            <button type="button" className="button" onClick={() => {
+                left.current = leavesPage;
+                onLeave();
+              }}
+            >
               {t('leave.leave')}
             </button>
           </div>

@@ -93,6 +93,8 @@ describe.each(Object.entries(WAYS))('another company chosen in %s', (_, choose) 
 
     expect(await inCompany('Beta')).toBeInTheDocument();
     await waitFor(() => expect(customer()).toHaveValue(''));
+    // The cursor is in the page that came (its first field), or on the page itself; not lost with the old one.
+    await waitFor(() => expect(document.getElementById('main')).toContainElement(document.activeElement as HTMLElement));
     await choose(page, 'Alpha');
     expect(await inCompany('Alpha')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -113,6 +115,90 @@ it('the company the app is in, chosen again, asks nothing', async () => {
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   expect(customer()).toHaveValue('Test Customer One');
+});
+
+it('the company the app is in, chosen again after its command list failed, reads the list again and keeps the work (U81)', async () => {
+  const page = await open();
+  const lists = page.client as unknown as { getMyCommands: ReturnType<typeof vi.fn> };
+  lists.getMyCommands.mockRejectedValueOnce(new Error('network'));
+  await WAYS['the header'](page, 'Beta');
+  await inCompany('Beta');
+  await waitFor(() => expect(lists.getMyCommands).toHaveBeenCalledTimes(2));
+  await fill(page);
+
+  await WAYS['the header'](page, 'Beta');
+
+  await waitFor(() => expect(lists.getMyCommands).toHaveBeenCalledTimes(3));
+  expect(lists.getMyCommands).toHaveBeenLastCalledWith('c2');
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(customer()).toHaveValue('Test Customer One');
+});
+
+it('a save refused while the question is open: the question stays, and Stay shows the refusal with the work', async () => {
+  const page = await open();
+  await fill(page);
+  const answer = deferred<CommandResult>();
+  page.client.execute.mockReturnValue(answer.promise);
+  await page.user.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(page.client.execute).toHaveBeenCalled());
+
+  await WAYS['the header'](page, 'Beta');
+  await screen.findByRole('alertdialog');
+  await act(async () => answer.resolve(result({ status: 'refused', events: [], errors: [{ code: 'x.refused', message: 'Not this one.' }] })));
+
+  await page.user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stay' }));
+  expect(await inCompany('Alpha')).toBeInTheDocument();
+  expect(await screen.findByText('Not this one.')).toBeInTheDocument();
+  expect(customer()).toHaveValue('Test Customer One');
+});
+
+describe('a link and another company, both waiting for the answer: the last choice counts', () => {
+  const onRecord = () => screen.queryByText('Record page');
+  const leave = async ({ user }: Page) => user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave' }));
+
+  it('the company after the link: Leave switches the company and the page stays', async () => {
+    const page = await open();
+    await fill(page);
+    await act(async () => page.router.navigate('/records/customer/1'));
+    await screen.findByRole('alertdialog');
+    await WAYS['the palette'](page, 'Beta');
+
+    await leave(page);
+
+    expect(await inCompany('Beta')).toBeInTheDocument();
+    expect(onRecord()).not.toBeInTheDocument();
+    expect(page.router.state.location.pathname).toBe('/views/sales.invoice');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('the link after the company: Leave follows the link and the company stays', async () => {
+    const page = await open();
+    await fill(page);
+    await WAYS['the header'](page, 'Beta');
+    await screen.findByRole('alertdialog');
+    await act(async () => page.router.navigate('/records/customer/1'));
+
+    await leave(page);
+
+    expect(await screen.findByText('Record page')).toBeInTheDocument();
+    expect(await inCompany('Alpha')).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('main')).toHaveFocus());
+  });
+
+  it('Stay answers both', async () => {
+    const page = await open();
+    await fill(page);
+    await WAYS['the header'](page, 'Beta');
+    await screen.findByRole('alertdialog');
+    await act(async () => page.router.navigate('/records/customer/1'));
+
+    await page.user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stay' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(onRecord()).not.toBeInTheDocument();
+    expect(await inCompany('Alpha')).toBeInTheDocument();
+    expect(customer()).toHaveValue('Test Customer One');
+  });
 });
 
 it('saved while the question is open: the question goes, and the company stays with what was saved', async () => {
