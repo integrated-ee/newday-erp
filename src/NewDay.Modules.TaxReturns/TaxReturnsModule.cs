@@ -154,7 +154,7 @@ public sealed class TaxReturnsModule : IHostedModule
             // A hybrid probe (#745, review M2), the one record type whose probe may run its read: a return whose first period
             // was recorded is located from its state row; a return the company's localization defines but nobody changed (a
             // company created before first periods were recorded) has no row, so the probe falls back to the full read, which
-            // asks committed reads and the definitions slot. A read that fails or throws means "not located".
+            // asks committed reads and the definitions slot. A read that fails for its own reason means "not located".
             .RecordRead((RecordReadDefinition.For<TaxReturnStartView>(TaxReturnReadNames.Start, TaxReturnStreams.StartCategory, ReadStartAsync) with
             {
                 TitleField = "id",

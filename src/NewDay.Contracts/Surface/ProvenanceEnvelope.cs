@@ -167,7 +167,7 @@ public static class ProvenanceEnvelope
     /// <param name="contracts">The caller's contracts (the kinds).</param>
     /// <param name="scope">
     /// The caller's company read scope; null when the plan acts on no one company the caller works in (a tenant-level
-    /// command, a company it creates) or nothing can be read: sources are then refused, never taken unchecked.
+    /// command, a company it creates): sources are then refused, never taken unchecked.
     /// </param>
     /// <param name="catalog">The installed modules (record reads and source kinds).</param>
     /// <param name="demoAllowed">Whether the server takes demo data; where not, a <c>demo</c> source is refused (<c>demo.not-allowed</c>).</param>
@@ -193,7 +193,7 @@ public static class ProvenanceEnvelope
             // Fail closed: a source nothing can check is never kept as if it had been.
             return (null, [new TypedError(
                 ProvenanceErrorCodes.UnknownSource,
-                "Sources are records and inputs of the company the command works in; this request acts on no one company of yours (or nothing can be read here), so leave provenance.sources out.",
+                "Sources are records and inputs of the company the command works in; this request acts on no one company of yours, so leave provenance.sources out.",
                 "provenance.sources",
                 "company-sources")]);
         }
@@ -418,8 +418,8 @@ public static class ProvenanceEnvelope
             {
                 return await record.LocateAsync(scope, id, cancellationToken).ConfigureAwait(false) is not null;
             }
-#pragma warning disable CA1031 // Any failure of the probe means the source cannot be shown to exist: refused, never a 500.
-            catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning disable CA1031 // A probe that fails for its own reason cannot show that the source exists: refused. When the platform failed, nobody could look: that comes out (#1062).
+            catch (Exception e) when (!PlatformFaults.Is(e))
 #pragma warning restore CA1031
             {
                 return false;

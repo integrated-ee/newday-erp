@@ -259,9 +259,11 @@ internal static partial class CommandGateway
     /// Sources are records of the company the plan works in, checked in the caller's company: a plan that creates a
     /// company (its context moves to the new one) or a call without a company names none (review of #368).
     /// </remarks>
-    /// <summary>The status of a refused envelope: 403 for a demo source where the server takes none, else 400.</summary>
+    /// <summary>The status of a refused envelope: 403 for a demo source where the server takes none, 503 when nothing can be read, else 400.</summary>
     private static int ProvenanceStatus(TypedError[] errors) =>
-        errors.Any(e => e.Code == DemoSources.NotAllowed) ? HttpStatus.Forbidden : HttpStatus.BadRequest;
+        errors.Any(e => e.Code == DemoSources.NotAllowed) ? HttpStatus.Forbidden
+        : errors.Any(e => e.Code == ContractErrorCodes.ReadUnavailable) ? HttpStatus.Unavailable
+        : HttpStatus.BadRequest;
 
     private static async Task<(Provenance? Provenance, TypedError[] Errors)> ProvenanceAsync(
         IServiceProvider services, Caller caller, ContractSet contracts, JsonElement? envelope, CommandPlan plan, CancellationToken cancellationToken)
@@ -280,6 +282,12 @@ internal static partial class CommandGateway
 
         var ownCompany = caller.Context.Company.Value != Guid.Empty && ContextFor(caller.Context, plan).Company == caller.Context.Company;
         var scope = ownCompany ? await ReadEndpoints.ScopeOfAsync(services, caller, caller.Context.Company, cancellationToken).ConfigureAwait(false) : null;
+        if (ownCompany && scope is null)
+        {
+            // The company could not be read, so nobody looked for the sources: the answer of any read, never that they are unknown (#1062).
+            return (null, [ReadEndpoints.UnavailableError()]);
+        }
+
         return await ProvenanceEnvelope.ReadAsync(envelope, contracts, scope, services.GetRequiredService<ModuleCatalog>(), demoAllowed, cancellationToken).ConfigureAwait(false);
     }
 
