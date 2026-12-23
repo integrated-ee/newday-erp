@@ -23,8 +23,8 @@ public enum WorkCenterKind
 /// <param name="MachineRate">Per machine hour, ≥ 0, 6 decimals, accounting currency.</param>
 public sealed record WorkCenterRate(
     [Label("en", "Valid from"), Label("et", "Kehtib alates")] DateOnly ValidFrom,
-    [Label("en", "Labour rate"), Label("et", "Tööjõu määr")] decimal LabourRate,
-    [Label("en", "Machine rate"), Label("et", "Masinatöö määr")] decimal MachineRate = 0m);
+    [Label("en", "Labour rate"), Label("et", "Tööjõu tunnihind")] decimal LabourRate,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö tunnihind")] decimal MachineRate = 0m);
 
 /// <summary>Creates a work center (<c>work-center.create</c>), record <c>work-center/{company}:{code}</c>, versioned.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -230,7 +230,7 @@ public sealed record SetManufacturingPostingSetup(
     [Label("en", "Overhead variance"), Label("et", "Üldkulude hälve"), Reference(FinanceReadNames.PostingAccount)] string OverheadVarianceAccount,
     [Label("en", "Subcontracting variance"), Label("et", "Allhanke hälve"), Reference(FinanceReadNames.PostingAccount)] string SubcontractingVarianceAccount,
     [Label("en", "Cost difference"), Label("et", "Kuluvahe"), Reference(FinanceReadNames.PostingAccount)] string CostDifferenceAccount,
-    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised kaod"), Reference(FinanceReadNames.PostingAccount)] string AbnormalLossAccount) : Command(CommandId);
+    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised tootmiskaod"), Reference(FinanceReadNames.PostingAccount)] string AbnormalLossAccount) : Command(CommandId);
 
 /// <summary>A manufacturing posting setup (record <c>manufacturing-posting-setup/{company}:{productGroup}</c>).</summary>
 /// <param name="ProductGroup">The product posting group.</param>
@@ -258,7 +258,7 @@ public sealed record ManufacturingPostingSetupState(
     [Label("en", "Overhead variance"), Label("et", "Üldkulude hälve")] string OverheadVarianceAccount,
     [Label("en", "Subcontracting variance"), Label("et", "Allhanke hälve")] string SubcontractingVarianceAccount,
     [Label("en", "Cost difference"), Label("et", "Kuluvahe")] string CostDifferenceAccount,
-    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised kaod")] string AbnormalLossAccount);
+    [Label("en", "Abnormal loss"), Label("et", "Ebatavalised tootmiskaod")] string AbnormalLossAccount);
 
 /// <summary>Sets the company's manufacturing settings (<c>manufacturing.set-settings</c>), one record per company.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -345,7 +345,7 @@ public sealed record BomOutput(
     [Label("en", "Weight"), Label("et", "Kaal")] decimal? Weight = null,
     [Label("en", "Fixed value"), Label("et", "Fikseeritud väärtus")] decimal? FixedValue = null,
     [Label("en", "Returns component"), Label("et", "Tagastab komponendi"), Reference(InventoryReadNames.Item)] string? ReturnsComponent = null,
-    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")] decimal? ProvisionalUnitCost = null);
+    [Label("en", "Provisional unit cost"), Label("et", "Ühiku esialgne omahind")] decimal? ProvisionalUnitCost = null);
 
 /// <summary>Creates or replaces a draft BOM version (<c>bom.save-version</c>) of <c>bom/{company}:{itemNo}:1</c>.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -373,7 +373,7 @@ public sealed record SaveBomVersion(
     [Label("en", "Over-output tolerance %"), Label("et", "Ületoodangu lubatud %")] decimal OverOutputTolerancePercent = 0m,
     [Label("en", "Alternative"), Label("et", "Alternatiiv")] string? Alternative = null,
     [Label("en", "Allocation"), Label("et", "Jaotus")] BomAllocation? Allocation = null,
-    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")] decimal? ProvisionalUnitCost = null) : Command(CommandId);
+    [Label("en", "Provisional unit cost"), Label("et", "Ühiku esialgne omahind")] decimal? ProvisionalUnitCost = null) : Command(CommandId);
 
 /// <summary>Certifies a draft BOM version (<c>bom.certify</c>): immutable and usable from then on.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -432,7 +432,7 @@ public sealed record BomVersionSaved(
     public BomAllocation? Allocation { get; init; }
 
     /// <summary>A standard version's provisional unit cost of its item (M3b), or null.</summary>
-    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")]
+    [Label("en", "Provisional unit cost"), Label("et", "Ühiku esialgne omahind")]
     public decimal? ProvisionalUnitCost { get; init; }
 }
 
@@ -480,7 +480,7 @@ public sealed record BomVersionState(
     [Label("en", "Allocation"), Label("et", "Jaotus")] BomAllocation? Allocation = null)
 {
     /// <summary>A standard version's provisional unit cost of its item (M3b), or null.</summary>
-    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")]
+    [Label("en", "Provisional unit cost"), Label("et", "Ühiku esialgne omahind")]
     public decimal? ProvisionalUnitCost { get; init; }
 
     /// <summary>The alternative the version belongs to, set on the <c>bom</c> record read (null in the stream's state).</summary>

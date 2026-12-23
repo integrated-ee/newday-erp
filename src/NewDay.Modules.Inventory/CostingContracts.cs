@@ -431,7 +431,7 @@ public sealed record CostLayerRow(
     [Label("en", "Value in"), Label("et", "Väärtus sisse"), Money] decimal ValueIn,
     [Label("en", "Quantity left"), Label("et", "Kogus alles"), Scale(6)] decimal QuantityLeft,
     [Label("en", "Value left"), Label("et", "Väärtus alles"), Money] decimal ValueLeft,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles"), Money] decimal? LaterCostsLeft = null);
 
 /// <summary>An item and location with cost pending: its first pending movement.</summary>

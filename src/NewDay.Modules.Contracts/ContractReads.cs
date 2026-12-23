@@ -45,7 +45,7 @@ public sealed record ContractBilledPeriodView(
     [Label("en", "Period start"), Label("et", "Perioodi algus")] DateOnly PeriodStart,
     [Label("en", "Period end"), Label("et", "Perioodi lõpp")] DateOnly PeriodEnd,
     [Label("en", "Invoice"), Label("et", "Arve"), Reference(SalesReadNames.Invoice)] RecordRef Invoice,
-    [Label("en", "Net"), Label("et", "Neto"), Scale(2)] decimal Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Scale(2)] decimal Net,
     [Label("en", "Credit memo"), Label("et", "Kreeditarve"), Reference(SalesReadNames.CreditMemo)] string? CreditMemoNo);
 
 /// <summary>A contract as its record shows it (<c>GET /records/contract/{code}</c>, spec C39): lines, indexations and the billing ledger.</summary>

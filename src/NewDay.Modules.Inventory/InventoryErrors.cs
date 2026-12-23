@@ -204,7 +204,7 @@ public static class InventoryErrors
 
     /// <summary>The unit cost is below 0 or has more than 6 decimals.</summary>
     [Text("en", "The unit cost must be at least 0 with at most 6 decimals.")]
-    [Text("et", "Ühiku hind peab olema vähemalt 0, kuni 6 komakohaga.")]
+    [Text("et", "Ühiku omahind peab olema vähemalt 0, kuni 6 komakohaga.")]
     public const string UnitCostInvalid = "stock.unit-cost-invalid";
 
     /// <summary>A receipt line has no unit cost.</summary>

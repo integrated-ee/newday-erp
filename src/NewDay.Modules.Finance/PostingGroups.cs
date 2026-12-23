@@ -56,7 +56,7 @@ public sealed record UpdateCustomerPostingGroup(
 [Label("et", "Määra üldine konteerimisseadistus")]
 public sealed record SetGeneralPostingSetup(
     Guid CommandId,
-    [Label("en", "Business posting group"), Label("et", "Äri konteerimisgrupp"), Reference(FinanceReadNames.BusinessPostingGroup)] string BusinessGroup,
+    [Label("en", "Business posting group"), Label("et", "Äripartneri konteerimisgrupp"), Reference(FinanceReadNames.BusinessPostingGroup)] string BusinessGroup,
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp"), Reference(FinanceReadNames.ProductGroup)] string ProductGroup,
     [Label("en", "Sales account"), Label("et", "Müügikonto"), Reference(FinanceReadNames.PostingAccount)] string? SalesAccount = null,
     [Label("en", "Purchase account"), Label("et", "Ostukonto"), Reference(FinanceReadNames.PostingAccount)] string? PurchaseAccount = null) : Command(CommandId);
@@ -168,7 +168,7 @@ public sealed record CustomerPostingGroupUpdated(
 [ContractName("posting.general-setup-set")]
 [Label("et", "Üldine konteerimise seadistus määratud")]
 public sealed record GeneralPostingSetupSet(
-    [Label("en", "Business posting group"), Label("et", "Äri konteerimisgrupp")] string BusinessGroup,
+    [Label("en", "Business posting group"), Label("et", "Äripartneri konteerimisgrupp")] string BusinessGroup,
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
     [Label("en", "Version"), Label("et", "Versioon")] long Version,
     [Label("en", "Sales account"), Label("et", "Müügikonto")] string? SalesAccount,

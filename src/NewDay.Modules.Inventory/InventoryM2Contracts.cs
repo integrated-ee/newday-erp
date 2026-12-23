@@ -264,7 +264,7 @@ public sealed record StockLotRow(
     [Hidden, Label("en", "Weight to"), Label("et", "Kaal kuni"), Filter] string? WeightMax = null,
     [Hidden, Label("en", "Available only"), Label("et", "Ainult saadaval"), Filter] string? AvailableOnly = null,
     [Hidden] string? LotId = null,
-    [Label("en", "Unit cost"), Label("et", "Ühiku maksumus"), Scale(6)] decimal? UnitCost = null);
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost = null);
 
 /// <summary>A location of the <c>stock-lot</c> record: the lot's quantity there.</summary>
 /// <param name="LocationCode">The location.</param>

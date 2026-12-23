@@ -83,8 +83,8 @@ public enum CycleStatus
 public sealed record CostCycleSolution(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
-    [Label("en", "Unit cost (fraction)"), Label("et", "Ühikukulu (murd)")] string UnitCostFraction,
-    [Label("en", "Unit cost"), Label("et", "Ühikukulu")] decimal UnitCost);
+    [Label("en", "Unit cost (fraction)"), Label("et", "Ühiku omahind (murd)")] string UnitCostFraction,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind")] decimal UnitCost);
 
 /// <summary>A cycle was settled for a period (or one more page of it was posted).</summary>
 /// <param name="CycleKey">The cycle.</param>
@@ -105,7 +105,7 @@ public sealed record CostCycleSettled(
     [Label("en", "Basis"), Label("et", "Alus")] CycleBasis Basis,
     [Label("en", "Reason for the fixed values"), Label("et", "Fikseeritud väärtuste põhjus")] CycleFixedReason? FixedReason,
     string Fingerprint,
-    [Label("en", "Cycle unit costs"), Label("et", "Tsükli ühikukulud")] IReadOnlyList<CostCycleSolution> Solution,
+    [Label("en", "Cycle unit costs"), Label("et", "Tsükli ühikute omahinnad")] IReadOnlyList<CostCycleSolution> Solution,
     long? Cursor,
     [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo) : Event
 {
@@ -231,13 +231,13 @@ public sealed record CostCycleSystemRow(
     [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal? Quantity,
     [Label("en", "Known value"), Label("et", "Teadaolev väärtus"), Money] decimal? KnownValue,
     [Label("en", "Terms"), Label("et", "Liikmed võrrandis")] string? Terms,
-    [Label("en", "Unit cost (fraction)"), Label("et", "Ühikukulu (murd)")] string? UnitCostFraction,
-    [Label("en", "Unit cost"), Label("et", "Ühikukulu"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost (fraction)"), Label("et", "Ühiku omahind (murd)")] string? UnitCostFraction,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Start value"), Label("et", "Algväärtus"), Money] decimal? StartValue,
     [Label("en", "Closing value"), Label("et", "Lõppväärtus"), Money] decimal? ClosingValue,
     [Label("en", "Dropped out"), Label("et", "Välja jäetud")] bool DroppedOut,
     [Label("en", "Value"), Label("et", "Väärtus"), Money] decimal? Value,
-    [Label("en", "Standard unit cost"), Label("et", "Standardne ühikukulu"), Scale(6)] decimal? StandardUnitCost,
+    [Label("en", "Standard unit cost"), Label("et", "Ühiku standardne omahind"), Scale(6)] decimal? StandardUnitCost,
     [Label("en", "Variance"), Label("et", "Hälve"), Money] decimal? Variance,
     [Hidden, Label("en", "Cycle"), Label("et", "Tsükkel"), Filter] string? Key = null,
     [Hidden, Label("en", "Period"), Label("et", "Periood"), Filter] string? Period = null);
@@ -351,16 +351,16 @@ public static class CycleErrors
 
     /// <summary>A member's unit cost is negative (field <c>cycleKey</c>, args <c>item</c>, <c>location</c>, <c>unitCost</c>).</summary>
     [Text("en", "The unit cost of {item} at {location} would be negative ({unitCost}).")]
-    [Text("et", "Kauba {item} ühikukulu laos {location} oleks negatiivne ({unitCost}).")]
+    [Text("et", "Kauba {item} ühiku omahind laos {location} oleks negatiivne ({unitCost}).")]
     [NextStep("en", "Settle the cycle with useFixedValues.")]
     [NextStep("et", "Arvelda tsükkel fikseeritud väärtustega.")]
     public const string NegativeCost = "cost.cycle-negative-cost";
 
     /// <summary>A cycle output has neither a settled unit cost nor a provisional unit cost (field <c>cycleKey</c>, args <c>item</c>, <c>location</c>).</summary>
     [Text("en", "{item} at {location} has no settled or provisional unit cost to value its cycle outputs with.")]
-    [Text("et", "Kaubal {item} laos {location} ei ole arveldatud ega esialgset ühikukulu tsükli väljundite hindamiseks.")]
+    [Text("et", "Kaubal {item} laos {location} ei ole arveldatud ega esialgset ühiku omahinda tsükli väljundite hindamiseks.")]
     [NextStep("en", "Give the BOM output a provisionalUnitCost (bom.save-version).")]
-    [NextStep("et", "Anna koosluse väljundile esialgne ühikukulu (bom.save-version).")]
+    [NextStep("et", "Anna koosluse väljundile ühiku esialgne omahind (bom.save-version).")]
     public const string FixedValueMissing = "cost.cycle-fixed-value-missing";
 
     /// <summary>An earlier period of the cycle is not settled (field <c>period</c>, args <c>period</c>).</summary>

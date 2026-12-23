@@ -45,7 +45,7 @@ public enum StandardCostSource
 public sealed record CostSheetComponent(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Quantity per"), Label("et", "Kogus ühiku kohta")] decimal QuantityPer,
-    [Label("en", "Unit cost"), Label("et", "Ühikukulu")] decimal UnitCost);
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind")] decimal UnitCost);
 
 /// <summary>An operation of a cost sheet.</summary>
 /// <param name="OperationNo">The operation.</param>
@@ -61,8 +61,8 @@ public sealed record CostSheetOperation(
     [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
     [Label("en", "Hours"), Label("et", "Tunnid")] decimal Hours,
     [Label("en", "Crew size"), Label("et", "Meeskonna suurus")] decimal CrewSize,
-    [Label("en", "Labour rate"), Label("et", "Tööjõu määr")] decimal LabourRate,
-    [Label("en", "Machine rate"), Label("et", "Masinatöö määr")] decimal MachineRate,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu tunnihind")] decimal LabourRate,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö tunnihind")] decimal MachineRate,
     [Label("en", "Overhead rate"), Label("et", "Üldkulu määr")] decimal OverheadRate,
     [Label("en", "Subcontract price"), Label("et", "Allhanke hind")] decimal? SubcontractPrice);
 

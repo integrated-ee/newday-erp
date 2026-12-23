@@ -358,7 +358,7 @@ public sealed record ProductionOutput(
     public string? ReturnsComponent { get; init; }
 
     /// <summary>The BOM's provisional unit cost of the output (its own, else the version's; M3b), or null.</summary>
-    [Label("en", "Provisional unit cost"), Label("et", "Esialgne ühikukulu")]
+    [Label("en", "Provisional unit cost"), Label("et", "Ühiku esialgne omahind")]
     public decimal? ProvisionalUnitCost { get; init; }
 }
 
@@ -795,11 +795,11 @@ public sealed record VarianceOperationBasis(
     [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
     [Label("en", "Work center"), Label("et", "Töökeskus")] string WorkCenterCode,
     [Label("en", "Labour hours"), Label("et", "Töötunnid")] decimal LabourHours,
-    [Label("en", "Labour rate"), Label("et", "Tööjõu määr")] decimal? LabourRate,
-    [Label("en", "Standard labour rate"), Label("et", "Standardne tööjõu määr")] decimal StandardLabourRate,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu tunnihind")] decimal? LabourRate,
+    [Label("en", "Standard labour rate"), Label("et", "Standardne tööjõu tunnihind")] decimal StandardLabourRate,
     [Label("en", "Machine hours"), Label("et", "Masinatöö tunnid")] decimal MachineHours,
-    [Label("en", "Machine rate"), Label("et", "Masinatöö määr")] decimal? MachineRate,
-    [Label("en", "Standard machine rate"), Label("et", "Standardne masinatöö määr")] decimal StandardMachineRate);
+    [Label("en", "Machine rate"), Label("et", "Masinatöö tunnihind")] decimal? MachineRate,
+    [Label("en", "Standard machine rate"), Label("et", "Standardne masinatöö tunnihind")] decimal StandardMachineRate);
 
 /// <summary>An order's share of the excess taken back by a fixed overhead settlement.</summary>
 public sealed record FixedOverheadReduction(

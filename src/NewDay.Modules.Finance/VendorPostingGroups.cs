@@ -20,7 +20,7 @@ public sealed record CreateVendorPostingGroup(
     Guid CommandId,
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
-    [Label("en", "Payables account"), Label("et", "Võlgade konto"), Reference(FinanceReadNames.PostingAccount)] string? PayablesAccount = null) : Command(CommandId);
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto"), Reference(FinanceReadNames.PostingAccount)] string? PayablesAccount = null) : Command(CommandId);
 
 /// <summary>Changes a vendor posting group. Fields left null stay as they are; every change makes a new version.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -35,7 +35,7 @@ public sealed record UpdateVendorPostingGroup(
     Guid CommandId,
     [Label("en", "Code"), Label("et", "Kood"), Reference(FinanceReadNames.VendorPostingGroup)] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string? Description = null,
-    [Label("en", "Payables account"), Label("et", "Võlgade konto"), Reference(FinanceReadNames.PostingAccount)] string? PayablesAccount = null) : Command(CommandId);
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto"), Reference(FinanceReadNames.PostingAccount)] string? PayablesAccount = null) : Command(CommandId);
 
 /// <summary>A vendor posting group was created (version 1).</summary>
 /// <param name="Code">The group code.</param>
@@ -47,7 +47,7 @@ public sealed record UpdateVendorPostingGroup(
 public sealed record VendorPostingGroupCreated(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
-    [Label("en", "Payables account"), Label("et", "Võlgade konto")] string? PayablesAccount) : Event;
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string? PayablesAccount) : Event;
 
 /// <summary>A vendor posting group changed; carries the whole new version.</summary>
 /// <param name="Code">The group code.</param>
@@ -61,7 +61,7 @@ public sealed record VendorPostingGroupUpdated(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Version"), Label("et", "Versioon")] long Version,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
-    [Label("en", "Payables account"), Label("et", "Võlgade konto")] string? PayablesAccount) : Event;
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string? PayablesAccount) : Event;
 
 /// <summary>The state of a vendor posting group (stream <see cref="FinanceStreams.VendorPostingGroup"/>).</summary>
 /// <param name="Code">The group code.</param>
