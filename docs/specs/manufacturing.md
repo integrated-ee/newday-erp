@@ -1146,7 +1146,8 @@ Under rule 2:
   outbound lines after the receipt, oldest first, until q_r is used up (BC's average-cost adjustment applies late costs
   to the entries after the receipt in the same way). The share of the takes is forwarded as above, in several batches when there
   are many (*Forwarding is paged*, #943); the rest goes into
-  the pool. The posting's provisional on-hand share (I5) is corrected by the worker to that rest.
+  the pool. A reversed transfer or customer's return can have taken units of the receipt too (`costing.md`, erratum #1069). The
+  posting's provisional on-hand share (I5) is corrected by the worker to that rest.
 - **Standard:** unchanged: the difference goes to PPV, with the vendor.
 - So late vendor price differences and charges reach WIP, the outputs of every stage and COGS, as Villem asked.
 
@@ -4030,8 +4031,22 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
 - Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
   the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
-  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good. *Known
-  limit (#1020):* a line that takes from many layers needs two names for each of them, which the batch does not count.
+  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good.
+- Since #1020 it also counts the layers. Before, five issues of 500 pieces that had come one by one were refused for good when they
+  were booked on one day, and so were their five reversals when freight had been added to the pieces.
+  - *Goods that leave* need two names for each layer they can leave: the oldest ones, or the smallest ones when the item has lots or
+    serial numbers, because its lines name their goods. Such a line looks at every document that opened a layer, so those that the
+    batch has not read yet count too.
+  - *Goods that come back* need two names for each layer they were taken from. With a late cost they need more: the take is found by
+    halving among all takes of the layer, and every other document that brought goods of the same line back is read.
+  - *A freight or a price difference* does not join a batch that has touched more than 2,500 names. A late cost goes on to a whole line
+    before the batch can stop, and each return of that line's goods needs three names.
+- *Known limits (#1020).* Some batches are still refused:
+  - A document whose goods leave more than about 2,500 layers of an item at a location, because a document is never split. So is its
+    reversal when the goods had a late cost.
+  - Each line that takes goods of an item with lots or serial numbers, while more than about 5,000 documents have layers open there.
+  - A late cost on a line whose goods came back on more than about 1,600 documents. From about 800 it depends on what the batch passed
+    on before that line.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
