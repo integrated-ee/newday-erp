@@ -477,20 +477,23 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [InlineData(CostingMethod.Specific)]
     public async Task Six_issues_of_one_day_that_take_500_layers_each_are_costed(CostingMethod method)
     {
-        // [SCENARIO] #1020. No late cost here. 3,000 pieces came on lines of their own, so each is a layer; with lots each receipt is one lot. Six issues of 500 are
-        // booked on one day before the costing service gets to them. A layer that goods leave needs two names, so one batch of all six would need over 6,000.
-        string? Lot(int receipt) => method == CostingMethod.Specific ? $"L-{receipt}" : null;
+        // [SCENARIO] #1020. No late cost here. 3,000 pieces came on lines of their own, so each is a layer. Six issues of 500 are booked on one day before the
+        // costing service gets to them. A layer that goods leave needs two names, so one batch of all six would need over 6,000. With lots each receipt is one,
+        // and the last one is issued first.
+        var lots = method == CostingMethod.Specific;
+        string? Lot(int receipt) => lots ? $"L-{receipt}" : null;
         await using var world = await CompanyAsync(
             false,
             [
-                Item(Long, "Many layers", "PCS", Goods, method, method == CostingMethod.Specific ? ItemTracking.Lot : ItemTracking.None),
-                .. Enumerable.Range(1, 6).Select(n => StockIn(Nov(2), Plant, [.. Enumerable.Repeat(RLine(Long, 1m, 2.00m, Lot(n)), 500)])),
-                .. Enumerable.Range(1, 6).Select(n => StockOut(Nov(5), Plant, ILine(Long, 500m, Lot(n)))),
+                Item(Long, "Many layers", "PCS", Goods, method, lots ? ItemTracking.Lot : ItemTracking.None),
+                .. Enumerable.Range(0, 6).Select(n => StockIn(Nov(2), Plant, [.. Prices(n * 500, 500).Select(price => RLine(Long, 1m, price, Lot(n)))])),
+                .. Enumerable.Range(0, 6).Select(n => StockOut(Nov(5), Plant, ILine(Long, 500m, Lot(5 - n)))),
             ]);
         await ServeAsync(world);
 
         // Four fit in one batch.
-        Assert.Equal([4, 2], (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == -500m)).Select(a => a.Lines.Count));
+        Assert.Equal([4, 2], await BatchesAsync(world, -500m));
+        Assert.Equal(Enumerable.Range(0, 6).Select(n => Prices((lots ? 5 - n : n) * 500, 500).Sum()), await CostsAsync(world, -500m));
         Assert.Equal(0m, await OnHandAsync(world, Plant));
         await AssertDoneAsync(world);
     }
@@ -499,21 +502,112 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     public async Task A_lot_is_issued_on_a_day_with_499_receipts_while_3100_older_ones_are_open()
     {
         // [SCENARIO] #1020. A line that names a lot looks at every receipt with goods left. The 499 receipts of that day need about 2,000 names in the batch, and the
-        // issue after them one for each of the 3,100 older ones. By itself it fits.
-        const string Lot = "L-1";
+        // issue after them one for each of the 3,100 older ones, which are of another lot. By itself it fits.
         await using var world = await CompanyAsync(
             false,
             [
                 Item(Long, "Many receipts", "PCS", Goods, CostingMethod.Specific, ItemTracking.Lot),
-                .. Enumerable.Repeat(0, 3100).Select(_ => StockIn(Nov(2), Plant, RLine(Long, 1m, 2.00m, Lot))),
-                .. Enumerable.Repeat(0, 499).Select(_ => StockIn(Nov(5), Plant, RLine(Long, 1m, 2.00m, Lot))),
-                StockOut(Nov(5), Plant, ILine(Long, 1m, Lot)),
+                .. Prices(0, 3100).Select(price => StockIn(Nov(2), Plant, RLine(Long, 1m, price, "L-1"))),
+                .. Prices(3100, 499).Select(price => StockIn(Nov(5), Plant, RLine(Long, 1m, price, "L-2"))),
+                StockOut(Nov(5), Plant, ILine(Long, 1m, "L-2")),
             ]);
         await ServeAsync(world);
 
-        Assert.Equal(3598 * 2.00m, await OnHandAsync(world, Plant));
+        Assert.Equal([1], await BatchesAsync(world, -1m));
+        Assert.Equal(Prices(3100, 1), await CostsAsync(world, -1m));
+        Assert.Equal(Prices(0, 3599).Sum() - Prices(3100, 1).Sum(), await OnHandAsync(world, Plant));
         await AssertDoneAsync(world);
     }
+
+    [Theory]
+    [InlineData(5, 500, 5, false)]
+    [InlineData(2, 850, 4, true)]
+    public async Task Issues_that_took_from_many_layers_are_reversed_on_one_day(int issues, int layers, int receipts, bool sentBack)
+    {
+        // [SCENARIO] #1020. Goods that come back bring what each layer they were taken from got of late costs, here the freight. For that the batch needs two names
+        // a layer, or three when something was taken from it before: a piece that was sent back to the vendor. All reversals of the day would need over 5,000.
+        var lines = issues * layers / receipts;
+        var freight = Enumerable.Range(0, issues * layers).Select(i => (sentBack ? 2 : 1) * (0.01m + (i % 7 * 0.01m))).ToArray();
+        await using var world = await CompanyAsync(
+            false,
+            [
+                CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many layers", "PCS", Goods, CostingMethod.Fifo),
+                .. Enumerable.Range(0, receipts).SelectMany(n => (Command[])
+                [
+                    Po(V1, Nov(2), Plant, [.. Prices(n * lines, lines).Select(price => PoLine(Long, sentBack ? 2m : 1m, price))]), IssuePo($"PO-{n + 4}"),
+                    Receive($"PO-{n + 4}", Nov(2), [.. Enumerable.Range(1, lines).Select(l => RcLine(l, sentBack ? 2m : 1m))]),
+                ]),
+                .. Enumerable.Range(0, sentBack ? receipts : 0).Select(n =>
+                    new PostPurchaseReturnShipment(Id(), V1, Nov(3), [.. Enumerable.Range(1, lines).Select(l => new PurchaseReturnShipmentLineInput($"GR-{n + 5}", l, 1m))])),
+            ]);
+        var posted = new List<string>();
+        for (var n = 0; n < issues; n++)
+        {
+            posted.Add(No(await RunAsync(world, StockOut(Nov(5), Plant, ILine(Long, layers))), InventoryNumberSeries.Stock));
+        }
+
+        for (var n = 0; n < receipts; n++)
+        {
+            await RunAsync(world, new PostPurchaseInvoice(
+                Id(), V4, $"F-{n}", Nov(10), Nov(10), [.. Enumerable.Range(0, lines).Select(l => new PurchaseLine("Freight", 1m, freight[(n * lines) + l], Account: null).WithCharge($"GR-{n + 5}", l + 1))]));
+        }
+
+        await ServeAsync(world);
+        foreach (var document in posted)
+        {
+            await RunAsync(world, new ReverseStockDocument(Id(), document, Nov(12)));
+        }
+
+        await ServeAsync(world);
+
+        // All but the last fit in one batch.
+        var goods = Enumerable.Range(0, issues).Select(n => Prices(n * layers, layers).Sum()).ToArray();
+        var late = freight.Select(f => sentBack ? f / 2 : f).ToArray();
+        Assert.Equal([issues - 1, 1], await BatchesAsync(world, layers));
+        Assert.Equal(goods, await CostsAsync(world, -layers));
+        Assert.Equal(goods.Select((cost, n) => cost + late.Skip(n * layers).Take(layers).Sum()), await CostsAsync(world, layers));
+        Assert.Equal(goods.Sum() + late.Sum(), await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task A_shipment_with_1500_returns_gets_one_more_on_a_day_with_a_large_issue()
+    {
+        // [SCENARIO] #1020. The freight on a shipment's goods comes back with them, and each return gets what the ones before it did not. So to cost one more the
+        // batch reads all 1,500. The issue booked before it that day takes 2,000 layers, which need 4,000 names.
+        await using var world = await CompanyAsync(
+            false,
+            Received(
+                1,
+                1600,
+                [
+                    new CreateSalesOrder(Id(), C1, Nov(5), Plant, [new SalesOrderLineInput(Long, 1600m, 5.00m)]), new ReleaseSalesOrder(Id(), "SO-1"),
+                    new PostSalesShipment(Id(), "SO-1", Nov(5), [new SalesShipmentLineInput(1, 1600m)]), Freight(1, 1600),
+                    .. Enumerable.Repeat(0, 1500).Select(_ => new PostSalesReturnReceipt(Id(), C1, Nov(11), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)])),
+                    StockIn(Nov(11), Plant, [.. Prices(0, 500).Select(price => RLine(Long, 1m, price))]),
+                ]));
+        await ServeAsync(world);
+        await RunAsync(world, StockOut(Nov(12), Plant, ILine(Long, 2000m)));
+        await RunAsync(world, new PostSalesReturnReceipt(Id(), C1, Nov(12), [new SalesReturnReceiptLineInput("SH-1", 1, 1m)]));
+        await ServeAsync(world);
+
+        // 16.07 of freight on 1,600: 1,500 pieces bring 15.07 back, and one more brings 0.01.
+        Assert.Equal([1], await BatchesAsync(world, -2000m));
+        Assert.Equal([3000m + 15.07m + Prices(0, 500).Sum()], await CostsAsync(world, -2000m));
+        Assert.Equal(2.01m, await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    /// <summary>The prices of so many receipt lines: no two that follow each other are the same.</summary>
+    private static IEnumerable<decimal> Prices(int from, int count) => Enumerable.Range(from, count).Select(i => 1.00m + (i % 97 * 0.01m));
+
+    /// <summary>How many lines each batch has that costed a line of this quantity.</summary>
+    private static async Task<int[]> BatchesAsync(World world, decimal quantity) =>
+        [.. (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == quantity)).Select(a => a.Lines.Count)];
+
+    /// <summary>What the lines of this quantity cost, in the order they were booked.</summary>
+    private static async Task<decimal[]> CostsAsync(World world, decimal quantity) =>
+        [.. (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Lines).Where(l => l.Quantity == quantity).Select(l => l.Actual)];
 
     /// <summary>STORE's inbox, and its notices.</summary>
     private static string Target => InventoryM2Streams.StockTarget(Long, Store);
