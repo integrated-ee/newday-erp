@@ -110,6 +110,8 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>How many messages may wait for the record of the mail server's answer while others are sent.</summary>
     private const int MostUnrecorded = 1;
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), EmailHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, DocumentEmailWorker> _workers = new();
 
     /// <summary>
@@ -143,7 +145,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(EmailHosting.SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(EmailHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         var retries = new EmailRetries(configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts) { Clock = clock };
         var context = new Loop(kernel, transport, sender, retries, clock, interval);
         await SubscriberLease.RunWhileHeldAsync(
