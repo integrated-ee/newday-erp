@@ -17,10 +17,55 @@
 # test job ran at least one test (#455); 1 when anything failed, was cancelled, timed out or ran no test, or GitHub
 # could not be read; 2 on a usage error or a branch GitHub does not have. A run of every project takes about 16 minutes
 # (22 Dec 2026). Ctrl-C stops the waiting, not the run.
+# GitHub allows 5,000 REST calls an hour for the account (#966), so waiting uses none: a question is one GraphQL query,
+# which has a budget of its own, every 60 seconds, and every 20 once no job is queued. When a limit is used up, the script
+# says so, waits until it is reset and goes on.
 # Needs gh, signed in with write access to the repository.
 set -euo pipefail
 # The body is one function, read whole before it runs: a checkout or pull in this clone while the script waits for
 # the run (a quarter of an hour) changes the file under it, and bash would go on reading the new file at the old place.
+# gh_wait <minutes> <gh argument>...: runs gh and prints what it answered. When GitHub refuses because its hourly limit is
+# used up (#966), it says so in one line, waits until the limit is reset and asks again; exit 75 when that would take more
+# than <minutes> in all. $gh_errors holds gh's own message. wait_for_limit <minutes> is that wait alone. The reset time is
+# the one `gh api rate_limit` names (the call is free); when no budget is empty there (GitHub also limits bursts), the
+# wait is 1 minute, then 2, 4 and so on. The three scripts that use these functions run as single files, so each has its
+# own copy; tools/test-rate-limit.sh compares them.
+wait_for_limit() {
+  local now reset left until
+  now=$(date +%s)
+  reset=$(gh api rate_limit --jq '[.resources.core, .resources.graphql] | map(select(.remaining == 0) | .reset) | max // 0' 2>/dev/null) || reset=0
+  case "$reset" in ''|*[!0-9]*) reset=0 ;; esac
+  if [ "$reset" -gt "$now" ]; then
+    left=$((reset - now + 5))
+  else
+    left=${limit_pause:-60}
+    limit_pause=$((left * 2))
+  fi
+  until=$(date -r "$((now + left))" +%H:%M 2>/dev/null || date -d "@$((now + left))" +%H:%M)
+  if [ $((${limit_waited:-0} + left)) -gt $(($1 * 60)) ]; then
+    echo "GitHub's API limit is used up; the next try would be at $until, too long to wait here" >&2
+    return 75
+  fi
+  echo "GitHub's API limit is used up; waiting until $until" >&2
+  sleep "$left"
+  limit_waited=$((${limit_waited:-0} + left))
+}
+gh_wait() {
+  local minutes=$1 out errors rc limit_waited=0 limit_pause=60
+  shift
+  errors=$(mktemp "${TMPDIR:-/tmp}/gh-wait.XXXXXX")
+  while :; do
+    rc=0
+    out=$(gh "$@" 2>"$errors") || rc=$?
+    if [ "$rc" -eq 0 ] || ! grep -qi 'rate limit' "$errors"; then break; fi
+    wait_for_limit "$minutes" || { rc=75; : > "$errors"; break; }
+  done
+  gh_errors=$(cat "$errors")
+  rm -f "$errors"
+  [ -z "$gh_errors" ] || printf '%s\n' "$gh_errors" >&2
+  [ "$rc" -eq 0 ] || return "$rc"
+  [ -z "$out" ] || printf '%s\n' "$out"
+}
 main() {
   repo="integrated-ee/newday-erp"
   workflow="ci.yml"
@@ -52,11 +97,14 @@ main() {
 
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/remote-test.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
-  if ! head=$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>"$tmp/error"); then
-    if grep -q 'HTTP 404' "$tmp/error"; then echo "remote-test: $repo has no branch $branch; push it first" >&2; exit 2; fi
-    echo "remote-test: cannot read the branch $branch from GitHub: $(cat "$tmp/error")" >&2
+  if ! head=$(gh_wait 70 api graphql -f owner="${repo%/*}" -f name="${repo#*/}" -f ref="refs/heads/$branch" \
+    -f query='query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: $ref) { target { oid } } } }' \
+    --jq '.data.repository.ref.target.oid // ""'); then
+    echo "remote-test: cannot read the branch $branch from GitHub" >&2
     exit 1
   fi
+  if [ -z "$head" ]; then echo "remote-test: $repo has no branch $branch; push it first" >&2; exit 2; fi
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "remote-test: GitHub named no commit of $branch: '$head'" >&2; exit 1; }
   local_head=$(git rev-parse --verify -q "refs/heads/$branch" 2>/dev/null || true)
   if [ -n "$local_head" ] && [ "$local_head" != "$head" ]; then
     echo "remote-test: note: the local $branch is at ${local_head:0:12}, GitHub's at ${head:0:12}; the run tests GitHub's"
@@ -64,21 +112,19 @@ main() {
 
   # The run is found by a request id in its name (ci.yml's run-name), not by being the latest run of the branch.
   request="rt-$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
-  if ! out=$(gh workflow run "$workflow" -R "$repo" --ref "$branch" \
-    -f "projects=$asked" -f "filter=$filter" -f "web=$web" -f "request=$request" 2>&1); then
-    echo "$out" >&2
-    if echo "$out" | grep -qi 'unexpected inputs'; then
+  if ! gh_wait 70 workflow run "$workflow" -R "$repo" --ref "$branch" \
+    -f "projects=$asked" -f "filter=$filter" -f "web=$web" -f "request=$request" >/dev/null; then
+    if echo "$gh_errors" | grep -qi 'unexpected inputs'; then
       echo "remote-test: the $workflow of $branch predates remote-test.sh; merge origin/main into it" >&2
     fi
     exit 1
   fi
   run_id=""
-  for _ in $(seq 1 60); do
-    run_id=$(gh run list -R "$repo" --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 50 \
-      --json databaseId,displayTitle --jq ".[] | select(.displayTitle | startswith(\"[$request] \")) | .databaseId" \
-      2>/dev/null | head -1 || true)
+  for _ in $(seq 1 12); do
+    sleep 10
+    run_id=$(gh_wait 70 api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f branch="$branch" -f event=workflow_dispatch -f per_page=50 \
+      --jq "[.workflow_runs[] | select(.display_title | startswith(\"[$request] \")) | .id][0] // \"\"" || true)
     [ -z "$run_id" ] || break
-    sleep 2
   done
   [ -n "$run_id" ] || { echo "remote-test: the run of request $request did not show up on GitHub within 2 minutes" >&2; exit 1; }
   url="https://github.com/$repo/actions/runs/$run_id"
@@ -90,46 +136,66 @@ main() {
   elapsed() { local s=$(($(date +%s) - started)); echo "$((s / 60))m$((s % 60))s"; }
   last=""
   misses=0
+  # One query: the run's status, conclusion, commit and number of jobs, then its jobs (a job is a check run of the run's
+  # check suite). A run has under 40 jobs; one with more than the query's 100 is refused, never judged on a part of them.
+  read_run() {
+    gh_wait 70 api graphql -f url="$url" -f query='query($url: URI!) { resource(url: $url) { ... on WorkflowRun { checkSuite {
+        status conclusion commit { oid }
+        checkRuns(first: 100) { totalCount nodes { databaseId name status conclusion } } } } } }' \
+      --jq '.data.resource.checkSuite
+        | ([.status, .conclusion // "-", .commit.oid, .checkRuns.totalCount] | @tsv),
+          (.checkRuns.nodes[] | [.databaseId, .status, .conclusion // "-", .name] | @tsv)' > "$tmp/run" || return 1
+    [ -s "$tmp/run" ]
+  }
   while :; do
-    if state=$(gh run view "$run_id" -R "$repo" --json status,jobs --jq '[.status, (.jobs | length),
-        ([.jobs[] | select(.status == "completed")] | length),
-        ([.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")] | length)]
-        | @tsv' 2>/dev/null); then
+    pause=60
+    if read_run; then
       misses=0
-      IFS=$'\t' read -r status total finished failing <<< "$state"
-      progress="$status: $finished of $total jobs finished, $failing failed"
+      IFS=$'\t' read -r status conclusion run_sha listed < "$tmp/run"
+      if ! [[ "$listed" =~ ^[0-9]+$ ]] || [ "$listed" -ne "$(($(wc -l < "$tmp/run") - 1))" ]; then
+        echo "remote-test: FAILED: run $run_id has '$listed' jobs, not the number that was read: $url" >&2
+        exit 1
+      fi
+      read -r total finished failing queued <<< "$(tail -n +2 "$tmp/run" | awk -F '\t' '{ n++ } $2 == "COMPLETED" { c++ }
+        $3 == "FAILURE" || $3 == "TIMED_OUT" || $3 == "CANCELLED" { f++ }
+        $2 != "COMPLETED" && $2 != "IN_PROGRESS" { q++ } END { print n + 0, c + 0, f + 0, q + 0 }')"
+      progress="$(echo "$status" | tr '[:upper:]' '[:lower:]'): $finished of $total jobs finished, $failing failed"
       if [ "$progress" != "$last" ]; then echo "remote-test: [$(elapsed)] $progress"; last=$progress; fi
-      [ "$status" != completed ] || break
+      [ "$status" != COMPLETED ] || break
+      if [ "$total" -gt 0 ] && [ "$queued" -eq 0 ]; then pause=20; fi
     else
       misses=$((misses + 1))
-      [ "$misses" -lt 10 ] || { echo "remote-test: cannot read run $run_id from GitHub: $url" >&2; exit 1; }
+      [ "$misses" -lt 5 ] || { echo "remote-test: cannot read run $run_id from GitHub: $url" >&2; exit 1; }
     fi
     if [ $(($(date +%s) - started)) -gt 10800 ]; then
       echo "remote-test: gave up waiting after 3 hours; the run goes on: $url" >&2
       exit 1
     fi
-    sleep 20
+    sleep "$pause"
   done
   trap - INT
 
-  run_view() { # gh run view of the run with these arguments, tried twice
-    gh run view "$run_id" -R "$repo" "$@" 2>/dev/null || { sleep 5; gh run view "$run_id" -R "$repo" "$@"; }
-  }
-  info=$(run_view --json conclusion,headSha --jq '[.conclusion, .headSha] | @tsv') \
-    || { echo "remote-test: FAILED: cannot read run $run_id from GitHub $url" >&2; exit 1; }
-  IFS=$'\t' read -r conclusion run_sha <<< "$info"
-  jobs=$(run_view --json jobs --jq '.jobs[] | [.databaseId, .conclusion, .name] | @tsv') \
-    || { echo "remote-test: FAILED: cannot read the jobs of run $run_id from GitHub $url" >&2; exit 1; }
+  conclusion=$(echo "$conclusion" | tr '[:upper:]' '[:lower:]')
+  jobs=$(tail -n +2 "$tmp/run" | awk -F '\t' -v OFS='\t' '{ print $1, tolower($3), $4 }')
   # Each test job uploads test-results-<project>: its .trx and summary.txt (result, counts, the failed tests). A job whose
   # summary is missing counts as failed, so a failed download is tried once more.
-  gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1 \
-    || { sleep 5; rm -rf "$tmp"/test-results-*; gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1; } \
-    || true
+  # At the limit a download has stopped half way, and the next one refuses a folder that exists: each starts empty.
+  fetch_results() {
+    rm -rf "$tmp"/test-results-*
+    gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>"$tmp/error"
+  }
+  limit_waited=0 limit_pause=60
+  until fetch_results; do
+    if grep -qi 'rate limit' "$tmp/error"; then wait_for_limit 70 || break; continue; fi
+    sleep 5
+    fetch_results || true
+    break
+  done
 
   esc=$(printf '\033')
   bom=$(printf '\357\273\277')
   job_log() { # <job id>: the end of the log of the job's failed steps, without time stamps, colours and step scripts
-    gh run view "$run_id" -R "$repo" --job "$1" --log-failed 2>/dev/null | cut -f3- \
+    gh_wait 70 run view "$run_id" -R "$repo" --job "$1" --log-failed | cut -f3- \
       | sed -E "s/^$bom//; s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s/$esc\[[0-9;]*m//g" \
       | awk '/^##\[group\]Run /{ skip = 1; next } skip && /^##\[endgroup\]/{ skip = 0; next } !skip' \
       | tail -n 40 | sed 's/^/      /' || true
