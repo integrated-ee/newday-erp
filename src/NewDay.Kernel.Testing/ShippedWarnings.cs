@@ -61,6 +61,8 @@ public static class ShippedWarnings
         new("customer.duplicate-vat-number", [A("number", WarningArgKind.Number), A("customerId", WarningArgKind.Id)]),
         new("vendor.duplicate-registration-number", [A("number", WarningArgKind.Number), A("vendorId", WarningArgKind.Id)]),
         new("vendor.duplicate-vat-number", [A("number", WarningArgKind.Number), A("vendorId", WarningArgKind.Id)]),
+        // company-archive erratum #994: the policy limits who can unarchive the company.
+        new("company.unarchive-depends-on-policy", [A("policyRule", WarningArgKind.Code)]),
         new("payment.bank-rate-deviates", [A("rate", WarningArgKind.Amount), A("tableRate", WarningArgKind.Amount)]),
         new("count.approver-is-counter", [A("person", WarningArgKind.Principal)]),
         new("vat.annex-identifier-missing",
@@ -93,9 +95,15 @@ public static class ShippedWarnings
         // Contracts §9 (#304): a scheduled billing run left a refused contract out.
         new("contract.period-not-billed", [A("contract", WarningArgKind.Code), A("periodStart", WarningArgKind.Date), A("error", WarningArgKind.Code)]),
 
+        // Costing (spec manufacturing.md, "Forwarding is paged", #943): movements given by hand while a late cost is still shared out.
+        new("cost.late-cost-first", [A("item", WarningArgKind.Code), A("location", WarningArgKind.Code), A("version", WarningArgKind.Number)]),
+
         // E-invoice channels (spec e-invoice-channel-seams decision 9a, #84): a person sends to a customer whose country nobody
         // knows. The warning names nobody: the document says who the customer is.
         new("e-invoice.buyer-country-missing", []),
+
+        // Correcting a company's country (spec parties section 9, #1017): e-invoices already sent keep the old one.
+        new("company.sent-e-invoices-keep-country", [A("previousCountry", WarningArgKind.Code)]),
 
         // A simulation's warning only (an execution refuses); its args are the refusal's: none.
         new(KernelErrorCodes.ReasonRequired, []),

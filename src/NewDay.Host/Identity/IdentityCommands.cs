@@ -154,11 +154,13 @@ public sealed record RevokeMembership(
 /// <summary>A permission set as stored: <c>identity.permission-set/{name}</c>.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Commands">The command patterns, as given.</param>
+[Label("en", "Permission set"), Label("et", "Õiguste komplekt")]
 public sealed record PermissionSetState(string Name, IReadOnlyList<string> Commands);
 
 /// <summary>A role as stored: <c>identity.role/{name}</c>.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="PermissionSets">The permission sets, as given.</param>
+[Label("en", "Role"), Label("et", "Roll")]
 public sealed record RoleState(string Name, IReadOnlyList<string> PermissionSets);
 
 /// <summary>Where an invitation stands.</summary>
@@ -200,6 +202,7 @@ public sealed record LinkedIdentity(string Issuer, string Subject);
 /// <param name="PersonId">Once accepted: the person it was bound to.</param>
 /// <param name="Identity">Once accepted: the identity that accepted it (the admin sees which one).</param>
 /// <param name="AcceptedOn">Once accepted: the day.</param>
+[Label("en", "Invitation"), Label("et", "Kutse")]
 public sealed record InvitationState(
     Guid InvitationId,
     string Email,
@@ -220,6 +223,7 @@ public sealed record InvitationState(
 /// <param name="Identity">The identity linked to the person.</param>
 /// <param name="Roles">The roles, in the order they were given.</param>
 /// <param name="InvitationId">The invitation that last made them a member.</param>
+[Label("en", "Membership"), Label("et", "Liikmesus")]
 public sealed record MembershipState(
     Guid PersonId,
     string Email,

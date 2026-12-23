@@ -516,7 +516,9 @@ internal sealed class CycleSystem
         }
 
         stream.LaterVersions.Sort();
-        if (cost is null || cost.Position < lastDue)
+
+        // A late cost that is passed on in part (it came before the item was a member) is due whatever its date: the lines have only some of it.
+        if (cost is null || cost.Position < lastDue || cost.Forwarding.Count > 0)
         {
             Pending ??= (InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode), ContractNameAttribute.Of(typeof(AdjustCost))!);
         }
@@ -1206,6 +1208,7 @@ public static class CycleSettlementStreams
 /// <param name="Version">The movement row.</param>
 /// <param name="Line">The line.</param>
 /// <param name="Delta">The change.</param>
+[Label("en", "Stock line in a production cycle"), Label("et", "Laoliikumise rida tootmistsüklis")]
 public sealed record CostCycleLineState(string ItemNo, string LocationCode, long Version, int Line, decimal Delta);
 
 /// <summary>The cycle settlement log of a cycle (the stream <see cref="CostCycleSettled"/> is emitted on).</summary>

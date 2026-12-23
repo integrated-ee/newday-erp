@@ -208,11 +208,12 @@ public sealed record CostForwardedShare(long LayerVersion, int LayerLine, string
 
 /// <summary>
 /// A layer whose revaluation is still being forwarded to its takes, page by page; on an average stream the line from which the late
-/// part of the costed movements is still to be worked out again (#923).
+/// part of the costed movements is still to be worked out again (#923), or a late cost on a receipt there that is still being shared
+/// out (<see cref="Sharing"/>, #943).
 /// </summary>
-/// <param name="Version">The layer's stock version; on an average stream the next line's.</param>
-/// <param name="Line">The layer's line; on an average stream the next line.</param>
-/// <param name="Date">The date its forwarding started (the notice's date); a share is dated max(this, the take's date).</param>
+/// <param name="Version">The layer's stock version; on an average stream the next line's, or the late cost's.</param>
+/// <param name="Line">The layer's line; on an average stream the next line, or the late cost's.</param>
+/// <param name="Date">The date its forwarding started (the notice's or the late cost's date); a share is dated max(this, the take's date).</param>
 public sealed record CostForwarding(long Version, int Line, DateOnly Date)
 {
     /// <summary>An average stream: the line the notice named, for explain; null for a layer.</summary>
@@ -234,6 +235,13 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CostQuantitySearch? Search { get; init; }
+
+    /// <summary>
+    /// An average stream: the entry is a late cost on goods received there, and this is how far it is shared out over what left after
+    /// them. No later movement is costed before that is done (#943).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostSharing? Sharing { get; init; }
 }
 
 /// <summary>
@@ -243,6 +251,28 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
 /// <param name="Line">The line to go on with.</param>
 /// <param name="Quantity">The sum of the signed quantities of the lines passed.</param>
 public sealed record CostQuantitySearch(long Version, int Line, decimal Quantity);
+
+/// <summary>How far a late cost on a receipt of an average item is shared out: first over the goods that left, then over those that customers returned.</summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">Of the quantity received, what has its share.</param>
+public sealed record CostSharing(long Version, int Line, decimal Quantity)
+{
+    /// <summary>The first movement with goods that a customer returned, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReturnedFrom { get; init; }
+
+    /// <summary>True once everything that left has its share and the returned goods get theirs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Returned { get; init; }
+
+    /// <summary>
+    /// Books of before #911: the next movement to look through for one that undid a line and is not listed with it. The sharing waits
+    /// for that (<see cref="CostState.BackListedFrom"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Listing { get; init; }
+}
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants

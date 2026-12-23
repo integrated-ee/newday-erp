@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { operationPermittedBy, permittedBy } from '../auth/permissions';
 import type { ContractCatalog } from '../contracts/types';
 import { useI18n } from '../i18n';
+import { commandLabelIn } from '../i18n/serverText';
 import { cachedResolver, PrincipalProvider } from '../records/principals';
 import { validateView, type ViewDefinition } from '../views/viewDefinition';
 import { byName, currentCompany, firstActive } from './companies';
@@ -93,10 +94,10 @@ export function usableViews(views: readonly unknown[], catalog: ContractCatalog)
 const ARCHIVE = 'company.archive';
 
 /**
- * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8) and
- * whether it is archived (spec company-archive section 6).
+ * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8), its
+ * country (spec parties section 9) and whether it is archived (spec company-archive section 6).
  */
-const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
+const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', 'company.set-country', ARCHIVE, 'company.unarchive']);
 
 /** The one of `commands` that changes the company list: the archive when it is among them, as it decides where the app goes next. */
 function companyChange(commands: readonly string[]): string | undefined {
@@ -129,7 +130,7 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
 export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const { service, signInAgain, user } = useAuth();
   const userScopes = user?.scopes;
-  const { t, text, locale } = useI18n();
+  const { t, locale } = useI18n();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The views as the server sent them, so a new catalog (FF43) validates them again.
   const rawViews = useRef<readonly unknown[]>([]);
@@ -271,17 +272,13 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       },
       archiveMove,
       dismissArchiveMove,
-      commandLabel: (name) => {
-        const { commands, messages } = loaded.catalog;
-        const label = commands.find((c) => c.name === name)?.label ?? messages?.commands?.[name];
-        return label ? text(label) : name;
-      },
+      commandLabel: (name) => commandLabelIn(loaded.catalog, name, locale),
       userScopes: scopes,
       // Until the company's list answers, nothing is offered (no buttons that would vanish a moment later).
       permitted: permittedBy(loaded.catalog.commands, scopes, myList === undefined ? [] : myList),
       operationPermitted: operationPermittedBy(myList === undefined ? [] : myList),
     };
-  }, [loaded, active, locale, client, sessionClient, switchCompany, companiesChanged, contractsChanged, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
+  }, [loaded, active, locale, client, sessionClient, switchCompany, companiesChanged, contractsChanged, archiveMove, dismissArchiveMove, userScopes, myList, listed]);
 
   // Names of people and agents (ADR 0009 item 2): one request per id per company, cached for the session.
   const activeCompany = value?.company.id;

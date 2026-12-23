@@ -36,7 +36,7 @@ exception message names. If a shape is wrong, change it with the reviewer, not s
   and is not closed, oldest period first, it sends `cost.settle-cycle` when the settlement is missing, stale, posting or
   `fixed` for reason `previous`, and records the outcome. Workers have no clock; the host calls it on its schedule
   (and `ManufacturingHarness.Today` drives it in tests). The command id is derived from (company, key, period,
-  fingerprint, cursor), so a redelivery is a duplicate.
+  fingerprint, cursor, the number of times the period was settled so far (#1031)), so a redelivery is a duplicate.
 - Errors (fields and args as the spec's table): `cost.cycle-not-found`, `cost.cycle-pending` (args `stream`,
   suggestion `cost.adjust` for a stock stream or `production.adjust-cost` for an order), `cost.cycle-up-to-date`,
   `cost.cycle-singular` (args `items`, `period`), `cost.cycle-negative-cost` (args `item`, `location`, `unitCost`

@@ -26,9 +26,10 @@ public sealed class AgentVisibleAttribute(string reason) : Attribute
 }
 
 /// <summary>
-/// Marks a JSON member that holds the fields of a command as they were typed, whose contract name is in a text member of the same
-/// type (<see cref="ScheduledStep.Arguments"/>). A reader that does not see untrusted text gets them without the untrusted members
-/// of that command, and gets none of them when no installed module registers the command or when they do not read as it (spec
+/// Marks a JSON member, or a text member that holds such JSON as text, with the fields of a command as they were typed, whose contract
+/// name is in a text member of the same type (<see cref="ScheduledStep.Arguments"/>). A reader that does not see untrusted text gets
+/// them without the untrusted members of that command, and gets none of them when no installed module registers the command or when
+/// they do not read as it (spec
 /// docs/specs/agent-redaction.md decision 6). It says nothing about personal data, unlike <see cref="PersonalDataCommandAttribute"/>:
 /// the member is stored as it is.
 /// </summary>
