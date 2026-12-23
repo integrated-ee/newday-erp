@@ -37,7 +37,7 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
                 "old notice, average" => many.A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod.Average, true),
                 "single pieces" => many.Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(true),
                 "waits again" => new ForwardingByHandTests(postgres).A_layer_that_waits_again_where_it_waited_before_is_passed_on_by_the_service(false),
-                "cycle" => Task.Run(() => new CycleScanMarkTests().A_notice_dated_after_the_period_holds_its_settlement_only_while_it_is_applied_in_part(true)),
+                "cycle" => Task.Run(() => new CycleScanMarkTests().A_notice_dated_after_the_period_holds_its_settlement_only_while_it_is_applied_in_part(true), TestContext.Current.CancellationToken),
                 _ => throw new ArgumentOutOfRangeException(nameof(test)),
             });
             output.WriteLine($"{mutant} {test}: {failed?.GetType().Name} {failed?.Message}");
