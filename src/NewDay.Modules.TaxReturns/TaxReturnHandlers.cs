@@ -595,14 +595,13 @@ internal static partial class TaxReturnHandlers
             return (company, null, problems);
         }
 
-        // The period's version (spec vat-returns-history decision 1); before the first period, the first version.
-        var definition = TaxReturnVersions.At(set, periodStart);
+        // The period's own definition (spec vat-returns-history decision 1); with a problem, the version in force on the day.
         if (TaxReturnVersions.StartProblem(set, periodStart, "periodStart") is { } problem)
         {
-            return (company, definition, [problem]);
+            return (company, TaxReturnVersions.At(set, periodStart), [problem]);
         }
 
-        return (company, definition, []);
+        return (company, TaxReturnVersions.PeriodOf(set, periodStart)!.Version, []);
     }
 
     /// <summary>The channels of the company that carry the definition's format, in the slot's order (<c>manual</c> first).</summary>
