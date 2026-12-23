@@ -121,7 +121,8 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    - *Consumption:* the order hears of the share once, in the reversal's cost or in a notice, never in both.
 5. **Average items, two more cases.** They follow from the rule and were wrong too:
    - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
-     Before, the share went to the other location and stayed there without stock.
+     Before, the share went to the other location and stayed there without stock. *(Since #1069 it gets the part of goods it took
+     from the receipt in place of its own, see that erratum.)*
    - *A customer's return that was reversed* takes the returned goods out again with their share, so COGS holds what it would
      without the return. *Known limit, ended by #923 (next erratum, point 3; #929):* this held while the pool still has goods. When other postings took the last of
      them, those took the pool's whole value, the returned goods' share included, and the reversal posts that share a second
@@ -204,7 +205,7 @@ already costed the goods that left, so they got none of it; a worker that was be
    After a change to FIFO too (#932, COST134).
 4. **Date.** The later of the notice's date and the movement's date, then the first day the period accepts `cost.adjust`.
 5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
-   (decision 26), standard items, and the cycle settlement of cycle members. *A new member:* an item can have late parts from before it
+   (decision 26; amended by #1069, next erratum), standard items, and the cycle settlement of cycle members. *A new member:* an item can have late parts from before it
    became a member. The settlement takes each line at its cost now, late part included, and also what a transfer passed on in a
    notice, so that a location's value in the settlement is its account's (COST135). *Months settled before that* (#995): an open one
    is settled again. A closed one is final (`manufacturing.md`, decision 72), and its stored closing value starts the next month also when
@@ -225,6 +226,9 @@ already costed the goods that left, so they got none of it; a worker that was be
      125.00 when it is booked after the issue and 127.50 before it.
    - *A transfer sent back:* SHOP has 10 at 8.00, gets 2 from PLANT and issues 6; then the 2 go back. With the freight booked before
      that, 4000 has 49.00 and PLANT 89.00; with the freight after it, 48.00 and 90.00.
+   - *A transfer sent back that takes goods of another receipt* (#1069): at 5.00 a piece, 4 are moved to SHOP and issued, SHOP receives
+     5, and the transfer is reversed. Freight of 5.00 on the 5 leaves 6.00 for the last piece when it is booked last, as for a FIFO item, and
+     10.00 when it is booked before the reversal.
 8. **Books that already hold such a difference.** Nothing is corrected by itself, because a person may have done it and months may be
    closed. The late part starts at 0, and a later late cost brings only its own share. A notice that was not applied yet follows the
    new rule.
@@ -372,6 +376,81 @@ on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO 
 | COST151 | C | One receipt with WIDGET on two lines at 8.00, 1 piece and then 2, or 1 and then 1; 1 issued, then 1 shipped; FIFO from 1 Jan with `fifo` | Freight 1.00 on the first line, or on the second | On the first: 4000 has all of it. On the second: the shipment and the piece on hand have 0.50 each, or the shipment 1.00 where nothing is on hand |
 
 COST124, COST125 and COST133 also hold on PostgreSQL, case 2 with two workers at once.
+
+**Erratum, 23 Dec 2026 (#1069, decided by the decision lead, 23 Dec 2026): a receipt has no more pieces left than the location has
+on hand.** Late-cost rule 2 shares a late cost on an average item between what left after the receipt and what is left of the receipt
+(`manufacturing.md`, decision 26). A transfer or a customer's return that is reversed takes its own goods back (#911), so it counted as
+neither. But when some of its goods have left before, it takes other goods, and these can be the receipt's. The receipt still counted as
+there, and a location without stock could keep the late cost. In case 1 below, SHOP had 0 pieces and 1.00. Now:
+
+> When a late cost is shared over what left after the receipt, the receipt never has more pieces left than the location has on hand. A
+> reversed transfer, or a reversed customer's return of goods shipped before the receipt, takes the location's other goods first. What it
+> takes beyond them are pieces of the receipt: it takes their part of the late cost and passes it on.
+
+1. **The other goods** are one number, counted in the order of the bookings. It starts at the quantity on hand just before the receipt, and
+   the document's other lines of the item count as goods in.
+
+   | Booked after the receipt | The other goods |
+   | --- | --- |
+   | Goods in, also goods that come back from a taking booked before the receipt | Go up |
+   | A transfer reversed; a customer's return reversed, when its goods were shipped before the receipt | Go down. Below 0, the missing pieces are the receipt's: this line gets their part. The number is 0 again |
+   | Goods out, what brings them back, and a return of them that is reversed | Stay. These goods are taken from the receipt, less what came back (decision 26, #911) |
+
+2. **Where the part goes.** A reversed transfer passes it on, in a notice, to the location its goods went back to. A reversed customer's
+   return gives it to the item's adjustment account, as when the late cost comes first (#929). The shipment's account has the share of its
+   own goods only.
+3. **The order of the bookings.** When the reversal leaves no stock, the balances are the same whether the late cost is booked just before it or
+   after it. When goods are left they can differ (previous erratum, point 7).
+   - *A return of goods that were shipped after the receipt* stays as it was before #1069. When it is reversed, the late cost is with the
+     goods that are still there, if it was booked before the reversal, and in the cost of sales if it was booked after it. No value is lost.
+     Example at 8.00 a piece: PLANT has 10 and moves 1 to SHOP. SHOP receives 1, ships 1, moves 1 to PLANT and gets the shipped one back;
+     that return is reversed. A late cost of 1.00 on SHOP's receipt gives PLANT 81.00 and 4010 0.00 before the reversal, 80.00 and 1.00 after it.
+4. **Unchanged:** every history without such a reversal after the receipt, a late cost that comes in a notice, late-cost rule 1, and FIFO
+   and specific items, whose reversals take layers.
+5. **Books that exist.** Nothing is worked out again. What a location without stock has kept stays until goods arrive there or a person moves it
+   (previous erratum, point 8). A credit memo for an invoice of before follows the new rule: in case 1, SHOP has 1.00 from before, the credit
+   takes 1.00 from PLANT, and SHOP keeps its 1.00.
+   - *What the user is told,* in the release note: "Freight and price differences no longer stay at a location without stock after a transfer or
+     a customer's return was reversed. Amounts that are there already are not corrected by themselves. A credit memo for an earlier invoice is
+     shared by the new rule."
+   - *Books of before #923* do not say what was on hand before the receipt. It is looked for, as in COST136, but only when a reversal takes more
+     than what came in since the receipt.
+   - *Known limit:* a transfer whose reversal was costed before #911. Those books do not say which line of the other location to tell, so the
+     part stays at the location, as before.
+
+Given **G-R(n, p)**: late-cost rule 2; WIDGET (average), n pieces at p received at PLANT on 2 Nov. "Receives" is a second purchase
+receipt, and the late cost is for that one.
+
+COST144's cases. No sales invoice is posted, so what shipped goods cost is on 1510 (shipped not invoiced), and only their part of the late cost is
+on 4010. The issues' cost is on 4000, which is named where a returned piece's part goes there too:
+
+| Case | Bookings | Late cost, booked last | Booked before the reversal |
+| --- | --- | --- | --- |
+| 1 | G-R(10, 8.00); 2 moved to SHOP, 1 of them issued; SHOP receives 1 at 5.00; the transfer reversed | 1.00: SHOP 0.00, PLANT 78.00 | The same |
+| 2 | Case 1, then SHOP receives 5 more at 5.00 | 1.00: SHOP 25.00, PLANT 78.00 | The same |
+| 3 | G-R(10, 5.00); 4 moved to SHOP and issued; SHOP receives 5 at 5.00; the transfer reversed | 5.00: SHOP has 1 piece, 6.00, PLANT 54.00 | SHOP 10.00, PLANT 50.00 |
+| 4 | G-R(10, 8.00); 5 moved to SHOP, 1 issued; SHOP receives 1 at 5.00; the transfer reversed, then the issue | 1.00: SHOP 8.00, PLANT 78.00 | The same |
+| 5 | G-R(10, 8.00); 2 moved to SHOP, both issued; SHOP receives 1 at 5.00; the issue reversed, then the transfer | 1.00: nothing is missing; SHOP 6.00, PLANT 80.00 | The same |
+| 6 | G-R(10, 8.00); 2 moved to SHOP; SHOP receives 1 at 5.00, issues 1; the transfer reversed, then the issue | 1.00 stays with the piece that came back: SHOP 8.00, PLANT 78.00 | The same |
+| 7 | G-R(1, 8.00); shipped, returned by the customer and issued; PLANT receives 1 at 5.00; the return reversed | 1.00: PLANT 0.00, 1510 8.00, 4010 0.00, 4000 6.00 | The same |
+| 8 | G-R(5, 8.00); all shipped, 2 returned, then 1, and the 3 issued; PLANT receives 2 at 5.00; the return of 2 reversed | 2.00: PLANT 0.00, 1510 32.00, 4010 0.00, 4000 20.00 | The same |
+| 9 | Case 8, but PLANT receives 4 at 8.00 | 4.00: PLANT has 2 pieces, 18.00, 1510 32.00, 4010 0.00, 4000 26.00 | PLANT 20.00, 1510 32.00, 4010 0.00, 4000 24.00 |
+| 10 | G-R(3, 8.00); all shipped, 1 returned and issued; PLANT receives 4 at 8.00, ships 2, and both are returned; the first return reversed, then the second | 4.00: PLANT has 1 piece, 9.00, 1510 40.00, 4010 2.00, 4000 9.00 | PLANT 10.00, 1510 40.00, 4010 2.00, 4000 8.00 |
+| 11 | PLANT has only the receipt of 10 at 8.00; 4 shipped, returned, the return reversed (as before #1069) | 10.00: PLANT 54.00, 1510 32.00, 4010 4.00 | The same |
+| 12 | G-R(10, 8.00); 2 moved to SHOP and issued; SHOP receives 1 and 2 at 8.00 on two lines of one receipt; the transfer reversed | 1.00 on the line of 1: it takes the 2 of the other line. SHOP 9.00, PLANT 80.00 | The same |
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST144 | C | The table | Each case with the late cost in both places, all on one day and on a day each | The amounts of the table. Cases 1, 3 and 9 also on PostgreSQL |
+| COST145 | C | The cases with a few cents more on every price and late cost; PLANT then issues what it has piece by piece | Item costing stops before each of the bookings in turn and starts at the end; it has batches of 8 names, also with books of before #923; someone costs by hand, simulated and executed | Every balance and the cost of every line are those of a worker that kept up |
+| COST146 | C | Case 1, but SHOP receives 5 at 5.00 and issues 4 of them one by one. The version before has shared a part of the late cost of 5.00 out, and has not come to the reversal | The rest is costed; then a credit memo of 5.00 | What the version before began ends as it began: SHOP 1.00, PLANT 75.00. The credit follows the new rule: SHOP 1.00, PLANT 74.00 |
+| COST147 | C | Case 1, but SHOP receives 1,601 at 5.00 and issues 1,600 on lines of 1, all costed before #923 | A late cost of 16.01; the same with 3 lines booked since; the same without the reversal | Every balance and line cost is that of books that record the quantity, in batches of at most 2,520 names. The search looks through 500 lines a batch. Without the reversal there is no search |
+| COST149 | C | Case 1, its reversal costed before #911 | The late cost | SHOP 1.00, PLANT 77.00, for the account and the cost of both. Nothing is pending |
+
+**Property (COST148):** random receipts, transfers there and back, issues, shipments and returns of a part, and reversals at one location; then
+a late cost on each of its receipts. Each line gets the pieces that the rule, counted over the documents, gives it. No location without stock
+has a value. Nothing of a late cost stays when the location was empty at any time since the receipt, unless goods taken after the receipt came back later.
+What stays is never more than the pieces on hand. A third of the histories are costed in batches of 8 names, and a third also with books of before #923.
 
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 

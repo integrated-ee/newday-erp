@@ -1115,7 +1115,7 @@ internal static class CostAdjustment
                 {
                     // The pool gets all of it, and gives what left its share of it afterwards (ShareCharges).
                     _poolValue += d;
-                    _charges.Add(new CostForwarding(self.Version, self.Line, movement.PostingDate) { Sharing = new CostSharing(receipt.Version + 1, 1, 0m) });
+                    _charges.Add(new CostForwarding(self.Version, self.Line, movement.PostingDate) { Sharing = new CostSharing(receipt.Version + 1, 1, 0m) { Others = new CostOtherGoods(0m) } });
                     return d;
                 }
 
@@ -1240,7 +1240,8 @@ internal static class CostAdjustment
         /// round(D × T_j / q_r) − round(D × T_{j−1} / q_r) out of the pool; the rest stays there. What was brought back counts net, so a
         /// cancelled sale gets no share (review minor 6), nor does a transfer that was reversed (#911). Goods a customer returned are in
         /// the pool with their share, which is noted on the return's line, so that they take it along when the return is reversed (#911):
-        /// they come after everything that left. Null when it is done, or where it goes on.
+        /// they come after everything that left. A reversed transfer or return is no take, but it can have taken units of the receipt when
+        /// the location's other goods were too few (<see cref="TakenOfReceipt"/>, #1069). Null when it is done, or where it goes on.
         /// </summary>
         private CostSharing? ShareOut(StockMovementRow row, StockMovementLine charge, CostSharing at)
         {
@@ -1271,7 +1272,8 @@ internal static class CostAdjustment
                 }
 
                 var self = new StockLineRef(_item.No, _location, at.Version, at.Line);
-                if (IsTake(movement.Lines[at.Line - 1]))
+                var line = movement.Lines[at.Line - 1];
+                if (IsTake(line))
                 {
                     var undone = CostLine(self.Version, self.Line)?.Followers ?? [];
                     if (at.Version < _backListedFrom && MayBeUndone(movement, undone))
@@ -1296,18 +1298,27 @@ internal static class CostAdjustment
                     }
                     else
                     {
-                        _takesLeft--;
-                        var quantity = Math.Min(received, at.Quantity + Math.Max(Net(Math.Abs(movement.Lines[at.Line - 1].Quantity), undone), 0m));
-                        if (Share(difference, quantity, received) - Share(difference, at.Quantity, received) is var share and not 0m)
-                        {
-                            var source = Source(row, charge, receipt);
-                            _shares.Add(new CostForwardedShare(receipt.Version, receipt.Line, Row(receipt)?.DocumentNo, self, movement.DocumentNo, movement.PostingDate, share, source));
-                            ForwardTake(self, 0m, share, movement.PostingDate > row.PostingDate ? movement.PostingDate : row.PostingDate, Hop(source, movement.DocumentNo, self));
-                            _poolValue -= share;
-                            _poolRevaluation -= share;
-                        }
+                        at = GiveShare(row, charge, at, movement, self, Math.Max(Net(Math.Abs(line.Quantity), undone), 0m))
+                            with { ReturnedFrom = at.ReturnedFrom ?? (returned.Length > 0 ? at.Version : null) };
+                    }
+                }
+                else if (!at.Returned && at.Others is { } others)
+                {
+                    (others, var taken) = TakenOfReceipt(receipt, row.Version, others, self, line);
+                    at = at with { Others = others };
+                    if (others.Search is not null)
+                    {
+                        return at;
+                    }
 
-                        at = at with { Quantity = quantity, ReturnedFrom = at.ReturnedFrom ?? (returned.Length > 0 ? at.Version : null) };
+                    if (taken > 0m && Cross(line) is null)
+                    {
+                        // A customer's return that is reversed: beyond its own goods, so for the item's adjustment account, not the shipment's (#929).
+                        at = GiveShare(row, charge, at, movement, self, taken, new Route(null, false, null, Dimensions.None, null, null));
+                    }
+                    else if (taken > 0m && !CostedBeforeListing(self))
+                    {
+                        at = GiveShare(row, charge, at, movement, self, taken);
                     }
                 }
 
@@ -1315,9 +1326,134 @@ internal static class CostAdjustment
             }
 
             return !at.Returned && at.Quantity < received && at.ReturnedFrom is { } first
-                ? ShareOut(row, charge, at with { Version = first, Line = 1, Returned = true })
+                ? ShareOut(row, charge, at with { Version = first, Line = 1, Returned = true, Others = null })
                 : null;
         }
+
+        /// <summary>Gives a line the share of so many units more, as far as the receipt has them, and says how far the late cost is shared out then.</summary>
+        private CostSharing GiveShare(StockMovementRow row, StockMovementLine charge, CostSharing at, StockMovementRow movement, StockLineRef self, decimal units, Route? to = null)
+        {
+            var (receipt, difference) = (charge.Paired!, charge.Difference!.Value);
+            var received = Math.Abs(Line(receipt)?.Quantity ?? 0m);
+            var quantity = Math.Min(received, at.Quantity + units);
+            _takesLeft--;
+            if (Share(difference, quantity, received) - Share(difference, at.Quantity, received) is var share and not 0m)
+            {
+                var source = Source(row, charge, receipt);
+                _shares.Add(new CostForwardedShare(receipt.Version, receipt.Line, Row(receipt)?.DocumentNo, self, movement.DocumentNo, movement.PostingDate, share, source));
+                ForwardTake(self, 0m, share, movement.PostingDate > row.PostingDate ? movement.PostingDate : row.PostingDate, Hop(source, movement.DocumentNo, self), to);
+                _poolValue -= share;
+                _poolRevaluation -= share;
+            }
+
+            return at with { Quantity = quantity };
+        }
+
+        /// <summary>
+        /// How many units of the receipt a line that is no take has taken (#1069): a reversed transfer or return takes the location's other goods
+        /// first, those that came since the receipt and those that were there before it. The latter are looked up when they are needed: in books
+        /// of before #923 by a search up to version <paramref name="last"/>, and when the batch has no line left for it, the line comes again in the
+        /// next one (<see cref="CostOtherGoods.Search"/>).
+        /// </summary>
+        private (CostOtherGoods Others, decimal Units) TakenOfReceipt(StockLineRef receipt, long last, CostOtherGoods others, StockLineRef self, StockMovementLine line)
+        {
+            var since = others.Since + ChangeOfOthers(receipt, self, line);
+            if (since >= 0m || line.Quantity > 0m)
+            {
+                return (others with { Since = since }, 0m);
+            }
+
+            var search = others.Search;
+            if ((others.Before ?? BeforeReceipt(receipt, last, ref search)) is not { } before)
+            {
+                return (others with { Search = search }, 0m);
+            }
+
+            var left = before + since;
+            var taken = Math.Clamp(-left, 0m, -line.Quantity);
+            return (new CostOtherGoods(0m) { Before = left + taken }, taken);
+        }
+
+        /// <summary>
+        /// What a line that is no take (<see cref="IsTake"/>) changes in the location's goods that are not the receipt's: goods in add to them, a
+        /// reversed transfer or return takes from them. 0 for what brings back goods that left after the receipt, and for what takes them out
+        /// again: those count with their take, net. With a change that opened at the FIFO value goods that came later leave after the receipt's,
+        /// so of them only those count that were sent back before the change.
+        /// </summary>
+        private decimal ChangeOfOthers(StockLineRef receipt, StockLineRef self, StockMovementLine line)
+        {
+            if (line.Valuation is not (StockValuation.Stated or StockValuation.Follows or StockValuation.Fixed))
+            {
+                return 0m;
+            }
+
+            if (Row(self)!.Kind != StockMovementKind.TransferIn && BringsBack(line) is { } source)
+            {
+                return source.Version < receipt.Version ? line.Quantity : 0m;
+            }
+
+            return line.Quantity < 0m || _average || !Change()!.Value.AtFifo ? line.Quantity : SentBackBeforeChange(self);
+        }
+
+        /// <summary>How many of the units a transfer brought were sent back before the change; 0 for any other goods in.</summary>
+        private decimal SentBackBeforeChange(StockLineRef arrived) =>
+            Line(arrived)!.Valuation != StockValuation.Follows ? 0m
+                : -(CostLine(arrived.Version, arrived.Line)?.Followers ?? []).Where(f => SameStream(f, _item.No, _location) && f.Version < Change()!.Value.Version).Sum(f => Line(f)!.Quantity);
+
+        /// <summary>
+        /// Whether what a movement's lines take of the receipt can be told: when a reversal takes more than came in since, what was there
+        /// before the receipt is needed. False when the search for it goes on in the next batch.
+        /// </summary>
+        private bool KnowsOthers(StockLineRef receipt, long last, StockMovementRow? movement, ref CostOtherGoods? others)
+        {
+            if (others is not { Before: null } || movement is null)
+            {
+                return true;
+            }
+
+            var (since, missing) = (others.Since, false);
+            for (var i = 0; i < movement.Lines.Count && !missing; i++)
+            {
+                if (!IsTake(movement.Lines[i]))
+                {
+                    since += ChangeOfOthers(receipt, new StockLineRef(_item.No, _location, movement.Version, i + 1), movement.Lines[i]);
+                    missing = since < 0m && movement.Lines[i].Quantity < 0m;
+                }
+            }
+
+            if (!missing)
+            {
+                return true;
+            }
+
+            var search = others.Search;
+            var before = BeforeReceipt(receipt, last, ref search);
+            others = others with { Before = before, Search = search };
+            return before is not null;
+        }
+
+        /// <summary>The quantity on hand just before a receipt, its movement's other lines included. Null when the search for it goes on in the next batch.</summary>
+        private decimal? BeforeReceipt(StockLineRef receipt, long last, ref CostQuantitySearch? search)
+        {
+            var movement = Row(receipt)!;
+            var received = Math.Abs(movement.Lines[receipt.Line - 1].Quantity);
+            if (search is null && CostedRow(receipt with { Line = movement.Lines.Count }).OnHand is { } recorded)
+            {
+                return recorded - received;
+            }
+
+            var from = search ?? new CostQuantitySearch(receipt.Version + 1, 1, 0m);
+            var onHand = OnHandBefore(ref from, last);
+            search = onHand is null ? from : null;
+            return onHand - received;
+        }
+
+        /// <summary>
+        /// A transfer whose reversal was costed before #911: the line that brought its goods back is not listed with it, so nothing could tell the
+        /// other location of a late cost.
+        /// </summary>
+        private bool CostedBeforeListing(StockLineRef reversal) =>
+            CostedRow(reversal).OnHand is null && CostLine(reversal.Version, reversal.Line)?.Followers.Any(f => !SameStream(f, _item.No, _location)) != true;
 
         /// <summary>
         /// An outbound or fixed line that took goods of the receipts before it. One that reverses a return or a transfer-in takes those goods
@@ -1429,7 +1565,8 @@ internal static class CostAdjustment
         /// M2). Both batches read that cost line by version, so either the share is already in the actual read here or the
         /// source's batch sees this follower; never both. Every other cross-stream follows line takes its source's part B
         /// actual: a transfer-in hears later shares by a notice to its own coordinates. A late part (#923) that the reversal
-        /// passed on is apart from the base: it is this line's late part, as if a notice had named it.
+        /// passed on is apart from the base: it is this line's late part, as if a notice had named it. So is what the reversal got of a
+        /// late cost on a receipt there (#1069). A cycle member has no late part: what a notice gave its line stays in the base.
         /// </summary>
         private (decimal Base, decimal Late) CrossActual(StockLineRef source, StockLineRef self)
         {
@@ -1438,7 +1575,7 @@ internal static class CostAdjustment
                     ?? _reads.Get<CostLineState>(InventoryM2Streams.CostLine(_company, source.ItemNo, source.LocationCode, source.Version, source.Line))) is { } costLine)
             {
                 _crossFollowed[source] = costLine with { Followers = [.. costLine.Followers, self] };
-                var late = _average ? costLine.Late ?? 0m : 0m;
+                var late = !_average ? 0m : (costLine.Late ?? 0m) + (costLine.Later is { } given and not 0m && !IsCycleMember() ? given : 0m);
                 return (costLine.Actual.Total - late, late);
             }
 
@@ -2135,7 +2272,8 @@ internal static class CostAdjustment
             {
                 Origin = goods,
                 Note = note,
-                Earlier = readBack ? earlier : earlier with { Units = Math.Abs(Line(goods)!.Quantity) },
+                Earlier = (readBack ? earlier : earlier with { Units = Math.Abs(Line(goods)!.Quantity) })
+                    with { Others = earlier.Charge is null ? null : new CostOtherGoods(0m) },
             });
         }
 
@@ -2205,10 +2343,18 @@ internal static class CostAdjustment
                 }
 
                 // The opening value goes from the last line of a receipt to the first, so the later lines of the goods' own movement came later too.
+                var later = change.AtFifo ? Moved(Row(goods), after: goods.Line).Arrived : 0m;
                 var quantity = Math.Abs(Line(goods)!.Quantity);
-                var onHand = (LayerRow(change.Version, 1)?.QuantityIn ?? 0m) - earlier.Arrived - (change.AtFifo ? Moved(Row(goods), after: goods.Line).Arrived : 0m);
+                var onHand = (LayerRow(change.Version, 1)?.QuantityIn ?? 0m) - earlier.Arrived - later;
                 var units = change.AtFifo ? quantity - Math.Clamp(onHand, 0m, quantity) : quantity;
-                earlier = earlier with { Units = units, OnHand = change.AtFifo && units > 0m ? onHand - quantity + earlier.Taken : null, Arrived = 0m, Taken = 0m };
+                earlier = earlier with
+                {
+                    Units = units,
+                    OnHand = change.AtFifo && units > 0m ? onHand - quantity + earlier.Taken : null,
+                    Arrived = 0m,
+                    Taken = 0m,
+                    Others = earlier.Others is null ? null : new CostOtherGoods(-later),
+                };
                 version = goods.Version;
             }
 
@@ -2229,8 +2375,9 @@ internal static class CostAdjustment
                 }
 
                 var (arrived, named, taken) = Moved(row, before: version == pass.Origin!.Version ? pass.Origin.Line : int.MaxValue);
-                var balance = earlier.Balance + named - taken;
-                earlier = earlier with { OnHand = earlier.OnHand - arrived + taken, Balance = balance, Ahead = Math.Max(earlier.Ahead, balance) };
+                // Fewer than none on hand: goods of here went back later, and what they were too few for was of the goods themselves (#1069).
+                var (onHand, balance) = (earlier.OnHand.Value - arrived + taken, earlier.Balance + named - taken);
+                earlier = earlier with { OnHand = onHand, Balance = balance, Ahead = Math.Max(earlier.Ahead, balance + Math.Min(onHand, 0m)) };
             }
 
             return _earlier[0] = pass with { Version = pass.Origin!.Version + 1, Earlier = earlier with { OnHand = null, Balance = 0m } };
@@ -2302,7 +2449,7 @@ internal static class CostAdjustment
             var (goods, earlier, version) = (pass.Origin!, pass.Earlier!, pass.Version);
             var change = Change()!.Value.Version;
             var quantity = Math.Abs(Line(goods)!.Quantity);
-            var (units, given, ahead) = (earlier.Units!.Value, earlier.Given, earlier.Ahead);
+            var (units, given, ahead, others) = (earlier.Units!.Value, earlier.Given, earlier.Ahead, earlier.Others);
             var charge = earlier.Charge is { } at ? (Row: Row(at)!, Line: Line(at)!) : default;
             var rule1 = charge.Line is not null && (charge.Line.Rule ?? charge.Row.Rule) != 2;
             decimal For(decimal part) => Share(earlier.After, part, quantity) - Share(earlier.Before, part, quantity);
@@ -2310,9 +2457,9 @@ internal static class CostAdjustment
             {
                 ReadAhead(version);
                 var row = Row(new StockLineRef(_item.No, _location, version, 1));
-                if (!MayRead(row))
+                if (!MayRead(row) || !KnowsOthers(goods, change, row, ref others))
                 {
-                    _earlier[0] = pass with { Version = version, Earlier = earlier with { Given = given, Ahead = ahead } };
+                    _earlier[0] = pass with { Version = version, Earlier = earlier with { Given = given, Ahead = ahead, Others = others } };
                     return false;
                 }
 
@@ -2320,14 +2467,31 @@ internal static class CostAdjustment
                 {
                     var line = row!.Lines[i];
                     var self = new StockLineRef(_item.No, _location, version, i + 1);
-                    if (!IsTake(line) || OutAtChange(self) is not (> 0m and var taken))
+                    var taken = 0m;
+                    if (IsTake(line))
+                    {
+                        taken = OutAtChange(self);
+                    }
+                    else if (others is not null)
+                    {
+                        // A reversed transfer or return took what the location's other goods were too few for (#1069).
+                        (others, taken) = TakenOfReceipt(goods, change, others, self, line);
+                        taken = CostedBeforeListing(self) && Cross(line) is not null ? 0m : taken;
+                    }
+
+                    if (taken <= 0m)
                     {
                         continue;
                     }
 
-                    var passed = Math.Min(ahead, taken);
-                    ahead -= passed;
-                    taken -= passed;
+                    if (IsTake(line))
+                    {
+                        var passed = Math.Min(ahead, taken);
+                        ahead -= passed;
+                        taken -= passed;
+                        others = others is null ? null : others with { Since = others.Since - passed };
+                    }
+
                     var before = For(given);
                     given = Math.Min(units, given + taken);
                     if (!rule1 && For(given) - before is var share and not 0m)
@@ -2335,7 +2499,7 @@ internal static class CostAdjustment
                         var date = row.PostingDate > pass.Date ? row.PostingDate : pass.Date;
                         var note = Hop(pass.Note, row.DocumentNo, self);
                         _shares.Add(new CostForwardedShare(goods.Version, goods.Line, Row(goods)?.DocumentNo, self, row.DocumentNo, row.PostingDate, share, pass.Note));
-                        Charge(self, line, RouteOf(line), share, date, note);
+                        Charge(self, line, IsTake(line) || Cross(line) is not null ? RouteOf(line) : new Route(null, false, null, Dimensions.None, null, null), share, date, note);
                         var known = CurrentLine(self);
                         _costLines[(version, i + 1)] = known with { Actual = known.Actual with { Material = known.Actual.Material + share }, SinceChange = (known.SinceChange ?? 0m) + share };
                         _costLinesChanged.Add((version, i + 1));
@@ -2490,17 +2654,33 @@ internal static class CostAdjustment
                 return (known, late);
             }
 
-            var from = pass.Search ?? new CostQuantitySearch(version, number, 0m);
-            var since = from.Quantity;
-            for (var v = from.Version; v <= LastOnAverage; v++)
+            var search = pass.Search ?? new CostQuantitySearch(version, number, 0m);
+            if (OnHandBefore(ref search, LastOnAverage) is { } onHand)
+            {
+                return (onHand, late);
+            }
+
+            Pass(pass with { Search = search });
+            return null;
+        }
+
+        /// <summary>
+        /// The quantity on hand before the line where the search began: worked out back from the next line up to version <paramref name="last"/>
+        /// that records it, or from the pool or the layer of the change. Null when the batch may read no more lines: <paramref name="search"/>
+        /// then says where the next one goes on.
+        /// </summary>
+        private decimal? OnHandBefore(ref CostQuantitySearch search, long last)
+        {
+            var since = search.Quantity;
+            for (var v = search.Version; v <= last; v++)
             {
                 ReadAhead(v);
                 var lines = Row(new StockLineRef(_item.No, _location, v, 1))?.Lines ?? [];
-                for (var n = v == from.Version ? from.Line : 1; n <= lines.Count; n++)
+                for (var n = v == search.Version ? search.Line : 1; n <= lines.Count; n++)
                 {
                     if (_linesLeft == 0 || Full)
                     {
-                        Pass(pass with { Search = new CostQuantitySearch(v, n, since) });
+                        search = new CostQuantitySearch(v, n, since);
                         return null;
                     }
 
@@ -2508,12 +2688,12 @@ internal static class CostAdjustment
                     since += lines[n - 1].Valuation is StockValuation.Stated or StockValuation.Follows or StockValuation.Outbound or StockValuation.Fixed ? lines[n - 1].Quantity : 0m;
                     if (CostedRow(new StockLineRef(_item.No, _location, v, n)).OnHand is { } after)
                     {
-                        return (after - since, late);
+                        return after - since;
                     }
                 }
             }
 
-            return ((_average ? _poolQuantity : LayerRow(LastOnAverage, 1)?.QuantityIn ?? 0m) - since, late);
+            return (_average ? _poolQuantity : LayerRow(LastOnAverage, 1)?.QuantityIn ?? 0m) - since;
         }
 
         private const int LinesReadAhead = 20;
@@ -2660,7 +2840,7 @@ internal static class CostAdjustment
         /// same-stream follower brought back, round(share × returned / taken) cumulative over the followers, goes to that
         /// follower's layer as R and is forwarded from there. An average take's share is for what is still out only.
         /// </summary>
-        private void ForwardTake(StockLineRef take, decimal old, decimal share, DateOnly date, string? note = null)
+        private void ForwardTake(StockLineRef take, decimal old, decimal share, DateOnly date, string? note = null, Route? to = null)
         {
             if (Line(take) is not { } line)
             {
@@ -2668,7 +2848,7 @@ internal static class CostAdjustment
             }
 
             var d = share - old;
-            var route = RouteOf(line);
+            var route = to ?? RouteOf(line);
             Charge(take, line, route, d, date, note);
             AddToLine(take.Version, take.Line, d);
             if (ReversesEarlierReturn(line))

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:04cb8ea4a748ff25",
+  "version": "sha256:0ecafcd092916627",
   "languages": [
     "en",
     "et"
@@ -65213,6 +65213,81 @@
                       "x-labels": {
                         "en": "Given"
                       }
+                    },
+                    "others": {
+                      "title": "Others",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "since": {
+                          "title": "Change since the receipt",
+                          "type": "number",
+                          "x-labels": {
+                            "en": "Change since the receipt",
+                            "et": "Muutus pärast vastuvõttu"
+                          }
+                        },
+                        "before": {
+                          "title": "On hand before the receipt",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "x-labels": {
+                            "en": "On hand before the receipt",
+                            "et": "Laos enne vastuvõttu"
+                          }
+                        },
+                        "search": {
+                          "title": "Search for the quantity on hand",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "version": {
+                              "title": "Version",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Version"
+                              }
+                            },
+                            "line": {
+                              "title": "Line",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Line"
+                              }
+                            },
+                            "quantity": {
+                              "title": "Quantity",
+                              "type": "number",
+                              "x-labels": {
+                                "en": "Quantity"
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "line",
+                            "quantity"
+                          ],
+                          "additionalProperties": false,
+                          "x-labels": {
+                            "en": "Search for the quantity on hand",
+                            "et": "Laokoguse otsing"
+                          }
+                        }
+                      },
+                      "required": [
+                        "since"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Others"
+                      }
                     }
                   },
                   "required": [
@@ -65326,6 +65401,82 @@
                       ],
                       "x-labels": {
                         "en": "Listing"
+                      }
+                    },
+                    "others": {
+                      "title": "The location's other goods",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "since": {
+                          "title": "Change since the receipt",
+                          "type": "number",
+                          "x-labels": {
+                            "en": "Change since the receipt",
+                            "et": "Muutus pärast vastuvõttu"
+                          }
+                        },
+                        "before": {
+                          "title": "On hand before the receipt",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "x-labels": {
+                            "en": "On hand before the receipt",
+                            "et": "Laos enne vastuvõttu"
+                          }
+                        },
+                        "search": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "version": {
+                              "title": "Version",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Version"
+                              }
+                            },
+                            "line": {
+                              "title": "Line",
+                              "type": "integer",
+                              "x-labels": {
+                                "en": "Line"
+                              }
+                            },
+                            "quantity": {
+                              "title": "Quantity",
+                              "type": "number",
+                              "x-labels": {
+                                "en": "Quantity"
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "line",
+                            "quantity"
+                          ],
+                          "additionalProperties": false,
+                          "title": "Search for the quantity on hand",
+                          "x-labels": {
+                            "en": "Search for the quantity on hand",
+                            "et": "Laokoguse otsing"
+                          }
+                        }
+                      },
+                      "required": [
+                        "since"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "The location's other goods",
+                        "et": "Lao muu kaup"
                       }
                     }
                   },

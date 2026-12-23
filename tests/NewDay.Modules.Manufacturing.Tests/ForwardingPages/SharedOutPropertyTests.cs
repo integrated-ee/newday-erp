@@ -207,12 +207,7 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                 Assert.Equal(whole.Committed, paged.Committed);
                 Assert.Equal(Balances(JournalOf(whole.H)), Balances(JournalOf(paged.H)));
                 Assert.Equal(ShortPagesTests.LineCosts(whole.H.Kernel), ShortPagesTests.LineCosts(paged.H.Kernel));
-                await AssertSettledAsync(paged.H);
-                foreach (var at in new[] { Plant, Shop })
-                {
-                    // Not whether 0 pieces have no value: when a transfer or a return is reversed, a late cost can stay behind, in both companies (#1069).
-                    Assert.Equal((Position(paged.H.Kernel, W, at).Quantity, StockBalance(paged.H.Kernel, InventoryAccount, W, at)), await PoolAsync(paged.H.Kernel, W, at));
-                }
+                await AssertSettledAsync(paged.H, (W, Plant), (W, Shop));
 
                 var batches = paged.H.Kernel.Log.Select(e => e.Event).OfType<CostApplied>().Where(b => b.Forwarding.Any(f => f.Sharing is not null)).ToArray();
                 told += paged.Told > 0 ? 1 : 0;
