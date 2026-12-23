@@ -65,6 +65,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
         // The kernel's subscriber waits on the kernel's start check: with Database:MigrateOnStartup off it never creates
         // the schema, and its polls fail (logged, backed off) until the migration job has run (#643).
         var subscriber = kernel.Subscriber(SubscriberName);
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -73,7 +74,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
             {
                 _lease = lease;
                 await PassAsync(kernel, held).ConfigureAwait(false);
-                await lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held).ConfigureAwait(false);
+                await lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held, wait).ConfigureAwait(false);
             },
             failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
             stoppingToken).ConfigureAwait(false);

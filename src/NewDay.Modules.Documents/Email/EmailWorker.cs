@@ -374,11 +374,24 @@ public sealed class EmailRetries(int maxAttempts = EmailRetries.DefaultMaxAttemp
     {
         null => false,
         EmailTransportException transport => transport.IsConnectionFailure,
-        TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        _ when TransportFailureIn(exception) is { } inside => inside.IsConnectionFailure,
         _ when SubscriberFailures.Passes(exception) => true,
         _ when exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsTransient(inner) => true,
         _ => isTransient?.Invoke(exception) ?? false,
     };
+
+    /// <summary>The mail server's own failure inside another one: it knows better than its cause whether to wait.</summary>
+    private static EmailTransportException? TransportFailureIn(Exception exception)
+    {
+        var inner = exception.InnerException;
+        while (inner is not (null or EmailTransportException))
+        {
+            inner = inner.InnerException;
+        }
+
+        return (EmailTransportException?)inner;
+    }
 
     /// <summary>Handles one event; rethrows a failure that is to be retried; after the last attempt gives up and returns the outcome.</summary>
     /// <param name="worker">The worker of the event's tenant.</param>

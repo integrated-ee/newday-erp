@@ -31,6 +31,13 @@ public enum OutboundEInvoiceStatus
 
     /// <summary>An automatic send was refused by the rules; no attempt was made.</summary>
     Refused,
+
+    /// <summary>
+    /// The latest attempt was sent, and no delivery report came within <see cref="EInvoiceWorkerOptions.SentWindow"/> of its
+    /// sending, so the channel is no longer asked about it (spec e-invoice-channel-seams, decision 53). It does not say that the
+    /// e-invoice did not arrive.
+    /// </summary>
+    Unconfirmed,
 }
 
 /// <summary>One attempt to send an e-invoice.</summary>
@@ -238,6 +245,12 @@ public static class EInvoicingReadNames
 
     /// <summary>The read model that orders inbound e-invoices newest first.</summary>
     public const string InboundOrderModel = "e-invoicing.inbound-order";
+
+    /// <summary>
+    /// The read model of the open deliveries the status refresh asks about (spec e-invoice-channel-seams, decision 51): the sent
+    /// attempts without a report and the recorded reports, each with its time (<see cref="EInvoiceOpenDelivery"/>).
+    /// </summary>
+    public const string OpenDeliveries = "e-invoicing.open-deliveries";
 }
 
 /// <summary>The document types e-invoices are made from.</summary>
@@ -368,6 +381,22 @@ public static class EInvoiceErrors
     [Text("en", "The attempt was never sent.")]
     [Text("et", "Seda katset pole saadetud.")]
     public const string AttemptNotSent = "e-invoice.attempt-not-sent";
+
+    /// <summary>
+    /// The error of an attempt marked <see cref="OutboundEInvoiceStatus.Unconfirmed"/> (spec e-invoice-channel-seams, decision
+    /// 53): no delivery report came within <c>days</c> of its sending. Args: <c>days</c>.
+    /// </summary>
+    [Text("en", "No delivery report came within {days} days of sending, so the channel is no longer asked about it. Ask the customer whether the e-invoice arrived; if it did not, send it again with a reason.")]
+    [Text("et", "Kohaletoimetamise teadet ei tulnud {days} päeva jooksul pärast saatmist, seega kanalilt seda enam ei küsita. Küsi kliendilt, kas elektrooniline arve jõudis kohale; kui ei jõudnud, saada see põhjusega uuesti.")]
+    public const string DeliveryUnconfirmed = "e-invoice.delivery-unconfirmed";
+
+    /// <summary>
+    /// Refuses <c>e-invoice.record-delivery-unconfirmed</c> (spec e-invoice-channel-seams, decision 53): the attempt is not the
+    /// e-invoice's latest, or it is not sent without a report. Field <c>attempt</c>, rule <c>attempt-awaits-report</c>.
+    /// </summary>
+    [Text("en", "The attempt is not the latest one sent without a delivery report.")]
+    [Text("et", "See katse ei ole viimane saadetud katse, millel pole kohaletoimetamise teadet.")]
+    public const string NotAwaitingReport = "e-invoice.attempt-not-awaiting-report";
 
     /// <summary>The same file was received before.</summary>
     [Text("en", "The same file was received before.")]
@@ -594,4 +623,11 @@ internal static class EInvoiceTexts
 
     /// <summary>Of <see cref="EInvoiceErrors.RegisterIncomplete"/>.</summary>
     public const string RegisterIncomplete = "The channel's receiver list was less than half of the earlier one; the earlier list is kept.";
+
+    /// <summary>Of <see cref="EInvoiceErrors.DeliveryUnconfirmed"/>, with the days of the event that marked the attempt.</summary>
+    /// <param name="days">The days after its sending that the attempt waited for a report.</param>
+    public static string DeliveryUnconfirmed(int days) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"No delivery report came within {days} {(days == 1 ? "day" : "days")} of sending, so the channel is no longer asked about it. Ask the customer whether the e-invoice arrived; if it did not, send it again with a reason.");
 }

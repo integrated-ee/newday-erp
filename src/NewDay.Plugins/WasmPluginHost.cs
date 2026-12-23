@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -47,12 +48,16 @@ public sealed record WasmCallResult(string? Output, TypedError? Error, IReadOnly
 /// <summary>
 /// Executes a compiled WebAssembly plugin through Extism (Wasmtime underneath) with strict sandbox limits:
 /// fresh instance per call, WASI off (unless explicitly enabled for deterministic WASI in #179), fuel limit,
-/// memory page cap, wall-clock timeout and cancellation.
+/// memory page cap, a limit on the time the plugin itself runs, and cancellation. The time the store takes for its reads has
+/// a limit of its own (<see cref="PluginLimits.StoreTime"/>), and no call ends because another one was stopped (#1046).
 /// Every host read function delegates to the caller's <see cref="IReadContext"/> so reads enter the command's
 /// read set identically to trusted C# modules (design rule 6).
 /// </summary>
 public sealed class WasmPluginHost : IDisposable
 {
+    /// <summary>The most engines that run failed calls again: one holds about 10 MB for a plugin of 2.5 MB.</summary>
+    private const int MostSpareEngines = 4;
+
     private static readonly ConcurrentDictionary<Type, Func<IReadContext, StreamId, object?>> GetInvokers = new();
     private static readonly ConcurrentDictionary<Type, Func<IReadContext, StreamId, (object? State, long Version)>> GetWithVersionInvokers = new();
     private static readonly ConcurrentDictionary<Type, Func<IReadContext, StreamId, long, object?>> GetVersionInvokers = new();
@@ -61,10 +66,14 @@ public sealed class WasmPluginHost : IDisposable
     private static readonly MethodInfo GetWithVersionMethod = typeof(IReadContext).GetMethod(nameof(IReadContext.GetWithVersion))!;
     private static readonly MethodInfo GetVersionMethod = typeof(IReadContext).GetMethod(nameof(IReadContext.GetVersion))!;
 
+    private readonly byte[] _wasm;
+    private readonly TimeSpan _storeTime;
     private readonly HashSet<string> _allowedReadCategories;
     private readonly HostFunction[] _functions;
     private readonly CompiledPlugin _compiled;
     private readonly ReaderWriterLockSlim _gate = new();
+    private readonly SemaphoreSlim _turns = new(MostSpareEngines);
+    private readonly ConcurrentBag<WasmPluginHost> _spares = [];
     private bool _disposed;
 
     /// <summary>The extension identifier this host runs.</summary>
@@ -88,12 +97,26 @@ public sealed class WasmPluginHost : IDisposable
         IEnumerable<string>? allowedReadCategories = null,
         PluginLimits? limits = null,
         bool withWasi = false)
+        : this(pluginId, wasmBytes, allowedReadCategories, limits, withWasi, PluginLimits.StoreTime)
+    {
+    }
+
+    /// <summary>As the public constructor, with <paramref name="storeTime"/> in place of <see cref="PluginLimits.StoreTime"/>.</summary>
+    internal WasmPluginHost(
+        string pluginId,
+        byte[] wasmBytes,
+        IEnumerable<string>? allowedReadCategories,
+        PluginLimits? limits,
+        bool withWasi,
+        TimeSpan storeTime)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
         ArgumentNullException.ThrowIfNull(wasmBytes);
         PluginId = pluginId;
         Limits = limits ?? PluginLimits.Default;
         WithWasi = withWasi;
+        _wasm = wasmBytes;
+        _storeTime = storeTime;
         _allowedReadCategories = new HashSet<string>(allowedReadCategories ?? [], StringComparer.Ordinal);
         _functions =
         [
@@ -110,7 +133,8 @@ public sealed class WasmPluginHost : IDisposable
         {
             var manifest = new Manifest(new ByteArrayWasmSource(wasmBytes, "main"))
             {
-                Timeout = Limits.Timeout,
+                // The end of a call whatever happens. The runtime's clock cannot stand still during a read, so CallTime keeps the plugin's own.
+                Timeout = Limits.Timeout + storeTime,
                 MemoryOptions = Limits.MaxMemoryPages is { } pages ? new MemoryOptions { MaxPages = pages } : null,
             };
             _compiled = new CompiledPlugin(manifest, _functions, new PluginIntializationOptions
@@ -134,7 +158,9 @@ public sealed class WasmPluginHost : IDisposable
     /// <summary>
     /// Calls exported function <paramref name="function"/> on a fresh WebAssembly instance.
     /// Faults of the platform (<see cref="PlatformFaults"/>) thrown from <paramref name="reads"/> are rethrown in managed code after the native call finishes; all other
-    /// plugin or host errors return as a typed <see cref="WasmCallResult"/>.
+    /// plugin or host errors return as a typed <see cref="WasmCallResult"/>. A store that takes too long for all reads of the
+    /// call together (<see cref="PluginLimits.StoreTime"/>) is such a fault too: a <see cref="TimeoutException"/> (#1046).
+    /// An error that another call may have caused is not taken at its word: the function runs once more, on an engine of its own.
     /// </summary>
     /// <param name="function">Exact Wasm export name.</param>
     /// <param name="inputJson">UTF-8 JSON input payload.</param>
@@ -153,47 +179,54 @@ public sealed class WasmPluginHost : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(function);
         ArgumentNullException.ThrowIfNull(inputJson);
 
-        var context = new CallContext(reads, catalog, determinism ?? WasmCallDeterminism.Default);
-        var sw = Stopwatch.StartNew();
-        string? output = null;
-        TypedError? error = null;
-
+        var request = new CallRequest(function, Encoding.UTF8.GetBytes(inputJson), reads, catalog, determinism ?? WasmCallDeterminism.Default, cancellationToken ?? CancellationToken.None);
+        var started = Stopwatch.GetTimestamp();
         _gate.EnterReadLock();
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            Plugin? plugin = null;
-            try
-            {
-                plugin = _compiled.Instantiate();
-                var bytes = plugin.CallWithHostContext(function, Encoding.UTF8.GetBytes(inputJson), context, cancellationToken);
-                output = Encoding.UTF8.GetString(bytes);
-            }
-            catch (OperationCanceledException ex)
-            {
-                error = Error(PluginErrorCodes.Cancelled, function, ex.Message, "plugin-not-cancelled");
-            }
-            catch (ExtismException ex)
-            {
-                var code = cancellationToken?.IsCancellationRequested == true
-                    ? PluginErrorCodes.Cancelled
-                    : Classify(ex.Message);
-                error = Error(code, function, ex.Message, RuleFor(code));
-            }
-#pragma warning disable CA1031 // Sandbox boundary: no non-pass-through exception may escape a plugin call.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                error = Error(PluginErrorCodes.Failed, function, $"{ex.GetType().Name}: {ex.Message}", "plugin-succeeded");
-            }
-            finally
-            {
-                plugin?.Dispose();
-            }
+            var first = Run(request, _storeTime);
+            var result = first.IsCertain ? first.Result : RunAlone(request, first.LeftForTheStore);
+            return result with { Elapsed = Stopwatch.GetElapsedTime(started) };
         }
         finally
         {
             _gate.ExitReadLock();
+        }
+    }
+
+    /// <summary>Runs the function once on this host's engine.</summary>
+    private OneRun Run(CallRequest request, TimeSpan storeTime)
+    {
+        using var time = new CallTime(PluginId, Limits.Timeout, storeTime, request.Cancellation);
+        var context = new CallContext(request, time);
+        string? output = null;
+        TypedError? error = null;
+        var itsOwn = false;
+        bool over;
+        Plugin? plugin = null;
+        try
+        {
+            plugin = _compiled.Instantiate();
+            var bytes = plugin.CallWithHostContext(request.Function, request.Input, context, time.Stop);
+            output = Encoding.UTF8.GetString(bytes);
+        }
+        catch (ExtismException ex)
+        {
+            var code = Classify(ex.Message);
+            error = Error(code, request.Function, ex.Message, RuleFor(code));
+            itsOwn = SaysUsedUp(ex.Message);
+        }
+#pragma warning disable CA1031 // Sandbox boundary: no non-pass-through exception may escape a plugin call.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            error = Error(PluginErrorCodes.Failed, request.Function, $"{ex.GetType().Name}: {ex.Message}", "plugin-succeeded");
+        }
+        finally
+        {
+            over = time.IsOver;
+            plugin?.Dispose();
         }
 
         // Faults of the platform captured inside host functions are rethrown safely after leaving native FFI.
@@ -206,9 +239,63 @@ public sealed class WasmPluginHost : IDisposable
         {
             error = hostError;
             output = null;
+            itsOwn = hostError.Code == PluginErrorCodes.ReadNotPermitted;
+        }
+        else if (over && error is not null && !itsOwn)
+        {
+            error = OverBecause(request);
         }
 
-        return new WasmCallResult(output, error, context.Progress, sw.Elapsed);
+        // When the runtime stops one call, it stops all calls of the engine, and it does not say so: one that it was still setting
+        // up fails with some other error. So an error is certain only when it tells what this call did itself.
+        return new OneRun(new WasmCallResult(output, error, context.Progress, TimeSpan.Zero), error is null || over || itsOwn, over, time.LeftForTheStore);
+    }
+
+    /// <summary>
+    /// Runs a call again that failed, on an engine that no other call uses (#1046). If the plugin fails by itself, it does so
+    /// again, because hooks are pure. So this answer counts, whatever it is: a plugin that never ends uses up its own time here.
+    /// </summary>
+    /// <exception cref="TimeoutException">No engine was free within <paramref name="left"/>.</exception>
+    private WasmCallResult RunAlone(CallRequest request, TimeSpan left)
+    {
+        var asked = Stopwatch.GetTimestamp();
+        if (!_turns.Wait(left, CancellationToken.None))
+        {
+            throw new TimeoutException($"Plugin '{PluginId}' ({request.Function}) has to run again, and all {MostSpareEngines} engines for that were busy.");
+        }
+
+        try
+        {
+            left -= Stopwatch.GetElapsedTime(asked);
+            if (!_spares.TryTake(out var spare))
+            {
+                spare = new WasmPluginHost(PluginId, _wasm, _allowedReadCategories, Limits, WithWasi, _storeTime);
+            }
+
+            var asNew = false;
+            try
+            {
+                var run = spare.Run(request, left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                asNew = !run.IsOver;
+                return run.Result;
+            }
+            finally
+            {
+                // A stop can still be on its way to the runtime, so an engine on which a call was stopped is not used again.
+                if (asNew)
+                {
+                    _spares.Add(spare);
+                }
+                else
+                {
+                    spare.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            _turns.Release();
+        }
     }
 
     /// <summary>Maps Extism runtime error text to a stable <see cref="PluginErrorCodes"/> value.</summary>
@@ -253,6 +340,12 @@ public sealed class WasmPluginHost : IDisposable
         return PluginErrorCodes.Failed;
     }
 
+    /// <summary>
+    /// True when the runtime says in its own words that the call used up its fuel or its memory, which no other call can cause.
+    /// The exit code follows them, and a backtrace if the server asks for those.
+    /// </summary>
+    private static bool SaysUsedUp(string message) => message.Split('.', '\n')[0] is "plugin ran out of fuel" or "oom";
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -270,6 +363,13 @@ public sealed class WasmPluginHost : IDisposable
             {
                 fn.Dispose();
             }
+
+            foreach (var spare in _spares)
+            {
+                spare.Dispose();
+            }
+
+            _turns.Dispose();
         }
         finally
         {
@@ -287,6 +387,15 @@ public sealed class WasmPluginHost : IDisposable
         PluginErrorCodes.LoadFailed => "plugin-loads",
         _ => "plugin-succeeded",
     };
+
+    /// <summary>The error of a call that ended because its caller cancelled it or the plugin's own time was used up.</summary>
+    private TypedError OverBecause(CallRequest request)
+    {
+        var (code, why) = request.Cancellation.IsCancellationRequested
+            ? (PluginErrorCodes.Cancelled, "the call was cancelled")
+            : (PluginErrorCodes.Timeout, "the time limit was reached");
+        return Error(code, request.Function, why, RuleFor(code));
+    }
 
     private TypedError Error(string code, string function, string detail, string rule, params (string Key, string Value)[] extraArgs)
     {
@@ -347,7 +456,7 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var state = UpcastIfPartner(InvokeGet(call.Reads!, stateType!, stream), call.Catalog);
+            var state = UpcastIfPartner(call.Time.OfTheStore(() => InvokeGet(call.Reads!, stateType!, stream)), call.Catalog);
             var response = new ReadStreamResponse(state is not null, state is null ? null : PluginJson.SerializeToElement(state));
             return plugin.WriteString(PluginJson.Serialize(response));
         }
@@ -374,7 +483,7 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var (rawState, version) = InvokeGetWithVersion(call.Reads!, stateType!, stream);
+            var (rawState, version) = call.Time.OfTheStore(() => InvokeGetWithVersion(call.Reads!, stateType!, stream));
             var state = UpcastIfPartner(rawState, call.Catalog);
             var response = new ReadStreamWithVersionResponse(
                 state is not null,
@@ -405,7 +514,7 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var state = UpcastIfPartner(InvokeGetVersion(call.Reads!, stateType!, stream, request.Version), call.Catalog);
+            var state = UpcastIfPartner(call.Time.OfTheStore(() => InvokeGetVersion(call.Reads!, stateType!, stream, request.Version)), call.Catalog);
             var response = new ReadStreamResponse(state is not null, state is null ? null : PluginJson.SerializeToElement(state));
             return plugin.WriteString(PluginJson.Serialize(response));
         }
@@ -504,7 +613,10 @@ public sealed class WasmPluginHost : IDisposable
             }
             else if (plugin.GetUserData<WasmPluginHost>() is { } host)
             {
-                call.HostError ??= host.Error(PluginErrorCodes.HostFunctionFailed, hostFn, ex.Message, "host-read-valid");
+                // Once its time is over, the runtime takes no answer for the plugin either: that is the end of the call, not a failed read.
+                call.HostError ??= call.Time.IsOver
+                    ? host.OverBecause(call.Request)
+                    : host.Error(PluginErrorCodes.HostFunctionFailed, hostFn, ex.Message, "host-read-valid");
             }
         }
 
@@ -591,19 +703,111 @@ public sealed class WasmPluginHost : IDisposable
 #pragma warning restore CA1031
     }
 
-    private sealed class CallContext(IReadContext? reads, ICatalogTypeLookup? catalog, WasmCallDeterminism determinism)
+    /// <summary>What one run of a call gave.</summary>
+    /// <param name="Result">Its answer or its error.</param>
+    /// <param name="IsCertain">False for an error that may come from another call of the engine that was stopped.</param>
+    /// <param name="IsOver">Whether its time was used up or its caller cancelled it.</param>
+    /// <param name="LeftForTheStore">What the store may still take for the call.</param>
+    private readonly record struct OneRun(WasmCallResult Result, bool IsCertain, bool IsOver, TimeSpan LeftForTheStore);
+
+    /// <summary>What a caller asked for. A call that runs again gets the same.</summary>
+    private sealed record CallRequest(
+        string Function,
+        byte[] Input,
+        IReadContext? Reads,
+        ICatalogTypeLookup? Catalog,
+        WasmCallDeterminism Determinism,
+        CancellationToken Cancellation);
+
+    private sealed class CallContext(CallRequest request, CallTime time)
     {
-        public IReadContext? Reads { get; } = reads;
+        public CallRequest Request { get; } = request;
 
-        public ICatalogTypeLookup? Catalog { get; } = catalog;
+        public CallTime Time { get; } = time;
 
-        public WasmCallDeterminism Determinism { get; } = determinism;
+        public IReadContext? Reads => Request.Reads;
+
+        public ICatalogTypeLookup? Catalog => Request.Catalog;
+
+        public WasmCallDeterminism Determinism => Request.Determinism;
 
         public List<long> Progress { get; } = [];
 
         public TypedError? HostError { get; set; }
 
         public Exception? PassThroughException { get; set; }
+    }
+
+    /// <summary>
+    /// The time of one run of a call (#1046). The plugin's clock stands still while the store answers a read, and only then:
+    /// whatever else the host does for the plugin is the plugin's time. The store's time is added up and has its own limit.
+    /// </summary>
+    private sealed class CallTime : IDisposable
+    {
+        private readonly string _plugin;
+        private readonly TimeSpan? _limit;
+        private readonly TimeSpan _storeLimit;
+        private readonly CancellationTokenSource _clock;
+        private readonly long _started = Stopwatch.GetTimestamp();
+        private TimeSpan _store;
+        private int _reads;
+
+        /// <summary>Starts the plugin's clock.</summary>
+        public CallTime(string plugin, TimeSpan? limit, TimeSpan storeLimit, CancellationToken cancellation)
+        {
+            _plugin = plugin;
+            _limit = limit;
+            _storeLimit = storeLimit;
+            _clock = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            GoOn();
+        }
+
+        /// <summary>Tells the runtime to stop the call.</summary>
+        public CancellationToken Stop => _clock.Token;
+
+        /// <summary>Whether the plugin's own time is used up or its caller cancelled the call.</summary>
+        public bool IsOver => _clock.IsCancellationRequested || OfThePlugin >= _limit;
+
+        /// <summary>What the store may still take.</summary>
+        public TimeSpan LeftForTheStore => _store < _storeLimit ? _storeLimit - _store : TimeSpan.Zero;
+
+        private TimeSpan OfThePlugin => Stopwatch.GetElapsedTime(_started) - _store;
+
+        /// <summary>Asks the store while the plugin's clock stands still.</summary>
+        /// <exception cref="TimeoutException">The store took too long for the reads of this call together.</exception>
+        public T OfTheStore<T>(Func<T> read)
+        {
+            _clock.CancelAfter(Timeout.InfiniteTimeSpan);
+            var asked = Stopwatch.GetTimestamp();
+            _reads++;
+            T answer;
+            try
+            {
+                answer = read();
+            }
+            finally
+            {
+                _store += Stopwatch.GetElapsedTime(asked);
+                GoOn();
+            }
+
+            return _store <= _storeLimit
+                ? answer
+                : throw new TimeoutException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The store took {_store.TotalSeconds:F1} s for {_reads} reads of one call of plugin '{_plugin}', and {_storeLimit.TotalSeconds:F1} s was left for them."));
+        }
+
+        public void Dispose() => _clock.Dispose();
+
+        private void GoOn()
+        {
+            if (_limit is { } limit)
+            {
+                var left = limit - OfThePlugin;
+                _clock.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            }
+        }
     }
 
     private sealed record HostContextDto(Guid TenantId, Guid CompanyId, HostActorDto Actor, string? CorrelationId);

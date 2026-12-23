@@ -139,6 +139,31 @@ public sealed record RecordEInvoiceDeliveryStatus(
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail = null) : Command(CommandId);
 
 /// <summary>
+/// Marks a sent attempt without a delivery report <see cref="OutboundEInvoiceStatus.Unconfirmed"/> (spec e-invoice-channel-seams,
+/// decision 53): the channel is no longer asked about it. Only the outbound worker runs it, and only once
+/// <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed since the sending: when the channel still knows nothing at the
+/// attempt's last question, when the channel did not answer in that refresh, or without a call for an attempt sent to another
+/// environment of its channel or without a message id. An attempt through a channel the server has no connection for is never
+/// marked. An attempt that is not the latest one, or not sent, is refused (<see cref="EInvoiceErrors.NotAwaitingReport"/>); one
+/// marked already records nothing.
+/// </summary>
+/// <param name="CommandId">The idempotency key.</param>
+/// <param name="DocumentType">The document type.</param>
+/// <param name="DocumentNo">The document number.</param>
+/// <param name="Attempt">The latest attempt, sent without a report.</param>
+/// <param name="Days">The days after its sending that it waited for a report.</param>
+[ContractName("e-invoice.record-delivery-unconfirmed")]
+[InternalCommand]
+[Label("en", "Record unconfirmed e-invoice delivery")]
+[Label("et", "Salvesta elektroonilise arve kinnitamata kohaletoimetamine")]
+public sealed record RecordEInvoiceDeliveryUnconfirmed(
+    Guid CommandId,
+    [Label("en", "Document type"), Label("et", "Dokumendi liik")] string DocumentType,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
+    [Label("en", "Attempt"), Label("et", "Katse")] int Attempt,
+    [Label("en", "Days"), Label("et", "Päevi")] int Days) : Command(CommandId);
+
+/// <summary>
 /// Records a received e-invoice (spec N37–N48). Only the inbound worker runs it, with the file already stored and
 /// parsed: the command carries typed fields only. The handler checks the EN 16931 rules on them, refuses the same
 /// file twice (<c>e-invoice.duplicate-file</c>) and the same seller and number twice (<c>e-invoice.duplicate-number</c>),

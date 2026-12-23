@@ -48,7 +48,7 @@
 ## Streams and state
 
 None of its own. It reads Finance state (company, tax categories, fiscal years, applied setup packs) and the tax
-period status through `tax-returns.period-status`.
+period status through `tax-returns.period-status`, for the period `TaxReturnVersions.PeriodOf` gives.
 
 ## Commands
 

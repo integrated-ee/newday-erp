@@ -10,11 +10,11 @@ namespace NewDay.Modules.EInvoicing.Tests;
 public sealed class OutboundWorkerTests
 {
     /// <summary>Set up (no auto-send), SI-1 posted and rendered, and sent: the request is the last logged event.</summary>
-    private static async Task<(EInvoicingRig Rig, RecordedEvent Request)> RequestedAsync(bool render = true, Func<IKernel, IKernel>? outboundKernel = null)
+    private static async Task<(EInvoicingRig Rig, RecordedEvent Request)> RequestedAsync(bool render = true, Func<IKernel, IKernel>? outboundKernel = null, bool onTheTestsClock = false)
     {
         var clock = new TestClock(Start);
         var kernel = NewKernel(clock, SetUp(), Si1());
-        var rig = new EInvoicingRig(kernel, clock, outboundKernel?.Invoke(kernel));
+        var rig = new EInvoicingRig(kernel, clock, outboundKernel?.Invoke(kernel), onTheTestsClock ? new EInvoiceWorkerOptions(Time: clock) : null);
         if (render)
         {
             await rig.RenderFromAsync();
@@ -222,8 +222,10 @@ public sealed class OutboundWorkerTests
     [Fact]
     public async Task N31_nothing_known_yet_records_nothing()
     {
-        // [SCENARIO] N31: a sent attempt the channel knows nothing about yet stays sent.
-        var (rig, request) = await RequestedAsync();
+        // [SCENARIO] N31: a sent attempt the channel knows nothing about yet stays sent. Changed by #1028: the worker goes by
+        // the test's clock, so the refresh comes right after the sending. On the system clock the attempt is weeks old, and
+        // decision 53 of e-invoice-channel-seams marks an attempt without a report after 7 days.
+        var (rig, request) = await RequestedAsync(onTheTestsClock: true);
         await rig.Outbound.HandleAsync(request, Ct);
         var logged = rig.Kernel.Log.Count;
 

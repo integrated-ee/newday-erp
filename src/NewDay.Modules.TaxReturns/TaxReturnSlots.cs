@@ -89,7 +89,7 @@ public static partial class TaxReturnSlots
 /// <summary>What the period-status slot is asked: a company's period of a return.</summary>
 /// <param name="Company">The company.</param>
 /// <param name="ReturnCode">The return code.</param>
-/// <param name="PeriodStart">The period's first day.</param>
+/// <param name="PeriodStart">The period's first day; for the period of a day, ask <c>TaxReturnVersions.PeriodOf</c>.</param>
 public sealed record TaxPeriodStatusRequest(CompanyId Company, string ReturnCode, DateOnly PeriodStart);
 
 /// <summary>What an electronic channel is given to submit.</summary>

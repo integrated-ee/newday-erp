@@ -13,7 +13,7 @@
 1. **Runtime: `Extism.Sdk` 1.10.0 + `Extism.runtime.all` 1.13.0 (BSD-3-Clause).** Added to `Directory.Packages.props` and referenced by the new platform project `src/NewDay.Plugins/NewDay.Plugins.csproj`. `NewDay.Plugins` is a core platform project and references no business module (`NewDay.Modules.*`).
 2. **Fresh instance per call.** Every plugin invocation creates a fresh instance from the compiled Wasm module and disposes it in `finally`. No plugin linear memory or globals survive between commands, and fuel usage is strictly deterministic across runs and replays (spike Q6).
 3. **WASI off by default (Release 1).** Before handing bytes to Extism, the host parses the WebAssembly binary's import section (section 2) and refuses any module importing `wasi_snapshot_preview1` or `wasi_unstable` (`extensions.wasi-not-allowed`), as well as any unknown host import outside `extism:host/env` and our declared host functions (`extensions.unknown-import`). TypeScript/JS plugins requiring a deterministic WASI layer follow in #179.
-4. **Limits and failure isolation.** Every call enforces a fuel limit (default 50,000,000 instructions), a memory cap in 64 KiB WebAssembly pages (default 256 = 16 MiB), a wall-clock timeout (default 2 s), and cancellation. No .NET exception ever crosses the native FFI boundary (every host function wraps its body in a catch-all and records a failure sentinel on the per-call context). Every plugin failure maps to a stable typed error (`plugin.*`) and never crashes or poisons the host.
+4. **Limits and failure isolation.** Every call enforces a fuel limit (default 50,000,000 instructions), a memory cap in 64 KiB WebAssembly pages (default 256 = 16 MiB), a limit on the time the plugin runs (default 2 s, section 6), and cancellation. No .NET exception ever crosses the native FFI boundary (every host function wraps its body in a catch-all and records a failure sentinel on the per-call context). Every plugin failure maps to a stable typed error (`plugin.*`) and never crashes or poisons the host.
 5. **Host read functions recorded into `IReadContext`.** Plugins read ERP state exclusively through host functions bridged to `IReadContext`:
    - `get_context()` — returns tenant, company, actor (`id`, `kind`), correlationId. **Never exposes `Provenance`** (design rule 7).
    - `read_stream({ category, key })` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.
@@ -170,9 +170,35 @@ time, a person's key is lost, or the call is cancelled. Such a fault comes out o
 and reported like the same fault in one of our own modules, and nobody is told to repair an extension that did nothing
 wrong. It still never crosses the native boundary: the host keeps it and throws it again after the call. Every other failure
 of a read stays `plugin.host-function-failed`. The same holds for a
-plugin's decision rule ([rule-bindings](rule-bindings.md) RB46, #1044). One limit: a plugin whose own time runs out while a
-slow read is answered still gets `plugin.timeout` (#1046).
+plugin's decision rule ([rule-bindings](rule-bindings.md) RB46, #1044). A read that is slow but is
+answered is section 6.
 
 - **WPH46 — A fault of the platform stays what it is.** Given a read (`read_stream`, `read_stream_with_version`, `read_record_version`) that meets a database error, a timeout, a lost key or a cancellation, when the plugin calls it, then the same exception comes out of the call and the host stays alive. A later read of the same call is answered as not found without asking the store.
 - **WPH47 — A read the plugin asks wrongly stays its error.** Given a category that is not declared or an empty key, when the plugin reads it, then `plugin.read-not-permitted` or `plugin.host-function-failed`, as before. A pattern that takes too long to match (`RegexMatchTimeoutException`) is no fault of the platform either.
 - **WPH48 — Through the kernel.** Given a plugin's validator, enforcing or advisory, whose read meets a fault of the platform, when the command is simulated or executed, then the same exception leaves the kernel, never a refusal or a warning, and nothing is written; the same plan sent again when the fault is gone commits.
+
+### 6. The time limit is the plugin's own (#1046)
+
+*Erratum to decision 4, 23 Dec 2026.* The time limit counts the time that the plugin runs. Its clock stands still while the
+store answers a read. Everything else that the host does for the plugin counts. So a slow database no longer looks like a
+fault of the extension.
+
+- **The store's time.** The store may take 30 s for all reads of one call together, as long as one statement of the database
+  may take. No manifest changes this (`PluginLimits.StoreTime`). After it the call ends with a fault of the platform, as in
+  section 5, and the store is not asked again. A read that is under way is not cut off.
+- **The end of a call.** Once the plugin's function has been called, its run ends after the limit and these 30 s at the latest,
+  whatever it does. A call that runs twice (see *Other calls*) can take its limit twice; the 30 s are for both runs together.
+  Whether a plugin may run code before its function is called is open (#1079).
+- **Other calls.** No call ends because another call of the same plugin was stopped. So an error counts at once only when it
+  tells what the call itself did: its time, fuel or memory is used up, its caller cancelled it, or it read what it may not.
+  After any other error the function runs once more, on an engine that no other call uses, and that answer counts. So a plugin
+  that fails by itself runs twice, and a person sees the error of its second run. One that never ends still gets
+  `plugin.timeout`. At most four calls of a plugin run again at the same time. One that finds no turn in what is left of its
+  30 s ends with a fault of the platform.
+- **Fuel and memory** are as before, for each run: the second run has all of its own. A stream that both runs read is one read
+  of the command.
+
+- **WPH49 — A slow store is not a slow plugin.** Given a plugin with a limit of 1 s and a store that takes 1.5 s to answer, when the plugin reads (`read_stream`, `read_stream_with_version`, `read_record_version`), then it gets the answer and the call succeeds. Through the kernel, the command is decided.
+- **WPH50 — The plugin's own time still ends it.** Given a limit of 1 s, when the plugin never ends after a slow read, reads without end from a store that answers at once, or reads a state that takes longer than the limit to write as JSON, then `plugin.timeout` when its own time is used up. A call that is cancelled during a read gives `plugin.cancelled`. A read that was refused before the time was over stays the answer (`plugin.read-not-permitted`).
+- **WPH51 — The store has a limit too, and every call ends.** Given a store that takes too long for all reads of a call together, then a `TimeoutException` comes out of the call, and the store is not asked again. Given a call whose time is over before the runtime listens to a stop, then it still ends with `plugin.timeout`.
+- **WPH52 — No call ends because another one was stopped.** Given two calls of one plugin, for two tenants, when one is stopped, by the host or by the runtime itself, while the other waits for the store or is being set up, then the other one is answered, after two runs at most. A plugin that never ends still gets `plugin.timeout`. Given a plugin that fails by itself, then it runs twice, and the error is that of the second run, which has all of its own fuel; a stream that both runs read is recorded once. One that used up its fuel or its memory runs once. Given eight calls that have to run again, then at most four do so at the same time. A call that gets no turn in time ends with a `TimeoutException`.

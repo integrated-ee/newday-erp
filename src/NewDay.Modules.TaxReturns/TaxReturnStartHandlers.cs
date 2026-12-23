@@ -76,14 +76,9 @@ internal static class TaxReturnStartHandlers
             return (null, problems);
         }
 
-        var version = TaxReturnVersions.At(set, firstPeriod);
-        if (!TaxReturnCalculator.IsPeriodStart(version, firstPeriod))
+        if (TaxReturnVersions.StartProblem(set, firstPeriod, "firstPeriod") is { } problem)
         {
-            return (null, [new TypedError(
-                TaxReturnErrors.PeriodStartInvalid,
-                string.Create(CultureInfo.InvariantCulture, $"{firstPeriod:yyyy-MM-dd} is not the first day of a {set.Code} period ({version.PeriodMonths} month(s) from 1 January)."),
-                "firstPeriod",
-                "period-start")]);
+            return (null, [problem]);
         }
 
         // A first period far beyond every version is a typing error, not a plan (review ruling): at most 5 years after
@@ -96,15 +91,6 @@ internal static class TaxReturnStartHandlers
                 string.Create(CultureInfo.InvariantCulture, $"{firstPeriod:yyyy-MM-dd} is more than 5 years after the latest {set.Code} version ({latest:yyyy-MM-dd}); the first period is at most {latest.AddYears(5):yyyy-MM-dd}."),
                 "firstPeriod",
                 "period-start")]);
-        }
-
-        if (firstPeriod < set.FirstPeriod)
-        {
-            return (null, [new TypedError(
-                TaxReturnErrors.PeriodBeforeDefinition,
-                string.Create(CultureInfo.InvariantCulture, $"The {set.Code} return applies to periods from {set.FirstPeriod:yyyy-MM-dd}."),
-                "firstPeriod",
-                "period-in-definition")]);
         }
 
         return (set, []);
@@ -121,14 +107,13 @@ internal static class TaxReturnStartHandlers
     {
         var hidden = new List<DateOnly>();
         var state = reads.Get<CompanyState>(FinanceStreams.Company(company));
-        for (var start = TaxReturnVersions.PeriodStartOf(set, from); start < to; start = start.AddMonths(TaxReturnVersions.Step(set, start)))
+        foreach (var (start, _, version) in TaxReturnVersions.Periods(set).SkipWhile(p => p.Start < from).TakeWhile(p => p.Start < to))
         {
-            if (start < from || TaxReturnFolds.Counting(reads.Get<TaxPeriodState>(TaxReturnStreams.Period(company, set.Code, start))) is not null)
+            if (TaxReturnFolds.Counting(reads.Get<TaxPeriodState>(TaxReturnStreams.Period(company, set.Code, start))) is not null)
             {
                 continue;
             }
 
-            var version = TaxReturnVersions.At(set, start);
             if (version.NilReturnRequired || (state is not null && TaxReturnHandlers.Declares(state.Country, state.BaseCurrencyDecimals, version, start, reads)))
             {
                 hidden.Add(start);
@@ -171,10 +156,10 @@ internal sealed class FirstPeriodOnCompanyCreate : IContributor<CreateCompany>
     /// <summary>The first period of a return for a company whose first fiscal year starts on <paramref name="fiscalYearStart"/>.</summary>
     internal static EmittedEvent First(CompanyId company, TaxReturnVersionSet set, DateOnly fiscalYearStart, string source)
     {
-        var fiscal = TaxReturnVersions.PeriodStartOf(set, fiscalYearStart);
+        var first = TaxReturnVersions.Periods(set).FirstOrDefault(p => p.End >= fiscalYearStart)?.Start ?? set.FirstPeriod;
         return new EmittedEvent(
             TaxReturnStreams.Start(company, set.Code),
-            new TaxFirstPeriodSet(set.Code, fiscal > set.FirstPeriod ? fiscal : set.FirstPeriod, null, source));
+            new TaxFirstPeriodSet(set.Code, first, null, source));
     }
 }
 
