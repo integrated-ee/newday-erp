@@ -28,7 +28,7 @@ flowchart LR
    - **Validators** (enforcing or advisory warnings) on any core or partner command
    - **Defaulters** for the fields their manifest claims, on any command but those reserved for people (below)
    - **Contributors** (emitting additional events or refusals atomically with the command)
-   - **Providers** (exclusive/chained provider slots) and **decision-rule providers** (ADR 0041)
+   - **Providers** (exclusive/chained provider slots) and **decision-rule providers** (ADR 0041), on every slot but `company.member`, which only the server answers (rule `slot-host-only`)
    - **Sync reactors** (issuing atomic follow-up commands in the same plan)
 2. **Full partner modules** ([Partner modules](partner-modules.md)):
    - Own versioned records with sequential deterministic schema migrations
