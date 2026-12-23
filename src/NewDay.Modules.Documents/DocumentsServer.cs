@@ -425,6 +425,8 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
     /// <summary>Configuration key of the attempts per event before its failure is recorded (default 5).</summary>
     public const string MaxAttemptsKey = "Documents:MaxAttempts";
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), DocumentsServer.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, DocumentRenderWorker> _workers = new();
 
     /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
@@ -461,7 +463,7 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(DocumentsServer.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         var retries = new RenderRetries(
             configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts,
             e => e is KernelConflictException or TransientResultException);

@@ -165,7 +165,8 @@ internal static class InventoryFolds
             r.PostingDate,
             r.LocationCode,
             r.Opening,
-            [.. r.Lines.Select(l => new StockDocumentLine(l.ItemNo, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.Serials, l.OffsetAccount, l.OffsetDimensions, l.Version, l.Line))],
+            [.. r.Lines.Select(l => new StockDocumentLine(
+                l.ItemNo, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.Serials, l.OffsetAccount, l.OffsetDimensions, l.Version, l.Line, MovedValue: l.MovedValue))],
             null),
         StockIssuePosted i => new StockDocumentState(
             i.No,

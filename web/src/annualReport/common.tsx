@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useId, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { AnnualReportRequestError, type AnnualReportPreview, type AnnualReportStatement } from '../api/annualReports';
 import { ApiError } from '../api/http';
@@ -121,27 +121,67 @@ export function failureOf(error: unknown): Failure {
   return { kind: 'failed' };
 }
 
-/** Why a read failed: the server's reason in the UI language when it gave one (also 503 `read.not-available`), or that it could not be loaded. */
-export function FailureNotice({ failure }: { failure: Failure }) {
+/** The person may not read annual reports. */
+export function ForbiddenNotice() {
+  const { t } = useI18n();
+  return (
+    <p className="notice notice-warning" role="alert">
+      {t('annualReport.noPermission')}
+    </p>
+  );
+}
+
+interface FailureNoticeProps {
+  failure: Failure;
+  reading: boolean;
+  stale?: string;
+  staleId?: string;
+  onRetry: () => void;
+}
+
+/**
+ * Why a read failed: the server's reason in the UI language when it gave one (also 503 `read.not-available`), or that it
+ * could not be loaded, with *Try again* beside it (#959). `stale` says what is still shown below from before the failure;
+ * a control that is off for that reason points to it by `staleId`.
+ */
+export function FailureNotice({ failure, ...rest }: FailureNoticeProps) {
+  // Apart, so that a retry answered with 403 also takes the button's notice away, which moves the focus.
+  return failure.kind === 'forbidden' ? <ForbiddenNotice /> : <RetryNotice failure={failure} {...rest} />;
+}
+
+function RetryNotice({ failure, reading, stale, staleId, onRetry }: FailureNoticeProps & { failure: Exclude<Failure, { kind: 'forbidden' }> }) {
   const { t, locale } = useI18n();
   const { catalog } = useSession();
-  if (failure.kind === 'forbidden') {
-    return (
-      <p className="notice notice-warning" role="alert">
-        {t('annualReport.noPermission')}
-      </p>
-    );
-  }
+  const reasonId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  // Once the read succeeds the notice goes, and the focus on its button goes to the tab or the page it was about.
+  useLayoutEffect(() => {
+    const element = button.current;
+    const place = element?.closest<HTMLElement>('[role=tabpanel]') ?? element?.closest('.page')?.querySelector<HTMLElement>('h1');
+    return () => {
+      if (element !== null && document.activeElement === element) place?.focus();
+    };
+  }, []);
   return (
-    <div className="notice notice-danger" role="alert">
-      {failure.kind === 'failed' ? (
-        <p>{t('annualReport.failed')}</p>
-      ) : (
-        failure.errors.map((error, i) => {
-          const shown = localizeWarning(error, catalog.messages, locale);
-          return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
-        })
-      )}
+    <div className="notice notice-danger annual-report-failure">
+      {/* While it reads again the reason makes way, so that the same reason is announced once more. */}
+      <div id={reasonId} role="alert">
+        {reading ? (
+          <p>{t('app.loading')}</p>
+        ) : failure.kind === 'failed' ? (
+          <p>{t('annualReport.failed')}</p>
+        ) : (
+          failure.errors.map((error, i) => {
+            const shown = localizeWarning(error, catalog.messages, locale);
+            return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
+          })
+        )}
+      </div>
+      {stale !== undefined && <p id={staleId}>{stale}</p>}
+      {/* Not `disabled`: a button that is loses the focus. */}
+      <button ref={button} type="button" className="button button-small" aria-disabled={reading || undefined} aria-describedby={reasonId} onClick={() => !reading && onRetry()}>
+        {t('app.retry')}
+      </button>
     </div>
   );
 }
