@@ -211,7 +211,7 @@ public sealed record StandardRevaluationLine(
     [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
     [Label("en", "Value before"), Label("et", "Väärtus enne muudatust")] decimal ValueBefore,
-    [Label("en", "Value"), Label("et", "Väärtus")] decimal Value);
+    [Label("en", "Revaluation"), Label("et", "Ümberhindlus")] decimal Value);
 
 /// <summary>The standard cost streams and records of the inventory module.</summary>
 public static class StandardCostStreams

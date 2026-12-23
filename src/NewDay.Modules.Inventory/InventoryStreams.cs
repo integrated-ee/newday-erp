@@ -273,7 +273,7 @@ public sealed record MethodChangeLocation(
     /// The pool value a sold-out stream still held (a late cost after the last unit left), restated to the item's
     /// adjustment account so the stream starts FIFO at 0 (review N2, erratum E19); 0 otherwise. The reversal gives it back.
     /// </summary>
-    [Label("en", "Value left"), Label("et", "Väärtus alles")]
+    [Label("en", "Leftover value moved out"), Label("et", "Väljakantud jääkväärtus")]
     public decimal Residue { get; init; }
 }
 

@@ -100,7 +100,7 @@ public sealed record CostingMethodChanged(
     public string? RestatementAccount { get; init; }
 
     /// <summary>The streams the change wrote a method-change movement to, with each movement's version and restatement.</summary>
-    [Label("en", "Items and locations"), Label("et", "Kaubad ja laod")]
+    [Label("en", "Locations"), Label("et", "Laod")]
     public IReadOnlyList<MethodChangeLocation> Streams { get; init; } = [];
 }
 

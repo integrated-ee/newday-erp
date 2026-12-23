@@ -296,7 +296,7 @@ public sealed record StockCountPostedLine(
     [Label("en", "Counted quantity"), Label("et", "Loendatud kogus")] decimal CountedQuantity,
     [Label("en", "Difference"), Label("et", "Vahe")] decimal Difference,
     [Label("en", "Unit cost"), Label("et", "Ühiku hind")] decimal? UnitCost,
-    [Label("en", "Value"), Label("et", "Väärtus")] decimal Value,
+    [Label("en", "Value of the difference"), Label("et", "Vahe väärtus")] decimal Value,
     [Label("en", "Offset account"), Label("et", "Vastaskonto")] string OffsetAccount,
     [Label("en", "Dimensions"), Label("et", "Dimensioonid")] IReadOnlyList<DimensionValueRef>? Dimensions,
     [Label("en", "Dimensions of the offset account"), Label("et", "Vastaskonto dimensioonid")] Dimensions OffsetDimensions,

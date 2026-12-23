@@ -1,5 +1,5 @@
 {
-  "version": "sha256:106b35239108f88f",
+  "version": "sha256:af65612e99a63218",
   "languages": [
     "en",
     "et"
@@ -64590,19 +64590,19 @@
             }
           },
           "fromVersion": {
-            "title": "From row",
+            "title": "From version",
             "type": "integer",
             "x-labels": {
-              "en": "From row",
-              "et": "Alates reast"
+              "en": "From version",
+              "et": "Alates versioonist"
             }
           },
           "toVersion": {
-            "title": "To row",
+            "title": "To version",
             "type": "integer",
             "x-labels": {
-              "en": "To row",
-              "et": "Kuni reani"
+              "en": "To version",
+              "et": "Kuni versioonini"
             }
           },
           "movementDate": {
@@ -64708,17 +64708,17 @@
                   }
                 },
                 "takes": {
-                  "title": "Consumed layers",
+                  "title": "Cost layers used",
                   "type": "array",
                   "items": {
                     "type": "object",
                     "properties": {
                       "layerVersion": {
-                        "title": "Movement of the cost layer",
+                        "title": "Movement version of the cost layer",
                         "type": "integer",
                         "x-labels": {
-                          "en": "Movement of the cost layer",
-                          "et": "Kulukihi liikumine"
+                          "en": "Movement version of the cost layer",
+                          "et": "Kulukihi liikumise versioon"
                         }
                       },
                       "layerLine": {
@@ -64755,8 +64755,8 @@
                     "additionalProperties": false
                   },
                   "x-labels": {
-                    "en": "Consumed layers",
-                    "et": "Kulutatud kulukihid"
+                    "en": "Cost layers used",
+                    "et": "Kasutatud kulukihid"
                   }
                 },
                 "documentNo": {
@@ -64865,7 +64865,7 @@
             }
           },
           "layersOpened": {
-            "title": "Cost layers opened",
+            "title": "Cost layers added",
             "type": "array",
             "items": {
               "type": "object",
@@ -64936,11 +64936,11 @@
                   }
                 },
                 "revaluationLeft": {
-                  "title": "Revaluation left",
+                  "title": "Later costs left",
                   "type": "number",
                   "x-labels": {
-                    "en": "Revaluation left",
-                    "et": "Ümberhindlust alles"
+                    "en": "Later costs left",
+                    "et": "Hilisemaid kulusid alles"
                   }
                 }
               },
@@ -64957,8 +64957,8 @@
               "additionalProperties": false
             },
             "x-labels": {
-              "en": "Cost layers opened",
-              "et": "Avatud kulukihid"
+              "en": "Cost layers added",
+              "et": "Lisandunud kulukihid"
             }
           },
           "dependants": {
@@ -65103,11 +65103,11 @@
               "type": "object",
               "properties": {
                 "layerVersion": {
-                  "title": "Movement of the cost layer",
+                  "title": "Movement version of the cost layer",
                   "type": "integer",
                   "x-labels": {
-                    "en": "Movement of the cost layer",
-                    "et": "Kulukihi liikumine"
+                    "en": "Movement version of the cost layer",
+                    "et": "Kulukihi liikumise versioon"
                   }
                 },
                 "layerLine": {
@@ -65130,7 +65130,7 @@
                   }
                 },
                 "take": {
-                  "title": "Consumed by",
+                  "title": "Line that used the layer",
                   "type": "object",
                   "properties": {
                     "itemNo": {
@@ -65174,31 +65174,31 @@
                   ],
                   "additionalProperties": false,
                   "x-labels": {
-                    "en": "Consumed by",
-                    "et": "Kulutanud rida"
+                    "en": "Line that used the layer",
+                    "et": "Kihti kasutanud rida"
                   }
                 },
                 "takeDocumentNo": {
-                  "title": "Consumed by document",
+                  "title": "Document that used the layer",
                   "type": [
                     "string",
                     "null"
                   ],
                   "x-labels": {
-                    "en": "Consumed by document",
-                    "et": "Kulutanud dokument"
+                    "en": "Document that used the layer",
+                    "et": "Kihti kasutanud dokument"
                   }
                 },
                 "takeDate": {
-                  "title": "Consumed on",
+                  "title": "Date the layer was used",
                   "type": [
                     "string",
                     "null"
                   ],
                   "format": "date",
                   "x-labels": {
-                    "en": "Consumed on",
-                    "et": "Kulutamise kuupäev"
+                    "en": "Date the layer was used",
+                    "et": "Kihi kasutamise kuupäev"
                   }
                 },
                 "amount": {
@@ -72906,7 +72906,7 @@
             }
           },
           "streams": {
-            "title": "Items and locations",
+            "title": "Locations",
             "type": "array",
             "items": {
               "type": "object",
@@ -72936,11 +72936,11 @@
                   }
                 },
                 "residue": {
-                  "title": "Value left",
+                  "title": "Leftover value moved out",
                   "type": "number",
                   "x-labels": {
-                    "en": "Value left",
-                    "et": "Väärtus alles"
+                    "en": "Leftover value moved out",
+                    "et": "Väljakantud jääkväärtus"
                   }
                 }
               },
@@ -72952,8 +72952,8 @@
               "additionalProperties": false
             },
             "x-labels": {
-              "en": "Items and locations",
-              "et": "Kaubad ja laod"
+              "en": "Locations",
+              "et": "Laod"
             }
           }
         },
@@ -76062,11 +76062,11 @@
               "type": "object",
               "properties": {
                 "version": {
-                  "title": "Movement version",
+                  "title": "Production movement version",
                   "type": "integer",
                   "x-labels": {
-                    "en": "Movement version",
-                    "et": "Liikumise versioon"
+                    "en": "Production movement version",
+                    "et": "Tootmisliikumise versioon"
                   }
                 },
                 "line": {
@@ -76356,11 +76356,11 @@
                 }
               },
               "noticesApplied": {
-                "title": "Last notice applied",
+                "title": "Last notice costed",
                 "type": "integer",
                 "x-labels": {
-                  "en": "Last notice applied",
-                  "et": "Viimane rakendatud teade"
+                  "en": "Last notice costed",
+                  "et": "Viimane arvestatud teade"
                 }
               },
               "sharedPool": {
@@ -76490,7 +76490,7 @@
                       }
                     },
                     "pool": {
-                      "title": "Cost",
+                      "title": "Cost per unit",
                       "type": "object",
                       "properties": {
                         "material": {
@@ -76558,8 +76558,8 @@
                       },
                       "additionalProperties": false,
                       "x-labels": {
-                        "en": "Cost",
-                        "et": "Kulu"
+                        "en": "Cost per unit",
+                        "et": "Ühiku kulu"
                       }
                     }
                   },
@@ -76581,11 +76581,11 @@
                   "type": "object",
                   "properties": {
                     "version": {
-                      "title": "Movement version",
+                      "title": "Production movement version",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Movement version",
-                        "et": "Liikumise versioon"
+                        "en": "Production movement version",
+                        "et": "Tootmisliikumise versioon"
                       }
                     },
                     "line": {
@@ -77080,11 +77080,11 @@
                       }
                     },
                     "cycle": {
-                      "title": "Production cycle",
+                      "title": "Cycle output",
                       "type": "boolean",
                       "x-labels": {
-                        "en": "Production cycle",
-                        "et": "Tootmistsükkel"
+                        "en": "Cycle output",
+                        "et": "Tsükli väljund"
                       }
                     },
                     "reversalDifference": {
@@ -77950,15 +77950,15 @@
                     "additionalProperties": false,
                     "x-labels": {
                       "en": "Manufacturing posting setup",
-                      "et": "Tootmise seadistus"
+                      "et": "Tootmise konteerimise seadistus"
                     }
                   },
                   "standard": {
-                    "title": "Standard cost",
+                    "title": "Valued at standard cost",
                     "type": "boolean",
                     "x-labels": {
-                      "en": "Standard cost",
-                      "et": "Standardkulu"
+                      "en": "Valued at standard cost",
+                      "et": "Standardkuluga"
                     }
                   },
                   "allowances": {
@@ -78227,7 +78227,7 @@
                 }
               },
               "progresses": {
-                "title": "Progress reports",
+                "title": "Progress reported",
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -78257,8 +78257,8 @@
                   "additionalProperties": false
                 },
                 "x-labels": {
-                  "en": "Progress reports",
-                  "et": "Valmidusastme kanded"
+                  "en": "Progress reported",
+                  "et": "Teatatud valmidusastmed"
                 }
               },
               "reversalDifferencePosted": {
@@ -78695,15 +78695,15 @@
                 "title": "Manufacturing posting setup",
                 "x-labels": {
                   "en": "Manufacturing posting setup",
-                  "et": "Tootmise seadistus"
+                  "et": "Tootmise konteerimise seadistus"
                 }
               },
               "standard": {
-                "title": "Standard cost",
+                "title": "Valued at standard cost",
                 "type": "boolean",
                 "x-labels": {
-                  "en": "Standard cost",
-                  "et": "Standardkulu"
+                  "en": "Valued at standard cost",
+                  "et": "Standardkuluga"
                 }
               },
               "allowances": {
@@ -79042,10 +79042,10 @@
                         }
                       },
                       "additionalProperties": false,
-                      "title": "Cost",
+                      "title": "Cost per unit",
                       "x-labels": {
-                        "en": "Cost",
-                        "et": "Kulu"
+                        "en": "Cost per unit",
+                        "et": "Ühiku kulu"
                       }
                     }
                   },
@@ -79097,11 +79097,11 @@
                   "type": "object",
                   "properties": {
                     "version": {
-                      "title": "Movement version",
+                      "title": "Production movement version",
                       "type": "integer",
                       "x-labels": {
-                        "en": "Movement version",
-                        "et": "Liikumise versioon"
+                        "en": "Production movement version",
+                        "et": "Tootmisliikumise versioon"
                       }
                     },
                     "line": {
@@ -79596,11 +79596,11 @@
                       }
                     },
                     "cycle": {
-                      "title": "Production cycle",
+                      "title": "Cycle output",
                       "type": "boolean",
                       "x-labels": {
-                        "en": "Production cycle",
-                        "et": "Tootmistsükkel"
+                        "en": "Cycle output",
+                        "et": "Tsükli väljund"
                       }
                     },
                     "reversalDifference": {
@@ -80155,11 +80155,11 @@
             "type": "integer",
             "x-labels": {
               "en": "Number of progress reports",
-              "et": "Valmidusastme kannete arv"
+              "et": "Teatatud valmidusastmete arv"
             }
           },
           "progresses": {
-            "title": "Progress reports",
+            "title": "Progress reported",
             "type": "array",
             "items": {
               "type": "object",
@@ -80211,8 +80211,8 @@
               "additionalProperties": false
             },
             "x-labels": {
-              "en": "Progress reports",
-              "et": "Valmidusastme kanded"
+              "en": "Progress reported",
+              "et": "Teatatud valmidusastmed"
             }
           }
         },
@@ -80884,11 +80884,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           },
           "startDate": {
@@ -81022,11 +81022,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           }
         },
@@ -81959,15 +81959,15 @@
             "additionalProperties": false,
             "x-labels": {
               "en": "Manufacturing posting setup",
-              "et": "Tootmise seadistus"
+              "et": "Tootmise konteerimise seadistus"
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           },
           "costVersion": {
@@ -82042,11 +82042,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           }
         },
@@ -82113,11 +82113,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           },
           "lines": {
@@ -82435,11 +82435,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           },
           "lines": {
@@ -82767,11 +82767,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           }
         },
@@ -82951,11 +82951,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           }
         },
@@ -83049,11 +83049,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           },
           "forUnit": {
@@ -83263,11 +83263,11 @@
             }
           },
           "movementVersion": {
-            "title": "Movement version",
+            "title": "Production movement version",
             "type": "integer",
             "x-labels": {
-              "en": "Movement version",
-              "et": "Liikumise versioon"
+              "en": "Production movement version",
+              "et": "Tootmisliikumise versioon"
             }
           }
         },
@@ -97654,11 +97654,11 @@
                   }
                 },
                 "value": {
-                  "title": "Value",
+                  "title": "Revaluation",
                   "type": "number",
                   "x-labels": {
-                    "en": "Value",
-                    "et": "Väärtus"
+                    "en": "Revaluation",
+                    "et": "Ümberhindlus"
                   }
                 }
               },
@@ -98473,11 +98473,11 @@
                   }
                 },
                 "value": {
-                  "title": "Value",
+                  "title": "Value of the difference",
                   "type": "number",
                   "x-labels": {
-                    "en": "Value",
-                    "et": "Väärtus"
+                    "en": "Value of the difference",
+                    "et": "Vahe väärtus"
                   }
                 },
                 "offsetAccount": {

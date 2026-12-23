@@ -38,7 +38,7 @@ public sealed record AdjustCost(
 /// <param name="Quantity">The quantity taken; 0 for a <c>revalue</c> line's share added to the layer.</param>
 /// <param name="Value">The value taken (a <c>revalue</c> line: the value added, signed).</param>
 public sealed record CostTake(
-    [Label("en", "Movement of the cost layer"), Label("et", "Kulukihi liikumine")] long LayerVersion,
+    [Label("en", "Movement version of the cost layer"), Label("et", "Kulukihi liikumise versioon")] long LayerVersion,
     [Label("en", "Line of the cost layer"), Label("et", "Kulukihi rida")] int LayerLine,
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
     [Label("en", "Value"), Label("et", "Väärtus")] decimal Value);
@@ -63,7 +63,7 @@ public sealed record CostLayer(
     [Label("en", "Value left"), Label("et", "Väärtus alles")] decimal ValueLeft)
 {
     /// <summary>Part C: the layer's revaluation R left on the open layer.</summary>
-    [Label("en", "Revaluation left"), Label("et", "Ümberhindlust alles")]
+    [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles")]
     public decimal RevaluationLeft { get; init; }
 }
 
@@ -96,7 +96,7 @@ public sealed record CostAppliedLine(
     [Label("en", "Provisional cost"), Label("et", "Esialgne kulu")] decimal Provisional,
     [Label("en", "Actual cost"), Label("et", "Tegelik kulu")] decimal Actual,
     [Label("en", "Cost adjustment"), Label("et", "Kulu korrigeerimine")] decimal Adjustment,
-    [Label("en", "Consumed layers"), Label("et", "Kulutatud kulukihid")] IReadOnlyList<CostTake> Takes,
+    [Label("en", "Cost layers used"), Label("et", "Kasutatud kulukihid")] IReadOnlyList<CostTake> Takes,
     [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo = null,
     [Label("en", "Returned"), Label("et", "Tagastatud")] CostFollowed? Follow = null)
 {
@@ -154,13 +154,13 @@ public sealed record CostFollowed(
 public sealed record CostApplied(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
-    [Label("en", "From row"), Label("et", "Alates reast")] long FromVersion,
-    [Label("en", "To row"), Label("et", "Kuni reani")] long ToVersion,
+    [Label("en", "From version"), Label("et", "Alates versioonist")] long FromVersion,
+    [Label("en", "To version"), Label("et", "Kuni versioonini")] long ToVersion,
     [Label("en", "Movement date"), Label("et", "Liikumise kuupäev")] DateOnly MovementDate,
     [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? EntryDate,
     [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<CostAppliedLine> Lines,
-    [Label("en", "Cost layers opened"), Label("et", "Avatud kulukihid")] IReadOnlyList<CostLayer> LayersOpened,
+    [Label("en", "Cost layers added"), Label("et", "Lisandunud kulukihid")] IReadOnlyList<CostLayer> LayersOpened,
     IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants
 {
     /// <summary>The cost inboxes (<c>production:{order}</c> or <c>stock:{item}:{location}</c>) this batch sent a notice to.</summary>
@@ -208,12 +208,12 @@ public sealed record CostApplied(
 /// <param name="Amount">The change of the share forwarded.</param>
 /// <param name="Source">The notice's note on what revalued the layer (e.g. the order and its shared pool), or null.</param>
 public sealed record CostForwardedShare(
-    [Label("en", "Movement of the cost layer"), Label("et", "Kulukihi liikumine")] long LayerVersion,
+    [Label("en", "Movement version of the cost layer"), Label("et", "Kulukihi liikumise versioon")] long LayerVersion,
     [Label("en", "Line of the cost layer"), Label("et", "Kulukihi rida")] int LayerLine,
     [Label("en", "Document of the cost layer"), Label("et", "Kulukihi dokument")] string? LayerDocumentNo,
-    [Label("en", "Consumed by"), Label("et", "Kulutanud rida")] StockLineRef Take,
-    [Label("en", "Consumed by document"), Label("et", "Kulutanud dokument")] string? TakeDocumentNo,
-    [Label("en", "Consumed on"), Label("et", "Kulutamise kuupäev")] DateOnly? TakeDate,
+    [Label("en", "Line that used the layer"), Label("et", "Kihti kasutanud rida")] StockLineRef Take,
+    [Label("en", "Document that used the layer"), Label("et", "Kihti kasutanud dokument")] string? TakeDocumentNo,
+    [Label("en", "Date the layer was used"), Label("et", "Kihi kasutamise kuupäev")] DateOnly? TakeDate,
     [Label("en", "Forwarded revaluation"), Label("et", "Edasikantud ümberhindlus")] decimal Amount,
     [Label("en", "Source"), Label("et", "Allikas")] string? Source);
 

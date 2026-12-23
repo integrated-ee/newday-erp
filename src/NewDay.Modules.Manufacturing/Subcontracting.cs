@@ -39,7 +39,7 @@ public sealed record ProductionSubcontractReceived(
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
     [Label("en", "Value"), Label("et", "Väärtus")] decimal Value,
     [Label("en", "For unit"), Label("et", "Ühikule")] ProductionUnit? ForUnit,
-    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long MovementVersion) : Event;
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event;
 
 /// <summary>
 /// A subcontract receipt line's reversal (<c>purchase.reverse-receipt</c>) took its cost line back out of the order
@@ -63,7 +63,7 @@ public sealed record ProductionSubcontractReceiptReversed(
     [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
     [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
     [Label("en", "Value"), Label("et", "Väärtus")] decimal Value,
-    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long MovementVersion) : Event
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event
 {
     /// <summary>The unit the receipt's cost went to, or null for the shared pool (so the order's posted pools fold back).</summary>
     [Label("en", "For unit"), Label("et", "Ühikule")]
@@ -95,7 +95,7 @@ public sealed record ProductionSubcontractInvoiced(
     [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
     [Label("en", "Difference"), Label("et", "Vahe")] decimal Difference,
     [Label("en", "For unit"), Label("et", "Ühikule")] ProductionUnit? ForUnit,
-    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long MovementVersion) : Event;
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event;
 
 /// <summary>
 /// A row of <c>production.subcontract-proposals</c> (MF148, erratum E49): a subcontract operation of a released order
