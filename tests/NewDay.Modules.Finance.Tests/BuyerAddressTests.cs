@@ -125,7 +125,7 @@ public sealed class BuyerAddressTests
 
     private static CompanySeller ReadSeller(PostalAddress address)
     {
-        var kernel = new InMemoryKernel(new FinanceModule(), new TestBankAccountsModule(), new SellerProbeModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries(), new TestBankAccountsModule(), new SellerProbeModule());
         foreach (var given in new Command[] { NewCompany(), new SetCompanyDetails(Id(), "Demo Ltd", "12345678", null, address, null, null, null, []) })
         {
             var result = kernel.Execute(TestContexts.SignedIn(kernel.UtcNow), CommandPlan.Of(given));

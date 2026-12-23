@@ -83,7 +83,7 @@ scopes the token service advertises, U86–U89). Redirect `{origin}/signin-callb
 Node 22 build with the `VITE_*` values as build arguments, then `nginx-unprivileged` on port 8080. `nginx/default.conf.template`
 serves `/healthz`, caches `/assets/` for a year, serves `index.html` for every other path with `no-cache`, and sets a
 Content-Security-Policy with `${API_ORIGIN}` filled in at container start (`connect-src`, `frame-src`, `form-action`),
-`blob:` allowed for images only (the company logo page, #503),
+`blob:` allowed for images only (the company logo page, #503, and a waiting logo in the queue, #920),
 plus `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'`. Used by the dev environment in Azure. The image
 serves `/LICENSE.txt` and `/third-party-licenses.txt` as UTF-8 (#658): the last step of `npm run build`,
 `scripts/third-party-licenses.mjs`, writes the licence and notice files of every production package from
@@ -375,7 +375,7 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | Path | Screen |
 |---|---|
 | `/signin`, `/signin-callback`, `/signout` | Sign-in (OIDC authorization code with PKCE; dev sign-in against the mock), callback, sign-out (revokes the refresh token, then the token service's end-session) |
-| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of items waiting for this person |
+| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of items waiting for this person. A waiting approval whose item names `documents.set-company-logo` shows, under its title, the picture it would make the logo (`src/home/WaitingCompanyLogo.tsx`, [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL45, CL46, #920): asked for from `GET /documents/logo/approvals/{approvalId}` only when the person may use the operation `documents.upload-logo` (who may approve it), and only for that item, never for a notice. It is shown in its own proportions, at most 180 × 80 CSS pixels and never enlarged, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Each row keeps its own picture whatever order the answers come in, and gives its object URL back when the page is left. A damaged picture says *The stored picture cannot be read.*; a failed read, any other refusal, or a file the browser cannot show (the `img`'s `onError`, CL46a, which also gives the object URL back) says *The picture could not be loaded.*; an approval answered meanwhile shows nothing. The queue is shown in every case. An item whose plan sets the logo later than its first step, or that approves another approval, shows no picture yet |
 | `/commands/:name` | A command's form |
 | `/views/:id` | A grid view, or a form view; a page view redirects to its page |
 | `/records/:entity/:id` and `.../do/:command` | Record view; command on a record |

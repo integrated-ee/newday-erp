@@ -1,6 +1,7 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using NewDay.Modules.Purchasing;
 using NewDay.Modules.Reporting;
 using NewDay.Modules.Sales;
@@ -51,7 +52,7 @@ public static class NeutralBooks
 
     public static IModule[] Modules(TaxReturnReadOptions? options = null) =>
     [
-        new FinanceModule(), new SalesModule(), new PurchasingModule(), options is null ? new TaxReturnsModule() : new TaxReturnsModule(options),
+        new FinanceModule(), new MadeUpCountries(), new SalesModule(), new PurchasingModule(), options is null ? new TaxReturnsModule() : new TaxReturnsModule(options),
         new ReportingModule(), new ReconciliationReturnsModule(), new LedgerPostingModule(),
     ];
 

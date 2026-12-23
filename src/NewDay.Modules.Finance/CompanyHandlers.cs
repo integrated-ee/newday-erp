@@ -45,9 +45,15 @@ internal static partial class CompanyHandlers
             errors.Add(new TypedError(FinanceErrors.CompanyCurrencyInvalid, "Currency decimals must be 0 to 4.", "baseCurrencyDecimals", "currency-decimals"));
         }
 
-        if (c.Country is null || !CountryPattern().IsMatch(c.Country))
+        if (c.Country is null || !CountryCodes.IsKnown(c.Country, company, reads))
         {
-            errors.Add(new TypedError(FinanceErrors.CompanyCountryInvalid, $"'{c.Country}' is not an ISO 3166-1 alpha-2 code of two uppercase letters.", "country", "country-code"));
+            var instead = CountryCodes.Instead(c.Country ?? "");
+            errors.Add(new TypedError(
+                FinanceErrors.CompanyCountryInvalid,
+                $"'{c.Country}' is not an ISO 3166-1 alpha-2 code of two uppercase letters{(instead is null ? "" : $"; the code is {instead}")}.",
+                "country",
+                "country-code",
+                args: ErrorArgs.Of(("instead", instead))));
         }
 
         if (c.FiscalYearStart.Day != 1)
@@ -195,9 +201,6 @@ internal static partial class CompanyHandlers
 
     [GeneratedRegex(@"^[A-Z]{3}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CurrencyPattern();
-
-    [GeneratedRegex(@"^[A-Z]{2}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex CountryPattern();
 
     /// <summary>
     /// Finance's check of the kernel's archive commands (spec company-archive CA8, CA11), as modules validate
