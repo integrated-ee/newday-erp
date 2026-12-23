@@ -162,12 +162,19 @@ internal sealed class FirstPeriodOnCompanyCreate : IContributor<CreateCompany>
         var events = new List<EmittedEvent>();
         foreach (var set in TaxReturnVersions.Returns(reads.Provide(TaxReturnSlots.Definitions, new TaxReturnDefinitionRequest(company, command.Country))))
         {
-            var fiscal = TaxReturnVersions.PeriodStartOf(set, command.FiscalYearStart);
-            var first = fiscal > set.FirstPeriod ? fiscal : set.FirstPeriod;
-            events.Add(new EmittedEvent(TaxReturnStreams.Start(company, set.Code), new TaxFirstPeriodSet(set.Code, first, null, TaxFirstPeriodSources.CompanyCreated)));
+            events.Add(First(company, set, command.FiscalYearStart, TaxFirstPeriodSources.CompanyCreated));
         }
 
         return events.Count == 0 ? Contribution.None : new Contribution(events, [], []);
+    }
+
+    /// <summary>The first period of a return for a company whose first fiscal year starts on <paramref name="fiscalYearStart"/>.</summary>
+    internal static EmittedEvent First(CompanyId company, TaxReturnVersionSet set, DateOnly fiscalYearStart, string source)
+    {
+        var fiscal = TaxReturnVersions.PeriodStartOf(set, fiscalYearStart);
+        return new EmittedEvent(
+            TaxReturnStreams.Start(company, set.Code),
+            new TaxFirstPeriodSet(set.Code, fiscal > set.FirstPeriod ? fiscal : set.FirstPeriod, null, source));
     }
 }
 
