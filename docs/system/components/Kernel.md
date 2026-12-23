@@ -879,7 +879,8 @@ Spec: [policy-order-totals](../../specs/policy-order-totals.md); reference: [pol
   step; the derivation's reads join the step's read set. A derivation that throws refuses the step
   `kernel.policy-facts-failed` (rule `policy-facts-derivable`, args `command`, `facts`; the exception goes to the
   trace, `Activity.Current?.AddException`, never into the refusal); a `RuleRefusedException` or
-  `MissingProviderException` refuses with the rule's error. Follow-ups are derived like submitted commands, from the
+  `MissingProviderException` refuses with the rule's error, and a fault of the platform (`PlatformFaults`, #1049) leaves
+  the kernel as from a handler. Follow-ups are derived like submitted commands, from the
   decided follow-up (decision 9).
 - **Judging.** A rule that names `derived` is not a candidate for a step whose command declares facts but has none
   (refused, refused by its sync reactor, or not reached; facts are set on the lineage only once the step ran). On a

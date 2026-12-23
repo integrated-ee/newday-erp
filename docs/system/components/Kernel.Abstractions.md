@@ -397,7 +397,7 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
 - **Exceptions.** `RuleRefusedException` carries a rule's `TypedError`; `StreamNotLoadedException` (now shared, public)
   says a read-side view has not loaded a stream yet. Both pass through every provider step untouched, as do
   `MissingProviderException` and `OperationCanceledException`. `PlatformFaults.Is` names what the plugin host, the rule
-  engine and the search for a person let through because it is not the hook's fault: these signals, a database error or timeout and a
+  engine, a policy's figures and the search for a person let through because it is not the hook's fault: these signals, a database error or timeout and a
   lost key (#1026). A pattern that takes too long to match (`RegexMatchTimeoutException`) is not among them.
 - **Read side.** `ReadScope.Rules` (`IReadSideRules`) opens an `IRuleSession` for the slots a read-side computation
   asks: `IsBuiltIn`, `BoundProvider` (the provider the binding loaded at open names; null for none or `built-in`; #549),

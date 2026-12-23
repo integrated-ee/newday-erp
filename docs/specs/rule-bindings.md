@@ -433,9 +433,6 @@ columns *Rule, Module, Answered by, Other providers* / *Reegel, Moodul, Otsustaj
 | RB47 | A provider, then a refinement, that throws `RegexMatchTimeoutException` | The command | `kernel.rule-provider-failed`: a text and its pattern are no fault of the platform |
 | RB48 | (PostgreSQL) The rule meets a serialization failure or a deadlock once; separately, a full lock table | The command | The plan runs again and commits once; separately, `kernel.locks-exhausted`; both as from a handler |
 
-One limit of RB46: when a policy's figures ask a rule that meets such a fault, the command is still refused with
-`kernel.policy-facts-failed` (#1049).
-
 ### 6. Concurrency, simulation, replay
 
 | # | Given | When | Then |
