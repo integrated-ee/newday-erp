@@ -183,7 +183,13 @@ public sealed class ServerFilledMemberTests
 
         Assert.Contains("identity.issue-invitation-link", catalog.Commands.Values);
         Assert.True(InternalCommandAttribute.IsOn(typeof(global::NewDay.Host.Identity.IssueInvitationLink)));
-        Assert.DoesNotContain("identity.issue-invitation-link", shipped.ToUiMetadata().ToJsonString(), StringComparison.Ordinal);
+
+        // Its label stands among the names of what no surface describes (explain-palette-et 7a), and it stands nowhere else.
+        var metadata = shipped.ToUiMetadata();
+        var named = metadata["messages"]!["commands"]!.AsObject();
+        Assert.Equal(["en", "et"], named["identity.issue-invitation-link"]!.AsObject().Select(l => l.Key));
+        Assert.True(named.Remove("identity.issue-invitation-link"));
+        Assert.DoesNotContain("identity.issue-invitation-link", metadata.ToJsonString(), StringComparison.Ordinal);
         Assert.DoesNotContain("identity_issue_invitation_link", shipped.ToMcpTools().ToJsonString(), StringComparison.Ordinal);
     }
 }

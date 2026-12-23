@@ -18,6 +18,7 @@ namespace NewDay.Modules.EInvoicing;
 /// </param>
 /// <param name="Environment">The environment it was asked in (<see cref="EInvoiceEnvironments"/>), the only one it is sent in; null on requests recorded before #925.</param>
 [ContractName("e-invoice.send-requested")]
+[Label("en", "E-invoice sending requested")]
 [Label("et", "Elektroonilise arve saatmine taotletud")]
 public sealed record EInvoiceSendRequested(
     string DocumentType,
@@ -41,6 +42,7 @@ public sealed record EInvoiceSendRequested(
 /// <param name="AlreadySent">True when the channel already had it.</param>
 /// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>); null when recorded before it was kept.</param>
 [ContractName("e-invoice.sent")]
+[Label("en", "E-invoice sent")]
 [Label("et", "Elektrooniline arve saadetud")]
 public sealed record EInvoiceSent(
     string DocumentType,
@@ -62,6 +64,7 @@ public sealed record EInvoiceSent(
 /// <param name="Field">The error's field, or null.</param>
 /// <param name="Rule">The error's rule, or null.</param>
 [ContractName("e-invoice.send-failed")]
+[Label("en", "E-invoice sending failed")]
 [Label("et", "Elektroonilise arve saatmine ebaõnnestus")]
 public sealed record EInvoiceSendFailed(
     string DocumentType,
@@ -77,6 +80,7 @@ public sealed record EInvoiceSendFailed(
 /// <param name="DocumentNo">The document number.</param>
 /// <param name="Problems">Why.</param>
 [ContractName("e-invoice.auto-send-refused")]
+[Label("en", "E-invoice automatic send refused")]
 [Label("et", "Elektroonilise arve automaatne saatmine keelatud")]
 public sealed record EInvoiceAutoSendRefused(string DocumentType, string DocumentNo, IReadOnlyList<EInvoiceProblem> Problems) : Event;
 
@@ -90,6 +94,7 @@ public sealed record EInvoiceAutoSendRefused(string DocumentType, string Documen
 /// <param name="DocumentNo">The document number.</param>
 /// <param name="SetupVersion">The version of the setup record the posting read (the one that had <c>autoSend</c> on).</param>
 [ContractName("e-invoice.auto-send-requested")]
+[Label("en", "E-invoice automatic send requested")]
 [Label("et", "Elektroonilise arve automaatne saatmine tellitud")]
 public sealed record EInvoiceAutoSendRequested(string DocumentType, string DocumentNo, long SetupVersion) : Event;
 
@@ -100,6 +105,7 @@ public sealed record EInvoiceAutoSendRequested(string DocumentType, string Docum
 /// <param name="Status">The status.</param>
 /// <param name="Detail">The channel's detail, or null.</param>
 [ContractName("e-invoice.delivery-status-recorded")]
+[Label("en", "E-invoice delivery status recorded")]
 [Label("et", "Elektroonilise arve kohaletoimetamise olek registreeritud")]
 public sealed record EInvoiceDeliveryStatusRecorded(string DocumentType, string DocumentNo, int Attempt, EInvoiceDeliveryState Status, [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail) : Event;
 
@@ -117,6 +123,7 @@ public sealed record EInvoiceDeliveryStatusRecorded(string DocumentType, string 
 /// <param name="SuggestedTaxCategories">Per line, the tax category the slot <see cref="EInvoiceSlots.PurchaseTaxCategory"/> suggests, or null; empty when unreadable.</param>
 /// <param name="InboxItemId">The inbox item it was handed on from, or null (spec inbox-hand-on IN60).</param>
 [ContractName("e-invoice.received")]
+[Label("en", "E-invoice received")]
 [Label("et", "Elektrooniline arve saabunud")]
 public sealed record EInvoiceReceived(
     Guid InboundId,
@@ -136,6 +143,7 @@ public sealed record EInvoiceReceived(
 /// <param name="InboundId">The inbound e-invoice.</param>
 /// <param name="VendorId">The vendor.</param>
 [ContractName("e-invoice.vendor-assigned")]
+[Label("en", "Vendor assigned to inbound e-invoice")]
 [Label("et", "Elektroonilisele arvele hankija määratud")]
 public sealed record InboundEInvoiceVendorAssigned(Guid InboundId, Guid VendorId) : Event;
 
@@ -150,6 +158,7 @@ public sealed record InboundPurchaseInvoiceProposed(Guid InboundId, IReadOnlyLis
 /// <param name="InboundId">The inbound e-invoice.</param>
 /// <param name="Reason">Why.</param>
 [ContractName("e-invoice.inbound-discarded")]
+[Label("en", "Inbound e-invoice discarded")]
 [Label("et", "Saabunud elektrooniline arve kõrvale pandud")]
 public sealed record InboundEInvoiceDiscarded(Guid InboundId, [AgentVisible(TrustReasons.CompanyText)] string Reason) : Event;
 
@@ -157,6 +166,7 @@ public sealed record InboundEInvoiceDiscarded(Guid InboundId, [AgentVisible(Trus
 /// <param name="InboundId">The inbound e-invoice.</param>
 /// <param name="Reason">Why.</param>
 [ContractName("e-invoice.inbound-reopened")]
+[Label("en", "Inbound e-invoice reopened")]
 [Label("et", "Saabunud elektrooniline arve taasavatud")]
 public sealed record InboundEInvoiceReopened(Guid InboundId, [AgentVisible(TrustReasons.CompanyText)] string Reason) : Event;
 
@@ -165,6 +175,7 @@ public sealed record InboundEInvoiceReopened(Guid InboundId, [AgentVisible(Trust
 /// <param name="PurchaseInvoiceNo">The purchase invoice, e.g. <c>PI-1</c>.</param>
 /// <param name="VendorId">The vendor it was posted for.</param>
 [ContractName("e-invoice.inbound-converted")]
+[Label("en", "Inbound e-invoice converted")]
 [Label("et", "Saabunud elektrooniline arve kirjendatud")]
 public sealed record InboundEInvoiceConverted(Guid InboundId, string PurchaseInvoiceNo, Guid VendorId) : Event;
 
@@ -185,6 +196,7 @@ public sealed record InboundEInvoiceConverted(Guid InboundId, string PurchaseInv
 /// <param name="SuggestedTaxCategories">Per line, the suggested tax category, or null.</param>
 /// <param name="DuplicateOf">The inbound e-invoice that held the seller's number.</param>
 [ContractName("e-invoice.duplicate-received")]
+[Label("en", "Duplicate e-invoice received")]
 [Label("et", "Topelt elektrooniline arve saabunud")]
 public sealed record EInvoiceDuplicateReceived(
     Guid InboundId,
@@ -209,5 +221,6 @@ public sealed record EInvoiceDuplicateReceived(
 /// received text. Null when the seller has no identifier.
 /// </param>
 [ContractName("e-invoice.duplicate-accepted")]
+[Label("en", "Duplicate inbound e-invoice accepted")]
 [Label("et", "Topelt elektrooniline arve siiski vastu võetud")]
 public sealed record InboundEInvoiceDuplicateAccepted(Guid InboundId, [AgentVisible(TrustReasons.CompanyText)] string Reason, string? NumberRow = null) : Event;

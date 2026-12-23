@@ -78,6 +78,7 @@ public sealed record OverheadRuleListRow(
 /// <param name="Rates">The rate versions (members named as <c>work-center.update</c>'s rates).</param>
 /// <param name="Dimensions">The default dimensions.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Work center"), Label("et", "Töökeskus")]
 public sealed record WorkCenterView(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Name"), Label("et", "Nimetus")] string Name,
@@ -108,6 +109,7 @@ public sealed record OverheadRuleVersionView(
 /// <param name="Code">The code.</param>
 /// <param name="Versions">The versions, oldest first.</param>
 /// <param name="Fixed">"true" when the version valid today, else the earliest, is fixed (offers Settle fixed overhead).</param>
+[Label("en", "Overhead rule"), Label("et", "Üldkulu reegel")]
 public sealed record OverheadRuleView(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Versions"), Label("et", "Versioonid")] IReadOnlyList<OverheadRuleVersionView> Versions,

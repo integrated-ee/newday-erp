@@ -359,6 +359,11 @@ consume them; no module reacts to them.
   interface default
   (a test double's) knows no plans; `KernelHistoryImplementationTests` checks that every `IKernelHistory` in the
   product's assemblies declares the method itself.
+- **`PostgresKernel.FindTenantAsync`**: the tenant of a committed command, or null. It reads `audit_record.tenant` alone, so it
+  also answers for a command that this version cannot restore; `FindAuditAsync` restores the command and throws for such a one.
+  It is for the host's workers, which follow the log of every tenant: it takes no tenant (allow-list TN10), is on no interface,
+  and an architecture test lets only the workers call it (#998, spec
+  [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), *whose event it is*, WL28, WL29).
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions

@@ -102,6 +102,7 @@ public sealed record SetProjectPostingSetup(
 /// <param name="WipAccount">The WIP account.</param>
 /// <param name="WipRevenueAccount">The WIP revenue account.</param>
 /// <param name="Version">The record version, from 1.</param>
+[Label("en", "Project posting setup"), Label("et", "Projektide konteerimisseadistus")]
 public sealed record ProjectPostingSetupState(string WipAccount, string WipRevenueAccount, long Version);
 
 /// <summary>A milestone was completed (stream <see cref="ProjectStreams.Ledger"/>).</summary>
@@ -156,6 +157,7 @@ public sealed record ProjectInvoiceCredited(
 /// <param name="Previous">The WIP posted before.</param>
 /// <param name="Change">Wip − Previous: the amount posted to the WIP account (when the posting setup moved since the last posting, Previous is reversed on the old accounts and Wip posted on the new ones; <see cref="ProjectWipAccountsState"/>).</param>
 [ContractName("project.wip-posted")]
+[Label("en", "Project WIP posted")]
 [Label("et", "Projekti lõpetamata töö konteeritud")]
 public sealed record ProjectWipPosted(string ProjectCode, DateOnly AsOf, DateOnly PostingDate, decimal Wip, decimal Previous, decimal Change) : Event;
 

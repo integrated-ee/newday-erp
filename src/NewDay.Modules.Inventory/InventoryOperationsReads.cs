@@ -39,6 +39,7 @@ public sealed record CostVersionListRow(
 /// <param name="Description">The description.</param>
 /// <param name="EffectiveDate">The effective date.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Cost version"), Label("et", "Kuluversioon")]
 public sealed record CostVersionView(
     [Label("en", "Code"), Label("et", "Kood")] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus")] string Description,
@@ -175,6 +176,7 @@ public sealed record StandardCostEntryView(
 /// <param name="ActiveVersion">The active cost version, or null.</param>
 /// <param name="ActiveFrom">The date the active version took effect, or null.</param>
 /// <param name="Entries">The entries, one per cost version.</param>
+[Label("en", "Standard cost"), Label("et", "Standardkulu")]
 public sealed record StandardCostView(
     [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
     [Label("en", "Active version"), Label("et", "Aktiivne versioon")] string? ActiveVersion,

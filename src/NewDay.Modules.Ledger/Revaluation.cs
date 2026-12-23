@@ -102,6 +102,7 @@ public sealed record RevaluationState(RevaluationPosted Revaluation, bool Revers
 /// <param name="UnrealizedGainsAccount">The unrealised exchange gains account, or null.</param>
 /// <param name="UnrealizedLossesAccount">The unrealised exchange losses account, or null.</param>
 /// <param name="YearEndResultAccount">The year-end result account (an equity account), or null.</param>
+[Label("en", "Ledger setup"), Label("et", "Pearaamatu seadistus")]
 public sealed record LedgerSetupState(string? UnrealizedGainsAccount, string? UnrealizedLossesAccount, string? YearEndResultAccount = null);
 
 /// <summary>Asks a localization for the ledger setup a company gets when its country pack is applied.</summary>

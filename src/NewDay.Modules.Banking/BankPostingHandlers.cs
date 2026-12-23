@@ -30,6 +30,7 @@ public sealed record BankPostingJournalLine(string Account, decimal Amount, deci
 /// <param name="Vendor">The posting's vendor snapshot, or null.</param>
 /// <param name="VendorVatTreatment">The posting's vendor VAT treatment, or null.</param>
 /// <param name="VendorDocumentNo">The posting's vendor document number, or null.</param>
+[Label("en", "Posted bank entry"), Label("et", "Kirjendatud pangakanne")]
 public sealed record BankPostingJournal(
     Guid EntryId,
     DateOnly PostingDate,
