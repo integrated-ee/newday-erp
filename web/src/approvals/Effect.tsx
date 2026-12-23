@@ -11,7 +11,7 @@ import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { recordForStreams } from '../records/recordModel';
 import { JournalLinesTable, Tag, WarningList } from '../widgets';
-import type { EffectStep } from './compareEffects';
+import { drawsReference, inKey, type EffectStep } from './compareEffects';
 import { useLineDetails, type Entry } from './journal';
 import { textOf, type Contract } from './labels';
 import { FromModule, Withheld } from './RequestParts';
@@ -58,8 +58,8 @@ export function madeBy(steps: readonly EffectStep[]): (key: string) => boolean {
   return (key) => created.has(key) || drawn.some((number) => idIn(key).includes(number));
 }
 
-/** A key without its category and company, and without the ids in it, which hold no document number. */
-const idIn = (key: string) => key.slice(key.indexOf('/') + 1).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '');
+/** What a key says without its category and company, and without the ids in it, which hold no document number. */
+const idIn = (key: string) => inKey(key.slice(key.indexOf('/') + 1).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, ''));
 
 /** A warning or an error with a code in place of each character of it that cannot be seen (decision 8). */
 export const visibleProblem = (problem: TypedError): TypedError => ({
@@ -88,7 +88,7 @@ export function EffectView({ effect, request, commandId }: { effect: ShownEffect
       ))}
       {cut.button}
       {run.every((step) => step.journalEntries.length === 0) && <p>{t('card.nothingPosted')}</p>}
-      {effect.steps.some((step) => step.numbers.length > 0) && <p className="muted">{t('card.numbers')}</p>}
+      {effect.steps.some((step) => step.numbers.length > 0) && <p className="muted">{t(drawsReference(effect.steps) ? 'card.numbersAndReferences' : 'card.numbers')}</p>}
     </>
   );
 }
@@ -168,11 +168,13 @@ export function ChangedRecord({ of: key, data, made, kind = false }: { of: strin
   const about = recordForStreams([key], records, company.id);
   const meta = records.find((r) => r.entity === about?.entity);
   const id = key.slice(key.indexOf('/') + 1);
-  if (!about || !meta) return kind ? null : <Said text={id === company.id ? company.name : id.replace(`${company.id}:`, '')} />;
+  if (!about || !meta) return kind ? null : <Said text={id === company.id ? company.name : inKey(id.replace(`${company.id}:`, ''))} />;
   const title = isObject(data) ? data[meta.titleField] : undefined;
+  const isMade = made(key);
   return (
     <>
-      {kind && <span className="muted">{textOf(meta.label, locale)}</span>} <RecordName {...about} title={typeof title === 'string' ? title : undefined} made={made(key)} />
+      {kind && <span className="muted">{textOf(meta.label, locale)}</span>}{' '}
+      <RecordName {...about} title={typeof title === 'string' ? title : isMade ? inKey(about.id) : undefined} made={isMade} />
     </>
   );
 }

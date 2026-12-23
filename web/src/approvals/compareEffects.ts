@@ -3,13 +3,14 @@
  * comparison of what the card showed with what a new simulation answers. Pure: two answers in, what changed out.
  *
  * What the person saw is what is approved, so a doubt always goes one way: unless a text differs only in a number that was
- * drawn again, the effects differ, and the person looks once more.
+ * drawn again, or is made from that number, the effects differ, and the person looks once more.
  */
 import { isNumber, numberText, type Kept } from '../api/exactJson';
 import type { components } from '../api/generated/results';
 
 type Step = Kept<components['schemas']['CommandResult']['steps'][number]>;
 type Entry = Step['journalEntries'][number];
+type Event = Step['events'][number];
 
 /**
  * One step of a simulation's answer, as the server writes it (`steps[]` of the CommandResult), typed from the generated
@@ -64,26 +65,61 @@ export function compareEffects(shown: readonly EffectStep[], now: readonly Effec
     const [before, after] = [shown[i]!.numbers, now[j]!.numbers];
     align(before.length, after.length, (k, l) => (before[k]!.series === after[l]!.series ? 0 : CHANGED)).forEach(([k, l], place) => {
       if (k === null || l === null) return;
-      drawnBefore.name(i, k, `${step}.${place}`);
-      drawnNow.name(j, l, `${step}.${place}`);
+      const moved = before[k]!.value !== after[l]!.value;
+      drawnBefore.name(i, k, `${step}.${place}`, moved);
+      drawnNow.name(j, l, `${step}.${place}`, moved);
     });
   });
 
   const found: EffectDifference[] = [];
   for (const [i, j] of steps) {
-    const before = i === null ? undefined : read(shown[i], STEP, (text) => drawnBefore.partsOf(text, i));
-    const after = j === null ? undefined : read(now[j], STEP, (text) => drawnNow.partsOf(text, j));
+    const before = i === null ? undefined : read(shown[i], STEP, drawnBefore, i);
+    const after = j === null ? undefined : read(now[j], STEP, drawnNow, j);
     compare(before, after, ['steps', i ?? 0], ['steps', j ?? 0], found);
   }
   return found;
 }
 
+/**
+ * The number of the document that the payment reference in this event is made from, and from nothing else (RVA45): that of an
+ * open item, by the company's scheme of references. Null for every other event, and when there is no reference.
+ */
+function referenceMadeFrom({ type, data }: Event): string | null {
+  if (type !== 'payments.item-opened' || typeof data !== 'object' || data === null) return null;
+  const { documentNo, paymentReference } = data as Record<string, unknown>;
+  return typeof documentNo === 'string' && typeof paymentReference === 'string' ? documentNo : null;
+}
+
+/** True when the effect has a payment reference made from a number that it draws, so that both may be other ones (T60). */
+export function drawsReference(steps: readonly EffectStep[]): boolean {
+  const drawn = new Set<string | null>(steps.flatMap((step) => step.numbers.map((number) => number.value)));
+  return steps.some((step) => step.events.some((event) => drawn.has(referenceMadeFrom(event))));
+}
+
 /* ---------- Where a drawn number is replaced ---------- */
+
+/**
+ * A part of the key of a stream or a record as the text it stands for. A key has no slash, so the document 2026/7 is
+ * `2026%2F7` there.
+ */
+export function inKey(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
 
 /** How a value is read: whether its text may hold a drawn number, and how the members below it are read. A list is read as its items are. */
 interface Shape {
   numbered?: boolean;
+  /** The text is the key of a stream or a record: parts with a colon between them. */
+  key?: boolean;
+  /** The document number that the text is made from (RVA45): another text is no change when that is a drawn number and another one now. */
+  madeFrom?: string;
   member?: (name: string) => Shape;
+  /** How each item of a list is read, by what it says of itself. */
+  item?: (raw: unknown) => Shape;
   /** The only members that are compared. */
   only?: readonly string[];
 }
@@ -98,6 +134,7 @@ const HOLDS_VALUE = /account|amount|quantity|balance|price|cost|rate|date|versio
 
 const DATA: Shape = { member: (name) => (holdsNumber(name) ? NUMBERED : DATA) };
 const NUMBERED: Shape = { ...DATA, numbered: true };
+const KEY: Shape = { key: true };
 
 /** The members named here as given, every other one as {@link DATA}. */
 const withMembers = (members: Readonly<Record<string, Shape>>): Shape => ({ member: (name) => (Object.hasOwn(members, name) ? members[name]! : DATA.member!(name)) });
@@ -108,9 +145,16 @@ const PROBLEM = withMembers({
   args: { member: (name) => (HOLDS_VALUE.test(name) ? AS_WRITTEN : NUMBERED) },
 });
 
+const EVENT = { stream: KEY };
+
 const STEP = withMembers({
-  events: withMembers({ stream: NUMBERED }),
-  records: withMembers({ record: NUMBERED }),
+  events: {
+    item: (event) => {
+      const madeFrom = referenceMadeFrom(event as Event);
+      return withMembers(madeFrom === null ? EVENT : { ...EVENT, data: withMembers({ paymentReference: { madeFrom } }) });
+    },
+  },
+  records: withMembers({ record: KEY }),
   journalEntries: withMembers({ description: NUMBERED, lines: withMembers({ description: NUMBERED }) }),
   numbers: { only: ['series'], member: () => AS_WRITTEN },
   warnings: PROBLEM,
@@ -134,6 +178,8 @@ type Parts = (string | [string])[];
 /** The numbers one answer drew, each with a name in place of its value. */
 class DrawnNumbers {
   private readonly names: string[][];
+  /** The names of the numbers that are other ones in the other answer. */
+  private readonly moved = new Set<string>();
   private readonly find: RegExp | null;
 
   constructor(
@@ -147,8 +193,9 @@ class DrawnNumbers {
     this.find = values.length > 0 ? new RegExp(`(?:${KEPT})|(?<!${LETTER_OR_DIGIT})(${longestFirst.join('|')})(?!${LETTER_OR_DIGIT})`, 'gu') : null;
   }
 
-  name(step: number, place: number, name: string): void {
+  name(step: number, place: number, name: string, moved: boolean): void {
     this.names[step]![place] = name;
+    if (moved) this.moved.add(name);
   }
 
   /** The text with the name of each drawn number that is a whole token of it, as read in `step`: that step's own numbers go first. */
@@ -157,18 +204,24 @@ class DrawnNumbers {
     let from = 0;
     for (const match of this.find ? text.matchAll(this.find) : []) {
       if (match[1] === undefined) continue;
-      parts.push(text.slice(from, match.index), [this.nameOf(match[1], step)]);
+      parts.push(text.slice(from, match.index), [this.nameOf(match[1], step)!]);
       from = match.index + match[1].length;
     }
     return [...parts, text.slice(from)];
   }
 
-  private nameOf(value: string, step: number): string {
+  /** The name of the number that `text` is, as read in `step`; null when it is no drawn number, or the same one in the other answer. */
+  movedNumber(text: string, step: number): string | null {
+    const name = this.nameOf(text, step);
+    return name !== null && this.moved.has(name) ? name : null;
+  }
+
+  private nameOf(value: string, step: number): string | null {
     for (const i of [step, ...this.steps.keys()]) {
       const place = this.steps[i]!.numbers.findIndex((number) => number.value === value);
       if (place >= 0) return this.names[i]![place]!;
     }
-    return value;
+    return null;
   }
 }
 
@@ -183,21 +236,26 @@ interface Node {
   items?: readonly Node[];
 }
 
-function read(raw: unknown, shape: Shape, partsOf: (text: string) => Parts): Node {
+/** A value of `step` in the answer that drew these numbers. */
+function read(raw: unknown, shape: Shape, drawn: DrawnNumbers, step: number): Node {
   if (isNumber(raw)) return { raw, key: numberKey(numberText(raw)) };
   if (Array.isArray(raw)) {
-    const items = raw.map((item) => read(item, shape, partsOf));
+    const items = raw.map((item) => read(item, shape.item?.(item) ?? shape, drawn, step));
     return { raw, key: `[${items.map((item) => item.key).join(',')}]`, items };
   }
   if (typeof raw === 'object' && raw !== null) {
     const members = new Map<string, Node>();
     for (const [name, value] of Object.entries(raw)) {
-      if (value !== undefined && (!shape.only || shape.only.includes(name))) members.set(name, read(value, shape.member?.(name) ?? AS_WRITTEN, partsOf));
+      if (value !== undefined && (!shape.only || shape.only.includes(name))) members.set(name, read(value, shape.member?.(name) ?? AS_WRITTEN, drawn, step));
     }
     const keys = [...members].map(([name, node]) => `${JSON.stringify(name)}:${node.key}`).sort();
     return { raw, key: `{${keys.join(',')}}`, members };
   }
-  return { raw, key: typeof raw === 'string' && shape.numbered ? JSON.stringify(partsOf(raw)) : JSON.stringify(raw) };
+  if (typeof raw !== 'string') return { raw, key: JSON.stringify(raw) };
+  const madeFrom = shape.madeFrom === undefined ? null : drawn.movedNumber(shape.madeFrom, step);
+  if (madeFrom !== null) return { raw, key: `made from ${madeFrom}` };
+  if (shape.key) return { raw, key: JSON.stringify(raw.split(':').map((part) => drawn.partsOf(inKey(part), step))) };
+  return { raw, key: JSON.stringify(shape.numbered ? drawn.partsOf(raw, step) : raw) };
 }
 
 /** The value of a number whatever way it is written: `1200`, `1200.00` and `1.2e3` are one. */

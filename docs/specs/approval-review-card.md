@@ -208,6 +208,7 @@ hide a real change:
   whose name ends in `No`); in the descriptions of journal entries and of their lines, which often start with the document
   number; and in the texts of warnings and errors and in their `args`.
 - `numbers` itself is compared by its series and order, not by sequence and value.
+- The payment reference of an open item is made from the document's number, and goes with it (RVA45). Nothing else does.
 - Never in `account` or another field that holds an account, never in an amount, a quantity or a date, and never inside a
   UUID. So the document number 1200 leaves account 1200 as it is.
 
@@ -279,7 +280,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV40 | R1 | Peeter presses *Approve* | One more simulation, then one `approval.approve`. The queue opens with T24 and the link *Open* to the invoice, R1 is gone from it, and *Waiting for you* counts one less. The invoice is audited as the agent's, for Mari, approved by Peeter |
 | RV41 | R1 | He double-clicks *Approve* | The button is disabled at the first click and says T25. One approval is sent |
 | RV42 | R1 open; the customer's payment terms changed since, and so the due date | *Approve* | Nothing is sent. The new effect is shown with T26 and under it one row: *Due date*, before, now. The focus is on T26. *Approve* again sends it, with the same command id |
-| RV43 | R1 open; another invoice took the previewed number | *Approve* | It is approved; the invoice has the next number |
+| RV43 | R1 open; another invoice took the previewed number | *Approve* | It is approved; the invoice has the next number, and the payment reference made from that (RVA45) |
 | RV44 | R1; the period was closed since | The card is opened; or *Approve* is pressed on a card opened before | T27 and the server's errors with their next steps; *Approve* is gone, *Reject* works, *Try again* simulates again. R1 waits |
 | RV45 | The follow-ups or the policy facts changed | The card is opened | T27 with `approval.follow-ups-changed` or `approval.facts-changed` and its next step |
 | RV46 | R1 open for Peeter and Anne | Anne approves, then Peeter presses *Approve*; the same with Anne rejecting | His simulation is refused `approval.not-pending`, and the card reads the request again: T28 with Anne's name, or T29 with her name and reason, and not T27; no actions; T30. The invoice exists once, or not at all |
@@ -469,6 +470,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T57 | Comes from another request that this one approves | Tuleb teisest taotlusest, mille see taotlus kinnitab |
 | T58 | Left empty. A value that is there now may be cleared: {fields} | Tühjaks jäetud. Praegune väärtus võib kustuda: {fields} |
 | T59 | Closing entry | Sulgemiskanne |
+| T60 | Document numbers and their payment references may differ: they are given when you approve. | Dokumendinumbrid ja nende viitenumbrid võivad erineda: need antakse kinnitamisel. |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -618,6 +620,13 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   company was archived since the card was opened, the card reads the request again too (decision 16): T28 or T29, or
   that the company is archived. When it cannot read the request after such a refusal, somebody who sees no effect (one's
   own request, or no right to approve) reads T34 with *Try again*.
+- **RVA45.** The payment reference of an open item (`paymentReference` in `payments.item-opened`) is made from the number of
+  its document and from nothing else. It is not compared when that number is one that a step drew and is another one now;
+  the card says so beforehand, with T60 in place of T12. With the same number it is compared, and whether there is a
+  reference is always compared. Nothing else is left out: a reference that a person typed is another field
+  (`reference`), compared like any other.
+- **RVA46.** In the key of a stream or a record a number is found as it is written there. A key has no slash, so 2026/7 is
+  `2026%2F7` in it.
 
 ## Known limits
 

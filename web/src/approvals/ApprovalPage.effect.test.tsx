@@ -2,14 +2,14 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ContractSchema } from '../contracts/types';
-import { button, changedRows, COMPANY, H, noButton, open, pageText, part, ready, T } from '../test/approvalCardPage';
-import { ANNE, ApprovalCardServer, effectStep, INVOICE_COMMAND, invoiceStep, LABELS, MARI, PEETER, r1, stored, type StoredCommand } from '../test/approvalCardServer';
+import { APPROVED, button, changedRows, COMPANY, H, noButton, open, pageText, part, ready, T } from '../test/approvalCardPage';
+import { ANNE, ApprovalCardServer, DEMO_ID, effectStep, INVOICE_COMMAND, invoiceStep, LABELS, MARI, PEETER, R1, r1, stored, type StoredCommand } from '../test/approvalCardServer';
 import type { EffectStep } from './compareEffects';
 
 /*
- * Spec docs/specs/approval-review-card.md, errata RVA36 and RVA42 to RVA44 (#116), written with the implementation: what the
+ * Spec docs/specs/approval-review-card.md, errata RVA36 and RVA42 to RVA46 (#116), written with the implementation: what the
  * card says of a journal entry besides its accounts and amounts, of a command that nobody described, when a changed effect can
- * be approved, and what somebody who sees no effect is told when the request cannot be read.
+ * be approved and when it has not changed, and what somebody who sees no effect is told when the request cannot be read.
  */
 
 vi.mock('../shell/session', async () => {
@@ -104,6 +104,64 @@ describe('RVA42: what a journal line has besides its account, text and amount', 
       ['Line 4', '(empty)', '3001 Other sales, Debit 0.50 EUR, Global dimension 2: TLN, Ledger: IFRS'],
       ['Closing entry', 'No', 'Yes'],
     ]);
+  });
+});
+
+describe('RV43 with the open item of the invoice (RVA45), and with a number that no key can hold as it is (RVA46)', () => {
+  /** What posting an invoice does, with the item it opens: its payment reference is made from its number. */
+  const invoiced = (no: string, paymentReference: string, dueDate = '2027-01-05'): EffectStep => {
+    const step = invoiceStep(no, { dueDate });
+    const key = `${DEMO_ID}:${encodeURIComponent(no)}`;
+    const item = { stream: `payments.open-item/${key}`, type: 'payments.item-opened', data: { documentNo: no, kind: 'sales-invoice', amount: 124, currency: 'EUR', paymentReference } };
+    return { ...step, events: [{ ...step.events[0]!, stream: `sales.invoice/${key}` }, item] };
+  };
+  /** Opens the card with the first effect; then the second is what would happen, and *Approve* is pressed. */
+  const pressed = async (shown: EffectStep, now: EffectStep) => {
+    const server = doing([shown]);
+    const { user } = open(server);
+    const approve = await ready();
+    server.effect = () => [now];
+    await user.click(approve);
+    return server;
+  };
+
+  it.each([
+    ['en', 'Document numbers and their payment references may differ: they are given when you approve.'],
+    ['et', 'Dokumendinumbrid ja nende viitenumbrid võivad erineda: need antakse kinnitamisel.'],
+  ] as const)('the card says that both may be other ones (T60, %s)', async (locale, told) => {
+    open(doing([invoiced('SI-1', '13')]), { locale });
+    expect(await screen.findByText(told)).toBeInTheDocument();
+    expect(pageText()).not.toContain(T[12]);
+  });
+
+  it.each([
+    [invoiced('SI-1', '13'), invoiced('SI-2', '26')],
+    [invoiced('2026/7', '202674'), invoiced('2026/8', '202687')],
+  ])('one press approves when another invoice took the number', async (shown, now) => {
+    const server = await pressed(shown, now);
+    expect(await screen.findByText(APPROVED, { exact: false })).toBeInTheDocument();
+    expect(server.commits).toEqual([R1]);
+    expect(server.approvals()).toHaveLength(1);
+  });
+
+  it.each([
+    ['what else changed is told, and the reference is not', invoiced('SI-2', '26', '2027-01-21'), [['Due date', '2027-01-05', '2027-01-21']]],
+    ['another reference for the same number is told', invoiced('SI-1', 'RF82SI1'), [['Payment reference', '13', 'RF82SI1']]],
+  ])('%s', async (_, now, rows) => {
+    const server = await pressed(invoiced('SI-1', '13'), now);
+    await screen.findByText(T[26]);
+    expect(changedRows()).toEqual(rows);
+    expect(server.approvals()).toEqual([]);
+  });
+
+  it('a document that is not there yet has its number as it is written, and is no link', async () => {
+    const step = invoiced('2026/7', '202674');
+    open(doing([{ ...step, records: [{ record: `acme.text/${DEMO_ID}:sales-invoice:2026%2F7`, version: 1, data: {} }] }]));
+    await ready();
+    expect(part(H.effect)).toHaveTextContent('Sales invoice posted Sales invoice 2026/7');
+    expect(part(H.effect)).toHaveTextContent('Open item opened Open item 2026/7');
+    expect(part(H.effect)).toHaveTextContent('acme.text sales-invoice:2026/7');
+    expect(within(part(H.effect)).queryAllByRole('link')).toEqual([]);
   });
 });
 

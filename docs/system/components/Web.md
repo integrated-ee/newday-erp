@@ -458,7 +458,7 @@ in the production mock) and discard; admin@dev also carries `planning.setup`, `p
 the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, one difference in November, whatever the
 range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
-| Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
+| Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM, UI polish and the approval of an agent's invoice on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
 | Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts`, `reads.ts` and `results.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
@@ -860,13 +860,14 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   (RVA41). Long texts and lists are cut behind *Show all ({count})* (`useCut`).
 
 **Approving** (`useApproval.ts`). What was seen is what is approved: *Approve* simulates once more and compares the two
-answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, the card
-sends `approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed
-(`ChangedTable.tsx`), which can be approved after one second, so that a second press is not taken for a decision on it
-(RVA43). A card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has
-one bound to its reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn
-again. When the card finds the request approved and no answer told it, since the answer was lost or another person
-approved, the session reads again what the commands changed: the companies and the contracts (`foundCommitted`, RVA44).
+answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn and the
+payment references made from those (RVA45), the card sends `approval.approve`. Otherwise it sends nothing and shows the
+new effect with a table of what changed (`ChangedTable.tsx`), which can be approved after one second, so that a second
+press is not taken for a decision on it (RVA43). A card has one command id for approving as long as it is open, so
+nothing is carried out twice; a rejection has one bound to its reason and note (`useBoundIds`). One thing runs at a time,
+also for two clicks before the page is drawn again. When the card finds the request approved and no answer told it, since
+the answer was lost or another person approved, the session reads again what the commands changed: the companies and the
+contracts (`foundCommitted`, RVA44).
 
 | The server answers the simulation or the approval with | The card |
 |---|---|
