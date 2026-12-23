@@ -81,8 +81,8 @@ export function compareEffects(shown: readonly EffectStep[], now: readonly Effec
 }
 
 /**
- * The number of the document that the payment reference in this event is made from, and from nothing else (RVA45): that of an
- * open item, by the company's scheme of references. Null for every other event, and when there is no reference.
+ * The number of the document that the payment reference in this event is made from (RVA45): that of an open item, by the
+ * scheme of references that the company has set. Null for every other event, and when there is no reference.
  */
 function referenceMadeFrom({ type, data }: Event): string | null {
   if (type !== 'payments.item-opened' || typeof data !== 'object' || data === null) return null;
@@ -254,7 +254,14 @@ function read(raw: unknown, shape: Shape, drawn: DrawnNumbers, step: number): No
   if (typeof raw !== 'string') return { raw, key: JSON.stringify(raw) };
   const madeFrom = shape.madeFrom === undefined ? null : drawn.movedNumber(shape.madeFrom, step);
   if (madeFrom !== null) return { raw, key: `made from ${madeFrom}` };
-  if (shape.key) return { raw, key: JSON.stringify(raw.split(':').map((part) => drawn.partsOf(inKey(part), step))) };
+  if (shape.key) {
+    // A part is read as the text it stands for only to find a number in it; without one it is compared as it is written.
+    const parts = raw.split(':').map((part) => {
+      const found = drawn.partsOf(inKey(part), step);
+      return found.length > 1 ? found : part;
+    });
+    return { raw, key: JSON.stringify(parts) };
+  }
   return { raw, key: JSON.stringify(shape.numbered ? drawn.partsOf(raw, step) : raw) };
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ce231a445d067e8c",
+  "version": "sha256:4b3b0511b8fc1f4e",
   "languages": [
     "en",
     "et"
@@ -103828,9 +103828,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -105462,9 +105482,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -140716,8 +140756,12 @@
       },
       "company.country-invalid": {
         "message": {
-          "en": "The country must be two uppercase letters.",
-          "et": "Riigikood peab koosnema kahest suurtähest."
+          "en": "The country must be a two-letter code of ISO 3166, in uppercase.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega."
+        },
+        "nextStep": {
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "company.currency-invalid": {
@@ -141730,12 +141774,12 @@
       },
       "customer.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "customer.invalid-email": {
@@ -149644,12 +149688,12 @@
       },
       "vendor.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "vendor.invalid-email": {
@@ -150874,8 +150918,8 @@
         "et": "Kirjendatud pangakanne"
       },
       "company-archive": {
-        "en": "Company archiving",
-        "et": "Ettevõtte arhiveerimine"
+        "en": "Company archive status",
+        "et": "Ettevõtte arhiivi olek"
       },
       "crm.pipeline": {
         "en": "Sales pipeline",
@@ -150906,8 +150950,8 @@
         "et": "Elektrooniliste arvete seadistus"
       },
       "extensions.package": {
-        "en": "Installed extension",
-        "et": "Paigaldatud laiendus"
+        "en": "Extension",
+        "et": "Laiendus"
       },
       "extensions.registry": {
         "en": "Installed extensions",
@@ -150959,19 +151003,19 @@
       },
       "inventory.cost-cycle": {
         "en": "Cost cycle",
-        "et": "Kulutsükkel"
+        "et": "Tootmistsükkel"
       },
       "inventory.cost-cycle-line": {
         "en": "Stock line in a cost cycle",
-        "et": "Laokande rida kulutsüklis"
+        "et": "Laoliikumise rida tootmistsüklis"
       },
       "inventory.cost-cycle-order": {
         "en": "Order in a cost cycle",
-        "et": "Tellimus kulutsüklis"
+        "et": "Tellimus tootmistsüklis"
       },
       "inventory.cost-cycle-stream": {
         "en": "Item in a cost cycle",
-        "et": "Kaup kulutsüklis"
+        "et": "Kaup tootmistsüklis"
       },
       "inventory.cost-inbox": {
         "en": "Cost changes to apply",
@@ -150983,7 +151027,7 @@
       },
       "inventory.cost-line": {
         "en": "Cost of a stock line",
-        "et": "Laokande rea kulu"
+        "et": "Laoliikumise rea kulu"
       },
       "inventory.cost-notice": {
         "en": "Cost change notice",
@@ -151007,7 +151051,7 @@
       },
       "ledger.year-end-closing": {
         "en": "Year-end closing",
-        "et": "Aasta lõpetamine"
+        "et": "Majandusaasta sulgemine"
       },
       "manufacturing.bom-where-used": {
         "en": "BOM component use",
@@ -151039,11 +151083,11 @@
       },
       "manufacturing.production-pending": {
         "en": "Released production order",
-        "et": "Kinnitatud tootmistellimus"
+        "et": "Vabastatud tootmistellimus"
       },
       "manufacturing.production-variance-pending": {
-        "en": "Production variance to settle",
-        "et": "Arveldamata tootmishälve"
+        "en": "Production variance status",
+        "et": "Tootmise hälbe olek"
       },
       "manufacturing.settings": {
         "en": "Manufacturing settings",

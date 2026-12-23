@@ -390,6 +390,22 @@ kbd {
   margin-bottom: var(--space-3);
 }
 
+/* A company logo that waits for approval, under its item's title (#920): in its own proportions, never larger than
+   180 × 80 CSS pixels, never enlarged, on white as on the printed page. */
+.queue-logo {
+  display: block;
+  max-width: 180px;
+  max-height: 80px;
+  margin-block: var(--space-1);
+  background: var(--color-surface);
+}
+
+.queue-logo-note {
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-warning);
+}
+
 /* The home page's key figures (spec home-key-figures §7, #403): cards in a grid that fills the width and stacks in one
    column on a phone (HK91), each with a big figure, a few short lines and its links. */
 .key-figures {

@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { namedIds, placeholderIds, planOutcomeOf, useBoundIds, type NamedIds } from '../views/commandIds';
 import { ErrorDisplay } from '../widgets';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
@@ -261,7 +262,7 @@ export function FollowUpsPage(): React.JSX.Element {
       ) : groups.length === 0 ? (
         !failed && <p className="muted">{t('followUps.empty')}</p>
       ) : (
-        <div className="table-scroll">
+        <ScrollBox className="table-scroll" label={t('followUps.title')}>
           <table className="grid">
             <thead>
               <tr>
@@ -323,7 +324,7 @@ export function FollowUpsPage(): React.JSX.Element {
               </tbody>
             ))}
           </table>
-        </div>
+        </ScrollBox>
       )}
       {action && plans && (
         <ActionDialog

@@ -212,7 +212,7 @@ public sealed class CompanyArchiveHostTests(Postgres postgres) : IClassFixture<P
             ["name"] = "Delta OÜ",
             ["registrationNo"] = "44444444",
             ["baseCurrency"] = "EUR",
-            ["country"] = "XX",
+            ["country"] = "NZ",
             ["fiscalYearStart"] = "2026-01-01",
             ["baseCurrencyDecimals"] = 2,
         }, AId);

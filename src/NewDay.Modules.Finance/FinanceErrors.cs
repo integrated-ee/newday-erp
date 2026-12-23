@@ -55,9 +55,11 @@ public static class FinanceErrors
     [Text("et", "Põhivaluuta kood peab koosnema kolmest suurtähest; komakohti 0–4.")]
     public const string CompanyCurrencyInvalid = "company.currency-invalid";
 
-    /// <summary>The country is not two uppercase letters.</summary>
-    [Text("en", "The country must be two uppercase letters.")]
-    [Text("et", "Riigikood peab koosnema kahest suurtähest.")]
+    /// <summary>The country is not an ISO 3166-1 code in upper case; arg <c>instead</c> is the code that is meant, when known (#903).</summary>
+    [Text("en", "The country must be a two-letter code of ISO 3166, in uppercase.")]
+    [Text("et", "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega.")]
+    [NextStep("en", "Enter the country's two-letter code[: {instead}].")]
+    [NextStep("et", "Sisesta riigi kahetäheline kood[: {instead}].")]
     public const string CompanyCountryInvalid = "company.country-invalid";
 
     /// <summary>The fiscal year does not start on the first day of a month, or (for a later year) not in the month the company's fiscal years start.</summary>

@@ -27,7 +27,7 @@
 | `crm.opportunity-list` | Opportunities / Müügivõimalused | opportunity | `id`, `name`, `contactId`, `contactName`, `stage`, `stageName`, `amount`, `currency`, `expectedCloseDate`, `ownerId`, `status` |
 | `currency.list` | Currencies / Valuutad | currency | `id`, `code`, `name`, `decimals`, `rate`, `rateDate`, `source` |
 | `customer-posting-group.list` | Customer posting groups / Kliendi konteerimisgrupid | customer-posting-group | `id`, `code`, `description`, `receivablesAccount`, `receivablesAccountName` |
-| `customer.list` | Customers / Kliendid | customer | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked` |
+| `customer.list` | Customers / Kliendid | customer | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked`, `countryCode`, `unknownCountry` |
 | `e-invoice.inbound-list` | Inbound e-invoices / Saabunud elektroonilised arved | inbound-e-invoice | `id`, `status`, `seller`, `number`, `issueDate`, `dueDate`, `currency`, `total`, `vendor`, `purchaseInvoiceNo`, `receivedAt` |
 | `e-invoice.outbound-list` | E-invoices / Elektroonilised arved | outbound-e-invoice | `id`, `documentType`, `documentNo`, `status`, `attempt`, `channel`, `error` |
 | `email.list` | Email message row | email | `id`, `documentType`, `documentNo`, `to`, `subject`, `status`, `detail`, `requestedBy`, `requestedAt`, `updatedAt` |
@@ -104,5 +104,5 @@
 | `tax-category.list` | Tax categories / Maksukategooriad | tax-category | `id`, `code`, `name`, `treatment`, `currentRate`, `currentRateValidFrom`, `payableAccount`, `deductibleAccount` |
 | `tax-treatment-mapping.list` | VAT treatment mappings / Käibemaksukohtlemise vastavused | tax-treatment-mapping | `id`, `treatment`, `rowCount`, `version` |
 | `vendor-posting-group.list` | Vendor posting groups / Hankija konteerimisgrupid | vendor-posting-group | `id`, `code`, `description`, `payablesAccount`, `payablesAccountName` |
-| `vendor.list` | Vendors / Hankijad | vendor | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked` |
+| `vendor.list` | Vendors / Hankijad | vendor | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked`, `countryCode`, `unknownCountry` |
 | `work-center.list` | Work center list row | work-center | `id`, `code`, `name`, `kind`, `vendorName`, `labourRate`, `machineRate`, `blocked` |
