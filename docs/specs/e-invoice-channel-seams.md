@@ -448,7 +448,7 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 | E-ARVE-04 | A registration or VAT number is longer than 15 characters without spaces | `invoice.seller.…`, `invoice.buyer.…` |
 | E-ARVE-05 | Without spaces and in capitals, the first account is not 2 letters + 2 digits + 1 to 30 letters or digits, or its BIC is not 8 or 11 characters in the ISO 9362 form | `invoice.paymentAccounts[0].iban`, `.bic` |
 | E-ARVE-06 | The currency is not three capital letters A–Z | `invoice.currency` |
-| E-ARVE-07 | The invoice number is longer than 100 characters, or the credited invoice's number longer than 20 | `invoice.number`, `invoice.precedingInvoice.number` |
+| E-ARVE-07 | The invoice number is longer than 100 characters, or the credited invoice's number longer than 20; *(review of #1033)* or the invoice number has a character that `PaymentDescription` does not take (outside U+0020 to U+00FF and Š š Ž ž) | `invoice.number`, `invoice.precedingInvoice.number` |
 
 All are `e-invoice.business-rule` with the rule id. Every broken rule is reported, not only the first.
 

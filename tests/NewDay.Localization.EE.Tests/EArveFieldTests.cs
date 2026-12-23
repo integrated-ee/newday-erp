@@ -349,6 +349,32 @@ public sealed class EArveFieldTests
             Format.Validate(model).Select(e => (e.Rule!, e.Field!)).Order());
     }
 
+    [Theory]
+    [InlineData("SI-\u0100")] // the first character after U+00FF
+    [InlineData("SI-\u015F")] // the one before Š
+    [InlineData("SI-\u017F")] // the one after ž
+    [InlineData("SI-\u20AC")]
+    [InlineData("SI-" + Wide)]
+    public void E_ARVE_07_an_invoice_number_the_payment_description_cannot_carry_is_refused(string number)
+    {
+        // [SCENARIO] E-ARVE-07 as the review of #1033 adds it: the number is written in PaymentDescription too, which takes only
+        // the characters U+0020 to U+00FF and Š, š, Ž and ž. Written with the code.
+        var error = Assert.Single(Format.Validate(Si1Model() with { Number = number }));
+
+        Assert.Equal((EInvoiceErrors.BusinessRule, "E-ARVE-07", "invoice.number"), (error.Code, error.Rule, error.Field));
+    }
+
+    [Fact]
+    public void E_ARVE_07_an_invoice_number_of_the_payment_descriptions_characters_is_taken()
+    {
+        // [SCENARIO] E-ARVE-07 as the review of #1033 adds it: both ends of the range, and the four letters beyond it.
+        const string Number = "SI-1 \u00C4\u00FF\u0160\u0161\u017D\u017E";
+        var model = Si1Model() with { Number = Number };
+
+        Assert.Empty(Format.Validate(model));
+        Assert.Equal("Arve " + Number, At(Invoice(model), "PaymentInfo/PaymentDescription"));
+    }
+
     [Fact]
     public void ES75_numbers_are_measured_and_written_without_spaces()
     {
