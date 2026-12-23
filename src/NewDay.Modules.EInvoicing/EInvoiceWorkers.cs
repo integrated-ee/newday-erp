@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -171,6 +172,12 @@ public sealed class EInvoiceOutboundWorker
 
     /// <summary>Where the refresh reads the open deliveries; found on first use (<see cref="OpenDeliveryStore"/>).</summary>
     private IReadModelStore? _openDeliveries;
+
+    /// <summary>
+    /// When this worker last logged that open deliveries of a company went through a channel it has no connection for
+    /// (spec e-invoice-channel-seams, decision 53, ES166a): at most once a day.
+    /// </summary>
+    private readonly ConcurrentDictionary<(CompanyId Company, string Channel), DateTimeOffset> _unconnectedLogged = new();
 
     /// <summary>The end of a text about a send that is given up although the channel may have the document (spec e-invoice-channel-seams, decision 12).</summary>
     private const string ArrivalUnknown = ". It is not known whether the e-invoice arrived.";
@@ -560,21 +567,35 @@ public sealed class EInvoiceOutboundWorker
     /// and of them only the states of those that are due: under an hour old at every refresh, then at the first refresh after
     /// each full hour of their age, from a day on after each full day, counted from their last change. A sent attempt without a
     /// report is asked about once more <see cref="EInvoiceWorkerOptions.SentWindow"/> after its sending and, when the channel
-    /// still knows nothing, marked unconfirmed; one this server cannot ask about is marked then, without a call. With a lease
-    /// store (spec N112–N119, #307), the channel is asked only under the company's <see cref="EInvoiceLeaseKind.DeliveryStatus"/>
-    /// lease: one <see cref="EInvoiceOutcomeKind.PollInProgress"/> while another instance refreshes it, one
-    /// <see cref="EInvoiceOutcomeKind.Throttled"/> within <see cref="EInvoiceWorkerOptions.StatusRefreshInterval"/> of its last
-    /// refresh; nothing to ask about takes no lease.
+    /// still knows nothing, marked unconfirmed; one sent to another environment is marked then, without a call, and one through
+    /// a channel this server has no connection for is not asked about or marked, and is logged once a day. A channel that does
+    /// not answer is asked nothing more in the refresh; the others are, and then its failure is raised. The open deliveries are
+    /// read within <see cref="EInvoiceWorkerOptions.IndexReadTimeout"/>: when they cannot be, the refresh logs a warning and
+    /// returns without asking or failing. With a lease store (spec N112–N119, #307), the channel is asked only under the
+    /// company's <see cref="EInvoiceLeaseKind.DeliveryStatus"/> lease: one <see cref="EInvoiceOutcomeKind.PollInProgress"/> while
+    /// another instance refreshes it, one <see cref="EInvoiceOutcomeKind.Throttled"/> within
+    /// <see cref="EInvoiceWorkerOptions.StatusRefreshInterval"/> of its last refresh; nothing to ask about takes no lease. A
+    /// refresh that is throttled, loses its lease, cannot read the open deliveries or gets no answer from a channel has not
+    /// finished: what was due in it stays due.
     /// </summary>
     /// <param name="company">The company.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    /// <exception cref="EInvoiceChannelUnavailableException">The channel is unreachable; what was recorded before stays, and what was due stays due.</exception>
+    /// <exception cref="EInvoiceChannelUnavailableException">
+    /// A channel is unreachable (the first failure, when more than one did not answer); the other channels were asked, what was
+    /// recorded stays, and what was due stays due.
+    /// </exception>
     public async Task<IReadOnlyList<EInvoiceOutcome>> RefreshStatusesAsync(CompanyId company, CancellationToken cancellationToken = default)
     {
         var now = Now();
 
         // Reading our own state costs the operator nothing: decide what to ask before taking a lease (N117).
         var (questions, marked) = await QuestionsAsync(company, now, cancellationToken).ConfigureAwait(false);
+        if (questions is null)
+        {
+            // The open deliveries could not be read (logged): nothing was asked or marked, and the refresh has not finished.
+            return marked;
+        }
+
         if (questions.Count == 0)
         {
             Refreshed(company, now);
@@ -628,17 +649,22 @@ public sealed class EInvoiceOutboundWorker
 
     /// <summary>
     /// The open deliveries of the company that are due at <paramref name="now"/> (decisions 51 and 52) and that the channel can be
-    /// asked about, with the channel to ask; and the outcomes of marking, without a call, the due ones it cannot be asked about
-    /// once <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed (decision 53).
+    /// asked about, with the channel to ask; and the outcomes of marking, without a call, the due ones sent to another environment
+    /// once <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed (decision 53). Null questions when the open deliveries could
+    /// not be read (logged).
     /// </summary>
-    private async Task<(List<StatusQuestion> Questions, List<EInvoiceOutcome> Marked)> QuestionsAsync(CompanyId company, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<(List<StatusQuestion>? Questions, List<EInvoiceOutcome> Marked)> QuestionsAsync(CompanyId company, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var sentWindow = _options.SentWindow ?? EInvoiceWorkerOptions.DefaultSentWindow;
         var since = _refreshed.TryGetValue(company, out var finished) ? finished : (DateTimeOffset?)null;
-        var open = await OpenDeliveries.ListAsync(
-            OpenDeliveryStore(), company, now - (_options.StatusWindow ?? EInvoiceWorkerOptions.DefaultStatusWindow), cancellationToken).ConfigureAwait(false);
-        var questions = new List<StatusQuestion>();
         var marked = new List<EInvoiceOutcome>();
+        if (await OpenDeliveriesAsync(company, now, cancellationToken).ConfigureAwait(false) is not { } open)
+        {
+            return (null, marked);
+        }
+
+        var questions = new List<StatusQuestion>();
+        var unconnected = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in open.Where(r => IsDue(r, now, since, sentWindow)))
         {
             // The row says what is due; the state says what is asked: the latest attempt that reached the channel, while it is
@@ -655,9 +681,18 @@ public sealed class EInvoiceOutboundWorker
             // A sending without a report is asked about once more when its sent window has passed (decision 53).
             var lastQuestion = attempt.Status == OutboundEInvoiceStatus.Sent && row.Status == OutboundEInvoiceStatus.Sent && now - row.At >= sentWindow;
 
+            // No connection for its channel: it may be missing only its settings, so the attempt is neither asked about nor
+            // marked, and stays due until the connection is back (decision 53, ES166a).
+            var channel = Channel(attempt.Channel);
+            if (attempt.MessageId is { Length: > 0 } && channel is null)
+            {
+                unconnected[attempt.Channel] = unconnected.GetValueOrDefault(attempt.Channel) + 1;
+                continue;
+            }
+
             // Only in the environment it was sent to: a message id means nothing in another one, or another document (spec
             // e-invoice-channel-seams, decision 2).
-            if (attempt.MessageId is { Length: > 0 } && Channel(attempt.Channel) is { } channel && (attempt.Environment ?? EInvoiceEnvironments.Local) == channel.Environment)
+            if (attempt.MessageId is { Length: > 0 } && channel is not null && (attempt.Environment ?? EInvoiceEnvironments.Local) == channel.Environment)
             {
                 questions.Add(new StatusQuestion(stream, read.Version, state, attempt, channel, lastQuestion));
             }
@@ -668,7 +703,64 @@ public sealed class EInvoiceOutboundWorker
             }
         }
 
+        foreach (var (code, count) in unconnected)
+        {
+            LogUnconnected(company, code, count, now);
+        }
+
         return (questions, marked);
+    }
+
+    /// <summary>
+    /// The open deliveries of the company (decision 51), read within <see cref="EInvoiceWorkerOptions.IndexReadTimeout"/> of real
+    /// time; null, with a warning, when they could not be read in that time (a catch-up waits while a transaction elsewhere on the
+    /// server holds the log back) or at all (an event of a module no longer installed stops it).
+    /// </summary>
+    private async Task<IReadOnlyList<EInvoiceOpenDelivery>?> OpenDeliveriesAsync(CompanyId company, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var limit = _options.IndexReadTimeout ?? EInvoiceWorkerOptions.DefaultIndexReadTimeout;
+        var from = now - (_options.StatusWindow ?? EInvoiceWorkerOptions.DefaultStatusWindow);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limited.CancelAfter(limit);
+
+        // On another thread, for a store may block before it awaits anything; a read given up on is not waited for, but its
+        // failure is looked at.
+        var reading = Task.Run(() => OpenDeliveries.ListAsync(OpenDeliveryStore(), company, from, limited.Token), CancellationToken.None);
+        _ = reading.ContinueWith(static r => r.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try
+        {
+            return await reading.WaitAsync(limited.Token).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (_options.Logger is { } logger)
+            {
+                var cause = limited.IsCancellationRequested
+                    ? string.Create(CultureInfo.InvariantCulture, $"not read within {limit.TotalSeconds} s; a transaction elsewhere on the server may hold the read model back")
+                    : EInvoiceCause.ForLog(e);
+                EInvoiceWorkerLog.OpenDeliveriesNotRead(logger, company, cause);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>Logs, at most once a day per company and channel, the due open deliveries that went through a channel without a connection.</summary>
+    private void LogUnconnected(CompanyId company, string channel, int count, DateTimeOffset now)
+    {
+        if (_options.Logger is not { } logger)
+        {
+            return;
+        }
+
+        var key = (company, channel);
+        if (_unconnectedLogged.TryGetValue(key, out var last) && now - last < TimeSpan.FromDays(1))
+        {
+            return;
+        }
+
+        _unconnectedLogged[key] = now;
+        EInvoiceWorkerLog.NoConnection(logger, count, company, channel);
     }
 
     /// <summary>
@@ -720,7 +812,7 @@ public sealed class EInvoiceOutboundWorker
     /// </summary>
     private async Task<EInvoiceOutcome?> UnconfirmAsync(CompanyId company, StreamId stream, OutboundEInvoiceState state, OutboundEInvoiceAttempt attempt, CancellationToken cancellationToken)
     {
-        var days = Math.Max(1, (int)Math.Ceiling((_options.SentWindow ?? EInvoiceWorkerOptions.DefaultSentWindow).TotalDays));
+        var days = SentWindowDays();
         var command = new RecordEInvoiceDeliveryUnconfirmed(
             DerivedIds.For(_tenant, "e-invoicing.delivery-unconfirmed", stream.ToString(), attempt.Attempt.ToString(CultureInfo.InvariantCulture)),
             state.DocumentType,
@@ -738,22 +830,66 @@ public sealed class EInvoiceOutboundWorker
     /// Asks the channel about each attempt and records what changed; an attempt asked about for the last time is marked
     /// unconfirmed when the channel still knows nothing (decision 53). Under a lease, renews it before each question (one
     /// question is one call of the operator, N115) and again after each answer before recording it (N123), and stops when
-    /// the lease was lost to another instance: that refresh has not finished.
+    /// the lease was lost to another instance: that refresh has not finished. A channel that does not answer is asked nothing
+    /// more; its attempts asked about for the last time are marked with a warning, the other channels are asked, and then the
+    /// first failure is raised (decision 53, ES168c).
     /// </summary>
     private async Task<(IReadOnlyList<EInvoiceOutcome> Outcomes, bool Finished)> AskAsync(CompanyId company, List<StatusQuestion> questions, HeldLease? lease, CancellationToken cancellationToken)
     {
         var outcomes = new List<EInvoiceOutcome>();
         EInvoiceChannelAccount? account = null;
+
+        // The channels that did not answer in this refresh, and the first failure, which the refresh raises at its end (N116).
+        var silent = new HashSet<string>(StringComparer.Ordinal);
+        ExceptionDispatchInfo? failure = null;
+        (IReadOnlyList<EInvoiceOutcome>, bool) Unfinished()
+        {
+            failure?.Throw();
+            return (outcomes, false);
+        }
+
         foreach (var (stream, version, state, attempt, channel, lastQuestion) in questions)
         {
+            if (silent.Contains(channel.Code))
+            {
+                if (lastQuestion && !await MarkUnansweredAsync(company, lease, stream, state, attempt, channel, outcomes, cancellationToken).ConfigureAwait(false))
+                {
+                    return Unfinished();
+                }
+
+                continue;
+            }
+
             if (!await StillHeldAsync(company, lease, cancellationToken).ConfigureAwait(false))
             {
-                return (outcomes, false);
+                return Unfinished();
             }
 
             account ??= await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
             var asked = account;
-            var report = await WithinTheLimitAsync(token => channel.GetStatusAsync(asked, attempt.MessageId!, token), cancellationToken).ConfigureAwait(false);
+            EInvoiceDeliveryReport? report;
+            try
+            {
+                report = await WithinTheLimitAsync(token => channel.GetStatusAsync(asked, attempt.MessageId!, token), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                // One silent operator does not keep the others from being asked, nor its own sends from being marked.
+                silent.Add(channel.Code);
+                failure ??= ExceptionDispatchInfo.Capture(e);
+                if (_options.Logger is { } logger)
+                {
+                    EInvoiceWorkerLog.StatusNotAnswered(logger, channel.Code, channel.Environment, company, EInvoiceCause.ForLog(e));
+                }
+
+                if (lastQuestion && !await MarkUnansweredAsync(company, lease, stream, state, attempt, channel, outcomes, cancellationToken).ConfigureAwait(false))
+                {
+                    return Unfinished();
+                }
+
+                continue;
+            }
+
             if (report is null && !lastQuestion)
             {
                 continue;
@@ -764,7 +900,7 @@ public sealed class EInvoiceOutboundWorker
             // answer is dropped and asked again in a later refresh. A lease that expired but was not taken renews.
             if (!await StillHeldAsync(company, lease, cancellationToken).ConfigureAwait(false))
             {
-                return (outcomes, false);
+                return Unfinished();
             }
 
             if (report is null)
@@ -803,8 +939,36 @@ public sealed class EInvoiceOutboundWorker
             }
         }
 
+        failure?.Throw();
         return (outcomes, true);
     }
+
+    /// <summary>
+    /// Marks unconfirmed an attempt whose sent window has passed and whose channel did not answer in this refresh, with a warning
+    /// that says so (decision 53, ES168c); false when the lease was lost first.
+    /// </summary>
+    private async Task<bool> MarkUnansweredAsync(
+        CompanyId company, HeldLease? lease, StreamId stream, OutboundEInvoiceState state, OutboundEInvoiceAttempt attempt, IEInvoiceChannel channel, List<EInvoiceOutcome> outcomes, CancellationToken cancellationToken)
+    {
+        if (!await StillHeldAsync(company, lease, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (await UnconfirmAsync(company, stream, state, attempt, cancellationToken).ConfigureAwait(false) is { } unconfirmed)
+        {
+            outcomes.Add(unconfirmed);
+            if (_options.Logger is { } logger)
+            {
+                EInvoiceWorkerLog.MarkedWithoutAnswer(logger, state.DocumentType, state.DocumentNo, SentWindowDays(), channel.Code, channel.Environment);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The sent window in whole days, as the marking records it (at least one).</summary>
+    private int SentWindowDays() => Math.Max(1, (int)Math.Ceiling((_options.SentWindow ?? EInvoiceWorkerOptions.DefaultSentWindow).TotalDays));
 
     /// <summary>
     /// Renews the status lease (true without one); false when it was lost to another instance, logged as one warning
@@ -1343,6 +1507,18 @@ internal static partial class EInvoiceWorkerLog
 {
     [LoggerMessage(EventId = 4907, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} was lost to another instance; this refresh stopped and the new holder asks the rest")]
     public static partial void StatusLeaseLost(ILogger logger, CompanyId company);
+
+    [LoggerMessage(EventId = 4925, Level = LogLevel.Warning, Message = "E-invoicing: the open deliveries of {Company} could not be read, so no delivery status of it is asked about or marked now; what is due stays due for the next refresh: {Cause}")]
+    public static partial void OpenDeliveriesNotRead(ILogger logger, CompanyId company, string cause);
+
+    [LoggerMessage(EventId = 4926, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) did not answer about a delivery of {Company}; it is asked nothing more in this refresh, and its e-invoices are asked about again in the next: {Cause}")]
+    public static partial void StatusNotAnswered(ILogger logger, string channel, string environment, CompanyId company, string cause);
+
+    [LoggerMessage(EventId = 4927, Level = LogLevel.Warning, Message = "E-invoicing: {DocumentType} {DocumentNo} had no delivery report {Days} days after its sending, and the channel {Channel} ({Environment}) did not answer in the refresh that was to ask about it a last time; it is marked unconfirmed")]
+    public static partial void MarkedWithoutAnswer(ILogger logger, string documentType, string documentNo, int days, string channel, string environment);
+
+    [LoggerMessage(EventId = 4928, Level = LogLevel.Warning, Message = "E-invoicing: {Count} open deliveries of {Company} that are due went through the channel {Channel}, which this server has no connection for; they are not asked about or marked unconfirmed until it has one (logged once a day)")]
+    public static partial void NoConnection(ILogger logger, int count, CompanyId company, string channel);
 
     [LoggerMessage(EventId = 4908, Level = LogLevel.Warning, Message = "E-invoicing: the delivery-status lease of {Company} could not be ended; it expires on its own: {Cause}")]
     public static partial void StatusLeaseNotEnded(ILogger logger, CompanyId company, string cause);

@@ -473,7 +473,7 @@ log cannot be read, such as "run the migration first".
 | An automatic send that is refused shows on the document, whoever refuses it, and in the log with its code | `SendReviewTests` (ES29n), `EInvoiceChannelSeamHostTests` (ES29n1) |
 | A server does not start with a channel or a setting it must not have, nor without the tables when it may not create them | `EInvoiceChannelSeamHostTests` (ES4, ES5, ES29w9), `EInvoiceServerStartTests` (ES4a, ES16a), `EInvoiceTablesMigrationTests` |
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
-| The index is the open deliveries: for any history of sends, reports, failures and markings, a new worker's first refresh asks about exactly the open ones, each once; the rows are decision 51's; a rebuild and a replay give the same rows (#1028) | `OpenDeliveryPropertyTests`; `OpenDeliveryTests` (ES160–ES172a), `OpenDeliveryPostgresTests` (ES174), `OpenDeliveryContractTests` (ES173) |
+| The index is the open deliveries: for any history of sends, reports, failures and markings, a new worker's first refresh asks about exactly the open ones, each once; the rows are decision 51's; a rebuild from the log gives the same rows (#1028) | `OpenDeliveryPropertyTests`; `OpenDeliveryTests` (ES160–ES172a, ES166a, ES168a–ES168c, ES174a), `OpenDeliveryPostgresTests` (ES174, ES174b), `OpenDeliveryContractTests` (ES173) |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
 | A credit note carries the seller's accounts printed on the credit memo's own snapshot; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
 | Close warning | `PeriodCloseInboundTests` (PC53), `InboundCloseOpenSetTests` (PC53–PC55 on the open set) |
@@ -493,6 +493,11 @@ rejected one, every few minutes. It now reads an index (spec e-invoice-channel-s
   for each recorded report (UTC to the tick, so the keys sort by time; never removed). A read model and not a synchronous
   projection because only the log has the times, and so the commands that send and record lock nothing more. On PostgreSQL
   the worker reads it through `CatchUpReadModelStore`, caught up before every read; in memory, the kernel's.
+- **The read has a time limit** (`EInvoiceWorkerOptions.IndexReadTimeout`, default 30 s, real time; review of #1077). A
+  catch-up waits while a transaction elsewhere on the server holds the log's high-water mark back, and an event of a module
+  that is no longer installed stops it. When the rows cannot be read within the limit, or at all, the refresh of the
+  company logs a warning (event 4925), asks and marks nothing, and returns without failing, so the hosted poll goes on to
+  the next company; it has not finished, so what was due stays due (ES174a, ES174b).
 - **What is read.** The company's `s|` rows and its `c|` rows of the last `StatusWindow` (30 days), so a delivered
   e-invoice costs nothing once its last report is older. Of each e-invoice the row of its latest attempt, and of that
   attempt the latest time. Only the due ones' states are read; the state decides: an e-invoice whose latest attempt is
@@ -501,13 +506,26 @@ rejected one, every few minutes. It now reads an index (spec e-invoice-channel-s
   refresh under an hour; then when a full hour, and from a day on a full day, of its age has come since this worker last
   finished a refresh of the company. `EInvoiceOutboundWorker` keeps that time per company in memory (the time the refresh
   started), so a server that has just started asks about every open delivery once, and with several servers one may be
-  asked twice in an hour or a day. A refresh that fails, is throttled or in progress elsewhere, or loses its lease has not
-  finished: what was due stays due. A refresh with nothing due takes no lease and calls nothing (N117).
+  asked twice in an hour or a day. A refresh that fails, is throttled or in progress elsewhere, loses its lease, cannot read
+  the index or gets no answer from a channel has not finished: what was due stays due (ES168 to ES168c, ES174a). A refresh
+  with nothing due takes no lease and calls nothing (N117).
+- **A channel that does not answer** (unreachable, failing, or past the time limit of a question) is asked nothing more in
+  that refresh, and its failure is logged as a warning (event 4926); the other channels' e-invoices are still asked about.
+  At the end the refresh raises the first failure, as before (N116, N122, ES29q2), so the hosted worker still logs the
+  refresh as failed (ES168c).
 - **No report after 7 days** (decision 53, `EInvoiceWorkerOptions.SentWindow`): a sending without a report is due at every
   refresh once it is that old; it is asked once more, and when the channel still knows nothing the worker runs
   `e-invoice.record-delivery-unconfirmed` (one derived command id per attempt, so another instance's marking is a retry;
-  outcome `DeliveryUnconfirmed`). An attempt this server cannot ask about (no connection for its channel, another
-  environment, no message id) is never asked and is marked at the same point, without a call and without a lease.
+  outcome `DeliveryUnconfirmed`). An attempt sent to another environment of its channel, or without a message id, is never
+  asked and is marked at the same point, without a call and without a lease. An attempt whose channel did not answer in
+  that refresh is marked too, once its window has passed, with a warning that the channel did not answer (event 4927).
+- **No connection for the channel** (review of #1077): the worker cannot tell a connection that was taken away from one
+  whose settings are missing or unreadable, so such an attempt is never asked about and never marked. It stays due, and
+  the worker logs how many due open deliveries of the company went through the channel, at most once a day per company and
+  channel (event 4928, ES166a).
+- **Why not a replaceable rule (#549):** the 7 days and the intervals say how often this server calls the operator and when
+  it stops; they decide no amount, posting or document, and any later report changes the status they lead to. They are
+  settings of the worker for the whole server.
 - **Books from before the upgrade** (decision 55): the first start builds the read model from the whole log, with the
   times the events were committed; nothing is migrated. An e-invoice sent more than 7 days before without a report is
   asked about once at the first refresh and then marked; one whose last report is older than 30 days is not asked.

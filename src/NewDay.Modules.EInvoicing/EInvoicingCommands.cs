@@ -140,10 +140,12 @@ public sealed record RecordEInvoiceDeliveryStatus(
 
 /// <summary>
 /// Marks a sent attempt without a delivery report <see cref="OutboundEInvoiceStatus.Unconfirmed"/> (spec e-invoice-channel-seams,
-/// decision 53): the channel is no longer asked about it. Only the outbound worker runs it, once
-/// <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed since the sending and the channel still knows nothing, or at once
-/// for an attempt this server cannot ask about. An attempt that is not the latest one, or not sent, is refused
-/// (<see cref="EInvoiceErrors.NotAwaitingReport"/>); one marked already records nothing.
+/// decision 53): the channel is no longer asked about it. Only the outbound worker runs it, and only once
+/// <see cref="EInvoiceWorkerOptions.SentWindow"/> has passed since the sending: when the channel still knows nothing at the
+/// attempt's last question, when the channel did not answer in that refresh, or without a call for an attempt sent to another
+/// environment of its channel or without a message id. An attempt through a channel the server has no connection for is never
+/// marked. An attempt that is not the latest one, or not sent, is refused (<see cref="EInvoiceErrors.NotAwaitingReport"/>); one
+/// marked already records nothing.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="DocumentType">The document type.</param>
