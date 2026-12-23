@@ -16,7 +16,7 @@ namespace NewDay.Contracts.Tests;
 /// </summary>
 public sealed class ScheduleViewRedactionTests
 {
-    private const string Letter = """{"letterNo":"L-1","text":"SECRET-TEXT","lines":[{"pages":2,"description":"SECRET-ONE"},{"pages":3}]}""";
+    private const string Letter = """{"letterNo":"L-1","text":"SECRET-TEXT","lines":[{"pages":2,"description":"SECRET-ONE"},{"pages":3,"description":null}]}""";
     private const string LetterInCapitals = """{"LETTERNO":"L-2","Text":"SECRET-TEXT","LINES":[{"Pages":2,"DESCRIPTION":"SECRET-ONE"}]}""";
     private const string LetterInBoth = """{"letterNo":"Kõrv & <1>","text":"SECRET-A","Text":"SECRET-B","lines":[{"pages":2,"description":"SECRET-ONE","Description":"SECRET-TWO"}]}""";
     private const string Deposit = """{"accountNo":"A-1","amount":10.50}""";
@@ -36,6 +36,9 @@ public sealed class ScheduleViewRedactionTests
     private static readonly Recurrence Mornings = new("0 6 * * *", "Europe/Berlin");
 
     private static readonly IModule[] Installed = [new ToyModule(), new PolicyModule(), new SchedulerModule(), new LettersModule()];
+
+    private static readonly ScheduledStep[] LettersAndMore =
+        [Step("letters.record", Letter), Step("letters.record", LetterInCapitals), Step("toy.deposit", Deposit), Step("gone.send", Gone)];
 
     private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(Installed));
 
@@ -59,7 +62,7 @@ public sealed class ScheduleViewRedactionTests
     // ==== the redactor ========================================================================================================
 
     [Theory]
-    [InlineData(Letter, """{"letterNo":"L-1","text":null,"lines":[{"pages":2,"description":null},{"pages":3}]}""")]
+    [InlineData(Letter, """{"letterNo":"L-1","text":null,"lines":[{"pages":2,"description":null},{"pages":3,"description":null}]}""")]
     [InlineData(LetterInCapitals, """{"LETTERNO":"L-2","Text":null,"LINES":[{"Pages":2,"DESCRIPTION":null}]}""")]
     [InlineData(LetterInBoth, """{"letterNo":"Kõrv & <1>","text":null,"Text":null,"lines":[{"pages":2,"description":null,"Description":null}]}""")]
     public void AR49_arguments_held_as_text_are_redacted_by_the_command_and_stay_text(string stored, string expected)
@@ -110,10 +113,21 @@ public sealed class ScheduleViewRedactionTests
 
     // ==== over REST and MCP ===================================================================================================
 
+    /// <summary>A kernel that also knows the module that is gone from the host, as it did when the schedule was saved.</summary>
+    private static InMemoryKernel Kernel() =>
+        new(ModuleCatalog.Build([.. Installed, new GoneModule()]), new ScheduleQueueWorld.ManualTime(PersonContext.SignedInAt!.Value));
+
+    /// <summary>With the schedule as it was stored before #1042, when a name could be in any casing.</summary>
+    private static Task<ReadHost> StartStoredAsync(params ScheduledStep[] steps) => ReadHost.StartAsync(
+        Kernel().SeedRecord(
+            Schedules.Record(FakeCallerContext.Company, "nightly"),
+            new ScheduleState("nightly", "Nightly", steps, Mornings, Enabled: true, PersonContext.Actor, null)),
+        Installed,
+        AsPerson);
+
     private static async Task<ReadHost> StartAsync(params Command[] commands)
     {
-        // The kernel also knows the module that is gone from the host, as it did when the schedule was saved.
-        var kernel = new InMemoryKernel(ModuleCatalog.Build([.. Installed, new GoneModule()]), new ScheduleQueueWorld.ManualTime(PersonContext.SignedInAt!.Value));
+        var kernel = Kernel();
         foreach (var command in commands)
         {
             var given = kernel.Execute(PersonContext, CommandPlan.Of(command));
@@ -171,7 +185,7 @@ public sealed class ScheduleViewRedactionTests
     public async Task AR49_the_record_of_a_schedule_hides_the_texts_of_its_steps_from_an_agent_and_not_from_a_person()
     {
         // [SCENARIO] AR49: REST and get_record.
-        await using var host = await StartAsync(Create(Step("letters.record", Letter), Step("letters.record", LetterInCapitals), Step("toy.deposit", Deposit), Step("gone.send", Gone)));
+        await using var host = await StartStoredAsync(LettersAndMore);
 
         var (person, redacted) = await RecordAsync(host, "nightly", AsPerson, AsAgent);
 
@@ -181,7 +195,7 @@ public sealed class ScheduleViewRedactionTests
         {
             Assert.Equal(
                 [
-                    """{"letterNo":"L-1","text":null,"lines":[{"pages":2,"description":null},{"pages":3}]}""",
+                    """{"letterNo":"L-1","text":null,"lines":[{"pages":2,"description":null},{"pages":3,"description":null}]}""",
                     """{"LETTERNO":"L-2","Text":null,"LINES":[{"Pages":2,"DESCRIPTION":null}]}""",
                     Deposit,
                     null,
@@ -196,6 +210,18 @@ public sealed class ScheduleViewRedactionTests
             rest["steps"] = same["steps"] = null;
             Assert.True(JsonNode.DeepEquals(same, rest), $"\nperson {same.ToJsonString()}\nagent  {rest.ToJsonString()}");
         });
+    }
+
+    [Fact]
+    public void AR49_the_same_schedule_saved_now_is_refused_for_the_name_in_another_casing()
+    {
+        // [SCENARIO] AR49, X93: what was stored before is read, as above; saved now it has the contract's names.
+        var refused = Kernel().Execute(PersonContext, CommandPlan.Of(Create(LettersAndMore)));
+
+        Assert.False(refused.Committed);
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal((ScheduleErrorCodes.InvalidArguments, "steps[1].arguments.LETTERNO"), (error.Code, error.Field));
+        Assert.Equal(("LETTERNO", "letterNo"), (error.Args?["member"], error.Args?["expected"]));
     }
 
     [Fact]

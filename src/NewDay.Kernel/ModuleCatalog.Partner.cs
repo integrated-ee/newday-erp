@@ -56,7 +56,10 @@ public sealed partial class ModuleCatalog
     public bool PartnerRequiresReason(string contractName) =>
         contractName is not null && _partnerCommands.TryGetValue(contractName, out var reg) && reg.Definition.RequiresReason;
 
-    /// <summary>True when <paramref name="moduleName"/> registered any partner command, event or record.</summary>
+    /// <summary>
+    /// True when <paramref name="moduleName"/> is a partner's (<see cref="IPartnerModule"/>), whatever it registered, or registered any partner
+    /// command, event or record.
+    /// </summary>
     /// <param name="moduleName">The module name.</param>
     public bool IsPartnerModule(string moduleName) =>
         moduleName is not null && _partnerModules.Contains(moduleName);

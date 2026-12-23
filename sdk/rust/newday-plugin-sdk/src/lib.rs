@@ -176,7 +176,8 @@ pub struct DecisionEvent {
     pub payload: Value,
 }
 
-/// One event contributed by a contributor hook.
+/// One event contributed by a contributor hook: one your package's manifest declares under `events`, in the package's own
+/// stream `<id>.log`, under the key `{companyId}:<your key>` of the command's company. Any other refuses the command.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributedEvent {

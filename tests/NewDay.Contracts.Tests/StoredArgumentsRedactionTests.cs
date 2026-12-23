@@ -42,19 +42,22 @@ public sealed class StoredArgumentsRedactionTests
     private static readonly Lazy<ModuleCatalog> Shipped = new(() => ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()));
 
     /// <summary>
-    /// A letter with the contract's names, one with other casings and one with both; then a command with nothing from outside, and one
-    /// of the module that is gone.
+    /// A letter with the contract's names, one with other casings and one with both, as a schedule could have them before #1042; then a
+    /// command with nothing from outside, and one of the module that is gone.
     /// </summary>
     private static readonly ScheduledStep[] Steps =
     [
-        Step("letters.record", """{"letterNo":"L-1","text":"SECRET-TEXT","lines":[{"pages":2,"description":"SECRET-ONE"},{"pages":3}]}"""),
+        Step("letters.record", """{"letterNo":"L-1","text":"SECRET-TEXT","lines":[{"pages":2,"description":"SECRET-ONE"},{"pages":3,"description":null}]}"""),
         Step("letters.record", """{"LETTERNO":"L-2","Text":"SECRET-TEXT","LINES":[{"Pages":2,"DESCRIPTION":"SECRET-ONE"}]}"""),
         Step("letters.record", """{"letterNo":"L-3","text":"SECRET-A","Text":"SECRET-B","lines":[{"pages":2,"description":"SECRET-ONE","Description":"SECRET-TWO"}],"Lines":[{"pages":4,"description":"SECRET-THREE"}]}"""),
         Step("toy.deposit", """{"accountNo":"A-1","amount":10}"""),
         Step("gone.send", """{"subject":"SECRET-SUBJECT"}"""),
     ];
 
-    /// <summary>The paths of what is hidden in <see cref="Steps"/>, by the contract's names.</summary>
+    /// <summary>Those of <see cref="Steps"/> that a schedule still takes: with the contract's names.</summary>
+    private static readonly ScheduledStep[] StepsNow = [Steps[0], .. Steps[3..]];
+
+    /// <summary>The paths of what is hidden in <see cref="Steps"/>, and in <see cref="StepsNow"/>, by the contract's names.</summary>
     private static readonly string[] Hidden = ["steps[].arguments", "steps[].arguments.lines[].description", "steps[].arguments.text"];
 
     private static ScheduledStep Step(string command, string arguments) => new(command, JsonElement.Parse(arguments));
@@ -204,24 +207,41 @@ public sealed class StoredArgumentsRedactionTests
 
     // ==== where it is shown ===================================================================================================
 
-    /// <summary>The company with the schedule <c>nightly</c>; what an agent saves on a schedule waits for a person.</summary>
+    /// <summary>
+    /// The company with the schedule <c>nightly</c>, stored before #1042 with a name in any casing; what an agent saves on a schedule waits
+    /// for a person.
+    /// </summary>
     private static async Task<(ReadHost Host, InMemoryKernel Kernel)> StartAsync()
     {
         var kernel = new InMemoryKernel(ModuleCatalog.Build([.. Installed, new GoneModule()]), new ScheduleQueueWorld.ManualTime(Now));
-        foreach (var command in new Command[]
-        {
-            new UpdatePolicy(Guid.NewGuid(),
-            [
-                new("agent-creates", ActorKind.Agent, "schedule.create", AutonomyLevel.ApprovalRequired), new("agent-updates", ActorKind.Agent, "schedule.update", AutonomyLevel.ApprovalRequired),
-            ]),
-            new CreateSchedule(Guid.NewGuid(), "nightly", "Nightly", Steps, Mornings),
-        })
-        {
-            var given = kernel.Execute(PersonContext, CommandPlan.Of(command));
-            Assert.True(given.Committed, KernelJson.Canonical(given.Errors));
-        }
+        var given = kernel.Execute(PersonContext, CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(),
+        [
+            new("agent-creates", ActorKind.Agent, "schedule.create", AutonomyLevel.ApprovalRequired), new("agent-updates", ActorKind.Agent, "schedule.update", AutonomyLevel.ApprovalRequired),
+        ])));
+        Assert.True(given.Committed, KernelJson.Canonical(given.Errors));
+        kernel.SeedRecord(
+            Schedules.Record(FakeCallerContext.Company, "nightly"),
+            new ScheduleState("nightly", "Nightly", Steps, Mornings, Enabled: true, PersonContext.Actor, null));
 
         return (await ReadHost.StartAsync(kernel, Installed, AsPerson), kernel);
+    }
+
+    /// <summary>What an agent saves: a new schedule, or <c>nightly</c> changed.</summary>
+    private static Command Save(string command, ScheduledStep[] steps) => command == "schedule.create"
+        ? new CreateSchedule(Guid.NewGuid(), "mornings", "Mornings", steps, Mornings)
+        : new UpdateSchedule(Guid.NewGuid(), "nightly", "Every night", steps, Mornings);
+
+    /// <summary>The agent's request for it as the kernel stored it before #1042.</summary>
+    private static Guid GivenStored(InMemoryKernel kernel, string command, Command saved)
+    {
+        var approval = Guid.NewGuid();
+        ProposedStep[] steps = [new(command, JsonSerializer.SerializeToElement(saved, saved.GetType(), KernelJson.Options))];
+        kernel.Seed(
+            Approvals.Stream(FakeCallerContext.Company, approval),
+            new ApprovalRequested(
+                approval, Guid.NewGuid(), steps, AgentContext.Actor, AgentContext.OnBehalfOf, null, AgentContext.Provenance,
+                new PolicyDecision(AutonomyLevel.ApprovalRequired, "agent-saves", 1, false, approval, null)));
+        return approval;
     }
 
     /// <summary>A read as the person has it on REST, and as every other reader has it: the agent on REST and MCP, and the person's own token on MCP.</summary>
@@ -254,18 +274,23 @@ public sealed class StoredArgumentsRedactionTests
     }
 
     [Theory]
-    [InlineData("schedule.create")]
-    [InlineData("schedule.update")]
-    public async Task AR49_a_schedule_that_waits_for_a_person_hides_the_texts_of_its_steps_in_the_request_and_its_history(string command)
+    [InlineData("schedule.create", false)]
+    [InlineData("schedule.update", false)]
+    [InlineData("schedule.create", true)]
+    [InlineData("schedule.update", true)]
+    public async Task AR49_a_schedule_that_waits_for_a_person_hides_the_texts_of_its_steps_in_the_request_and_its_history(string command, bool storedBefore)
     {
         // [SCENARIO] AR49, RVA2: also the arguments of the module that is gone; the request itself is not withheld, and says what it hides.
         var (host, kernel) = await StartAsync();
         await using var running = host;
-        Command saved = command == "schedule.create"
-            ? new CreateSchedule(Guid.NewGuid(), "mornings", "Mornings", Steps, Mornings)
-            : new UpdateSchedule(Guid.NewGuid(), "nightly", "Every night", Steps, Mornings);
-        var asked = kernel.Execute(AgentContext, CommandPlan.Of(saved));
-        var approval = asked.Policy?.ApprovalId ?? throw new InvalidOperationException("Given: the schedule must wait; got " + KernelJson.Canonical(asked.Errors));
+        var saved = Save(command, storedBefore ? Steps : StepsNow);
+        Guid Asked()
+        {
+            var asked = kernel.Execute(AgentContext, CommandPlan.Of(saved));
+            return asked.Policy?.ApprovalId ?? throw new InvalidOperationException("Given: the schedule must wait; got " + KernelJson.Canonical(asked.Errors));
+        }
+
+        var approval = storedBefore ? GivenStored(kernel, command, saved) : Asked();
 
         var request = await ReadAsync(
             host,
@@ -284,6 +309,26 @@ public sealed class StoredArgumentsRedactionTests
             Assert.False(Bool(step["withheld"]));
         });
         Assert.All(history.Redacted, h => AssertChange(Only(history.Stored, "changes"), Only(h, "changes"), Hidden.Select(p => "steps[].input." + p)));
+    }
+
+    [Theory]
+    [InlineData("schedule.create")]
+    [InlineData("schedule.update")]
+    public async Task AR49_the_same_schedule_saved_now_is_refused_for_each_name_in_another_casing(string command)
+    {
+        // [SCENARIO] AR49, X93: what was stored before is read, as above; saved now it has the contract's names, and no request waits.
+        var (host, kernel) = await StartAsync();
+        await using var running = host;
+
+        var refused = kernel.Execute(AgentContext, CommandPlan.Of(Save(command, Steps)));
+
+        Assert.Null(refused.Policy?.ApprovalId);
+        Assert.Equal(
+            [
+                (ScheduleErrorCodes.InvalidArguments, "steps[1].arguments.LETTERNO", "LETTERNO", "letterNo"),
+                (ScheduleErrorCodes.InvalidArguments, "steps[2].arguments.Text", "Text", null), // "text" is there too.
+            ],
+            refused.Errors.Select(e => (e.Code, e.Field, e.Args?.GetValueOrDefault("member"), e.Args?.GetValueOrDefault("expected"))));
     }
 
     [Fact]

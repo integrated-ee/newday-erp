@@ -48,8 +48,8 @@ public static partial class CommandReader
         {
             // "Required" only for a member the contract declares; an unknown member (even one sent as null)
             // keeps the serializer's "could not be mapped" refusal, which names the real mistake.
-            var field = FieldOf(e);
-            return field is not null && !UnmappedMember().IsMatch(e.Message) && IsDeclared(contract, field) && IsMissing(input, field)
+            var field = CommandInputChecks.MemberOf(e);
+            return field is not null && !CommandInputChecks.IsUnknownMember(e) && IsDeclared(contract, field) && IsMissing(input, field)
                 ? Required(field, fieldPrefix)
                 : Refused(contract, e.Message, field, fieldPrefix);
         }
@@ -230,8 +230,8 @@ public static partial class CommandReader
         }
         catch (JsonException e)
         {
-            var field = FieldOf(e);
-            return field is not null && !UnmappedMember().IsMatch(e.Message) && IsMissing(input, field)
+            var field = CommandInputChecks.MemberOf(e);
+            return field is not null && !CommandInputChecks.IsUnknownMember(e) && IsMissing(input, field)
                 ? (null, Required(field, null).Errors[0])
                 : (null, BodyRefused(name, e.Message, field));
         }
@@ -323,46 +323,11 @@ public static partial class CommandReader
     private static string? Prefixed(string? prefix, string? field) =>
         prefix is null ? field : field is null ? prefix : prefix + "." + field;
 
-    /// <summary>The member a <see cref="JsonException"/> is about: its path without <c>$.</c>, or a missing required member.</summary>
-    private static string? FieldOf(JsonException e)
-    {
-        var path = e.Path;
-        // A left-out member is reported on the object that lacks it ("$.lines[1]"); name the member itself.
-        if (MissingMember().Match(e.Message) is { Success: true } absent && path is not null && path.StartsWith('$'))
-        {
-            var at = path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path[1..];
-            return at.Length == 0 ? absent.Groups["name"].Value : at + "." + absent.Groups["name"].Value;
-        }
-
-        if (path is not null && path.StartsWith("$.", StringComparison.Ordinal))
-        {
-            return path[2..];
-        }
-
-        if (path is not null && path.StartsWith("$[", StringComparison.Ordinal))
-        {
-            return path[1..];
-        }
-
-        if (MissingMember().Match(e.Message) is { Success: true } missing)
-        {
-            return missing.Groups["name"].Value;
-        }
-
-        return UnmappedMember().Match(e.Message) is { Success: true } unmapped ? unmapped.Groups["name"].Value : null;
-    }
-
     [GeneratedRegex(@"(?<name>[^.\[\]]+)|\[(?<index>\d+)\]", RegexOptions.CultureInvariant)]
     private static partial Regex PathSegment();
 
     [GeneratedRegex(@"\[\d+\]", RegexOptions.CultureInvariant)]
     private static partial Regex ArrayIndex();
-
-    [GeneratedRegex("missing required properties including: '(?<name>[^']+)'", RegexOptions.CultureInvariant)]
-    private static partial Regex MissingMember();
-
-    [GeneratedRegex("The JSON property '(?<name>[^']+)' could not be mapped", RegexOptions.CultureInvariant)]
-    private static partial Regex UnmappedMember();
 }
 
 /// <summary>A command read from input, or why it could not be read.</summary>
