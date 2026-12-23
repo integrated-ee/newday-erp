@@ -647,9 +647,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA50.** What a command of the product leaves empty is named under T61 when there is no value yet that it could clear: it
   makes something new and names no record that is being worked on. It makes something new when its name says that it creates
   or posts something (`customer.create`, `sales.post-invoice`), when it records a payment, or when it draws the id of what it
-  makes (`x-new-id`), and it does not expect a version. Any record that a field of the stored command names is one that is
+  makes (`x-new-id`), and it does not expect a version. An invitation (`identity.invite-person`) does not: it takes the place of
+  the one that waits for the same e-mail. Any record that a field of the stored command names is one that is
   being worked on, such as a draft, an order or a bank entry, but for those that a new record only names: customer, vendor,
-  contact, person, project, resource and its role, item, location, calendar, sales stage, bank account, currency, tax category,
+  contact, person, project, resource and its role, item, location, calendar, sales stage, country, bank account, currency, tax category,
   account and posting group. So is a version, an id whose kind the contract does not say, and a field that the contract does
   not know. What its lines name does not count: they are part of what is new. All other commands, those of a partner module and
   those that the catalogue does not know have T58. An approver is told once too often rather than once too little.

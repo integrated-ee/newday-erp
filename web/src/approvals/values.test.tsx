@@ -209,6 +209,16 @@ describe('what the product\'s own commands leave empty', () => {
   });
 
   it.each([
+    ['customer.create', { customerId: CUSTOMER, name: 'Näide OÜ', countryCode: 'EE' }],
+    ['vendor.create', { vendorId: CUSTOMER, name: 'Näide OÜ', countryCode: 'EE' }],
+    ['company.create', { companyId: CUSTOMER, name: 'Näide OÜ', baseCurrency: 'EUR', country: 'EE', fiscalYearStart: '2026-01-01' }],
+  ])('only the names, of a new record that names its country (%s)', async (command, value) => {
+    const { lines } = await page(value, contracts.command(command));
+    expect(lines).toEqual([expect.stringContaining(NOTHING_TO_CLEAR.en)]);
+    expect(lines[0]).not.toContain(LEFT_EMPTY);
+  });
+
+  it.each([
     ['a draft', 'sales.post-invoice', { draftId: PERSON }],
     ['the version of a draft', 'sales.post-invoice', { draftVersion: 3 }],
     ['a quote', 'sales.post-invoice', { quoteId: PERSON }],
@@ -216,6 +226,7 @@ describe('what the product\'s own commands leave empty', () => {
     ['the invoice it credits', 'sales.post-credit-memo', { invoiceNo: 'SI-1' }],
     ['an e-invoice', 'purchase.post-invoice', { inboundEInvoiceId: PERSON }],
     ['an id whose kind the contract does not say', 'payment.record-made', { bankEntryId: PERSON }],
+    ['nothing, but takes the place of an earlier invitation', 'identity.invite-person', { email: 'mari@example.com' }],
     ['something that the contract does not know', 'sales.post-invoice', { mergeInto: 'SI-1' }],
   ])('and that a value may be cleared, when it names %s (%s)', async (_, command, value) => {
     expect((await page(value, contracts.command(command))).lines).toEqual([expect.stringContaining(LEFT_EMPTY)]);
@@ -234,7 +245,7 @@ describe('what the product\'s own commands leave empty', () => {
   it('a command makes something new by its name or by the id it draws, but not when it can clear a value, expects a version, or is a module\'s', () => {
     const makesNew = (name: string) => contracts.command(name).makesNew;
     for (const name of ['sales.post-invoice', 'journal.post', 'customer.create', 'sales.create-order', 'crm.log-interaction', 'payment.record-made']) expect([name, makesNew(name)]).toEqual([name, true]);
-    for (const name of ['customer.update', 'company.set-details', 'sales.save-invoice-draft', 'vendor.record-bank-account-callback', 'posting.set-general-setup', 'follow-up.record']) expect([name, makesNew(name)]).toEqual([name, false]);
+    for (const name of ['customer.update', 'company.set-details', 'sales.save-invoice-draft', 'vendor.record-bank-account-callback', 'posting.set-general-setup', 'follow-up.record', 'identity.invite-person']) expect([name, makesNew(name)]).toEqual([name, false]);
 
     const canClear = ({ properties = {} }: ContractSchema): boolean => Object.values(properties).some((member) => member['x-null-clears'] || canClear(member) || canClear(member.items ?? {}));
     const clearing = realCatalog.commands.filter(({ schema }) => canClear(schema!) || Object.hasOwn(schema!.properties!, 'expectedVersion')).map(({ name }) => name);

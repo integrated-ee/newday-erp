@@ -29,7 +29,7 @@ const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, co
  * record of any other kind may be working on that record (`mayClear`).
  */
 const ONLY_NAMED: ReadonlySet<string> = new Set([
-  ...['customer', 'vendor', 'contact', 'person', 'project', 'resource', 'resource-role', 'item', 'location', 'calendar', 'crm-stage'],
+  ...['customer', 'vendor', 'contact', 'person', 'project', 'resource', 'resource-role', 'item', 'location', 'calendar', 'crm-stage', 'country'],
   ...['bank-account', 'currency', 'tax-category', 'posting-account'],
   ...['customer-posting-group', 'vendor-posting-group', 'product-posting-group', 'resource-posting-group'],
 ]);
@@ -171,12 +171,18 @@ export class Contracts {
 }
 
 /**
+ * What draws the id of something new but also takes the place of what is there: an invitation cancels the one of the same e-mail
+ * that waits, so what it leaves empty may be what that one held.
+ */
+const REPLACES: ReadonlySet<string> = new Set(['identity.invite-person']);
+
+/**
  * Whether a command of the product makes something new by its contract: it draws the id of what it makes, or its name says that
  * it creates or posts something, as a payment is. What it creates cannot be there already, and what is posted is never changed
  * (design rule 4). "Record" alone does not say it: a follow-up that is recorded again is the same one.
  */
 function makesNew(name: string, { properties = {} }: ContractSchema): boolean {
-  if (Object.hasOwn(properties, 'expectedVersion')) return false;
+  if (Object.hasOwn(properties, 'expectedVersion') || REPLACES.has(name)) return false;
   return /^payment\.record-|\.(create|post)(-|$)/.test(name) || Object.values(properties).some((member) => member['x-new-id']);
 }
 
