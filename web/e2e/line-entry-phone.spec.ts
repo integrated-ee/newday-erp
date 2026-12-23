@@ -31,20 +31,21 @@ for (const [name, width] of [
     await page.getByRole('option', { name: /SERVICES/ }).click();
 
     // On a slow machine there is a moment between drawing the form and running its effects. The key is sent in it: as soon as
-    // the simulation of the complete line changes the page.
+    // the simulation of the complete line changes the Simulation panel (only that: what the pick itself draws, such as its
+    // list closing, is too early and proves nothing).
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
     const tax = page.getByRole('combobox', { name: 'Tax category, line 1' });
     await tax.fill('STAN');
     await expect(page.getByRole('option', { name: /STANDARD/ })).toBeVisible();
     await tax.evaluate((input) => {
-      const lines = input.closest('table')!;
-      new MutationObserver((changes, observer) => {
-        if ((input as HTMLInputElement).value !== 'STANDARD' || changes.every((c) => lines.contains(c.target))) return;
+      const panel = document.querySelector('aside.preview')!;
+      new MutationObserver((_, observer) => {
+        if ((input as HTMLInputElement).value !== 'STANDARD') return;
         observer.disconnect();
         document.documentElement.dataset.sent = 'yes';
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }).observe(panel, { subtree: true, childList: true, characterData: true });
     });
     await page.getByRole('option', { name: /STANDARD/ }).click();
 

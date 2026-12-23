@@ -232,10 +232,14 @@ public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IC
     public async Task ES26_two_instances_try_a_waiting_send_once_between_them()
     {
         // [SCENARIO] Decision 11: "the instance that holds the send subscriber's lease goes through the due rows". Two
-        // servers run on one database; the operator answers slowly, so two rounds at one time would both call it.
+        // servers run on one database; the operator answers slowly, so two rounds at one time would both call it. SI-1 is
+        // requested once its PDF is there: a try that finds no PDF yet counts as a failure without a call (decision 14a as
+        // changed on 23 Dec 2026).
         var server = await ServerAsync();
         var company = await CompanyAsync(server, Fake);
-        await InvoiceAsync(server, company, send: true);
+        await InvoiceAsync(server, company, send: false);
+        await RenderedAsync(server, company, "SI-1");
+        await GivenAsync(server, company, new SendEInvoice(Guid.NewGuid(), EInvoiceDocumentTypes.SalesInvoice, "SI-1"));
         Operator[] channels = [new(Fake) { Takes = TimeSpan.FromMilliseconds(400) }, new(Fake) { Takes = TimeSpan.FromMilliseconds(400) }];
         foreach (var channel in channels)
         {

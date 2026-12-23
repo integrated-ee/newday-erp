@@ -14,14 +14,22 @@ public sealed partial class EInvoiceChannelSeamHostTests
     public async Task ES29w6_two_servers_that_start_at_once_send_every_request_without_a_row_once()
     {
         // [SCENARIO] ES29w1 and ES29w6 on PostgreSQL: the subscriber has passed the requests, so only the start can find them.
+        // They are requested once their PDFs are there: a send whose PDF is not there yet waits in a row without a call
+        // (decision 14a as changed on 23 Dec 2026), and then no key would be known.
         var server = await ServerAsync();
         var company = await CompanyAsync(server, Fake);
         string[] numbers = ["SI-1", "SI-2", "SI-3"];
         var channel = new Operator(Fake) { Takes = TimeSpan.FromMilliseconds(400) };
         foreach (var number in numbers)
         {
-            await InvoiceAsync(server, company, send: true);
+            await InvoiceAsync(server, company, send: false);
             channel.Out[number] = true;
+        }
+
+        await RenderedAsync(server, company, numbers);
+        foreach (var number in numbers)
+        {
+            await GivenAsync(server, company, new SendEInvoice(Guid.NewGuid(), EInvoiceDocumentTypes.SalesInvoice, number));
         }
 
         await using (await StartedAsync(server, [channel]))
