@@ -594,13 +594,13 @@ average items (a standard item cuts every loop through it); its key is the lowes
   reads every value as the build before #788 did.
 - **A line's current value and late costs** (`CycleSystem.ValueOf`, #923, COST135). The current value of goods that left is what they
   took out of the pool: as costed, plus what late costs changed on the line since (`CostLineState`), plus the late part a transfer-out or a
-  transfer sent back passed on in a notice. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
+  transfer sent back passed on in a notice. Costing writes that part into the line's `CostLineState` too, so it is added only when that row was not read. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
   the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
   member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
   other line already. The re-take takes a reversed arrival at its own value plus its late part.
   *Goods sent back:* a transfer between member locations reversed in the same month enters no equation (role `SentBack` where the goods
   came from, `Cancelled` where they went). All four lines get the value the goods arrived with: if goods left the other location in between
-  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back at the value it left with, as an external arrival,
+  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back at the value it arrived with, as an external arrival,
   not at `q × c` of the location it leaves; that location may have dropped out, and the value was then written off as a rest.
   *Books of before* (#995): an open month whose values come out differently is settled again. A closed month is not looked at, and
   its stored closing value starts the next one, so a difference to the account stays (COST137): compare `cost.cycle`'s closing value with the
