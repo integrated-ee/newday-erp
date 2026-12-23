@@ -87,7 +87,7 @@ public sealed class WasmPlatformFaultTests
         using var host = Host();
         var fault = new DatabaseGoneException();
         var reads = new FaultyReads(fault);
-        const string Input = "{\"input\":{\"accountNo\":\"A1\"}}";
+        const string Input = "{\"command\":\"toy-version.read-account\",\"input\":{\"accountNo\":\"A1\"}}";
 
         Assert.Same(fault, Assert.ThrowsAny<Exception>(() => host.Call("validate_read_both_ways", Input, reads, ModuleCatalog.Build([new PluginTestDomainModule()]))));
 
