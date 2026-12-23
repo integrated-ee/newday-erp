@@ -338,9 +338,8 @@ args, exception) stays out of the error, since it may hold the person's data; th
 exception's type name only. Whoever runs the server updates or repairs a module of ours; whoever manages the
 extensions updates or uninstalls an extension. `FindSubjectsAsync` throws it as `QueryRefusedException`,
 which the read surface answers with 400; no REST or MCP route offers the search yet. The two commands are refused with
-it as with any other error. A failing database, a lost key (PD64) and a cancellation stay what they are. Two limits: a
-plugin's read that meets a failing database or a lost key is reported as the plugin's failure, since the plugin host gives
-the kernel a refusal of the plugin; and a stored state that cannot be read (it does not fit its type) is reported as the
+it as with any other error. A failing database, a timeout of it, a lost key (PD64) and a cancellation stay what they
+are, also inside a plugin's read ([wasm-plugin-host](../wasm-plugin-host.md) WPH46, #1026). One limit: a stored state that cannot be read (it does not fit its type) is reported as the
 failure of the module that read it. Test data: P (new e-mail), Q and
 contact C with P's e-mail, linked to P, and a module whose provider fails for P with P's name in its text; both kernels.
 
@@ -350,7 +349,7 @@ contact C with P's e-mail, linked to P, and a module whose provider fails for P 
 | PD111 | it fails for P only; find C's name | refused the same way: C's facts link P |
 | PD112 | as PD110; `person-data.erase` and `person-data.export` of Q and P, simulated and executed | the same error each time; nothing is written and both keys stay active |
 | PD113 | the provider refuses once with P's e-mail as `args.provider` and answers when asked again; find P's e-mail | refused with `provider` `unknown` |
-| PD114 | a cancellation, a database error or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
+| PD114 | a cancellation, a database error, a database that does not answer in time or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
 
 ### Added for #752 (document numbers, dates and moments in list index keys)
 

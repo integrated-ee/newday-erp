@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Diagnostics;
 
 namespace NewDay.Kernel;
@@ -68,9 +67,8 @@ internal static class PersonalDataSubjectFactsReader
     /// <summary>A plugin's answer can lack the list although the type says it is there.</summary>
     private static bool Usable(PersonalDataSubjectFacts? facts) => facts is not { Linked: null };
 
-    /// <summary>False for what is not the provider's doing: the kernel's own signals, a database that fails and a lost key.</summary>
-    private static bool IsProviders(Exception e) =>
-        e is not (StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or OutOfMemoryException or DbException or PersonalDataKeyMissingException);
+    /// <summary>False for what is not the provider's doing.</summary>
+    private static bool IsProviders(Exception e) => !PlatformFaults.Is(e) && e is not OutOfMemoryException;
 
     /// <summary>
     /// The refusal, naming the module. What the provider says itself (text, rule, args, exception) stays out, of the error and

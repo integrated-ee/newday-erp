@@ -299,7 +299,7 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
 else `personal-data.erasure-log-missing`; other refusals `personal-data.*`; a module that cannot say what it knows about a person refuses both, and
 `FindSubjectsAsync`, with `personal-data.provider-failed`, which names it and holds nothing of the person:
-`PersonalDataSubjectFactsReader`, #969), and the internal `person-data.shred-document-key` and
+`PersonalDataSubjectFactsReader`, #969; a `PlatformFaults` exception passes through as it is), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
 keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
 they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
