@@ -349,7 +349,7 @@ contact C with P's e-mail, linked to P, and a module whose provider fails for P 
 | PD111 | it fails for P only; find C's name | refused the same way: C's facts link P |
 | PD112 | as PD110; `person-data.erase` and `person-data.export` of Q and P, simulated and executed | the same error each time; nothing is written and both keys stay active |
 | PD113 | the provider refuses once with P's e-mail as `args.provider` and answers when asked again; find P's e-mail | refused with `provider` `unknown` |
-| PD114 | a cancellation, a database error or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
+| PD114 | a cancellation, a database error, a database that does not answer in time or a lost key while the provider reads; find, erase, export | the same exception comes out of each; nothing is written |
 
 ### Added for #752 (document numbers, dates and moments in list index keys)
 

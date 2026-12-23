@@ -162,14 +162,16 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     [Theory]
     [InlineData("cancellation")]
     [InlineData("database")]
+    [InlineData("timeout")]
     [InlineData("lost key")]
-    public async Task PD114_a_cancellation_a_database_error_and_a_lost_key_come_out_as_they_are(string kind)
+    public async Task PD114_a_cancellation_a_database_error_a_timeout_and_a_lost_key_come_out_as_they_are(string kind)
     {
         // [SCENARIO] PD114
         Exception fault = kind switch
         {
             "cancellation" => new OperationCanceledException("cancelled"),
             "database" => new NpgsqlException("the connection is gone"),
+            "timeout" => new TimeoutException("the database did not answer in time"),
             _ => new PersonalDataKeyMissingException("the key is gone"),
         };
         await using var kernel = await StartAsync(PdFailure.MeetsAFault, fault);
