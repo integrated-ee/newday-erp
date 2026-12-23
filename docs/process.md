@@ -133,7 +133,7 @@ Every merge to `main` changes the generated contract files (`contracts/*.json` s
 `"version": "sha256:..."` of the whole contract), so every open PR that changed a contract
 conflicts with it, and every merge of `main` into a branch makes its local CI run again.
 
-**`tools/merge-main.sh <worktree> [--push]`** brings a branch up to date: it merges `origin/main`
+**`tools/merge-main.sh <worktree> [--push | --no-build]`** brings a branch up to date: it merges `origin/main`
 into the worktree's branch. When the only conflicts are in generated files (`contracts/*.json`,
 `tests/NewDay.Contracts.Tests/Snapshots/`, `web/src/api/generated/`) it takes main's side,
 regenerates them from the merged code (`NEWDAY_UPDATE_CONTRACTS=1` on the contract drift tests,
@@ -142,7 +142,16 @@ in Release with warnings as errors, and commits the merge. A conflict in any oth
 with the list of files and the merge in progress. A clean merge is built before it is committed,
 too. It pushes only with `--push`. `.gitattributes` marks the generated files `merge=binary` (a
 built-in git driver; no local configuration needed), so git never writes conflict markers into
-them.
+them. `--no-build` does all of that except the Release build, for when the machine must stay quiet:
+it commits the merge, says at the end that the build is still to do, and never pushes
+(`--no-build --push` is refused); a later run with `--push` finds main merged and builds before it
+pushes. Its git commands that write the index wait while another git command holds `index.lock`,
+for up to `MERGE_MAIN_LOCK_WAIT` seconds (default 60), then stop and name the lock; the script never
+removes a lock (#892). It merges the commit `origin/main` named when it fetched, and a merge it did
+not start (a person's, another agent's) is never taken for its own, committed or aborted: it stops
+and leaves it as it is.
+`tools/test-merge-main.sh` checks the script on throwaway repositories with fake `dotnet`, `npm`
+and `python3`.
 
 **Merge ready PRs in batches.** When several PRs are reviewed and ready, do not merge one, let
 the others go stale, and run CI on each again and again. Either:
