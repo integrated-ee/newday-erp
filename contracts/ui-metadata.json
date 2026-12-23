@@ -1,5 +1,5 @@
 {
-  "version": "sha256:37cc32a8f42b0d4e",
+  "version": "sha256:b4f73d3e6cca252a",
   "languages": [
     "en",
     "et"
@@ -65300,6 +65300,72 @@
                   "x-labels": {
                     "en": "Search"
                   }
+                },
+                "sharing": {
+                  "title": "Sharing",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    },
+                    "quantity": {
+                      "title": "Quantity",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Quantity"
+                      }
+                    },
+                    "returnedFrom": {
+                      "title": "Returned from",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Returned from"
+                      }
+                    },
+                    "returned": {
+                      "title": "Returned",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Returned"
+                      }
+                    },
+                    "listing": {
+                      "title": "Listing",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Listing"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "line",
+                    "quantity"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Sharing"
+                  }
                 }
               },
               "required": [
@@ -113786,6 +113852,110 @@
       "filterLookups": {}
     },
     {
+      "name": "cost.cycle-changed-members",
+      "label": {
+        "en": "Cycle members with a changed costing method",
+        "et": "Muudetud kulumeetodiga tsükliliikmed"
+      },
+      "entity": "item",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "itemNo",
+          "type": "reference",
+          "required": true,
+          "label": {
+            "en": "Item",
+            "et": "Kaup"
+          },
+          "reference": {
+            "entity": "item"
+          }
+        },
+        {
+          "name": "locationCode",
+          "type": "reference",
+          "required": true,
+          "label": {
+            "en": "Location",
+            "et": "Asukoht"
+          },
+          "reference": {
+            "entity": "location"
+          }
+        },
+        {
+          "name": "cycleKey",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Cycle",
+            "et": "Tsükkel"
+          }
+        },
+        {
+          "name": "changedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Changed on",
+            "et": "Muudetud"
+          }
+        },
+        {
+          "name": "accountValue",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Value on account",
+            "et": "Väärtus kontol"
+          }
+        },
+        {
+          "name": "layerValue",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Value of layers",
+            "et": "Kihtide väärtus"
+          }
+        },
+        {
+          "name": "difference",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Difference",
+            "et": "Vahe"
+          }
+        },
+        {
+          "name": "costPending",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Cost pending",
+            "et": "Kulu arvestamata"
+          }
+        }
+      ],
+      "filters": [],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
+    },
+    {
       "name": "production.fixed-overhead-actual",
       "label": {
         "en": "Actual fixed overhead",
@@ -141727,6 +141897,16 @@
         "nextStep": {
           "en": "Nothing to do.",
           "et": "Midagi pole vaja teha."
+        }
+      },
+      "cost.late-cost-first": {
+        "message": {
+          "en": "A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet.",
+          "et": "Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata."
+        },
+        "nextStep": {
+          "en": "Send a new cost.adjust with the same versions, or with only item {item} and location {location}.",
+          "et": "Saada uus kulu korrigeerimine samade versioonidega või ainult kauba {item} ja laoga {location}."
         }
       },
       "cost.pending": {

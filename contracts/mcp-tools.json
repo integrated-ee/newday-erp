@@ -53133,6 +53133,7 @@
               "bom.where-used",
               "cost.cycles",
               "cost.cycle",
+              "cost.cycle-changed-members",
               "production.fixed-overhead-actual",
               "production.absorption",
               "production.unit-costs",

@@ -10,7 +10,7 @@ namespace NewDay.Modules.Inventory;
 /// Settles a production cycle for a period (<c>cost.settle-cycle</c>, scope <c>cost.adjust</c>): solves the member
 /// streams' periodic unit costs exactly and posts the differences in a <c>CA</c> entry dated the period's last day.
 /// </summary>
-/// <param name="CommandId">The idempotency key (the worker derives it from company, key, period, fingerprint and cursor).</param>
+/// <param name="CommandId">The idempotency key (the worker derives it from company, key, period, fingerprint, cursor and settlements so far).</param>
 /// <param name="CycleKey">The cycle's key: its lowest member item no.</param>
 /// <param name="Period">The month's first day, as <c>production.settle-variances</c> (erratum E60).</param>
 /// <param name="UseFixedValues">The fallback; absent = the basis of the current settlement (<c>false</c> if there is none).</param>
@@ -205,6 +205,34 @@ public sealed record CostCycleRow(
     [Hidden, Label("en", "Period"), Label("et", "Periood"), Filter] string? Period = null);
 
 /// <summary>
+/// A row of <c>cost.cycle-changed-members</c> (#983): a member of a production cycle that is FIFO, at one location. An earlier version let the
+/// costing method of a member be changed. A cycle settled after such a change writes to an average pool the item no longer has, so the
+/// value of its layers can differ from its inventory account. The row does not tell whether a period was settled after the change. While the
+/// item has not moved since the change, <c>item.reverse-costing-method-change</c> puts it right; the next movement takes that way out away.
+/// </summary>
+/// <param name="Id">Item and location.</param>
+/// <param name="ItemNo">The member.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="CycleKey">The cycle it is in today.</param>
+/// <param name="ChangedOn">The date of the method change.</param>
+/// <param name="AccountValue">The value on the inventory account.</param>
+/// <param name="LayerValue">The value of the cost layers, as far as the item is costed.</param>
+/// <param name="Difference">Account less layers; empty while cost is pending, because the account has a movement at once and the layers only when it is costed.</param>
+/// <param name="CostPending">True while a movement, a cost notice or a forwarding is not costed yet.</param>
+[Label("en", "Cycle members with a changed costing method")]
+[Label("et", "Muudetud kulumeetodiga tsükliliikmed")]
+public sealed record CycleChangedMemberRow(
+    [Hidden] string Id,
+    [Label("en", "Item"), Label("et", "Kaup"), Reference(InventoryReadNames.Item)] string ItemNo,
+    [Label("en", "Location"), Label("et", "Asukoht"), Reference(InventoryReadNames.Location)] string LocationCode,
+    [Label("en", "Cycle"), Label("et", "Tsükkel")] string CycleKey,
+    [Label("en", "Changed on"), Label("et", "Muudetud")] DateOnly ChangedOn,
+    [Label("en", "Value on account"), Label("et", "Väärtus kontol"), Money] decimal AccountValue,
+    [Label("en", "Value of layers"), Label("et", "Kihtide väärtus"), Money] decimal LayerValue,
+    [Label("en", "Difference"), Label("et", "Vahe"), Money] decimal? Difference,
+    [Label("en", "Cost pending"), Label("et", "Kulu arvestamata")] bool CostPending);
+
+/// <summary>
 /// A row of <c>cost.cycle</c> (<c>?key&amp;period</c>). Kind <c>stream</c>: a member stream's equation (Q_s, K_s, the
 /// terms as text), its solution and settled start and closing values, or <c>DroppedOut</c>; kind <c>order</c>: a cycle
 /// order's settled cycle-output value; kind <c>loop</c>: a loop cut by a standard item, with the information-only actual
@@ -236,7 +264,7 @@ public sealed record CostCycleSystemRow(
 /// <param name="Company">The company.</param>
 /// <param name="CycleKey">The cycle.</param>
 /// <param name="Period">The month, <c>yyyy-MM</c>.</param>
-/// <param name="CommandId">The derived command id (company, key, period, fingerprint, cursor).</param>
+/// <param name="CommandId">The derived command id (company, key, period, fingerprint, cursor, settlements so far).</param>
 /// <param name="Outcome">Committed, duplicate, up to date or refused.</param>
 /// <param name="Error">The refusal, if any.</param>
 public sealed record CycleSettlementAttempt(CompanyId Company, string CycleKey, string Period, Guid CommandId, CostBatchOutcome Outcome, TypedError? Error = null);
@@ -249,6 +277,9 @@ public static class InventoryM3bReadNames
 
     /// <summary><c>cost.cycle</c> (<c>?key&amp;period</c>).</summary>
     public const string Cycle = "cost.cycle";
+
+    /// <summary><c>cost.cycle-changed-members</c>.</summary>
+    public const string CycleChangedMembers = "cost.cycle-changed-members";
 }
 
 /// <summary>The M3b inventory rows.</summary>
