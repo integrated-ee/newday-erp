@@ -38,7 +38,7 @@ public sealed class ExchangeRatePropertyTests
 
     private static InMemoryKernel NewKernel()
     {
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         foreach (var command in new Command[] { NewCompany(), new CreateCurrency(Id(), "USD", "US dollar", 2), new CreateCurrency(Id(), "GBP", "Pound sterling", 2) })
         {
             if (!kernel.Execute(TestContexts.Default, CommandPlan.Of(command)).Succeeded)

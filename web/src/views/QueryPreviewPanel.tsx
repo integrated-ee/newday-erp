@@ -96,6 +96,7 @@ export function QueryPreviewPanel({ preview, fields, values, client, companyId, 
       <Grid
         caption={title}
         labelledBy={titleId}
+        boxLabel={`${title} · ${query ? text(query.label) : preview.query}`}
         columns={fieldColumns(columns, { text, ...(currency ? { currency } : {}) })}
         rows={displayRows(columns, rows, text)}
         rowKey={(row) => String(rows.indexOf(row)) + JSON.stringify(row)}

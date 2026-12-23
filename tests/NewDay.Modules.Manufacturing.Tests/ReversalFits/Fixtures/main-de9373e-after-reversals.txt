@@ -1,0 +1,42 @@
+account 1500 BOARD/SHOP  : 50.00
+account 1500 CONTROLLER/BINNED  : 200.00
+account 1500 CONTROLLER/PLANT  : 400.00
+account 1500 RESIN/BINNED  : 40.00
+account 1500 RESIN/PLANT  : 80.00
+account 1500 WIDGET/PLANT  : 20.00
+account 1510  customer:00000000-0000-4000-8000-0000000000c1 : 282.41
+account 1530 TABLE/SHOP  : 67.47
+account 4000   : -883.00
+account 4040   : -69.88
+account 4060   : -187.00
+bucket BOARD/SHOP//: 10
+bucket CONTROLLER/BINNED/A-01/: 1
+bucket CONTROLLER/PLANT//: 2
+bucket RESIN/BINNED/A-01/L-2: 5
+bucket RESIN/PLANT//L-1: 10
+bucket TABLE/SHOP//T-2: 1
+bucket WIDGET/PLANT//: 10
+lot RESIN L-1: 10
+lot RESIN L-2: 5
+lot TABLE T-2: 1
+serial CONTROLLER C-1: PLANT/
+serial CONTROLLER C-2: PLANT/
+serial CONTROLLER C-3: BINNED/A-01
+stock BOARD/SHOP: 10 worth 50.00
+stock CONTROLLER/BINNED: 1 worth 200.00
+stock CONTROLLER/PLANT: 2 worth 400.00
+stock RESIN/BINNED: 5 worth 40.00
+stock RESIN/PLANT: 10 worth 80.00
+stock TABLE/SHOP: 1 worth 67.47
+stock WIDGET/PLANT: 10 worth 20.00
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:CONTROLLER:sC-1:in:doc:ST-1 {"itemNo":"CONTROLLER","lot":null,"serial":"C-1","in":true,"kind":"stock-receipt","documentNo":"ST-1","productionOrderNo":null,"quantity":1,"firstDate":"2026-11-02","lastDate":"2026-11-02","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:CONTROLLER:sC-2:in:doc:ST-1 {"itemNo":"CONTROLLER","lot":null,"serial":"C-2","in":true,"kind":"stock-receipt","documentNo":"ST-1","productionOrderNo":null,"quantity":1,"firstDate":"2026-11-02","lastDate":"2026-11-02","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:CONTROLLER:sC-3:in:doc:ST-3 {"itemNo":"CONTROLLER","lot":null,"serial":"C-3","in":true,"kind":"stock-receipt","documentNo":"ST-3","productionOrderNo":null,"quantity":1,"firstDate":"2026-11-02","lastDate":"2026-11-02","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:MACHINE-S:sM-1:in:doc:GR-1 {"itemNo":"MACHINE-S","lot":null,"serial":"M-1","in":true,"kind":"purchase-receipt","documentNo":"GR-1","productionOrderNo":null,"quantity":0,"firstDate":"2026-11-05","lastDate":"2026-11-12","partyKind":"vendor","partyId":"00000000-0000-4000-8000-0000000000a1","untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:MACHINE-S:sM-2:in:doc:GR-1 {"itemNo":"MACHINE-S","lot":null,"serial":"M-2","in":true,"kind":"purchase-receipt","documentNo":"GR-1","productionOrderNo":null,"quantity":0,"firstDate":"2026-11-05","lastDate":"2026-11-12","partyKind":"vendor","partyId":"00000000-0000-4000-8000-0000000000a1","untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:RESIN:lL-1:in:doc:ST-1 {"itemNo":"RESIN","lot":"L-1","serial":null,"in":true,"kind":"stock-receipt","documentNo":"ST-1","productionOrderNo":null,"quantity":10,"firstDate":"2026-11-02","lastDate":"2026-11-02","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:RESIN:lL-2:in:doc:ST-3 {"itemNo":"RESIN","lot":"L-2","serial":null,"in":true,"kind":"stock-receipt","documentNo":"ST-3","productionOrderNo":null,"quantity":5,"firstDate":"2026-11-02","lastDate":"2026-11-02","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:TABLE:lT-1:in:doc:GR-1 {"itemNo":"TABLE","lot":"T-1","serial":null,"in":true,"kind":"purchase-receipt","documentNo":"GR-1","productionOrderNo":null,"quantity":0,"firstDate":"2026-11-05","lastDate":"2026-11-12","partyKind":"vendor","partyId":"00000000-0000-4000-8000-0000000000a1","untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:TABLE:lT-2:in:doc:SRT-1 {"itemNo":"TABLE","lot":"T-2","serial":null,"in":true,"kind":"sales-return","documentNo":"SRT-1","productionOrderNo":null,"quantity":0,"firstDate":"2026-11-07","lastDate":"2026-11-12","partyKind":"customer","partyId":"00000000-0000-4000-8000-0000000000c1","untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:TABLE:lT-2:in:doc:ST-7 {"itemNo":"TABLE","lot":"T-2","serial":null,"in":true,"kind":"stock-receipt","documentNo":"ST-7","productionOrderNo":null,"quantity":4,"firstDate":"2026-11-05","lastDate":"2026-11-05","partyKind":null,"partyId":null,"untracked":false}
+inventory.trace-edge/00000000-0000-0000-0000-0000000000c1:TABLE:lT-2:out:doc:SH-1 {"itemNo":"TABLE","lot":"T-2","serial":null,"in":false,"kind":"shipment","documentNo":"SH-1","productionOrderNo":null,"quantity":3,"firstDate":"2026-11-06","lastDate":"2026-11-06","partyKind":"customer","partyId":"00000000-0000-4000-8000-0000000000c1","untracked":false}

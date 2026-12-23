@@ -32,7 +32,7 @@ public sealed class CompanyArchiveCompanyCreateTests(Postgres postgres) : IClass
         ["name"] = "New Co",
         ["registrationNo"] = "87654321",
         ["baseCurrency"] = "EUR",
-        ["country"] = "XX",
+        ["country"] = "NZ",
         ["fiscalYearStart"] = "2026-01-01",
         ["baseCurrencyDecimals"] = 2,
         ["provenance"] = new JsonObject { ["reason"] = "A new company" },

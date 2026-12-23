@@ -443,11 +443,11 @@ public static class PurchaseErrors
     [NextStep("et", "Sisesta üks aadress, näiteks nimi@example.com.")]
     public const string VendorInvalidEmail = "vendor.invalid-email";
 
-    /// <summary>The country is not two letters (ISO 3166-1 alpha-2, rule <c>iso-3166-alpha-2</c>).</summary>
-    [Text("en", "The country code must be two letters (ISO 3166).")]
-    [Text("et", "Riigikood peab olema kaks tähte (ISO 3166).")]
-    [NextStep("en", "Enter the two-letter country code.")]
-    [NextStep("et", "Sisesta kahetäheline riigikood.")]
+    /// <summary>The country is not a code of ISO 3166-1 alpha-2 (rule <c>iso-3166-alpha-2</c>); arg <c>instead</c> is the code that is meant, when known (#903).</summary>
+    [Text("en", "The country must be a two-letter code of ISO 3166.")]
+    [Text("et", "Riik peab olema ISO 3166 kahetäheline kood.")]
+    [NextStep("en", "Enter the country's two-letter code[: {instead}].")]
+    [NextStep("et", "Sisesta riigi kahetäheline kood[: {instead}].")]
     public const string VendorInvalidCountryCode = "vendor.invalid-country-code";
 
     /// <summary>The language is not two letters (ISO 639-1, rule <c>iso-639-1</c>).</summary>

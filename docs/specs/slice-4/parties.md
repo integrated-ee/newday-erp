@@ -49,10 +49,10 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
    - `address` keeps its meaning and name: the street address line (an old one-line address stays as it was).
      `postalCode` and `city`: free text, trimmed; blank is none. Not checked (a postal code format is a later
      localization slot).
-   - `countryCode`: ISO 3166-1 alpha-2, two letters A–Z in any case, stored upper case (`ee` → `EE`); blank is none.
-     Otherwise `*.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`). The core checks the shape only, not
-     the list of countries (open question 4). Left out, the party has no country: it is never defaulted from the
-     company's.
+   - `countryCode`: a two-letter code of ISO 3166-1 (alpha-2) in any case, stored upper case (`ee` → `EE`); blank is none.
+     Otherwise `*.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`), which names the right code when one is
+     known: arg `instead` is `GB` for `UK` and `XI`, and `GR` for `EL` (amended by #903, section 8; first only the shape was
+     checked). Left out, the party has no country: it is never defaulted from the company's.
    - `languageCode`: ISO 639-1, two letters a–z in any case, stored lower case; blank is none. Otherwise
      `*.invalid-language-code` (`languageCode`, rule `iso-639-1`). Documents do not use it yet (open question 6).
    - `blocked`: `customer.update` / `vendor.update` member `blocked` (`true` blocks, `false` unblocks, null or left out
@@ -259,6 +259,33 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
 - **Existing companies on pack 7** get series C and V only when the pack is re-applied (pack version 10); until then
   `customer.create` / `vendor.create` are refused `kernel.unknown-number-series` (P7).
 
+## 8. Country codes (#903)
+
+The list is data in the core (`country-codes.txt`: the 249 codes of ISO 3166-1, from the public-domain time zone database,
+with the release and date in the file) and `XK`, which is not in ISO 3166-1 but in common use. A list of codes is no country
+rule (design rule 8): no code is treated differently from another. Through the slot `finance.country-codes`
+(`CountryCodes.AddCountryCodes`) a module returns codes of its own and the core unites them with the list, so a module cannot
+take one away; null counts as none ([ADR 0065](../../adr/0065-country-codes-are-data.md)). Codes that tax data uses beside ISO (`EL`, `XI`)
+belong to the VAT number and stay with the localization; `XI` is not valid as a country, and the refusal names `GB`.
+
+An import is a set of the same commands, so it is checked too. The source's own codes (`UK`, `EL` and the like) are mapped to
+the codes of the list before the import; the simulation shows each row that is refused, with the code to use when it is known.
+
+The check runs where a country is entered or changed: `customer.create`, `customer.update`, `vendor.create`,
+`vendor.update` and `company.create`. A stored country is never refused: it is read, printed and kept, and an update that
+gives it again is accepted. A restore runs no check (decision 7). The rows of `customer.list` and `vendor.list` carry
+`countryCode` and `unknownCountry`, and the lists filter by `unknownCountry`, so old values are found.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| P59 | Pack applied | `customer.create` with country `UK` / `el` / `XI` / `XX`; `gb`; `XK` | `customer.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`) with arg `instead` `GB` / `GR` / `GB` / without it, nothing saved, no number used; `GB` and `XK` are saved |
+| P60 | C stored with country `UK` before the check | `customer.update` C renaming it; giving country `uk` again with a new city; giving `EL`; giving `GB`; then `UK` | The rename and the new city are saved and keep `UK`; `EL` is refused; `GB` is saved; `UK` is now refused. While it is stored, an invoice, its credit memo and their e-invoices post with `UK` |
+| P61 | C with `UK` (version 1) changed to `GB` | `customer.restore-version` 1 | Saved with `UK` |
+| P62 | C with `UK`, D with `GB`, E without a country | `customer.list`; filtered by `unknownCountry` `true`; `false` | C's row alone says unknown; C; D and E |
+| P63 | A module that adds `XX` | `customer.create` with country `xx`; `customer.list` | Saved with `XX`; its row is not unknown |
+| P64 | — | P59–P63 for vendors | The same with `vendor.*` |
+| P65 | — | `company.create` with country `UK` / `ee` / `XX`; `XX` with a module that adds it | `company.country-invalid` (`country`) with `instead` `GB` / `EE` / without it; created |
+
 ## Not in this change
 
 - Giving parties stored before this change a number (open question 1).
@@ -266,7 +293,7 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
   e-mail recipient from the party (#93 follow-up).
 - Several e-mail addresses or contact persons per party (CRM contacts already link to parties, `contact.link-party`).
 - Check digits of registration and VAT numbers, VIES lookups, other countries' formats.
-- A list of valid country and language codes.
+- A list of valid language codes.
 - Hiding blocked parties from the pickers; blocking only payments (BC's "Payment" block) or only shipments.
 - Demo data with the new fields (the demo parties get their numbers from the series).
 
@@ -282,8 +309,8 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
 3. **Which VAT numbers the Estonian pack checks.** Only those starting with `EE`, for any party: a Finnish company
    registered for Estonian VAT has an `EE` number. Foreign numbers belong to their localizations (the EU module could
    check member state formats; not here). A party in Estonia with a foreign VAT number is not refused.
-4. **Country and language codes** are checked for shape only (two letters); `XX` passes. A list would be data the
-   core does not have yet; the slot can grow a country list later.
+4. **Country and language codes** were checked for shape only (two letters); `XX` passed. Since #903 the country is
+   checked against a list (section 8). The language is still checked for shape only.
 5. **Snapshot scope.** The orchestrator asked for the address fields. The party number, e-mail and language are not
    in the snapshot: a document's party is identified by its id; the e-mail is where to send it, not what it says.
 6. **Language** is stored only: documents keep the company's default language until the document profile reads it.

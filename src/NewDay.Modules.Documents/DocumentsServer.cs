@@ -262,11 +262,16 @@ public static class DocumentsServer
             : ContractEndpoints.Refusal(StatusCodes.Status403Forbidden, new TypedError(
                 AccessErrorCodes.MissingScope, $"This needs the scope {scope}.", null, scope));
 
-    /// <summary>Headers of every file the server hands out from the books: a sandbox without scripts, no sniffing.</summary>
+    /// <summary>
+    /// Headers of every file the server hands out from the books: a sandbox without scripts, no sniffing, and no cache that keeps
+    /// it, shared or the browser's own: what was read under the caller's rights of this moment, such as a picture that waits for
+    /// approval, is not read again from a cache once it is answered or those rights are gone.
+    /// </summary>
     internal static void SafeDownload(HttpResponse response)
     {
         response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
         response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers.CacheControl = "private, no-store";
     }
 
     /// <summary>
@@ -420,6 +425,8 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
     /// <summary>Configuration key of the attempts per event before its failure is recorded (default 5).</summary>
     public const string MaxAttemptsKey = "Documents:MaxAttempts";
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), DocumentsServer.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, DocumentRenderWorker> _workers = new();
 
     /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
@@ -456,7 +463,7 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(DocumentsServer.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         var retries = new RenderRetries(
             configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts,
             e => e is KernelConflictException or TransientResultException);

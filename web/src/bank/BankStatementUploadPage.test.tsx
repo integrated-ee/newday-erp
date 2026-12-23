@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { type BankClient, type StatementUpload, StatementUploadError } from '../api/bank';
 import { renderIn } from '../test/render';
+import { givenScrolling, givenSizes, stopScrolling } from '../test/scrolling';
 import { BankStatementUploadPage } from './BankStatementUploadPage';
 
 // docs/specs/bank-web.md §6 (BW64-BW69, #370): the upload page. Picking a camt.053 file sends it once as a simulation
@@ -204,4 +205,24 @@ describe('BankStatementUploadPage in Estonian', () => {
 
     expect(await within(await screen.findByRole('region', { name: 'LHV LHV-UP-1' })).findByText('Imporditud')).toBeInTheDocument();
   });
+});
+
+it.each([
+  ['en', 'Statement file (camt.053)', 'Statement lines'],
+  ['et', 'Väljavõtte fail (camt.053)', 'Väljavõtte read'],
+] as const)('#955 the lines of a statement, wider than a phone, are a Tab stop with a name (%s)', async (locale, file, name) => {
+  givenScrolling();
+  givenSizes({ content: 900, box: 300 });
+  try {
+    const { user } = render(bankClient([simulated]), locale);
+    await user.upload(screen.getByLabelText(file), statementFile());
+
+    const lines = await screen.findByRole('region', { name });
+
+    expect(lines).toHaveAttribute('tabindex', '0');
+    expect(within(lines).getByText('Teenustasu')).toBeInTheDocument();
+  } finally {
+    stopScrolling();
+    vi.restoreAllMocks();
+  }
 });

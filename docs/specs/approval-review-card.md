@@ -82,8 +82,8 @@ generated from its records.
 | `openedAt` | When it was asked for (UTC); null when the store does not know |
 | `requestedBy`, `onBehalfOf` | `{ kind, id }`; the second may be null |
 | `own` | True when the caller is the asker or the person it acted for |
-| `steps[]` | `command`, `commandId`, `labels`, `input` (as stored), `withheld`, `redacted` |
-| `followUps[]` | `command`, `labels`, `input`, `withheld`, `redacted`, as in `steps[]`: what the asker was shown to run along; null when it was not recorded |
+| `steps[]` | `command`, `commandId` (may be null, RVA10), `labels`, `partnerModule`, `input` (as stored), `withheld`, `withheldReason`, `redacted` |
+| `followUps[]` | As in `steps[]`, without `commandId`: what the asker was shown to run along; null when it was not recorded |
 | `policy` | `rule`, `policyVersion`, `consequenceClass`, `followUp`, as in `PolicyResult` |
 | `reason`, `sources[]`, `vouched` | The provenance: `sources` are `{ kind, id, label }` |
 | `decidedBy`, `rejectionReason`, `note` | Who answered and how; null while pending |
@@ -172,7 +172,9 @@ From top to bottom. One column at every width; no cards inside cards.
 18. **Rejecting needs a typed reason;** none is preselected, since the reasons are used later to judge the agent. The note
     is optional, except with *Another reason*.
 19. **A request that can no longer be carried out can still be rejected.** *Reject* never waits for the effect. The
-    exception is an archived company: nothing in it can be changed, so the card has no actions.
+    exception is an archived company: nothing in it can be changed, so the card has no actions. *(Erratum #885: a waiting
+    request of exactly `company.unarchive` can be answered there, so its card has the effect and the actions of any other;
+    company-archive CA65–CA68.)*
 
 ### Later increments
 
@@ -268,6 +270,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV32 | R1; `GET /me/commands` does not name the two commands for Jaan | He opens it | The request, T22, no actions; no simulation is sent |
 | RV33 | A command in the request needs a recent sign-in; Peeter signed in 20 minutes ago | He opens it | The server's text, then T23; no *Approve*; *Reject* works. After signing out and in he sees the effect |
 | RV34 | The company is archived | Peeter opens R1; Mari opens it | The server's `company.archived` text in the effect for him, T20 for her; no actions for either, not even *Reject* or *Withdraw* |
+| RV34a | The company is archived; Mari asked to unarchive it, a request of exactly `company.unarchive` (erratum #885) | Peeter opens it and approves; Mari opens it | As for a company that is not archived: he sees the effect, *Approve* and *Reject*, and the company is unarchived; she sees T20 and *Withdraw* |
 
 ### Approving (A2)
 
@@ -506,10 +509,48 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   (*Snoozed* today) with A2.
 - `docs/system/components/`: `Contracts.md` with A1; `Web.md` with A2; `Kernel.Abstractions.md` and `Kernel.md` with F and H.
 
+## Errata to A1
+
+*Decided by the orchestrator, 22 Dec 2026*, while the tests and the code were written.
+
+- **RVA1.** `get_approval` stands after `search` and before `describe_read` in the tool list, and `GET /approvals/{approvalId}`
+  last in `ReadRoutes.All`. Its input is `approvalId`.
+- **RVA2.** `redacted` of a step or a command that runs along holds the paths within its own `input` (`text`,
+  `lines[].description`), null when nothing is hidden. What is hidden outside the inputs (`reason`, `sources[].label`) is
+  named in the answer's own `redacted`, as in every read (agent-redaction decision 10). A withheld input has no paths.
+- **RVA3.** A person's own token over MCP, and an agent over REST, get the redacted answer: only a person on REST sees text
+  from outside (agent-redaction decision 1). `own` does not change that.
+- **RVA4.** Whose input is withheld is decided by the one rule of identity I61, which also decides who reads the request's
+  history: a command about access or personal data, or one that carries such a command (a `schedule.create` or
+  `schedule.update` with such a step), needs the scope `identity.admin` in the reader's token. A command whose contents no
+  longer read is withheld too. A role taken away counts from the next token. The rest of such a request is for every person
+  who may read it: its reason, its sources and the note of a rejection, as in the activity log
+  (provenance-and-activity-log PV71). An agent gets of them what it gets of any other request.
+- **RVA5.** The labels of the reasons are labelled options of the field `reason` of `approval.reject` (`{ value, label }`), as
+  other fields with labelled options have them.
+- **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
+- **RVA7.** A command without a label in a language has its contract name there in `labels`, as the English title in the
+  queue has. The labels of a partner module's command are those of its manifest, in the title too.
+- **RVA8.** A reader that gets the redacted answer (RVA3) gets no input of a stored command that no installed .NET module
+  registers: nobody can say which of its texts came from outside (agent-redaction decision 6), and a partner module's
+  manifest cannot say it yet. Nor of one that does not read as its command's type, because another version of the command
+  stored it, say. The command then has `withheld` true. `withheldReason` says why an input is withheld, so that an agent can
+  tell its person: `outside-text-unknown` here, `not-permitted` by RVA4 (also when both apply), and null when it is not
+  withheld.
+- **RVA9.** The `input` of a partner module's command is its payload, the form its contract describes, not the envelope the
+  kernel stores it in; the envelope names its command, so that also holds for a module that is gone. Anything else is shown
+  as it was stored. `command` stays the contract name, and `partnerModule` names the module that brought it: null for the
+  product's own commands, and for a module that is gone. The label and the names of the fields are the module's own, and
+  the card says so.
+- **RVA10.** `commandId` is null when the input is withheld as `not-permitted`, and when what was stored has none. The id of
+  an `email` source recorded before such ids were hashed is shown as its hash, to a person too (agent-redaction decision 8).
+
 ## Known limits
 
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
   still decides on the state at the commit.
+- Whoever loses the role with `identity.admin` keeps reading withheld inputs until their token is renewed (RVA4), as for the
+  history of identity records.
 - A person held only in a waiting or rejected request cannot be erased yet (#354).
 - Titles of problems from schedules, e-mail and contract billing stay in English in the queue.
 

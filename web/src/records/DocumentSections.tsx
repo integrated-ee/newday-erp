@@ -283,6 +283,7 @@ export function DocumentEmailsSection({
         ))}
         <Grid
           caption={t('email.title')}
+          boxLabel={`${documentNo} · ${t('email.title')}`}
           columns={[
             { key: 'to', label: t('email.to'), kind: 'text' },
             { key: 'status', label: t('email.status'), kind: 'text', render: (r) => statusText(asRow(r).status) },
