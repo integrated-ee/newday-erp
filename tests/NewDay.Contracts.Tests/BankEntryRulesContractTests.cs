@@ -229,7 +229,7 @@ public sealed class BankEntryRulesContractTests
         Assert.Equal(("Proposal kind", "Ettepaneku liik"), fields["kind"]);
         Assert.Equal(("Party", "Osapool"), fields["partyId"]);
         Assert.Equal(("Payment no.", "Makse nr"), fields["paymentNo"]);
-        Assert.Equal(("Applications", "Rakendused"), fields["applications"]);
+        Assert.Equal(("Applications", "Seotud dokumendid"), fields["applications"]);
         Assert.Equal(("Source system", "Lähtesüsteem"), fields["source"]);
         Assert.Equal(("External reference", "Väline viide"), fields["externalRef"]);
     }
