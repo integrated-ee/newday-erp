@@ -26,6 +26,9 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         /// <summary>All moved on to L2 in November.</summary>
         MovedOn,
 
+        /// <summary>10 moved on to L2 in November, the other 10 stay at L1.</summary>
+        HalfMovedOn,
+
         /// <summary>Moved and 5 issued in December; 5 moved back to PLANT when SOLVENT was a member.</summary>
         InThePeriod,
 
@@ -98,9 +101,9 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         {
             Go(Out(Day(6), way == Way.Issued ? 10m : 5m));
         }
-        else if (way == Way.MovedOn)
+        else if (way is Way.MovedOn or Way.HalfMovedOn)
         {
-            Go(Moved(L1, L2, Nov(6), 20m));
+            Go(Moved(L1, L2, Nov(6), way == Way.MovedOn ? 20m : 10m));
         }
 
         Go(ChargeInvoice(V4, "F-1", Day(5), receipt, 1, 10.00m));
@@ -172,6 +175,12 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             Assert.Equal((21.00m, 21.00m, 168.00m), (CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.StartValue, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue, CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!.StartValue));
         }
 
+        if (way == Way.HalfMovedOn)
+        {
+            // 10 at each location, 2.10 each with their part of the freight.
+            Assert.Equal((21.00m, 21.00m), (CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue, CycleStreamOf(h.Kernel, Solvent, L2, Dec26)!.ClosingValue));
+        }
+
         if (way == Way.IssuedAndSentBack)
         {
             // 5 of L1's own 10 at 3.00 were issued; the 20 that came and went gave them nothing of their cost.
@@ -191,6 +200,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [Theory]
     [InlineData(Way.Issued)]
     [InlineData(Way.MovedOn)]
+    [InlineData(Way.HalfMovedOn)]
     [InlineData(Way.InThePeriod)]
     [InlineData(Way.SentBack)]
     [InlineData(Way.SentBackFromStock)]
@@ -217,6 +227,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [Theory]
     [InlineData(Way.Issued, false)]
     [InlineData(Way.Issued, true)]
+    [InlineData(Way.HalfMovedOn, false)]
     [InlineData(Way.InThePeriod, false)]
     [InlineData(Way.SentBack, false)]
     [InlineData(Way.SentBackNextMonth, true)]
@@ -271,6 +282,8 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             h.Run(close);
         }
 
+        // PLANT had 80 for 168.00; 80 went out and 64 came back from the cycle at the same cost: 64 of 80 at 2.10. L1 has 10 at 2.10.
+        Assert.Equal((134.40m, 21.00m), (CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!.ClosingValue, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue));
         var name = InventoryM3bStreams.CostCycle(Company, Solvent, Dec26);
         h.Kernel.SeedRecord(name, h.Kernel.State<CostCycleState>(name)! with { Fingerprint = OldFingerprint });
         if (wrongClosing)
@@ -301,7 +314,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         Assert.Equal((closing.Plant!.ClosingValue, closing.L1!.ClosingValue), (CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!.StartValue, CycleStreamOf(h.Kernel, Solvent, L1, Jan27)!.StartValue));
 
         // What the old closing value was wrong by stays: the settlement neither books it nor drops it.
-        var rest = wrongClosing ? (2.00m, 1.00m) : (0m, 0m);
+        var rest = wrongClosing ? (1.60m, 1.00m) : (0m, 0m);
         Assert.Equal(rest, (CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!.ClosingValue - Inv(h.Kernel, Solvent), CycleStreamOf(h.Kernel, Solvent, L1, Jan27)!.ClosingValue - Inv(h.Kernel, Solvent, L1)));
         h.Run(new ClosePeriod(Id(), Jan(1)));
     }

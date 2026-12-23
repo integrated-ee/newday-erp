@@ -64,7 +64,7 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // Re-pinned for #923 (late costs of average items): each line of an average item in cost.applied gains onHand, the quantity on hand
         // after it: 259 lines in 177 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
         // Was 9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c.
-        State: "TO-BE-MEASURED");
+        State: "e5fa1db1f524c29963d8607d466f5e973cbb0972218eb9a858384d06ece5c333");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

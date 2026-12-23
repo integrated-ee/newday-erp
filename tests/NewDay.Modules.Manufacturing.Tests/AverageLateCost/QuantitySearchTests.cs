@@ -21,11 +21,12 @@ public sealed class QuantitySearchTests(ManufacturingPostgres postgres) : IClass
     /// SHOP has 1 WIDGET of its own before 2 come from PLANT, so what was on hand before the transfer is asked for. Then 1,201 lines: 400 in, 300 out,
     /// 400 in, 101 out.
     /// </summary>
-    private static Command[] Old() =>
+    /// <param name="last">The lines of the last issue.</param>
+    private static Command[] Old(int last = 101) =>
     [
         .. Widgets(), StockIn(Nov(27), Shop, RLine(W, 1m, 8.00m)), Move(Plant, Shop, Nov(28), 2m),
         StockIn(Nov(29), Shop, [.. Enumerable.Repeat(RLine(W, 1m, 8.00m), 400)]), StockOut(Nov(29), Shop, [.. Enumerable.Repeat(ILine(W, 1m), 300)]),
-        StockIn(Nov(30), Shop, [.. Enumerable.Repeat(RLine(W, 1m, 8.00m), 400)]), StockOut(Nov(30), Shop, [.. Enumerable.Repeat(ILine(W, 1m), 101)]),
+        StockIn(Nov(30), Shop, [.. Enumerable.Repeat(RLine(W, 1m, 8.00m), 400)]), StockOut(Nov(30), Shop, [.. Enumerable.Repeat(ILine(W, 1m), last)]),
     ];
 
     private static void Forget(InMemoryKernel kernel)
@@ -80,6 +81,32 @@ public sealed class QuantitySearchTests(ManufacturingPostgres postgres) : IClass
         }
 
         Assert.Equal(Booked(old: false), Booked(old: true));
+    }
+
+    [Theory]
+    [InlineData(101)]
+    [InlineData(399)]
+    public async Task COST136_the_costing_service_ends_a_search_that_takes_several_batches(int last)
+    {
+        // [SCENARIO] COST136, by the service. While it searches, the item waits at the same line from one page to the next. The ids of the pages
+        // still differ: a page with the id of the one before is taken for that one sent again, and changes nothing. With 399 there are 1,500
+        // lines from the transfer on: the third batch ends as the search does, and the item waits at that line once more, with the quantity.
+        var h = NewHarness(Old(last));
+        Forget(h.Kernel);
+        h.StopCosting();
+        h.Run(Freight(Dec(5), "F-1", 600.00m));
+        var sent = 0;
+        var service = new CostingWorker(h.Kernel, h.Kernel, TestContexts.Default.Tenant)
+        {
+            BeforeStep = _ => ++sent <= 40 ? Task.CompletedTask : throw new InvalidOperationException("The costing service does not end."),
+        };
+        for (var i = 0; i < h.Kernel.Log.Count; i++)
+        {
+            await service.HandleAsync(h.Kernel.Log[i], Ct);
+        }
+
+        Assert.Empty(h.Kernel.State<CostState>(InventoryStreams.Cost(Company, W, Shop))!.Forwarding);
+        Assert.Equal((503m - last, StockBalance(h.Kernel, InventoryAccount, W, Shop)), await PoolAsync(h.Kernel, W, Shop));
     }
 
     [Fact]

@@ -624,7 +624,7 @@ internal static class CycleSettlement
         // Transfer-in and follows lines take their source line's cents.
         foreach (var stream in system.Streams)
         {
-            foreach (var line in stream.Lines.Where(l => l.Role is CycleSystem.Role.Member or CycleSystem.Role.SentBack))
+            foreach (var line in stream.Lines.Where(l => l.Role is CycleSystem.Role.Member or CycleSystem.Role.SentBack || (l.Role == CycleSystem.Role.Cancelled && l.Source is not null)))
             {
                 var source = system.Streams[line.Source!.Value];
                 var sourceLine = source.Lines.FirstOrDefault(l => l.Version == line.SourceLine!.Version && l.LineNo == line.SourceLine.Line);

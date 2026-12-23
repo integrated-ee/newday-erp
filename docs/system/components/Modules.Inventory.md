@@ -671,7 +671,8 @@ the position it costs that item and location; for `cost.applied` it continues it
 (`DerivedIds.For(tenant, "inventory.cost-batch", company, item, location, from, to)`), sent as the system actor
 `inventory.costing`; it continues on committed, duplicate and `cost.stale-batch`, and stops on any other refusal
 (logged; the item stays pending). Part C: before the rows it sends a pending forwarding page (`cost.adjust` with no
-versions, id from `inventory.cost-forward`, position, applied notice, layer and cursor), then the inbox's next
+versions, id from `inventory.cost-forward`, position, applied notice, layer and cursor; for the pass over an
+average item's movements also the version of the item's cost stream, because the pass can wait at one line for several pages), then the inbox's next
 run of notices when `ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
 `inventory.cost-notices` and the run, which ends with its date and before a notice that waits for a movement). An event that
 implements `ICostDependants` (a `production.cost-applied` that sent notices to output streams) wakes the streams it

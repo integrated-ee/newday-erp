@@ -18,6 +18,9 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
 {
     private const int Histories = 60;
 
+    /// <summary>What a history contains is chance: another <see cref="Histories"/> follow while too few have a case, up to this many in all.</summary>
+    private const int MostHistories = 240;
+
     /// <summary>Several late costs, each rounded at each movement on the way: how far a location can be from its units' exact cost.</summary>
     private const decimal Cents = 0.10m;
 
@@ -309,37 +312,43 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
         // An amount that is known without costing: when all WIDGET came on one receipt and no transfer went back to PLANT or was
         // reversed, every piece costs the same, wherever it is: (80.00 + freight) / 10.
         var (reached, known, changed, other) = (0, 0, 0, 0);
-        await AnyHistory.SampleAsync(
-            async history =>
-            {
-                var (never, bookings) = Run(history, stops: false);
-                var (stopping, _) = Run(history, stops: true);
-                reached += bookings.Reached ? 1 : 0;
-                changed += bookings.MethodChanges > 0 ? 1 : 0;
-                other += bookings.OtherFreight ? 1 : 0;
-
-                Assert.Equal(Balances(JournalOf(never)), Balances(JournalOf(stopping)));
-                await AssertSettledAsync(never, (W, Plant), (W, Shop), (W, Store));
-                await AssertSettledAsync(stopping, (W, Plant), (W, Shop), (W, Store));
-                if (!history.OtherStock && bookings.Receipts == 1 && !bookings.TransferUndone && bookings.MethodChanges == 0 && history.Steps.All(s => s.Op != Op.ToPlant))
+        var tried = 0;
+        bool Enough() => reached >= Histories / 3 && changed >= Histories / 10 && other >= Histories / 10 && known >= Histories / 20;
+        while (tried < MostHistories && !Enough())
+        {
+            await AnyHistory.SampleAsync(
+                async history =>
                 {
-                    known++;
-                    foreach (var location in new[] { Plant, Shop, Store })
-                    {
-                        var (quantity, value) = await PoolAsync(stopping.Kernel, W, location);
-                        var exact = quantity * (80.00m + bookings.FreightTotal) / 10m;
-                        Assert.True(Math.Abs(value - exact) <= Cents, $"{quantity} at {location} hold {value}, not {exact}.");
-                    }
-                }
-            },
-            iter: Histories,
-            threads: 1,
-            print: Text);
+                    var (never, bookings) = Run(history, stops: false);
+                    var (stopping, _) = Run(history, stops: true);
+                    reached += bookings.Reached ? 1 : 0;
+                    changed += bookings.MethodChanges > 0 ? 1 : 0;
+                    other += bookings.OtherFreight ? 1 : 0;
 
-        output.WriteLine($"{reached} of {Histories} histories were dangerous, {changed} changed the method; {other} had a late cost on a later receipt; in {known} the cost of a piece was known.");
-        Assert.True(reached >= Histories / 3, $"Only {reached} of {Histories} histories had goods leave and a late cost come while costing was behind.");
-        Assert.True(changed >= Histories / 10, $"The costing method changed in only {changed} of {Histories} histories.");
-        Assert.True(other >= Histories / 10, $"Only {other} of {Histories} histories had a late cost on a later receipt.");
-        Assert.True(known >= Histories / 20, $"The cost of a piece was known in only {known} of {Histories} histories.");
+                    Assert.Equal(Balances(JournalOf(never)), Balances(JournalOf(stopping)));
+                    await AssertSettledAsync(never, (W, Plant), (W, Shop), (W, Store));
+                    await AssertSettledAsync(stopping, (W, Plant), (W, Shop), (W, Store));
+                    if (!history.OtherStock && bookings.Receipts == 1 && !bookings.TransferUndone && bookings.MethodChanges == 0 && history.Steps.All(s => s.Op != Op.ToPlant))
+                    {
+                        known++;
+                        foreach (var location in new[] { Plant, Shop, Store })
+                        {
+                            var (quantity, value) = await PoolAsync(stopping.Kernel, W, location);
+                            var exact = quantity * (80.00m + bookings.FreightTotal) / 10m;
+                            Assert.True(Math.Abs(value - exact) <= Cents, $"{quantity} at {location} hold {value}, not {exact}.");
+                        }
+                    }
+                },
+                iter: Histories,
+                threads: 1,
+                print: Text);
+            tried += Histories;
+        }
+
+        output.WriteLine($"{reached} of {tried} histories were dangerous, {changed} changed the method; {other} had a late cost on a later receipt; in {known} the cost of a piece was known.");
+        Assert.True(reached >= Histories / 3, $"Only {reached} of {tried} histories had goods leave and a late cost come while costing was behind.");
+        Assert.True(changed >= Histories / 10, $"The costing method changed in only {changed} of {tried} histories.");
+        Assert.True(other >= Histories / 10, $"Only {other} of {tried} histories had a late cost on a later receipt.");
+        Assert.True(known >= Histories / 20, $"The cost of a piece was known in only {known} of {tried} histories.");
     }
 }
