@@ -369,9 +369,12 @@ public static class SeamKit
     /// <summary>The company of <see cref="Basics"/> without its customer and vendor; then <paramref name="more"/>.</summary>
     public static Command[] Company0(params Command[] more) => [NewCompany(), ApplyPack(), BankLhv(), DocumentProfile(), Profile(), .. more];
 
-    public static InMemoryKernel NewCompanyKernel(TestClock clock, params Command[] more)
+    public static InMemoryKernel NewCompanyKernel(TestClock clock, params Command[] more) => NewCompanyKernelIn(EInvoiceEnvironments.Local, clock, more);
+
+    /// <summary>The same on a server whose channel is in <paramref name="environment"/>.</summary>
+    public static InMemoryKernel NewCompanyKernelIn(string environment, TestClock clock, params Command[] more)
     {
-        var kernel = new InMemoryKernel(ModuleCatalog.Build(AllModules()), clock);
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(AllModules(environment: environment)), clock);
         Given(kernel, Person, Company0(more));
         return kernel;
     }
@@ -427,7 +430,8 @@ public sealed class SendRig
         IKernel? workerKernel = null,
         IEInvoiceWaitStore? waiting = null,
         IEInvoiceReceiverStore? receivers = null,
-        IStreamLog? log = null)
+        IStreamLog? log = null,
+        IPdfRenderer? pdf = null)
     {
         Kernel = kernel;
         Clock = clock;
@@ -442,7 +446,7 @@ public sealed class SendRig
         _state = state ?? kernel;
         _workerKernel = workerKernel ?? kernel;
         _log = log ?? kernel;
-        Render = new DocumentRenderWorker(kernel, kernel, new FakePdfRenderer(), Content, TemplateSelector.SystemTemplatesOf(modules), Tenant);
+        Render = new DocumentRenderWorker(kernel, kernel, pdf ?? new FakePdfRenderer(), Content, TemplateSelector.SystemTemplatesOf(modules), Tenant);
         Restart();
     }
 

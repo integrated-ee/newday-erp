@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { namedIds, placeholderIds, planOutcomeOf, useBoundIds, type NamedIds } from '../views/commandIds';
 import { ErrorDisplay } from '../widgets';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
@@ -261,67 +262,69 @@ export function FollowUpsPage(): React.JSX.Element {
       ) : groups.length === 0 ? (
         !failed && <p className="muted">{t('followUps.empty')}</p>
       ) : (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th scope="col">{t('followUps.reason')}</th>
-              {manageAll && <th scope="col">{t('followUps.salesperson')}</th>}
-              <th scope="col">{t('followUps.asOf')}</th>
-              <th scope="col">
-                <span className="visually-hidden">{t('followUps.actions')}</span>
-              </th>
-            </tr>
-          </thead>
-          {groups.map((group) => (
-            <tbody key={group.key}>
-              <tr className="group-row">
-                <th scope="rowgroup" colSpan={columns} id={`follow-up-target-${domId(group.key)}`}>
-                  {group.targetName}
+        <ScrollBox className="table-scroll" label={t('followUps.title')}>
+          <table className="grid">
+            <thead>
+              <tr>
+                <th scope="col">{t('followUps.reason')}</th>
+                {manageAll && <th scope="col">{t('followUps.salesperson')}</th>}
+                <th scope="col">{t('followUps.asOf')}</th>
+                <th scope="col">
+                  <span className="visually-hidden">{t('followUps.actions')}</span>
                 </th>
               </tr>
-              {group.rows.map((row) => (
-                <tr key={row.id}>
-                  <td id={`follow-up-${domId(row.id)}`}>{row.reason}</td>
-                  {manageAll && <td>{row.ownerName ?? ''}</td>}
-                  <td>{row.asOf ? formatDate(row.asOf, locale) : ''}</td>
-                  <td className="row-actions">
-                    {/* Each button is described by its target and reason, so a screen reader tells the rows apart. */}
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      disabled={!plans}
-                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
-                      onClick={() => open('done', row)}
-                    >
-                      {t('followUps.done')}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={!plans}
-                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
-                      onClick={() => open('snooze', row)}
-                    >
-                      {t('followUps.snooze')}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={!plans}
-                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
-                      onClick={() => open('dismiss', row)}
-                    >
-                      {t('followUps.dismiss')}
-                    </button>
-                    <Link to={`/records/${row.targetKind === 'contact' ? 'contact' : 'customer'}/${encodeURIComponent(row.targetId)}`}>
-                      {t(row.targetKind === 'contact' ? 'followUps.openContact' : 'followUps.openCustomer')}
-                    </Link>
-                  </td>
+            </thead>
+            {groups.map((group) => (
+              <tbody key={group.key}>
+                <tr className="group-row">
+                  <th scope="rowgroup" colSpan={columns} id={`follow-up-target-${domId(group.key)}`}>
+                    {group.targetName}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
+                {group.rows.map((row) => (
+                  <tr key={row.id}>
+                    <td id={`follow-up-${domId(row.id)}`}>{row.reason}</td>
+                    {manageAll && <td>{row.ownerName ?? ''}</td>}
+                    <td>{row.asOf ? formatDate(row.asOf, locale) : ''}</td>
+                    <td className="row-actions">
+                      {/* Each button is described by its target and reason, so a screen reader tells the rows apart. */}
+                      <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={!plans}
+                        aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                        onClick={() => open('done', row)}
+                      >
+                        {t('followUps.done')}
+                      </button>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={!plans}
+                        aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                        onClick={() => open('snooze', row)}
+                      >
+                        {t('followUps.snooze')}
+                      </button>
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={!plans}
+                        aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                        onClick={() => open('dismiss', row)}
+                      >
+                        {t('followUps.dismiss')}
+                      </button>
+                      <Link to={`/records/${row.targetKind === 'contact' ? 'contact' : 'customer'}/${encodeURIComponent(row.targetId)}`}>
+                        {t(row.targetKind === 'contact' ? 'followUps.openContact' : 'followUps.openCustomer')}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        </ScrollBox>
       )}
       {action && plans && (
         <ActionDialog

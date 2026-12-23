@@ -1,5 +1,6 @@
 import { formatDateTime } from '../format/date';
 import { useI18n } from '../i18n';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningTexts } from '../widgets/WarningList';
 import { ActorName } from './ActorName';
 import { fieldLabel, formatFieldValue } from './recordModel';
@@ -30,7 +31,7 @@ export function HistoryTable({ history, meta, commandLabel, onRestore }: History
   };
 
   return (
-    <div className="grid-scroll">
+    <ScrollBox>
       <table className="grid history">
         <caption className="visually-hidden">{t('history.caption')}</caption>
         <thead>
@@ -98,6 +99,6 @@ export function HistoryTable({ history, meta, commandLabel, onRestore }: History
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }

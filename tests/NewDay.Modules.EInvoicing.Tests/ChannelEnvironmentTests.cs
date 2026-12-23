@@ -118,7 +118,7 @@ public sealed class ChannelEnvironmentTests
     {
         // [SCENARIO] ES7: the record outbound-e-invoice, which screens and agents read.
         var clock = new TestClock(Start);
-        var kernel = NewCompanyKernel(clock, SetUp(), Customer(Buyer1, "Beta AS", "10000001", country: Home), InvoiceTo(Buyer1), Send());
+        var kernel = NewCompanyKernelIn(environment, clock, SetUp(), Customer(Buyer1, "Beta AS", "10000001", country: Home), InvoiceTo(Buyer1), Send());
         var rig = new SendRig(kernel, clock, new SeamChannel(clock, environment) { MessageId = _ => "abc" });
 
         Assert.Equal(EInvoiceOutcomeKind.Sent, (await rig.Worker.HandleAsync(Request(kernel), Ct)).Kind);

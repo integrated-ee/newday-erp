@@ -31,7 +31,7 @@ public sealed class CompanyTimeZonePostgresTests(CompanyTimeZonePostgres postgre
         // [INVARIANT] Four people change the zone at once, each against version 1: one commits (version 2), the others
         // are refused with company.version-conflict and change nothing.
         var connection = await postgres.CreateDatabaseAsync();
-        await using var kernel = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], cancellationToken: Ct);
+        await using var kernel = await PostgresKernel.CreateAsync(connection, [new FinanceModule(), new MadeUpCountries()], cancellationToken: Ct);
         await CommitAsync(kernel, NewCompany() with { TimeZone = "Europe/Tallinn" });
 
         string[] zones = ["Europe/Helsinki", "Europe/Riga", "Europe/Vilnius", "UTC"];
@@ -53,12 +53,12 @@ public sealed class CompanyTimeZonePostgresTests(CompanyTimeZonePostgres postgre
         // [INVARIANT] Replay on PostgreSQL: a company created without a zone loads with null after a restart; after
         // company.set-time-zone a fresh kernel over the same database has version 2 and the new zone.
         var connection = await postgres.CreateDatabaseAsync();
-        await using (var first = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], cancellationToken: Ct))
+        await using (var first = await PostgresKernel.CreateAsync(connection, [new FinanceModule(), new MadeUpCountries()], cancellationToken: Ct))
         {
             await CommitAsync(first, NewCompany());
         }
 
-        await using (var second = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], cancellationToken: Ct))
+        await using (var second = await PostgresKernel.CreateAsync(connection, [new FinanceModule(), new MadeUpCountries()], cancellationToken: Ct))
         {
             var before = await CompanyAsync(second);
             Assert.NotNull(before);
@@ -66,7 +66,7 @@ public sealed class CompanyTimeZonePostgresTests(CompanyTimeZonePostgres postgre
             await CommitAsync(second, new SetCompanyTimeZone(Id(), "Europe/Tallinn"));
         }
 
-        await using var third = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], cancellationToken: Ct);
+        await using var third = await PostgresKernel.CreateAsync(connection, [new FinanceModule(), new MadeUpCountries()], cancellationToken: Ct);
         var after = await CompanyAsync(third);
         Assert.NotNull(after);
         Assert.Equal((2L, "Europe/Tallinn"), (after.Version, after.TimeZone));

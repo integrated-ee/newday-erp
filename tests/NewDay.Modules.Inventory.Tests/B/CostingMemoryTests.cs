@@ -534,7 +534,7 @@ public sealed class CostingMemoryTests
 
     private const string Crash = "the process stops here";
 
-    /// <summary>False when the worker hit the simulated crash; any other failure fails the test.</summary>
+    /// <summary>False when the worker hit the simulated crash, for one item or for each that failed; any other failure fails the test.</summary>
     private static async Task<bool> SurviveAsync(Func<Task> deliver)
     {
         try
@@ -542,10 +542,12 @@ public sealed class CostingMemoryTests
             await deliver();
             return true;
         }
-        catch (Exception failure) when (failure.GetBaseException().Message == Crash)
+        catch (Exception failure) when (failure is AggregateException several ? several.InnerExceptions.All(IsCrash) : IsCrash(failure))
         {
             return false;
         }
+
+        static bool IsCrash(Exception failure) => failure.GetBaseException().Message == Crash;
     }
 
     /// <summary>Refuses every <c>cost.adjust</c> while on.</summary>

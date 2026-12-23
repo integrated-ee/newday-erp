@@ -311,7 +311,7 @@ public sealed class CompanyTests
     public void A_company_created_at_tenant_level_then_opens_its_first_year_in_its_own_context()
     {
         // End to end, two plans as identity and then the user run them: no seeded events.
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         Assert.True(kernel.Execute(TenantLevel, CommandPlan.Of(NewCompany())).Succeeded);
         Assert.Null(kernel.State<PeriodCalendar>(Periods.Calendar(Company)));
 
@@ -360,7 +360,7 @@ public sealed class CompanyTests
     public void Setup_of_one_company_does_not_see_another_company()
     {
         // Everything is per company: the default company exists, the other context's does not.
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany())).Succeeded);
 
         var refused = kernel.Execute(OtherCompany, CommandPlan.Of(NewAccount("1200")));

@@ -4,6 +4,7 @@ import { compareDecimals, isCanonicalDecimal } from '../format/decimal';
 import { todayIso } from '../format/date';
 import { useI18n } from '../i18n';
 import { Grid, RecordHeader } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { ExplainableAmount, formatAmount } from './ExplainableAmount';
 import { ExplainPanel } from './ExplainPanel';
@@ -425,6 +426,7 @@ function LoadedRecord({
             <section key={field.name} className="record-section" aria-label={text(field.label)}>
               <Grid
                 caption={text(field.label)}
+                boxLabel={`${title} · ${text(field.label)}`}
                 columns={withReservedByRuleMarker(withPriceRuleMarker(fieldColumns(children, { text, ...(currency ? { currency } : {}), openRecord: onOpenRecord, records }), field.fields ?? []), field.fields ?? [])}
                 rows={displayRows(children, rows, text)}
                 rowKey={(row) => String(rows.indexOf(row)) + JSON.stringify(row)}
@@ -442,6 +444,7 @@ function LoadedRecord({
             key={`${related.id}:${refreshed}`}
             related={related}
             recordId={record.id}
+            title={title}
             recordValues={values}
             client={client}
             companyId={companyId}
@@ -617,7 +620,7 @@ function JournalSection({
         const header = (label: string) => (currency ? `${label} (${currency})` : label);
         const document = entry.documentNo ?? documentNo;
         return (
-          <div key={entry.sequence} className="grid-scroll journal-entry">
+          <ScrollBox key={entry.sequence} className="grid-scroll journal-entry">
             <table className="grid">
               <caption className="grid-caption">{`${document} · ${formatAmountDate(entry.postingDate, locale)}`}</caption>
               <thead>
@@ -667,7 +670,7 @@ function JournalSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         );
       })}
       {explanation.truncated && (
@@ -737,6 +740,7 @@ function rowActivation(
 function RelatedList({
   related,
   recordId,
+  title,
   recordValues,
   client,
   companyId,
@@ -748,6 +752,8 @@ function RelatedList({
 }: {
   related: RelatedMeta;
   recordId: string;
+  /** The record's title: the box around the table is named by it and the list, the section by the list alone (#955). */
+  title: string;
   /** The record's own values: an order's unit costs say what is not booked yet, which the order knows (#910). */
   recordValues: Record<string, unknown>;
   client: RecordViewProps['client'];
@@ -792,6 +798,7 @@ function RelatedList({
       {rows !== null && (
         <Grid
           caption={label}
+          boxLabel={`${title} · ${label}`}
           columns={withReversalDifferenceMarkers(
             fieldColumns(fields, {
               text,

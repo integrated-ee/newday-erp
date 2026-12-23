@@ -152,7 +152,10 @@ public sealed record InboundOrderRow(
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
 /// <param name="Detail">The channel's delivery detail, or null.</param>
-/// <param name="Environment">The environment of the channel that sent it, once sent; null when recorded before it was kept.</param>
+/// <param name="Environment">
+/// The environment of the channel it is for: the one it was asked in, also while pending and after a failure, then the one it
+/// was sent to; null when recorded before it was kept.
+/// </param>
 [Label("en", "Attempt")]
 [Label("et", "Katse")]
 public sealed record OutboundEInvoiceAttemptView(

@@ -130,8 +130,8 @@ customer whose only address value is `address`. "The parts" are street (`address
    any address value besides the street, and a country alone is such a value (*decided by the orchestrator, 22 Dec 2026*).
 10. **E-invoices take the parts:** `Line1` = street and street 2, the non-blank ones joined by `", "`; `City`;
     `PostalCode`; country = the snapshot's country when it is two capital letters, else today's rule.
-    - The country is written as its ISO 3166 code. Greece writes `EL` in its VAT numbers, and a customer's country can be
-      entered so too, so `EL` becomes `GR` here as well, as today's rule does for the VAT number's prefix. No other code
+    - The country is written as its ISO 3166 code. Greece writes `EL` in its VAT numbers, and a customer's country may be
+      stored so too (it can no longer be entered since #903, [parties](slice-4/parties.md) section 8), so `EL` becomes `GR` here as well, as today's rule does for the VAT number's prefix. No other code
       is translated (*decided by the orchestrator, 22 Dec 2026*).
     - `Line1` is null, never empty text, when both street lines are blank.
     - **The buyer's address is null when street, street 2, postal code and city are all blank.** A country or region
@@ -490,6 +490,52 @@ grey and in colour; a JPEG with an EXIF thumbnail; a JPEG with an extra `FF` fil
 | CL36b | CL15e | *Save* | The page says *Waiting for approval* / *Ootab kinnitamist* and still shows the logo in use |
 | CL37 | — | Choose a file the server refuses | The refusal's text; the current logo stays |
 | CL38 | — | Read the page | It says: PNG or JPEG, up to 256 KB and at most 2,000 pixels wide and high; used on documents posted from now on; hidden information in the file is kept |
+
+### The approver sees the picture (#920)
+
+*Asked for by the orchestrator, 22 Dec 2026.* When a policy asks for a second person, the approval in the queue said only *Set
+company logo*, and the stored command holds a hash and sizes. So the approver approved without seeing the picture.
+
+- `GET /documents/logo/approvals/{approvalId}` gives the picture of a waiting approval, read by the hash its stored
+  `documents.set-company-logo` holds, never the logo in use. The bytes behind a hash cannot change, so what is seen is what is approved.
+- It is checked against the operation `documents.upload-logo` for the caller's tenant and company, with the rights of that
+  moment: who may see it is who may approve it (E2), except that the person who uploaded it may see it too.
+- Persons only, like every uploaded file. There is no tool; the route is on `McpParity.AllowList` with the reason of `GET /documents/logo`.
+- The headers are those of `GET /documents/logo`.
+- Once the approval is answered, the route no longer gives the picture.
+- The queue on the home page shows the picture under the item's title, in its own proportions and at most 180 × 80 CSS pixels. It is
+  asked for only for a waiting `documents.set-company-logo`, and only when the person may upload logos.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CL39 | P1 set; an upload of P2 waits | A person who may upload logos reads the waiting picture | P2's bytes as `image/png`, with the headers of `GET /documents/logo`, which still gives P1 |
+| CL40 | An upload of P1 waits | It is read without the scope `documents.admin`; by an agent with every right; by a person whose role was taken away after signing in | 403 `auth.missing-scope` (rule `documents.admin`); 403 `read.untrusted-content`; 403 `auth.not-permitted` |
+| CL41 | The same, and an approval of another command waits | An unknown approval; P1's, in another company; the approval of the other command | 404 `approval.not-found`, field `approvalId`; the same answer three times |
+| CL42 | The same | The approval is approved, or rejected; the picture is read | 404 `approval.not-pending`, field `approvalId`, argument `status` |
+| CL43 | P1's stored bytes are missing, or changed | The waiting picture is read by a person; by an agent | 500 `company-logo.content-damaged`; 403 `read.untrusted-content` |
+| CL44 | The shipped contracts | — | The route is declared with the operation `documents.upload-logo`, as `image/png` and `image/jpeg`, without a tool, and is on the allow-list |
+| CL45 | The queue has a waiting logo, another waiting item and a notice about a logo | A person who may upload logos opens the home page | One picture, in the logo's row, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Without the right: no picture, and it is not asked for |
+| CL46 | CL43; or the server does not answer; or the approval was answered meanwhile | The home page is opened | In the row: *The stored picture cannot be read.* / *Salvestatud pilti ei saa lugeda.*; *The picture could not be loaded.* / *Pilti ei õnnestunud laadida.*; nothing. The queue itself is shown in every case |
+
+*From the review of #1011, 23 Dec 2026:*
+
+- The route reads the approval with the same check as the other reads of an approval. One the caller may not read is not
+  found, with the answer of CL41.
+- An approval's id is derived from its tenant, company and plan, so one of another tenant is not found either, also where
+  that tenant has a company of the same id holding the same picture.
+- Every file the documents routes hand out from the books (the logo, a waiting picture, a preview, an attachment's content)
+  is sent with `Cache-Control: private, no-store`: what was read with the rights of that moment is not read again from a
+  cache once the approval is answered or the rights are gone.
+- A file the browser cannot show is a picture that could not be loaded (CL46).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CL39a | An upload of a JPEG waits | A person who may upload logos reads the waiting picture | Its bytes, byte for byte, as `image/jpeg`, the download `logo.jpg` |
+| CL41a | An upload of P1 waits; another tenant has a company of the same id that holds P1 too | A person of that tenant with every right there reads it | 404 `approval.not-found`, the answer an unknown approval gets |
+| CL41b | A plan that sets P1 and runs another command waits | A person who may upload logos but may not read that approval reads it; one who may | 404 `approval.not-found`, the answer an unknown approval gets; P1 |
+| CL43a | An upload of P1 waits; its stored command no longer reads as one | The waiting picture is read | 500 `company-logo.content-damaged` |
+| CL46a | The picture is in the queue | The browser cannot show the file | In the row: *The picture could not be loaded.* / *Pilti ei õnnestunud laadida.*; the picture's memory is given back |
+| CL47 | The logo, a waiting picture, an invoice's HTML preview, its rendered PDF | Each is read | `Cache-Control: private, no-store` |
 
 ### Errata (B), from writing the tests
 

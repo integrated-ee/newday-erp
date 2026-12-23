@@ -34,7 +34,7 @@ public sealed class ChannelOutageTests
 
         public IReadOnlyList<IEInvoiceFormat> EInvoiceFormats() => [];
 
-        public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [new(Second, [TestJsonFormat.FormatCode], Sends: true, Receives: true)];
+        public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [new(Second, [TestJsonFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local }];
     }
 
     private static InMemoryKernel TwoChannelKernel(TestClock clock) => new(ModuleCatalog.Build([.. AllModules(), new SecondChannel()]), clock);
