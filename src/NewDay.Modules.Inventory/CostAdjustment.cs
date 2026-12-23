@@ -541,12 +541,18 @@ internal static class CostAdjustment
             _poolValue = (state?.PoolValue ?? 0m) - _late;
             _backListedFrom = _backListedBefore = state?.BackListedFrom;
             _position = state?.Position ?? 0;
+
+            // What waits stays in the state until a batch passes it on; one given by hand may come first (#976).
             if (_average)
             {
                 foreach (var pass in state?.Forwarding ?? [])
                 {
                     Pass(pass);
                 }
+            }
+            else
+            {
+                _pending.AddRange(state?.Forwarding ?? []);
             }
 
             foreach (var followed in state?.Followed ?? [])
@@ -1949,10 +1955,12 @@ internal static class CostAdjustment
             row = LayerRow(version, line)!;
             _layerRows[(version, line)] = row with { Cursor = cursor, RevaluationLeft = row.Revaluation - Share(row.Revaluation, row.QuantityTaken, row.QuantityIn) };
             _layersChanged.Add((version, line));
+            var waited = _pending.Find(p => p.Version == version && p.Line == line);
             _pending.RemoveAll(p => p.Version == version && p.Line == line);
             if (cursor != 0)
             {
-                _pending.Add(new CostForwarding(version, line, date));
+                // The takes left get what they have not had yet, so it is dated no earlier than what waited here or this late cost (#976).
+                _pending.Add(new CostForwarding(version, line, waited is not null && waited.Date > date ? waited.Date : date));
             }
         }
 
