@@ -262,11 +262,16 @@ public static class DocumentsServer
             : ContractEndpoints.Refusal(StatusCodes.Status403Forbidden, new TypedError(
                 AccessErrorCodes.MissingScope, $"This needs the scope {scope}.", null, scope));
 
-    /// <summary>Headers of every file the server hands out from the books: a sandbox without scripts, no sniffing.</summary>
+    /// <summary>
+    /// Headers of every file the server hands out from the books: a sandbox without scripts, no sniffing, and no cache that keeps
+    /// it, shared or the browser's own: what was read under the caller's rights of this moment, such as a picture that waits for
+    /// approval, is not read again from a cache once it is answered or those rights are gone.
+    /// </summary>
     internal static void SafeDownload(HttpResponse response)
     {
         response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
         response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers.CacheControl = "private, no-store";
     }
 
     /// <summary>

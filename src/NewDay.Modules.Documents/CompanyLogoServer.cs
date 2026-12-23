@@ -189,7 +189,10 @@ internal static class CompanyLogoServer
     /// <c>GET /documents/logo/approvals/{approvalId}</c> (spec CL39–CL43, #920): the picture that approving would make the logo,
     /// read by the hash the approval's stored <see cref="SetCompanyLogo"/> holds and checked against it, so what the approver
     /// sees is what approving sets. The route operation <c>documents.upload-logo</c> was checked before, with the caller's rights
-    /// of this moment; the person who uploaded the picture passes it as any approver does.
+    /// of this moment; the person who uploaded the picture passes it as any approver does. Then the approval is read with the same
+    /// check as the other reads of an approval (<see cref="IReadAccessPolicy.CheckContents"/>). An approval's id is derived from its
+    /// tenant, company and plan (<see cref="Approvals.Id"/>), so one whose id does not derive from the caller's tenant is another
+    /// tenant's: while every tenant shares one kernel database, whose reads do not filter by tenant (#266), that tells them apart.
     /// </summary>
     private static async Task<IResult> WaitingAsync(HttpContext http, string approvalId)
     {
@@ -211,9 +214,12 @@ internal static class CompanyLogoServer
             ? (await state.GetStateAsync(tenant, Approvals.Stream(company, id), http.RequestAborted).ConfigureAwait(false))?.State as ApprovalState
             : null;
 
-        // One answer for an approval that is not there, is another company's or does not change the logo: it tells nothing of
-        // what else waits, or where. When a plan sets the logo more than once, the last picture is the one it leaves.
-        if (approval?.Steps.LastOrDefault(s => s.Command == SetLogoName) is not { } step)
+        // One answer for an approval that is not there, is another company's or another tenant's, does not change the logo, or is
+        // not for this caller to read: it tells nothing of what else waits, or where. When a plan sets the logo more than once, the
+        // last picture is the one it leaves.
+        if (approval?.Steps.LastOrDefault(s => s.Command == SetLogoName) is not { } step
+            || approval.ApprovalId != Approvals.Id(tenant, company, approval.PlanId)
+            || services.GetRequiredService<IReadAccessPolicy>().CheckContents(caller, Approvals.Stream(company, approval.ApprovalId), [approval]) is not null)
         {
             return ContractEndpoints.Refusal(StatusCodes.Status404NotFound, new TypedError(
                 ApprovalErrorCodes.NotFound, "There is no such approval in this company.", "approvalId", "approval-exists"));

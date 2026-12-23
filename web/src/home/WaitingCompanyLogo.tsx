@@ -54,7 +54,7 @@ export function WaitingCompanyLogo({ client, approvalId, companyId }: { client: 
 
   switch (shown.status) {
     case 'picture':
-      return <Picture picture={shown.picture} alt={t('home.waitingLogo.alt')} />;
+      return <Picture picture={shown.picture} alt={t('home.waitingLogo.alt')} onError={() => setShown({ status: 'failed' })} />;
     case 'damaged':
       return <p className="queue-logo-note">{t('companyLogo.damaged')}</p>;
     case 'failed':
@@ -70,8 +70,11 @@ function shownOf(read: CompanyLogoRead): Shown {
   return read.error.code === CONTENT_DAMAGED ? { status: 'damaged' } : { status: 'failed' };
 }
 
-/** The picture from memory, given back when the row goes. As an `img`, whatever the file is, nothing in it can run. */
-function Picture({ picture, alt }: { picture: Blob; alt: string }) {
+/**
+ * The picture from memory, given back when the row goes. As an `img`, whatever the file is, nothing in it can run. A file the
+ * browser cannot show is a picture that could not be loaded (`onError`), not an empty frame.
+ */
+function Picture({ picture, alt, onError }: { picture: Blob; alt: string; onError: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   // Before the browser paints, so the row never stands without the picture it has.
   useLayoutEffect(() => {
@@ -79,5 +82,5 @@ function Picture({ picture, alt }: { picture: Blob; alt: string }) {
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [picture]);
-  return url === null ? null : <img className="queue-logo" src={url} alt={alt} />;
+  return url === null ? null : <img className="queue-logo" src={url} alt={alt} onError={onError} />;
 }

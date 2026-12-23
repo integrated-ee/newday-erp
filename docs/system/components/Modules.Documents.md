@@ -144,6 +144,11 @@ handler (spec [mcp-parity](../../specs/mcp-parity.md) decision 6): `get_document
 | `POST /files` | `files.upload`, `inbox.write` | upload into the inbox (channel `Upload`) |
 | `GET /inbox/{itemId}/content` | | the item's file |
 
+A preview, an attachment's content, the logo and a waiting logo are written with `DocumentsServer.SafeDownload`:
+`Content-Security-Policy: sandbox; default-src 'none'`, `X-Content-Type-Options: nosniff` and `Cache-Control: private,
+no-store` (spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) CL47, #1011). So no cache, shared or the
+browser's own, keeps a file that was read with the caller's rights of that moment.
+
 `MultipartUpload` allows 4 concurrent uploads and waits up to 30 s for a slot, then answers 503 `upload.busy` with
 `Retry-After: 10`. Banking's statement upload uses it too (`InternalsVisibleTo NewDay.Modules.Banking`).
 
@@ -211,22 +216,27 @@ a cleaned label in the provenance. The three logo routes are on `McpParity.Allow
 
 ### The approver sees the picture
 
-Spec CL39–CL46 (#920). `GET /documents/logo/approvals/{approvalId}` (`DocumentRoutes.WaitingLogo`) gives the picture that
+Spec CL39–CL47 (#920). `GET /documents/logo/approvals/{approvalId}` (`DocumentRoutes.WaitingLogo`) gives the picture that
 approving would make the logo, so the person who approves it sees it first. `MapContract` checks the route operation
 `documents.upload-logo` with the caller's rights of that moment, the same check an approver of the logo passes (erratum E2);
 the person who uploaded it passes it too. In this order:
 
 - An agent is refused (403 `read.untrusted-content`), whatever its rights.
-- The approval is read from its stream `approval/{company}:{id}` in the caller's company. When there is none, or none of
-  its steps is `documents.set-company-logo`, the answer is 404 `approval.not-found` (field `approvalId`), the same body
-  each time. So it does not say what else waits, or in which company. A plan that sets the logo twice shows the last
-  picture.
+- The approval is read from its stream `approval/{company}:{id}` in the caller's company. The answer is 404
+  `approval.not-found` (field `approvalId`), the same body each time, when:
+  - there is none, or none of its steps is `documents.set-company-logo`;
+  - its id does not derive from the caller's tenant (`Approvals.Id` of tenant, company and plan), so it is another
+    tenant's. Every tenant shares one kernel database in development and tests, and its reads do not filter by tenant
+    (#266); CL41a;
+  - the caller may not read it with the check the other reads of an approval use (`IReadAccessPolicy.CheckContents`); CL41b.
+
+  So it does not say what else waits, or where. A plan that sets the logo twice shows the last picture.
 - When it was approved or rejected: 404 `approval.not-pending`, with the argument `status`, as the kernel words it.
 - The bytes are read by the hash of the stored command, never the logo in use, and the content store checks them against
-  that hash. When they are missing or changed, or the stored command no longer reads as one: 500
+  that hash. When they are missing or changed, or the stored command no longer reads as one (CL43a): 500
   `company-logo.content-damaged`.
 - The answer has the same headers as `GET /documents/logo` (one helper writes both): the download `logo.png` or
-  `logo.jpg` under the stored media type, sandboxed and not sniffed.
+  `logo.jpg` under the stored media type, sandboxed, not sniffed and kept in no cache.
 
 The web app's queue shows it (Web.md).
 
