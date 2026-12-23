@@ -66,6 +66,27 @@ public sealed record SetCompanyTimeZone(
     [Label("en", "Expected version"), Label("et", "Oodatav versioon")] long? ExpectedVersion = null) : Command(CommandId);
 
 /// <summary>
+/// Corrects the country of the context's company (spec parties section 9, #1017): a new version of the company, shown in its
+/// History. Refused once something was made for the country: a country pack applied, a tax return or an annual report filed.
+/// The country it already has saves nothing; the time zone and posted documents stay as they are. Only a person corrects it,
+/// as with <c>company.set-details</c>: it is part of the seller's address on e-invoices.
+/// </summary>
+/// <param name="CommandId">The idempotency key.</param>
+/// <param name="Country">ISO 3166-1 alpha-2 country code; required.</param>
+/// <param name="ExpectedVersion">The company version the change was made against, or null to skip the check.</param>
+[ContractName("company.set-country")]
+[ConsequenceClass(ConsequenceClass.Address)]
+[RequiresReason]
+[Keywords("en", "wrong country")]
+[Keywords("et", "vale riik")]
+[Label("en", "Correct company country")]
+[Label("et", "Paranda ettevõtte riik")]
+public sealed record SetCompanyCountry(
+    Guid CommandId,
+    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] string Country,
+    [Label("en", "Expected version"), Label("et", "Oodatav versioon")] long? ExpectedVersion = null) : Command(CommandId);
+
+/// <summary>
 /// Opens a fiscal year of the context's company: twelve monthly accounting periods from
 /// <paramref name="Start"/>, opened as kernel <c>period.open</c> steps of the same plan. The year starts
 /// in the month of the company's <see cref="CompanyState.FiscalYearStart"/>. Refused when any day of
@@ -112,6 +133,17 @@ public sealed record CompanyCreated(
 [ContractName("company.time-zone-changed")]
 [Label("et", "Ettevõtte ajavöönd muudetud")]
 public sealed record CompanyTimeZoneChanged(Guid CompanyId, string TimeZone, string? PreviousTimeZone) : Event;
+
+/// <summary>The company's country was corrected (spec parties P70).</summary>
+/// <param name="CompanyId">The company.</param>
+/// <param name="Country">The new ISO 3166-1 alpha-2 country code.</param>
+/// <param name="PreviousCountry">The country before.</param>
+[ContractName("company.country-changed")]
+[Label("et", "Ettevõtte riik muudetud")]
+public sealed record CompanyCountryChanged(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Country"), Label("et", "Riik")] string Country,
+    [Label("en", "Previous country"), Label("et", "Eelmine riik")] string PreviousCountry) : Event;
 
 /// <summary>
 /// A fiscal year was opened. A same-transaction reactor follows it with one kernel

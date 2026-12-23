@@ -60,6 +60,15 @@ public class PostgresFixture : IAsyncDisposable
     /// <summary>The host address the container's port is published on, and the only one: see <see cref="StartServerAsync"/>.</summary>
     public const string HostAddress = "127.0.0.1";
 
+    /// <summary>
+    /// How long a container may take until it is ready, a first pull of the image included. Every fixture of the process waits for
+    /// the shared server, and no test has begun by then, so without a limit a start that never ends says nothing at all (#980).
+    /// </summary>
+    public static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long the removal of a container that failed its start may take, so that a Docker that does not answer does not hold up the failure (#980).</summary>
+    private static readonly TimeSpan RemovalLimit = TimeSpan.FromSeconds(30);
+
     private const int StartAttempts = 3;
 
     // A drop waits for a checkpoint; on a loaded machine that can take longer than Npgsql's default 30 s command timeout.
@@ -128,8 +137,11 @@ public class PostgresFixture : IAsyncDisposable
     /// </para>
     /// </summary>
     /// <param name="configure">Changes the container, e.g. server settings with <c>WithCommand("-c", ...)</c>.</param>
-    public static async Task<PostgreSqlContainer> StartServerAsync(Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null)
+    /// <param name="limit">How long the container may take until it is ready; <see cref="StartLimit"/> when null.</param>
+    /// <exception cref="TimeoutException">The container was not ready within the limit. It is removed, and no other is tried.</exception>
+    public static async Task<PostgreSqlContainer> StartServerAsync(Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null, TimeSpan? limit = null)
     {
+        var wait = limit ?? StartLimit;
         var failures = new List<string>();
         for (var attempt = 1; attempt <= StartAttempts; attempt++)
         {
@@ -139,9 +151,10 @@ public class PostgresFixture : IAsyncDisposable
                 .WithCreateParameterModifier(GiveSharedMemory)
                 .Build();
             string? problem;
+            using var timeout = new CancellationTokenSource(wait);
             try
             {
-                await container.StartAsync().ConfigureAwait(false);
+                await container.StartAsync(timeout.Token).ConfigureAwait(false);
                 problem = await ProbeAsync(container.GetConnectionString()).ConfigureAwait(false);
                 if (problem is null)
                 {
@@ -150,9 +163,14 @@ public class PostgresFixture : IAsyncDisposable
 
                 problem = $"attempt {attempt}, host port {container.GetMappedPublicPort(PostgreSqlBuilder.PostgreSqlPort)}: {problem}";
             }
-            catch
+            catch (Exception e)
             {
                 await DisposeQuietlyAsync(container).ConfigureAwait(false); // Never masks the start's own error.
+                if (timeout.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"The PostgreSQL container was not ready within {wait.TotalSeconds:0} seconds (#980).", e);
+                }
+
                 throw;
             }
 
@@ -187,7 +205,7 @@ public class PostgresFixture : IAsyncDisposable
     {
         try
         {
-            await container.DisposeAsync().ConfigureAwait(false);
+            await container.DisposeAsync().AsTask().WaitAsync(RemovalLimit).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Cleanup after a failure: the failure is what the caller must see; Ryuk removes the rest.
         catch (Exception)

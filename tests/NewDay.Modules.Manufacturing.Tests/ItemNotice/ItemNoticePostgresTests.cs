@@ -56,7 +56,7 @@ public sealed class ItemNoticePostgresTests(ManufacturingPostgres postgres) : IC
         /// <summary>Gives production costing, and item costing unless it is behind, every event they have not had, until none is left.</summary>
         public async Task QuiesceAsync(bool costing = true)
         {
-            for (var log = await kernel.ReadLogAsync(Ct); _produced < log.Count || (costing && _costed < log.Count); log = await kernel.ReadLogAsync(Ct))
+            for (var (log, round) = (await kernel.ReadLogAsync(Ct), 1); _produced < log.Count || (costing && _costed < log.Count); (log, round) = (await kernel.ReadLogAsync(Ct), NextRound(round)))
             {
                 for (; costing && _costed < log.Count; _costed++)
                 {

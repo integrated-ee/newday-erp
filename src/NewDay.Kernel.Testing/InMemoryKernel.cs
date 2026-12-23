@@ -251,23 +251,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
             // Decisions 12 (x) and 12 (aa), PD78, PD81, PD82: only subjects the subjects providers know in the company the
             // export or erasure will run in, and the subjects their facts link by the same rule (as the PostgreSQL kernel).
             var reads = new RecordingReadContext(TestContexts.Default with { Tenant = tenant, Company = company }, new Unlocked(this, company, tenant), Catalog);
-            var found = new HashSet<PersonalDataSubject>();
-            foreach (var subject in matches)
-            {
-                if (reads.Provide(PersonalDataSlots.Subjects, subject) is not { } facts)
-                {
-                    continue;
-                }
-
-                found.Add(subject);
-                foreach (var linked in facts.Linked.Where(l => reads.Provide(PersonalDataSlots.Subjects, l) is not null))
-                {
-                    found.Add(linked);
-                }
-            }
-
-            IReadOnlyList<PersonalDataSubject> ordered = [.. found.OrderBy(s => s.ToString(), StringComparer.Ordinal)];
-            return Task.FromResult(ordered);
+            return Task.FromResult(PersonalDataSubjectFactsReader.Known(reads, matches));
         }
     }
 
