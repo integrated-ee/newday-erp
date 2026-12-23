@@ -1133,7 +1133,7 @@ internal static class CostAdjustment
         /// </summary>
         public bool ShareCharges()
         {
-            if (_charges.Count > 0 && _mostNames == 0)
+            if (_charges.Count > 0)
             {
                 StartPassingOn();
             }
@@ -2033,8 +2033,14 @@ internal static class CostAdjustment
             _queue.Add((version, line, date));
         }
 
+        /// <summary>From here on the batch passes late costs on. All that it passes on counts together, in takes and in names.</summary>
         private void StartPassingOn()
         {
+            if (_mostNames > 0)
+            {
+                return;
+            }
+
             _takesLeft = MaxForwardTakes;
             _mostNames = _options.PageBudget is { } names ? Names + names : Math.Max(ForwardFootprint, Names + MinForwardNames);
         }
