@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, StoredError, TypedError } from '../contracts/types';
+import type { ContractCatalog, ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, StoredError, TypedError } from '../contracts/types';
 import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
 import { MESSAGES, type MessageKey } from './messages';
@@ -39,6 +39,14 @@ function pick(texts: Partial<LocalizedText> | undefined, locale: Locale): string
   if (local && local.trim() !== '') return local;
   const english = texts?.en;
   return english && english.trim() !== '' ? english : undefined;
+}
+
+/**
+ * What a command is called on screen: its label, also of a command that no form offers but a history or an approval names
+ * (`messages.commands`, explain-palette-et E38); the contract name when the server sends none.
+ */
+export function commandLabelIn(catalog: ContractCatalog, name: string, locale: Locale): string {
+  return pick(catalog.commands.find((c) => c.name === name)?.label ?? catalog.messages?.commands?.[name], locale) ?? name;
 }
 
 const isCanonicalNumber = (value: string) => /^-?\d+(\.\d+)?$/.test(value);

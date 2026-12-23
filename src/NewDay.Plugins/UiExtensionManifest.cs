@@ -75,6 +75,7 @@ public enum UiExtensionTargetKind
 /// <param name="Active">True while active; false once removed (kept in history for audit).</param>
 /// <param name="RecordExtension">Present when <paramref name="TargetKind"/> is <see cref="UiExtensionTargetKind.Record"/>.</param>
 /// <param name="ViewExtension">Present when <paramref name="TargetKind"/> is <see cref="UiExtensionTargetKind.View"/>.</param>
+[Label("en", "UI extension"), Label("et", "Kasutajaliidese laiendus")]
 public sealed record UiExtensionState(
     UiExtensionTargetKind TargetKind,
     string TargetId,

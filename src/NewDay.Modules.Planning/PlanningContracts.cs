@@ -204,6 +204,7 @@ public sealed record SetSourcing(
     [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool Blocked = false) : Command(CommandId);
 
 /// <summary>The state of a <c>planning-item</c> record (each save is a version; earlier versions are kept).</summary>
+[Label("en", "Planning parameters"), Label("et", "Planeerimise parameetrid")]
 public sealed record ItemPlanningParametersState(
     string ItemNo,
     string LocationCode,
@@ -229,6 +230,7 @@ public sealed record SourcingVersion(
     bool Blocked);
 
 /// <summary>The state of a <c>planning-sourcing</c> record: every version, by <c>validFrom</c> ascending.</summary>
+[Label("en", "Sourcing"), Label("et", "Hankeallikas")]
 public sealed record SourcingState(string ItemNo, Guid VendorId, IReadOnlyList<SourcingVersion> Versions);
 
 /// <summary>A row of <c>planning.item-parameter-list</c> (filters <c>itemNo</c>, <c>locationCode</c>): the current version of a record.</summary>
@@ -571,6 +573,7 @@ public sealed record CutPatternPiece(
 /// item, piece length ℓ (the input's quantity per batch) and BOM version code of the version it was checked against
 /// (erratum PE26). Blocking or unblocking is a new version.
 /// </summary>
+[Label("en", "Cutting pattern"), Label("et", "Lõikemuster")]
 public sealed record CutPatternState(
     string ItemNo,
     string Alternative,

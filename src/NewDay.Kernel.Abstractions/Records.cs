@@ -71,6 +71,7 @@ public interface IStreamLog
 /// <param name="Record">The record in its <c>category/key</c> form, e.g. <c>customer/3f2a…</c>.</param>
 /// <param name="Version">The version to set back to, from 1.</param>
 [ContractName("record.restore-version")]
+[Label("en", "Restore record version"), Label("et", "Taasta kirje versioon")]
 public sealed record RestoreRecordVersion(Guid CommandId, string Record, long Version) : Command(CommandId);
 
 /// <summary>Stable error codes of versioned records.</summary>

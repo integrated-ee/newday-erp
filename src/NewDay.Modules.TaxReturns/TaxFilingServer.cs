@@ -110,14 +110,12 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
             return;
         }
 
-        var tenant = audit[0].Tenant;
         var worker = _workers.GetOrAdd(tenant, t => new TaxFilingWorker(kernel, kernel, channels, t) { BeforeStep = EnsureLeaseAsync });
         var outcome = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
         if (outcome is { } recordedOutcome)

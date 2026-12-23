@@ -190,6 +190,7 @@ public sealed record DefineReport(
 /// <param name="BalanceCheck">The balance check formula, or null.</param>
 /// <param name="Translations">The name in other UI languages, or null.</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Report definition"), Label("et", "Aruande vorm")]
 public sealed record ReportDefinitionState(
     string Code,
     string Name,
