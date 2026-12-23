@@ -83,17 +83,22 @@ test.describe('#950 on a 320 px screen', () => {
     await page.keyboard.press('Tab');
     const line = page.getByRole('group', { name: 'Rida 1', exact: true });
     await expect(line.getByText('Hinnareegel: Toy list price')).toBeVisible();
-    /** What ends outside the card, or is wider than its own place in it. */
+    /** The cells that reach out of the card, and the texts that reach out of their cell. */
     const out = () =>
-      line.evaluate((e) => {
-        const { left, right } = e.getBoundingClientRect();
-        return [...e.querySelectorAll('*')]
-          .filter((part) => !part.closest('.visually-hidden, svg') && !part.matches('input, textarea') && part.getBoundingClientRect().width > 0)
-          .filter((part) => {
-            const at = part.getBoundingClientRect();
-            return at.left < left || at.right > right || (getComputedStyle(part).display !== 'inline' && part.scrollWidth > part.clientWidth + 1);
-          })
-          .map((part) => `${part.tagName} ${part.className}: ${part.textContent}`);
+      line.evaluate((card) => {
+        const reaches = (part: DOMRect, place: DOMRect) => part.left < place.left - 1 || part.right > place.right + 1;
+        return [...card.querySelectorAll('td')].flatMap((cell) => {
+          const place = cell.getBoundingClientRect();
+          const found = reaches(place, card.getBoundingClientRect()) ? [`the cell ${cell.className}`] : [];
+          const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(texts.currentNode);
+            const hidden = texts.currentNode.parentElement!.closest('.visually-hidden');
+            if (!hidden && [...range.getClientRects()].some((part) => reaches(part, place))) found.push(texts.currentNode.textContent!);
+          }
+          return found;
+        });
       });
     expect(await out()).toEqual([]);
     const refusal = { code: 'purchase.subcontract-unit-price-required', message: 'Give a unit price.', field: 'lines[0].unitPrice', rule: 'price', suggestion: null };
