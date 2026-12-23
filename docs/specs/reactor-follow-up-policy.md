@@ -152,7 +152,8 @@ steps and writes nothing (design rule 3).
 8. **An approval runs only the follow-ups the approver saw (M1, M3, minor 2).** `approval.approve` runs the stored
    submitted commands with their ids, on today's state, as today (policy-engine decision 8). Their defaulters run again,
    as they do today, and a changed default of a *submitted* command is not compared. Their reactors derive the
-   follow-ups again. For each approval in the plan (a plan may approve more than one) the kernel compares that
+   follow-ups again (a plugin's are read by today's rules: [wasm-plugin-host](wasm-plugin-host.md) WPH42). For each
+   approval in the plan (a plan may approve more than one) the kernel compares that
    approval's approval-run follow-ups with its stored `followUps`. The reactions of the `approval.approve` step itself
    are not part of the comparison.
    - **Before each derived follow-up runs**, its reactor output goes through its defaulters, and the resulting decided

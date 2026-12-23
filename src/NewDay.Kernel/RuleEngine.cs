@@ -101,7 +101,7 @@ internal static class RuleEngine
     /// (<see cref="PlatformFaults"/>, #1044), the plan footprint abort included (docs/specs/slice-4/period-close.md
     /// decision 17), and the refusals the kernel raises itself.
     /// </summary>
-    private static bool PassesThrough(Exception e) =>
+    internal static bool PassesThrough(Exception e) =>
         PlatformFaults.Is(e) || e is MissingProviderException or RuleRefusedException;
 
     /// <summary>

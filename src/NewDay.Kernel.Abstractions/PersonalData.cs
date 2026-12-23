@@ -408,10 +408,15 @@ public static class PersonalDataSlots
 
     /// <summary>
     /// Facts about a subject. Chained from null: the module that owns the kind answers from the subject's record; null
-    /// means no module knows the subject.
+    /// means no module knows the subject. A later provider keeps that the subject is a natural person and every linked
+    /// subject, so an erasure reaches them (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<PersonalDataSubject, PersonalDataSubjectFacts?> Subjects =
-        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>("person-data.subjects", _ => null);
+        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>(
+            "person-data.subjects",
+            _ => null,
+            keeps: facts => (facts!.Linked ?? []).Select(l => new KeptAnswer($"linked subject {l}"))
+                .Concat(facts.NaturalPerson ? [new KeptAnswer("natural person")] : []));
 }
 
 /// <summary>
