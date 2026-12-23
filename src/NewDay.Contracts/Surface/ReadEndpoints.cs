@@ -595,9 +595,9 @@ internal static partial class ReadEndpoints
         var services = http.RequestServices;
         var lookup = services.GetRequiredService<ModuleCatalog>().Lookups.FirstOrDefault(l => l.Entity == entity);
 
-        // Standard codes are no company's data (LookupDefinition.CodesOf): a member who names no company reads them too, as the
-        // form that creates the first company does. Every other refusal stands.
-        var needsNoCompany = lookup?.CodesOf is not null
+        // A lookup that says it holds no company's data is also answered to a member who names no company, as in the form that
+        // creates the first company. Every other refusal stands.
+        var needsNoCompany = lookup is { HoldsNoCompanyData: true }
             && services.GetRequiredService<IReadAccessPolicy>().CheckRead(caller) is { Code: AccessErrorCodes.CompanyRequired };
         if (!needsNoCompany && ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
         {

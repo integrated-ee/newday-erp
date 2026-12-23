@@ -29,4 +29,14 @@ public sealed class CountryLookupContractTests
         var country = Assert.Single(lookups);
         Assert.Equal(("country", "region"), (Str(country["entity"]), Str(country["codesOf"])));
     }
+
+    [Fact]
+    public void P66_only_the_country_lookup_says_that_it_holds_no_company_data()
+    {
+        // A lookup is answered without a company only by its own word; a new one that says so is added here on purpose.
+        var catalog = ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules());
+
+        Assert.Equal(["country"], catalog.Lookups.Where(l => l.HoldsNoCompanyData).Select(l => l.Entity));
+        Assert.False(new LookupDefinition("other", (_, _, _, _) => Task.FromResult<IReadOnlyList<LookupOption>>([])) { CodesOf = "region" }.HoldsNoCompanyData);
+    }
 }

@@ -1033,10 +1033,17 @@ public sealed record LookupDefinition(string Entity, Func<ReadScope, string, int
     /// <summary>
     /// Set when the options are codes of a short, closed standard list (docs/specs/slice-4/parties.md section 8, #1014): what
     /// they are codes of, a type of the browser's <c>Intl.DisplayNames</c>, e.g. <c>region</c>. The options carry no names; a
-    /// client names the codes in its own language. Such a list holds no company's data, so it is also served to a member who
-    /// names no company, and it is answered whole when no limit is given. Null for every other lookup.
+    /// client names the codes in its own language. Such a list is answered whole when no limit is given. Null for every other
+    /// lookup.
     /// </summary>
     public string? CodesOf { get; init; }
+
+    /// <summary>
+    /// True when the answer holds no company's data, whoever asks: then a member who names no company gets it too, e.g. in the
+    /// form that creates the first company (#1014). The scope's company is empty in such a read. False by default: the lookup is
+    /// refused without a company.
+    /// </summary>
+    public bool HoldsNoCompanyData { get; init; }
 
     /// <summary>
     /// The equality filters the lookup takes besides the text (<c>GET /lookup/{entity}?q=&amp;{filter}={value}</c>), e.g.

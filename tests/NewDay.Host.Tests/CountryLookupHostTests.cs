@@ -36,10 +36,21 @@ public sealed class CountryLookupHostTests(Postgres postgres) : IClassFixture<Po
 
         Assert.Equal<string?>(CountryCodes.All, Column(await OkAsync(host, "/lookup/country", token), "id"));
 
-        // Every other refusal stands: another lookup, a company the caller has no role in, nobody signed in.
-        using var currency = await GetAsync(host, "/lookup/currency", token);
-        Assert.Equal(HttpStatusCode.BadRequest, currency.StatusCode);
+        foreach (var other in KernelOf(host).Catalog.Lookups.Where(l => l.Entity != "country"))
+        {
+            using var refused = await GetAsync(host, "/lookup/" + other.Entity, token);
+            Assert.True(refused.StatusCode == HttpStatusCode.BadRequest, $"{other.Entity} must need a company; got {refused.StatusCode}.");
+            Assert.Contains("company-required", await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task P66_nobody_signed_in_reads_no_countries()
+    {
+        await using var host = await IdentityTestHost.StartOnDatabaseAsync(await postgres.CreateDatabaseAsync(), modules: SalesModules());
+
         using var nobody = await GetAsync(host, "/lookup/country", null);
+
         Assert.Equal(HttpStatusCode.Unauthorized, nobody.StatusCode);
     }
 }
