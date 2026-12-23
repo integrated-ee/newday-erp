@@ -97,6 +97,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
+        var wait = new LongWait(SubscriberName, logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -107,7 +108,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
 
                 // All three have ended before the lease is given back or taken again.
                 await Task.WhenAll(
-                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held),
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held, wait),
                     PassLoopAsync(_cyclePass, (now, ct) => CyclePassAsync(kernel, now, ct), LogCyclePassFailed, held),
                     PassLoopAsync(_pendingPass, (_, ct) => PendingPassAsync(kernel, ct), LogPendingPassFailed, held)).ConfigureAwait(false);
             },

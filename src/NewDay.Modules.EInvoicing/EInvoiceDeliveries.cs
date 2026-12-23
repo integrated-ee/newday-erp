@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using NewDay.Host;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.EInvoicing;
@@ -216,9 +217,10 @@ public sealed record EInvoiceRecovery(IReadOnlyList<EInvoiceOutcome> Outcomes, b
 /// The send subscriber's deliveries and the rounds through what waits (spec e-invoice-channel-seams, decisions 10 to 14a):
 /// an event that cannot be sent now, because its channel cannot be reached, its receiver list was never read or its document's
 /// PDF is not there, gets a row and the log moves on. A round tries the rows that are due again. A row that has waited
-/// <see cref="GiveUpAfter"/> is given up on the document at its next failure, whatever that is, so nothing waits for ever and
-/// nothing is dropped without a trace. The exception is a row whose channel has answered (<see cref="EInvoiceWaiting.Answered"/>):
-/// it is tried until the answer is recorded, because the document may have arrived.
+/// <see cref="GiveUpAfter"/> is given up on the document at its next failure, so nothing is dropped without a trace. Two rows
+/// stay longer: one whose channel has answered (<see cref="EInvoiceWaiting.Answered"/>) is tried until the answer is recorded, because
+/// the document may have arrived; and a failure of the moment that is ours (<see cref="EInvoiceRetries.IsOfTheMoment"/>) ends nothing.
+/// Such a row is an error in the log each hour.
 /// </summary>
 /// <param name="worker">The worker that sends.</param>
 /// <param name="log">The log the waiting events are read from.</param>
@@ -253,6 +255,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// next ones are not, until the request has been looked at.
     /// </summary>
     private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _notRecovered = new();
+
+    /// <summary>The rows that are past their 24 hours and still there, with the hours that the log told last.</summary>
+    private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _told = new();
 
     /// <summary>
     /// Taken for one event from the log or one waiting row at a time, so the two never run side by side and a round through
@@ -391,13 +396,23 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     {
         // An event that is delivered again may have a row from before. One that does not concern e-invoicing never has.
         var row = EInvoiceOutboundWorker.DocumentOf(recorded).No is null ? null : await waiting.FindAsync(tenant, recorded.Stream, recorded.Version, cancellationToken).ConfigureAwait(false);
-        if (row is { Answered: true })
+        if (row is { Answered: true } || (row is not null && time.GetUtcNow() - row.FirstFailureAt >= GiveUpAfter))
         {
             // Tried by the rounds until the answer is recorded. Here its failures would hold up the log, for they have no limit.
+            // A row that has waited its 24 hours has one try left, and the rounds make it (#1061).
             return Waits(recorded);
         }
 
+        // Without a row nothing else keeps the 24 hours of a request that comes again (#1061).
+        var calledBefore = row is null && await MayHaveBeenCalledBeforeAsync(recorded, cancellationToken).ConfigureAwait(false);
         EInvoiceOutcome outcome;
+        if (calledBefore && IsKeyForgotten(recorded, time.GetUtcNow()))
+        {
+            outcome = await worker.GiveUpLostRowAsync(recorded, cancellationToken).ConfigureAwait(false);
+            retries.Forget(recorded);
+            return outcome;
+        }
+
         try
         {
             outcome = await retries.HandleAsync(worker, recorded, row?.Environment, cancellationToken).ConfigureAwait(false);
@@ -407,7 +422,8 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             var now = time.GetUtcNow();
             var environment = await worker.EnvironmentOfAsync(recorded, cancellationToken).ConfigureAwait(false);
             await waiting.AddAsync(
-                new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, now, now + Wait(e, 1), 1, EInvoiceCause.Of(e), environment, e is EInvoiceAnswerNotRecordedException),
+                new EInvoiceWaiting(
+                    tenant, recorded.Stream, recorded.Version, FirstFailure(calledBefore, recorded, now), now + Wait(e, 1), 1, EInvoiceCause.Of(e), environment, e is EInvoiceAnswerNotRecordedException),
                 cancellationToken).ConfigureAwait(false);
             Note(recorded.Stream, recorded.Version, e, row?.Failures ?? 1);
             return Waits(recorded);
@@ -464,6 +480,11 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 return null;
             }
 
+            if (waitedLong)
+            {
+                await EnsureWritableAsync(row, cancellationToken).ConfigureAwait(false);
+            }
+
             // Once the channel has answered, failures are not counted: they are no failures to send.
             var outcome = row.Answered
                 ? await worker.HandleAsync(recorded, mayCall: true, row.Environment, mayAskForPdf: true, cancellationToken).ConfigureAwait(false)
@@ -494,10 +515,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// <summary>
     /// The try of a row that has waited <see cref="GiveUpAfter"/>: it works, or it is given up on the document. When the round
     /// is over for the channel the checks before the call are still made, so what is finished already is not given up. An
-    /// answer that cannot be recorded is thrown on: it is no failure to send.
+    /// answer that cannot be recorded is thrown on: it is no failure to send. So is a failure of the moment that is ours
+    /// (<see cref="EInvoiceRetries.IsOfTheMoment"/>): the channel did not fail, and this try comes later (#1061).
     /// </summary>
     private async Task<EInvoiceOutcome> LastTryAsync(EInvoiceWaiting row, RecordedEvent recorded, string? channel, bool isOver, Dictionary<string, string?> over, CancellationToken cancellationToken)
     {
+        if (!isOver)
+        {
+            await EnsureWritableAsync(row, cancellationToken).ConfigureAwait(false);
+        }
+
         EInvoiceOutcome outcome;
         try
         {
@@ -516,7 +543,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             };
             outcome = await worker.GiveUpWithoutPdfAsync(recorded, cause, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && !EInvoiceRetries.IsOfTheMoment(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             var cause = EInvoiceCause.Of(e);
             if (channel is not null && e is EInvoiceChannelUnavailableException)
@@ -560,7 +587,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
         var now = time.GetUtcNow();
         var mayHaveBeenCalled = await worker.MayHaveBeenCalledAsync(recorded, cancellationToken).ConfigureAwait(false);
-        if (mayHaveBeenCalled && now - recorded.CommittedAt >= GiveUpAfter)
+        if (mayHaveBeenCalled && IsKeyForgotten(recorded, now))
         {
             // Its file may have reached the channel more than a day ago, for the pin that holds it is never older than the request
             // and keeps no time of its own (decision 11a as changed on 23 Dec 2026). The channel may no longer know the key.
@@ -568,13 +595,56 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return failed.Kind == EInvoiceOutcomeKind.AlreadyRecorded ? null : failed;
         }
 
-        // A try that may have reached the channel came after the request, so the 24 hours count from the request: the channel
-        // knows a key for 24 hours after the first failure and until the next try, and this row ends no later than one that was
-        // never lost. Without such a try they count from now.
-        var first = mayHaveBeenCalled && recorded.CommittedAt < now ? recorded.CommittedAt : now;
-        await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, first, now, 1, NoRow, environment), cancellationToken).ConfigureAwait(false);
+        await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, FirstFailure(mayHaveBeenCalled, recorded, now), now, 1, NoRow, environment), cancellationToken).ConfigureAwait(false);
         return Waits(recorded);
     }
+
+    /// <summary>
+    /// Fails when the database takes no row now. The channel need not know the key after 24 hours and one more try, so a call then is
+    /// only made when what comes of it can be stored; else each round would call it anew (#1061).
+    /// </summary>
+    private Task EnsureWritableAsync(EInvoiceWaiting row, CancellationToken cancellationToken) => waiting.SaveAsync(row, cancellationToken);
+
+    /// <summary>
+    /// Whether an earlier try of a request may have reached the channel. When the content store, which knows, fails in a way that does
+    /// not pass, nobody can say, and that counts as yes. For a request whose key may be forgotten that is the end, so there the store
+    /// gets the attempts of any other failure first.
+    /// </summary>
+    private async Task<bool> MayHaveBeenCalledBeforeAsync(RecordedEvent recorded, CancellationToken cancellationToken)
+    {
+        if (recorded.Event is not EInvoiceSendRequested)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await worker.MayHaveBeenCalledAsync(recorded, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!SubscriberFailures.Passes(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        {
+            if (IsKeyForgotten(recorded, time.GetUtcNow()) && !retries.UsesUpTheLast(recorded))
+            {
+                throw;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Whether the channel may no longer know the key of a request that a try may have reached it with, so that it would take the same
+    /// file as a second e-invoice: the request was made <see cref="GiveUpAfter"/> ago or longer (decision 11a).
+    /// </summary>
+    private static bool IsKeyForgotten(RecordedEvent request, DateTimeOffset now) => now - request.CommittedAt >= GiveUpAfter;
+
+    /// <summary>
+    /// When the 24 hours of a new row began. A try that may have reached the channel before came after the request, so they count from
+    /// the request: the channel knows a key for 24 hours after the first failure and until the next try, and this row ends no later
+    /// than one that was there all the time. Without such a try they count from now.
+    /// </summary>
+    private static DateTimeOffset FirstFailure(bool calledBefore, RecordedEvent recorded, DateTimeOffset now) =>
+        calledBefore && recorded.CommittedAt < now ? recorded.CommittedAt : now;
 
     /// <summary>A request the recoveries leave out until the server starts again: it is logged once.</summary>
     private void LeaveOut(StreamId stream, int attempt, string cause)
@@ -589,7 +659,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     private async Task<EInvoiceOutcome> MoveAsync(EInvoiceWaiting row, RecordedEvent? recorded, string cause, string? logged, Exception? failure, CancellationToken cancellationToken)
     {
         var failures = row.Failures + 1;
-        var next = time.GetUtcNow() + (failure is null ? Pause(failures) : Wait(failure, failures));
+        var now = time.GetUtcNow();
+        var hours = (int)(now - row.FirstFailureAt).TotalHours;
+        if (now - row.FirstFailureAt >= GiveUpAfter && (!_told.TryGetValue((row.Stream, row.Version), out var told) || hours > told))
+        {
+            // Not given up, so no document shows it (#1061).
+            _told[(row.Stream, row.Version)] = hours;
+            worker.LogWaitsTooLong(row.Stream, row.Version, hours, failure is null ? cause : EInvoiceCause.ForLog(failure));
+        }
+
+        var next = now + (failure is null ? Pause(failures) : Wait(failure, failures));
         await waiting.SaveAsync(row with { Failures = failures, NextAt = next, LastError = cause, Answered = row.Answered || failure is EInvoiceAnswerNotRecordedException }, cancellationToken).ConfigureAwait(false);
         Note(row.Stream, row.Version, failure, failures);
         if (logged is not null)
@@ -603,6 +682,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     private Task RemoveAsync(EInvoiceWaiting row, CancellationToken cancellationToken)
     {
         PdfWaits?.Stop(tenant, row.Stream, row.Version);
+        _told.TryRemove((row.Stream, row.Version), out _);
         return waiting.RemoveAsync(tenant, row.Stream, row.Version, cancellationToken);
     }
 

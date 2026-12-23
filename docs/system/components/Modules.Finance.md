@@ -445,7 +445,8 @@ without names, to the forms and over MCP (#1014, P66–P69). Tests:
   (`country-packs`, System) with the reason `Country pack {code} {from} → {version}: automatic additions.` and a
   vouched source `country-pack:{code}@{version}`; plan and command ids derive from tenant, company, pack and version,
   so several servers commit one run. A refusal is recorded once (`countrypack.record-additions-refusal`); an exception
-  is counted in memory per (tenant, company, pack, version) and recorded at the third. Never inside a person's command.
+  is counted in memory per (tenant, company, pack, version) and recorded at the third; a failure of the moment is not counted
+  (`SubscriberFailures.Passes`, [Host](Host.md), #1061). Never inside a person's command.
 - **The number series index (#549).** `FinanceServer` also registers `NumberSeriesIndexService` when the host has a
   database ([reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §3,
   "Building it once"). One server at a time does the work, under the lease `number-series.index`. When it gets the lease, at
@@ -507,8 +508,8 @@ company up to date (CA41).
 ## Transient kernel answers (#318)
 
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command:
-`PackUpdateRunner` counts it as a failed try (as an exception) instead of recording it as the version's refusal
-(`countrypack.record-additions-refusal`), and `NumberSeriesIndexService` throws `TransientResultException` for
+`PackUpdateRunner` tries the version again at the next tick, without counting a try (#1061), instead of recording it as the version's
+refusal (`countrypack.record-additions-refusal`), and `NumberSeriesIndexService` throws `TransientResultException` for
 `number-series.index-prefixes`, which its subscriber counts as transient and delivers again.
 
 ## Known limits and follow-ups

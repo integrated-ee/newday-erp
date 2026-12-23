@@ -278,6 +278,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _follow;
+        var wait = new LongWait(SubscriberName, logger, EInvoiceRetries.IsOfTheMoment);
         return SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -290,7 +291,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 // without a row one whose row was lost, not one the log has yet to come to (decision 11a).
                 var caughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await Task.WhenAll(
-                    FollowAsync(kernel, subscriber, interval, caughtUp, held),
+                    FollowAsync(kernel, subscriber, interval, wait, caughtUp, held),
                     GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, caughtUp.Task, held)).ConfigureAwait(false);
             },
             failure => LogLeaseMissing(logger, failure is null ? "the connection that held it was cut" : EInvoiceCause.ForLog(failure)),
@@ -329,10 +330,11 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// failure before it says so in the log, once.
     /// </para>
     /// </summary>
-    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, TaskCompletionSource caughtUp, CancellationToken held)
+    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, LongWait wait, TaskCompletionSource caughtUp, CancellationToken held)
     {
+        wait.LeaseTaken();
         var failures = 0;
-        var handling = false;
+        RecordedEvent? handling = null;
         var deliverable = false;
         var toldHeldUp = false;
         while (!held.IsCancellationRequested)
@@ -343,9 +345,10 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 var delivered = await subscriber.PollAsync(
                     async (recorded, ct) =>
                     {
-                        handling = true;
+                        handling = recorded;
                         await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-                        handling = false;
+                        handling = null;
+                        wait.Done(recorded);
                         failures = 0;
                     },
                     cancellationToken: held).ConfigureAwait(false);
@@ -368,14 +371,15 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 // the kernel itself says when the log cannot be read ("run the migration first") is ours and is logged in full;
                 // as a copy, because a logger writes the exceptions inside one too. No channel was asked for anything then.
                 failures++;
-                LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
+                LogFailed(logger, failures, EInvoiceCause.ForLog(e), handling is null && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
+                wait.Failed(handling, e);
                 if (!toldHeldUp && !caughtUp.Task.IsCompleted)
                 {
                     toldHeldUp = true;
                     LogRecoveryHeldUp(logger);
                 }
 
-                handling = false;
+                handling = null;
                 await Task.Delay(RenderRetries.Backoff(interval, failures), held).ConfigureAwait(false);
             }
         }
