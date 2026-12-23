@@ -166,3 +166,41 @@ describe('HttpApiClient.getCompanyLogo', () => {
     }
   });
 });
+
+describe('HttpApiClient.getWaitingCompanyLogo (#920)', () => {
+  it('GETs the picture of the approval with the token and the company', async () => {
+    answer = { status: 200, body: new Uint8Array([1, 2, 3]), type: 'image/png' };
+
+    const read = await api().getWaitingCompanyLogo('ap/1', 'co-1');
+
+    expect([sent[0]!.method, sent[0]!.url]).toEqual(['GET', '/api/documents/logo/approvals/ap%2F1']);
+    expect(sent[0]!.headers['authorization']).toBe('Bearer tok-1');
+    expect(sent[0]!.headers[COMPANY_HEADER.toLowerCase()]).toBe('co-1');
+    expect(read.ok && read.logo?.size).toBe(3);
+  });
+
+  it.each(['approval.not-pending', 'approval.not-found'])('CL46: 404 %s means that nothing waits any more', async (code) => {
+    answer = { status: 404, body: refusal(code, 'approvalId') };
+
+    expect(await api().getWaitingCompanyLogo('ap-1', 'co-1')).toEqual({ ok: true, logo: null });
+  });
+
+  it.each([
+    [500, 'company-logo.content-damaged'],
+    [403, 'auth.not-permitted'],
+  ])('%i keeps its code %s', async (status, code) => {
+    answer = { status, body: refusal(code, null) };
+
+    expect(await api().getWaitingCompanyLogo('ap-1', 'co-1')).toEqual({ ok: false, error: expect.objectContaining({ code }) });
+  });
+
+  it('an answer without a typed error and a network failure reject; 401 tells the shell', async () => {
+    answer = { status: 404, body: '<html>', type: 'text/html' };
+    await expect(api().getWaitingCompanyLogo('ap-1', 'co-1')).rejects.toBeInstanceOf(ApiError);
+    answer = 'network';
+    await expect(api().getWaitingCompanyLogo('ap-1', 'co-1')).rejects.toThrow('Failed to fetch');
+    answer = { status: 401, body: refusal('auth.unauthenticated', null) };
+    await expect(api().getWaitingCompanyLogo('ap-1', 'co-1')).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});

@@ -427,7 +427,8 @@ only when a row's code is not on the list. Tests:
   when the host has a database. It runs `PackUpdateRunner.RunAsync(tenant)` for every tenant
   `TenancyGuard.TenantsToServeAsync` returns, once shortly after startup (retrying while the database starts) and
   then every `CountryPacks:CheckInterval` (default one hour; `00:00:00` turns it off, startup run included; a value
-  that is not a non-negative time span is logged as a warning and the default is used). The
+  that is not a non-negative time span is logged as a warning and the default is used; with more than a day or less than
+  100 ms the server does not start, #951). The
   runner lists the `finance.setup-pack` states, in catalog dependency order, and for each pack whose installed version
   is newer than the applied one and the last automatic run executes an add-only plan as `SetupPacks.UpdateActor`
   (`country-packs`, System) with the reason `Country pack {code} {from} → {version}: automatic additions.` and a

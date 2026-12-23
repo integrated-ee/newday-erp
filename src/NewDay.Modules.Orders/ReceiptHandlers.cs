@@ -441,7 +441,9 @@ internal static class ReceiptHandlers
             l.Line.GrniAccount,
             l.Line.GrniDimensions,
             party,
-            l.Line.AdjustmentAccount)).ToArray();
+            l.Line.AdjustmentAccount,
+            // A standard item's line says what it moved: its value less its purchase price variance.
+            MovedValue: l.Line.StandardCost is null ? null : l.Line.Value - l.Line.PurchasePriceVariance)).ToArray();
         var plan = reversed.Length == 0 ? null : StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReversePurchaseReceipt>(), "receiptNo", reads, errors);
         if ((plan is null && reversed.Length > 0) || errors.Count > 0)
         {

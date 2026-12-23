@@ -48,6 +48,7 @@ public sealed class McpParityTests
         ("GET", "/principals/{id}", "get_principal"),
         ("GET", "/history/{category}/{key}", "get_history"),
         ("GET", "/search", "search"), // docs/specs/global-search.md (#122)
+        ("GET", "/approvals/{approvalId}", "get_approval"), // docs/specs/approval-review-card.md (#116)
     ];
 
     /// <summary>Decision 9's permanent entries that every host maps, by method and path.</summary>
@@ -98,6 +99,7 @@ public sealed class McpParityTests
         ("GET", "/principals/{id}"),
         ("GET", "/history/{category}/{key}"),
         ("GET", "/search"),
+        ("GET", "/approvals/{approvalId}"),
         ("GET", "/bank/payment-files/{fileId}"),
         ("GET", "/attachments/{id}/content"),
         ("POST", "/documents/{documentType}/{number}/preview"),

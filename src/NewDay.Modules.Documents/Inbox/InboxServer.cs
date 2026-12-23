@@ -44,7 +44,7 @@ public static class InboxServer
     /// <summary>Configuration key of the inbound mail domain (default <c>in.localhost</c>).</summary>
     public const string DomainKey = "Inbox:Domain";
 
-    /// <summary>Configuration key of the time between mailbox polls (a <see cref="TimeSpan"/>; default 1 minute).</summary>
+    /// <summary>Configuration key of the time between mailbox polls (a <see cref="TimeSpan"/>; default 1 minute, at least 5 seconds, at most a day).</summary>
     public const string PollIntervalKey = "Inbox:PollInterval";
 
     /// <summary>The name of an upload whose own name leaves nothing usable.</summary>
@@ -244,6 +244,8 @@ public static class InboxServer
 /// </summary>
 internal sealed partial class InboxMailboxService(IServiceProvider services, ILogger<InboxMailboxService> logger) : BackgroundService
 {
+    private readonly TimeSpan _every = PassInterval.Of(services.GetService<IConfiguration>(), InboxServer.PollIntervalKey, TimeSpan.FromMinutes(1), atLeast: TimeSpan.FromSeconds(5));
+
     private readonly ConcurrentDictionary<TenantId, InboundMailWorker> _workers = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -253,8 +255,7 @@ internal sealed partial class InboxMailboxService(IServiceProvider services, ILo
             return;
         }
 
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(InboxServer.PollIntervalKey) ?? TimeSpan.FromMinutes(1);
-        using var timer = new PeriodicTimer(interval < TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : interval);
+        using var timer = new PeriodicTimer(_every);
         try
         {
             // The first poll waits one interval, so a starting server (migrations, seeds) is never polled half-ready.

@@ -1,0 +1,69 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using NewDay.Kernel;
+
+namespace NewDay.Architecture.Tests;
+
+/// <summary>
+/// Spec docs/specs/agent-redaction.md decision 6, AR49 (#116). The redactor walks the members of a type, and a member that holds free
+/// JSON has none to walk. So it says which command's fields it holds, or stands here because it holds no command's.
+/// </summary>
+public sealed class FreeJsonRedactionTests
+{
+    private static readonly string[] NoCommand =
+    [
+        // Scalars whose strings are codes: the catalogue refuses anything else (policy-order-totals decision 1).
+        "PolicyFactsEntry.Values",
+
+        // What a company or a module declares about a field or an action, the same for every record.
+        "AddCustomField.Default", "UpdateCustomField.Default", "CustomFieldDefinition.Default",
+        "PartnerRecordMigrationStep.DefaultValue", "ViewListActionExtension.Prefill",
+
+        // The values of custom fields: the member that holds them says who sees them.
+        "CustomValues.Values",
+
+        // A partner module's own JSON: its manifest describes it, and no .NET type does.
+        "PartnerCommand.Payload", "PartnerEvent.Payload", "PartnerRecordState.Data",
+    ];
+
+    [Fact]
+    public void AR49_a_member_that_holds_free_json_says_which_commands_fields_they_are()
+    {
+        // [SCENARIO] AR49: over every public type of the shipped modules and the kernel.
+        var catalog = ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules());
+        var members = catalog.Commands.Keys.Concat(catalog.Events.Keys).Concat(catalog.Records.Values).Append(typeof(ModuleCatalog)).Append(typeof(Command))
+            .Select(t => t.Assembly).Distinct()
+            .SelectMany(a => a.GetExportedTypes())
+            .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            .Where(p => p.GetIndexParameters().Length == 0 && IsFreeJson(p.PropertyType))
+            .ToArray();
+
+        var marked = members.Where(p => Markers(p).Any()).Select(Name).Order(StringComparer.Ordinal);
+        var unmarked = members.Where(p => !Markers(p).Any()).Select(Name).Order(StringComparer.Ordinal);
+
+        Assert.Equal(["ProposedStep.Input", "ScheduledStep.Arguments"], marked);
+        Assert.Equal(NoCommand.Order(StringComparer.Ordinal), unmarked);
+        Assert.All(members.SelectMany(p => Markers(p).Select(m => (p, m))), x =>
+            Assert.Equal(typeof(string), x.p.DeclaringType!.GetProperty(x.m)?.PropertyType));
+    }
+
+    private static string Name(PropertyInfo property) => property.DeclaringType!.Name + "." + property.Name;
+
+    /// <summary>The sibling that names the command, from the marker on the property or on the constructor parameter it comes from.</summary>
+    private static IEnumerable<string> Markers(PropertyInfo property) => ReadMembers.Of(property.DeclaringType!)
+        .Where(m => m.Property.Name == property.Name)
+        .SelectMany(m => m.Attributes)
+        .Select(a => a switch
+        {
+            StoredArgumentsAttribute arguments => arguments.CommandMember,
+            PersonalDataCommandAttribute command => command.CommandMember,
+            _ => null,
+        })
+        .OfType<string>();
+
+    private static bool IsFreeJson(Type type) =>
+        type == typeof(JsonElement) || type == typeof(JsonDocument) || typeof(JsonNode).IsAssignableFrom(type)
+        || (type.HasElementType && IsFreeJson(type.GetElementType()!))
+        || (type.IsGenericType && type.GetGenericArguments().Any(IsFreeJson));
+}

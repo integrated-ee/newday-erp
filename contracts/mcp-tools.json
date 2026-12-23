@@ -53388,6 +53388,31 @@
       }
     },
     {
+      "name": "get_approval",
+      "title": "Read a request",
+      "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. It shows what the asker was shown then; to see what approving it does now, `simulate` `approval.approve`. Only a person can do that, approve it or reject it. A command with `withheld` true has no input here, and `withheldReason` says why: `not-permitted`, it is about access or personal data and the reader has no right to that; `outside-text-unknown`, nothing says which of its fields hold text from outside, so only a person who opens the request sees them. Members listed in `redacted` hold text from outside the company and are hidden from agents. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "title": "Approval id",
+            "description": "The request's id, as get_queue writes it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approvalId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "describe_read",
       "title": "Describe a list, record or lookup",
       "description": "What a list (kind query: its columns, filters, ranges, search and sortable columns), a record type (kind record: its fields, related lists and history) or a lookup (kind lookup: its filters) offers, with its labels in each language the catalog carries: the entry of the UI metadata for this caller. Columns flagged untrusted hold text from outside the company: they are hidden from agents and cannot be searched or sorted. Reading only: calling it changes nothing.",
