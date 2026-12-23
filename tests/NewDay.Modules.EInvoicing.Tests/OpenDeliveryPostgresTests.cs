@@ -1,17 +1,29 @@
 using Microsoft.Extensions.Logging;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
+using NewDay.Kernel.Testing;
 using Npgsql;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
 
 namespace NewDay.Modules.EInvoicing.Tests;
 
 /// <summary>
+/// A PostgreSQL 17 server of its own for <see cref="OpenDeliveryPostgresTests"/>, not the process's shared one. ES174b holds a
+/// transaction open and expects the next refresh to read the read model within 2 s once that transaction has ended. What a
+/// catch-up may read ends at the oldest transaction still open anywhere on the server, not only in its own database: on the
+/// shared server a long transaction of another class, such as a new database's migrations, holds that refresh back as well.
+/// </summary>
+public sealed class OpenDeliveryPostgres : PostgresFixture, IAsyncLifetime
+{
+    protected override bool OwnServer => true;
+}
+
+/// <summary>
 /// docs/specs/e-invoice-channel-seams.md, amendment of 23 Dec 2026 (#1028), ES174: a worker built on the PostgreSQL kernel finds
 /// the open deliveries in the read model <see cref="EInvoicingReadNames.OpenDeliveries"/>, which it catches up before it reads;
 /// ES174b: a transaction elsewhere that holds the catch-up back ends the refresh after its limit. Needs Docker.
 /// </summary>
-public sealed class OpenDeliveryPostgresTests(EInvoicingPostgres postgres) : IClassFixture<EInvoicingPostgres>
+public sealed class OpenDeliveryPostgresTests(OpenDeliveryPostgres postgres) : IClassFixture<OpenDeliveryPostgres>
 {
     private static TimeSpan Days(double days) => TimeSpan.FromDays(days);
 
