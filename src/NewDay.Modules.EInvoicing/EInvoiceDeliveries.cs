@@ -217,9 +217,10 @@ public sealed record EInvoiceRecovery(IReadOnlyList<EInvoiceOutcome> Outcomes, b
 /// The send subscriber's deliveries and the rounds through what waits (spec e-invoice-channel-seams, decisions 10 to 14a):
 /// an event that cannot be sent now, because its channel cannot be reached, its receiver list was never read or its document's
 /// PDF is not there, gets a row and the log moves on. A round tries the rows that are due again. A row that has waited
-/// <see cref="GiveUpAfter"/> is given up on the document at its next failure, whatever that is, so nothing waits for ever and
-/// nothing is dropped without a trace. The exception is a row whose channel has answered (<see cref="EInvoiceWaiting.Answered"/>):
-/// it is tried until the answer is recorded, because the document may have arrived.
+/// <see cref="GiveUpAfter"/> is given up on the document at its next failure, so nothing is dropped without a trace. Two rows
+/// stay longer: one whose channel has answered (<see cref="EInvoiceWaiting.Answered"/>) is tried until the answer is recorded, because
+/// the document may have arrived; and a failure of the moment that is ours (<see cref="EInvoiceRetries.IsOfTheMoment"/>) ends nothing.
+/// Such a row is an error in the log each hour.
 /// </summary>
 /// <param name="worker">The worker that sends.</param>
 /// <param name="log">The log the waiting events are read from.</param>
@@ -254,6 +255,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// next ones are not, until the request has been looked at.
     /// </summary>
     private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _notRecovered = new();
+
+    /// <summary>The rows that are past their 24 hours and still there, with the hours that the log told last.</summary>
+    private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _told = new();
 
     /// <summary>
     /// Taken for one event from the log or one waiting row at a time, so the two never run side by side and a round through
@@ -655,7 +659,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     private async Task<EInvoiceOutcome> MoveAsync(EInvoiceWaiting row, RecordedEvent? recorded, string cause, string? logged, Exception? failure, CancellationToken cancellationToken)
     {
         var failures = row.Failures + 1;
-        var next = time.GetUtcNow() + (failure is null ? Pause(failures) : Wait(failure, failures));
+        var now = time.GetUtcNow();
+        var hours = (int)(now - row.FirstFailureAt).TotalHours;
+        if (now - row.FirstFailureAt >= GiveUpAfter && (!_told.TryGetValue((row.Stream, row.Version), out var told) || hours > told))
+        {
+            // Not given up, so no document shows it (#1061).
+            _told[(row.Stream, row.Version)] = hours;
+            worker.LogWaitsTooLong(row.Stream, row.Version, hours, failure is null ? cause : EInvoiceCause.ForLog(failure));
+        }
+
+        var next = now + (failure is null ? Pause(failures) : Wait(failure, failures));
         await waiting.SaveAsync(row with { Failures = failures, NextAt = next, LastError = cause, Answered = row.Answered || failure is EInvoiceAnswerNotRecordedException }, cancellationToken).ConfigureAwait(false);
         Note(row.Stream, row.Version, failure, failures);
         if (logged is not null)
@@ -669,6 +682,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     private Task RemoveAsync(EInvoiceWaiting row, CancellationToken cancellationToken)
     {
         PdfWaits?.Stop(tenant, row.Stream, row.Version);
+        _told.TryRemove((row.Stream, row.Version), out _);
         return waiting.RemoveAsync(tenant, row.Stream, row.Version, cancellationToken);
     }
 

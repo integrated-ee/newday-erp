@@ -512,6 +512,19 @@ public sealed class EInvoiceOutboundWorker
         }
     }
 
+    /// <summary>Logs that a waiting event is still there after its 24 hours, which no document shows: a person should look.</summary>
+    /// <param name="stream">The event's stream.</param>
+    /// <param name="version">The event's version.</param>
+    /// <param name="hours">How long it has waited.</param>
+    /// <param name="cause">Why (<see cref="EInvoiceCause.ForLog"/>).</param>
+    internal void LogWaitsTooLong(StreamId stream, long version, int hours, string cause)
+    {
+        if (_options.Logger is { } logger)
+        {
+            EInvoiceWorkerLog.WaitsTooLong(logger, stream, version, hours, cause);
+        }
+    }
+
     /// <summary>Logs that a waiting event was given up because the log does not have it: no document can show that.</summary>
     /// <param name="stream">The event's stream.</param>
     /// <param name="version">The event's version.</param>
@@ -1226,6 +1239,9 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
     public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
 
+    [LoggerMessage(EventId = 4926, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} has waited {Hours} h and has not ended, on the document or otherwise: {Cause}")]
+    public static partial void WaitsTooLong(ILogger logger, StreamId stream, long version, int hours, string cause);
+
     [LoggerMessage(EventId = 4920, Level = LogLevel.Warning, Message = "E-invoicing: the PDF of {DocumentType} {DocumentNo} could not be asked for again ({Code}); its e-invoice waits, and its next try asks again")]
     public static partial void PdfNotAskedFor(ILogger logger, string documentType, string documentNo, string code);
 
@@ -1726,8 +1742,12 @@ public sealed class EInvoiceRetries(int maxAttempts = 5)
     /// <param name="recorded">The event.</param>
     internal bool UsesUpTheLast(RecordedEvent recorded) => _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1) >= MaxAttempts;
 
-    /// <summary>A failure of the moment that is ours, not the channel's.</summary>
-    internal static bool IsOfTheMoment(Exception failure) => failure is not EInvoiceCallFailedException && SubscriberFailures.Passes(failure);
+    /// <summary>
+    /// A failure of the moment that is ours. What the channel's call throws and what says "not now" (<see cref="EInvoiceDeliveries.MustWait"/>)
+    /// is not, though the time limit of a call may be inside it.
+    /// </summary>
+    internal static bool IsOfTheMoment(Exception failure) =>
+        failure is not EInvoiceCallFailedException && !EInvoiceDeliveries.MustWait(failure) && SubscriberFailures.Passes(failure);
 
     /// <summary>Forgets the failures of an event that is done.</summary>
     /// <param name="recorded">The event.</param>

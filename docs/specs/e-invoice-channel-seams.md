@@ -269,7 +269,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
       receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
-    whatever the failure. **A round that ends because the channel is unreachable, or because of the pause,** also gives
+    whatever the failure, unless it is one of the moment that is ours *(#1061)*: then the row stays, the channel is not called, and the
+    log has an error each hour. **A round that ends because the channel is unreachable, or because of the pause,** also gives
     up every row of that channel that is due and has waited 24 hours, without a call. The checks before the call still come
     first, so a finished attempt is `AlreadyRecorded`. Otherwise new events that keep starting the pause could hold such a
     row for ever.
@@ -298,8 +299,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - **After the 24 hours the channel is called only when the database takes a row** *(#1061)*, which is tried right before the
       call. While nothing can be stored there is no call; then the one try that is left tells what became of the document. When
       the log delivers a request again whose row has waited 24 hours, the row is left to the rounds.
-      One gap is left: when the database fails between that row and the storing of the answer, the next round calls once more, and
-      the channel need not know the key any longer.
+      One gap is left: a row can be stored and the answer can not, because the database fails in between or refuses the answer. Then
+      the channel is called again at each pause until the answer is recorded, and it need not know the key any longer. The log has
+      an error each hour meanwhile.
     - **Every text of a send that was given up after the channel was called** says that the document may have arrived
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
