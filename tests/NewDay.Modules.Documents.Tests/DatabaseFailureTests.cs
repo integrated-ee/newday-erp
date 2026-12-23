@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
@@ -93,6 +94,37 @@ public sealed class DatabaseFailureTests
             Assert.True(passes(new KernelConflictException("injected")));
             Assert.True(passes(new TransientResultException("injected")));
             Assert.False(passes(EachTime()));
+        }
+    }
+
+    [Fact]
+    public void WL35_both_wait_for_a_time_limit_and_not_for_a_text_pattern()
+    {
+        // [SCENARIO] WL35
+        foreach (var passes in new Func<Exception, bool>[] { new RenderRetries().IsTransient, new EmailRetries().IsTransient })
+        {
+            Assert.True(passes(new TimeoutException("injected")));
+            Assert.True(passes(new InvalidOperationException("wrapped", new TimeoutException("injected"))));
+            Assert.False(passes(new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1))));
+            Assert.False(passes(new InvalidOperationException("wrapped", new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1)))));
+        }
+    }
+
+    [Fact]
+    public void WL35_a_renderer_or_a_mail_server_that_says_that_it_was_reached_is_not_waited_for_whatever_the_cause()
+    {
+        // [SCENARIO] WL35: its own answer comes before that of the time limit inside it, also when another exception is around it.
+        var render = new RenderRetries();
+        var email = new EmailRetries();
+        var slow = new TaskCanceledException("injected", new TimeoutException("injected"));
+        foreach (var reached in new[] { false, true })
+        {
+            var renderer = new PdfRendererUnavailableException("injected", slow) { IsConnectionFailure = !reached };
+            var server = new EmailTransportException("injected", slow) { IsConnectionFailure = !reached };
+            Assert.Equal(!reached, render.IsTransient(renderer));
+            Assert.Equal(!reached, render.IsTransient(new InvalidOperationException("wrapped", renderer)));
+            Assert.Equal(!reached, email.IsTransient(server));
+            Assert.Equal(!reached, email.IsTransient(new InvalidOperationException("wrapped", server)));
         }
     }
 

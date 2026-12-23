@@ -674,6 +674,9 @@ too many connections, a full disk), it is read-only for now (a standby, or a ser
 statement, conflicts go on for longer than the kernel's own attempts, or the lock table is full. Nothing behind the event could
 be done meanwhile either. `SubscriberFailures.Passes` is the one place that knows these failures. It asks the database driver
 which of its errors are transient, and adds two that the driver does not count: 25006 (read-only) and 57014 (statement ended).
+A time limit that ran out passes too, also when no error of the database is around it (#1050): a lock or a server that did not
+answer in time may do so later. The time limit of a text pattern does not, since the same text takes as long each time. Of
+several failures together, one that passes is enough.
 
 **Any other failure may come each time**: a value that the database refuses, a right that is missing, a bug. The event gets a
 number of attempts, and then the worker goes on. It may do that only where the work is found again, or where a person sees
@@ -704,13 +707,20 @@ the sending stops and a line when it goes on, and the home queue shows each mess
 **What the renderer or the mail server answered** is stored without the character U+0000, with U+FFFD in its place. PostgreSQL
 cannot store that character, so with it in an answer somebody outside could cause an error that comes each time.
 
-**The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for.
+**The limit.** Work that takes longer than its time limit each time is waited for, whether the limit is the driver's, the server's or
+its own. The pass of the number series index does not wait: it ends its round there, and gives up after five rounds. The companies
+behind that one then get their index at the next start, under the next lease, or with their next number series.
 
-WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 on PostgreSQL, WL22 on both.
+**The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
+other error of the database, is listed as failed after those that are in the books (bank.md, B127), so that nobody has to guess
+which ones are. `SubscriberFailures.PassesOrIsOfTheDatabase` is the check of the upload and of the two costing workers.
+
+WL17, WL21, WL23, WL30, WL34 and WL35 are on the in-memory kernel or on none, WL18 to WL20, WL24 to WL27 and WL31 to WL33 on
+PostgreSQL, WL22 on both.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, a read-only database, a statement that was ended, conflicts that do not end, a full lock table. No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
+| WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, a read-only database, a statement that was ended, conflicts that do not end, a full lock table, a time limit that ran out (WL30). No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
 | WL18 | A new company; the connection is lost, or a failover ends the session, each time its number series index is made, more often than an event has attempts | The database can again | The index is made; nothing was skipped |
 | WL19 | Two new companies; the database refuses the first one's index each time | The worker follows the log; later a server starts for which the database takes it | The second one's index is made and the worker reaches the end of the log. The log has an error with the first company and the failure. The next start makes its index |
 | WL20 | Three companies without an index; the database refuses the first one's each time; or the connection is lost at the first one, twice; or lost once, and then the first one is refused each time; or the first one is refused each time while the connection is lost at the second one, three times | A server starts | The other two get theirs in the same round. The first has 3 attempts, and then the log has an error with it. When the connection is lost, the round ends there and starts again; that is no attempt of the company, and one that has had its 3 is left out |
@@ -721,6 +731,12 @@ WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 o
 | WL25 | The mail server took a message; its record is refused, or the connection is lost before it. This server loses its lease, and another one sends the message and records it. The same again with a second message. Messages 2 and 3 are requested while the other server has the lease | This server has its lease again | 3 is sent at once: an answer that another server has recorded since does not count, and the log has no error that nothing new is sent. This server sends neither message again |
 | WL26 | An earlier server left two requested messages, and the stored request of the first cannot be read; or a message waits, and the search for requested messages fails each time | A server starts; time passes | The second one is sent; the message that waits has its turn. The log has the unreadable message once, and the search that failed once a minute. The unreadable one stays `requested` |
 | WL27 | A message fails each time for a reason of its own | It is tried until it is given up, or, once the mail server took it, until it is recorded | The log has an error with the failure for the first attempt and when the attempts have run out, and a warning without the stack for each other one |
+| WL30 | A time limit that ran out, plain and inside another; the time limit of a text pattern; several failures together | It is asked whether they pass | Yes; no; yes when any of them does, whichever comes first |
+| WL31 | A new company; its number series index runs into a time limit, more often than an event has attempts | It goes through | The index is made; nothing was skipped |
+| WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets, each time, a value that the database refuses, or a text pattern that takes too long | The costing worker gets the event | The third delivery costs the second item; the event is skipped after 3 attempts, after 1, and the item waits for the next pass |
+| WL33 | An event that settles overhead; one order runs into a time limit each time, or the database refuses a value; or a text pattern takes too long | The production costing worker gets the event | It is skipped after 3 attempts; after 1 |
+| WL34 | A file with statement A in three parts and statement B; the third part of A runs into a time limit, or the database refuses it | It is uploaded; it is uploaded again | Parts 1 and 2 and B are listed as imported, part 3 as `bank-file.import-failed`; then part 3 is imported and nothing is there twice. A text pattern that takes too long fails the request as any bug does |
+| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern, or a renderer or mail server that was reached and did not answer in time | It is asked whether they wait for it | Yes; no; no, also inside another exception |
 
 ### Erratum, 23 Dec 2026: whose event it is (#998)
 
