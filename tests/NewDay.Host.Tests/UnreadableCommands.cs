@@ -23,14 +23,18 @@ internal static class UnreadableCommands
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>No command gets its audit record from now on; its events are in the log all the same.</summary>
+    /// <summary>
+    /// No command is found by its id from now on, as if it were not in the database. Its record is there under another id, because the
+    /// kernel does not commit a command without one.
+    /// </summary>
     public static async Task MissingFromNowOnAsync(NpgsqlDataSource source)
     {
         await using var command = source.CreateCommand(
             """
             CREATE FUNCTION test_missing_command() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                RETURN NULL;
+                NEW.command_id := gen_random_uuid();
+                RETURN NEW;
             END $$;
             CREATE TRIGGER test_missing_command BEFORE INSERT ON audit_record FOR EACH ROW EXECUTE FUNCTION test_missing_command();
             """);
