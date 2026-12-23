@@ -153,7 +153,8 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
 13. **Surfaces.** The kernel installs the commands, records and streams in every catalog (like schedules); the new
     `PolicyModule` (in `NewDay.Kernel`) offers `policy.update`, `approval.approve`, `approval.reject` and
     `notice.dismiss` on REST, MCP and the UI and lists the queue. **A person approves only what they may run
-    themselves:** the gateway checks the approver against each stored command (and what a stored approval runs, decision 16) with the same access policy it uses for
+    themselves:** the gateway checks the approver against each stored command (and what a stored approval runs, decision 16; but
+    not the scheduler's own record of a run, decision 19) with the same access policy it uses for
     a command call (scope and role) and refuses with that policy's error (HTTP 403) before the kernel runs anything.
     In-process callers (tests, seeds) have no such ceiling. `GET /queue` reads an index of **open** items only
     (review, 2 Dec: it stays fast after thousands of decided ones): **one entry per open approval or notice** in a list
@@ -172,7 +173,8 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     recorded once as `awaiting-approval` (`ScheduleRunOutcome.AwaitingApproval`, with the plan id, no errors), not as a
     success, and is not decided again on later polls; the next occurrence is a new plan and a new approval.
     When that approval is approved, the occurrence is recorded `succeeded` (with its plan id); when it is rejected, it is
-    recorded `refused` with one error `approval.rejected` (argument `reason`). Re-review, 2 Dec.
+    recorded `refused` with one error `approval.rejected` (argument `reason`), also while the schedule is paused (decision 19).
+    Re-review, 2 Dec.
 15. **Who vouches.** Nothing in the contract surfaces (`NewDay.Contracts`: REST, MCP, the gateway) or the scheduler sets
     `Provenance.Vouched`; an architecture test checks the source.
 16. **An approval inside an approval (erratum, #921; orchestrator, 22 Dec 2026).** A person's plan may hold
@@ -235,6 +237,24 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
 18. **A governance command runs as it was sent (erratum, #921; decided by the orchestrator, 22 Dec 2026).** No defaulter may
     be registered for `policy.update`, `approval.approve`, `approval.reject` or `notice.dismiss`: the catalog reports it as a
     problem and is not built, by type and by name alike. What was checked is then what runs.
+19. **Whoever may run the steps approves a run of a schedule (erratum, #940; decided by the orchestrator, 23 Dec 2026).** The
+    plan of a run ends with the scheduler's own record of it, `schedule.record-run`, which no surface offers. The gateway
+    asked the approver for the right to that too, so a run that waited could only be rejected, over REST and MCP alike.
+    - **Its steps decide.** The approver, and everyone whose waiting plan approves the run (decision 16), needs the right to
+      every command of its plan but that last record.
+    - **Only for a run that waits.** The record is left out only as the last step, and only when the schedule says that the
+      occurrence it records waits for this plan. Only a plan with the scheduler's actor writes that, once the plan is stored: in
+      any other the kernel refuses an `awaiting-approval` record (`kernel.invalid-plan`, rule `kernel-internal-command`). A plan
+      id is stored once, so no other plan can take the place of the one that waits. In every other plan, also one under a
+      guessed id, the record is refused as before (`contract.unknown-command`).
+    - **A stop in between.** When the server stops after the plan is stored and before the schedule says that the run waits, the
+      next poll mends that only if it builds the same plan for the same occurrence. If another occurrence came due, the schedule
+      was paused or changed, or the plan comes out different, the run is recorded as missed, refused or skipped, or not at all,
+      and its approval can be rejected, not approved.
+    - **Once.** However late or often it is answered, a run is recorded once more: `succeeded` or `refused`.
+    - **A paused schedule.** Approving is refused `schedule.paused` (currencies X25) and the run goes on waiting. A rejection
+      is recorded at the next poll all the same; it used to wait until the schedule was resumed. In an archived company nothing
+      is recorded (company-archive CA33).
 
 ## Scenarios
 
@@ -395,6 +415,28 @@ approval; the plan waits as approval B.
 | PE94a | an occurrence with such a step waits for approval already | a person approves it | `schedule.command-not-schedulable` (`approvalId`, `approval-by-person`); every approval pending |
 | PE95 | a synchronous reactor answers a command with such a decision | a person runs the command | `kernel.governance-not-follow-up`; nothing written |
 
+### A run of a schedule that waits for a person (decision 19, #940)
+
+The owner's schedule deposits and issues an invoice every day, and the policy sends a person's `toy.*` to approval. "Every way"
+is REST and MCP, as a command and in a plan.
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PE104 | the scheduler ran a day; the run waits | Y, who may run its two steps and nothing of the scheduler's, approves it every way, simulated and executed | simulated: accepted, nothing written; executed: both steps ran, the run is recorded `succeeded`; the next poll adds nothing |
+| PE105 | PE104 | Y may not run one of the steps, or neither, and approves | 403 with the access policy's error for each missing step, in order, and nothing of the record; the run waits |
+| PE106 | the runs of three days wait | Y approves the third, then the first | each recorded `succeeded` once; the second waits |
+| PE107 | the run was approved, or rejected, or somebody else answers it while the gateway checks Y | Y sends the same command again; Y approves with a new one | the stored result, for whoever may run the steps; `approval.not-pending` (`status`), before and after the poll that records a rejection. Recorded once |
+| PE108 | X's plan approves the run and opens an account, so it waits too | X asks without the right to a step; Y approves when X has lost it, when Y lacks it, when both have it | 403 as in PE105; `approval.asker-not-permitted` (`command`); 403 as in PE105; everything ran, the run is recorded `succeeded` |
+| PE109 | in process, plans by hand that hold `schedule.record-run`: at the end, with an id of their own, the id of another company's run, or the guessed id of tomorrow's; elsewhere, twice or for another day, with the guessed id and the scheduler's own waiting record; and a stored record that no longer reads | Y, with every right, approves them; the guessed one also once that run was due | 403 `contract.unknown-command` for the record, nothing written; the run finds its id taken and is recorded `refused`. A second plan under the id of a run that waits is not stored (`kernel.command-id-reused`) |
+| PE110 | PE104 | Y, with every right, sends `schedule.record-run` every way, simulated and executed | `contract.unknown-command`, nothing written |
+| PE111 | — | in process, a plan with any actor but the scheduler's records `awaiting-approval` | `kernel.invalid-plan` (rule `kernel-internal-command`), nothing written |
+| PE112 | a run waits; its schedule is paused; the run is rejected | two polls, the next occurrence due | the run is recorded `refused` once, nothing else; in an archived company only once it is unarchived |
+| PE113 | a run waits; its schedule is paused | Y approves; the schedule is resumed; Y approves | `schedule.paused`, the run waits; it ran, recorded once |
+| PE114 | the real server with tokens: its own scheduler ran the administrator's schedule, which sets a rate; persons' rates need approval | the accountant approves without the scope of the step; as an agent over MCP with every right; with both scopes, simulated, executed and sent again | 403 `auth.missing-scope` (`setup.admin`) and nothing else; `approval.person-required`; the rate is set and the run recorded, once |
+| PE115 | the server stopped after the plan of a run was stored and before the schedule said that it waits | Y approves; the next poll comes on the same day, or after the next run was due; Y approves, or rejects | 403 as in PE109; the run waits and is approved as in PE104, or it is recorded `missed` and its approval can only be rejected |
+| PE116 | the owner saved the schedule; an agent of Ann's saved another; a run of each waits | the owner approves the first, Ann the second, every way | `approval.self-approval` (rule `four-eyes`); the runs wait, and each of the two approves the other's |
+| PE117 | the policy guards a step of the run (a command about access or a person's data, identity I61); on the real server, the administrator's schedule invites a person | Y approves without the right to that step, then with it; the invitation is due | 403 as in PE105, then as in PE104; the run is recorded `refused` (`auth.not-permitted`) and no approval is asked for: a schedule runs no command that acts on the whole tenant |
+
 ## Invariants (property tests)
 
 - **PE-P1 No command ever commits above its ladder level.** For random rule sets and random plans of agents, plugins and the system, with consequence-class commands and vouched, unvouched, document and absent provenance, every step
@@ -411,6 +453,9 @@ approval; the plan waits as approval B.
 - **PE-P5 Nobody approves what they may not run (#921).** For random trees of approvals and random rights, approving is
   refused exactly when the tree holds a command that the approver, or a wrapper around it, may not run, naming those
   commands; otherwise exactly the tree's commands run, each once and in order. Simulate gives the same answer.
+- **PE-P6 A run that waited is recorded once (#940).** For random orders of days, polls, answers, repeated answers, pauses and
+  resumes of a schedule, every approved run is recorded `succeeded` and every rejected one `refused`, once each; the steps of
+  exactly the approved ones ran; and each answer is the one that the state of the run and of its schedule asks for.
 
 ## Not in this increment
 
@@ -467,7 +512,7 @@ approval; the plan waits as approval B.
       (`rule`, `RequireApproval`, approver); commands a rule let run carry (`rule`, `Allow`). A condition that fails leaves
       `Policy` null on the result (no level was reached).
     - *Gateway.* An approval whose stored command no surface offers is refused at the gateway (403, `contract.unknown-command`):
-      the approver could not run it themselves.
+      the approver could not run it themselves. The scheduler's own record of a run is the one exception (decision 19).
     - *Every person role gets `approval.decide`*: the dev seed's Bookkeeping permission set ends with `approval.approve`,
       `approval.reject` and `notice.dismiss`; the Admin role has them through `*`.
 11. **Review decisions (orchestrator, 2 Dec, logged on #194).** **Answered (orchestrator, 2 Dec): fail closed only
