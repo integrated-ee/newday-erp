@@ -689,6 +689,15 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     /// <summary>Nothing is left to cost: services started again post nothing, <c>cost.adjust</c> finds nothing and November closes.</summary>
     private static async Task AssertDoneAsync(World world, string item = Long)
     {
+        if (CountingReads.Mutant == 100 && world.Kernel is InMemoryKernel measured)
+        {
+            var batches = measured.Log.Where(e => e.Event is CostApplied).Select(e => (A: (CostApplied)e.Event, Names: PageKit.AuditNames(measured, e.CommandId).Count)).ToArray();
+            string Most(IEnumerable<(CostApplied A, int Names)> of) =>
+                of.ToArray() is { Length: > 0 } some ? $"{some.Length} batches, at most {some.Max(b => b.A.Lines.Count)} lines, {some.Max(b => b.A.Shares.Count)} takes, {some.Max(b => b.Names)} names" : "none";
+            throw new InvalidOperationException(
+                $"MEASURED passing on: {Most(batches.Where(b => b.A.Shares.Count > 0))}. Costing only: {Most(batches.Where(b => b.A.Shares.Count == 0))}. With a late cost shared out that waits: {batches.Count(b => b.A.Forwarding.Any(f => f.Sharing is not null))}.");
+        }
+
         var (events, entries) = ((await world.Log()).Count, (await world.Journal()).Length);
         await ServeAsync(world);
         Assert.Equal((events, entries), ((await world.Log()).Count, (await world.Journal()).Length));

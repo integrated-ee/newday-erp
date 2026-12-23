@@ -518,7 +518,7 @@ internal sealed class CycleSystem
         stream.LaterVersions.Sort();
 
         // A late cost that is passed on in part (it came before the item was a member) is due whatever its date: the lines have only some of it.
-        if (cost is null || cost.Position < lastDue || cost.Forwarding.Count > 0)
+        if (cost is null || cost.Position < lastDue || (cost.Forwarding.Count > 0 && CountingReads.Mutant != 11))
         {
             Pending ??= (InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode), ContractNameAttribute.Of(typeof(AdjustCost))!);
         }

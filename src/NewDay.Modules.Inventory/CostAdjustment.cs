@@ -126,10 +126,10 @@ internal static class CostAdjustment
             return Decision.Refuse(UpToDate(item.No, c.LocationCode));
         }
 
-        if (state?.Forwarding.Any(f => f.Sharing is not null) == true)
+        if (CountingReads.Mutant != 2 && state?.Forwarding.Any(f => f.Sharing is not null) == true)
         {
             // Movements given by hand while a late cost is shared out: what they cost depends on the pool it leaves (#943).
-            return Forward(c, item, state, reads, options, d => d.AndWarn(new TypedError(
+            return Forward(c, item, state, reads, options, d => CountingReads.Mutant == 12 ? d : d.AndWarn(new TypedError(
                 InventoryErrors.CostLateCostFirst,
                 string.Create(CultureInfo.InvariantCulture, $"A late cost of {item.No} at {c.LocationCode} was passed on first. Movement {from} is not costed yet."),
                 "fromVersion",
@@ -203,7 +203,7 @@ internal static class CostAdjustment
 
             work.Cost(row);
             end = version;
-            if (!work.ShareCharges())
+            if (!work.ShareCharges() && CountingReads.Mutant != 1)
             {
                 // What the next movement takes of the pool depends on what is left of the late cost, so it waits (#943).
                 break;
@@ -316,7 +316,9 @@ internal static class CostAdjustment
         work.ForwardAll();
         var stream = InventoryStreams.Cost(company, item.No, c.LocationCode);
         CostApplied Applied((DateOnly? EntryDate, string? No) a) =>
-            work.Applied(position + 1, position, date, a.EntryDate, a.No) with { FromNotice = from, ToNotice = to };
+            CountingReads.Mutant == 14 && work.Applied(position + 1, position, date, a.EntryDate, a.No) is var all
+                ? all with { FromNotice = from, ToNotice = to, Forwarding = [.. all.Forwarding.Where(f => f.Sharing is null)] }
+                : work.Applied(position + 1, position, date, a.EntryDate, a.No) with { FromNotice = from, ToNotice = to };
         Decision WithInbox(Decision d) =>
             d.AndSave(InventoryM2Streams.CostInbox(company, target), inboxAfter);
         if (!work.HasForwarded)
@@ -646,7 +648,7 @@ internal static class CostAdjustment
         private int Names => _reads.Count + _unread;
 
         /// <summary>False when costing a further movement of so many lines could leave no room to pass late costs on.</summary>
-        public bool HasRoomFor(int lines) => Names + (lines * NamesPerLine) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
+        public bool HasRoomFor(int lines) => CountingReads.Mutant == 9 || Names + (lines * NamesPerLine) <= CommandPlan.DefaultMaxPlanFootprint - MinForwardNames - 100;
 
         public string ItemNo => _item.No;
 
@@ -1133,7 +1135,7 @@ internal static class CostAdjustment
         /// </summary>
         public bool ShareCharges()
         {
-            if (_charges.Count > 0 && _mostNames == 0)
+            if (_charges.Count > 0)
             {
                 StartPassingOn();
             }
@@ -1143,7 +1145,7 @@ internal static class CostAdjustment
                 var row = Row(new StockLineRef(_item.No, _location, _charges[0].Version, 1))!;
                 if (ShareOut(row, row.Lines[_charges[0].Line - 1], _charges[0].Sharing!) is { } rest)
                 {
-                    _charges[0] = _charges[0] with { Sharing = rest };
+                    _charges[0] = _charges[0] with { Sharing = CountingReads.Mutant == 8 ? rest with { Quantity = 0m } : rest };
                     return false;
                 }
 
@@ -1184,7 +1186,7 @@ internal static class CostAdjustment
                     continue;
                 }
 
-                if (Full)
+                if (CountingReads.Mutant == 3 ? _takesLeft == 0 : Full && (CountingReads.Mutant != 13 || IsTake(movement.Lines[at.Line - 1])))
                 {
                     return at;
                 }
@@ -1193,7 +1195,7 @@ internal static class CostAdjustment
                 if (IsTake(movement.Lines[at.Line - 1]))
                 {
                     var undone = CostLine(self.Version, self.Line)?.Followers ?? [];
-                    if (at.Version < _backListedFrom && MayBeUndone(movement, undone))
+                    if (CountingReads.Mutant != 5 && at.Version < _backListedFrom && MayBeUndone(movement, undone))
                     {
                         at = at with { Listing = receipt.Version + 1 };
                         continue;
@@ -1215,7 +1217,7 @@ internal static class CostAdjustment
                     }
                     else
                     {
-                        _takesLeft--;
+                        _takesLeft -= CountingReads.Mutant == 4 ? 0 : 1;
                         var quantity = Math.Min(received, at.Quantity + Math.Max(Net(Math.Abs(movement.Lines[at.Line - 1].Quantity), undone), 0m));
                         if (Share(difference, quantity, received) - Share(difference, at.Quantity, received) is var share and not 0m)
                         {
@@ -1233,7 +1235,7 @@ internal static class CostAdjustment
                 at = at with { Line = at.Line + 1 };
             }
 
-            return !at.Returned && at.Quantity < received && at.ReturnedFrom is { } first
+            return CountingReads.Mutant != 7 && !at.Returned && at.Quantity < received && at.ReturnedFrom is { } first
                 ? ShareOut(row, charge, at with { Version = first, Line = 1, Returned = true })
                 : null;
         }
@@ -1257,6 +1259,11 @@ internal static class CostAdjustment
         {
             for (; next < _backListedFrom; next++)
             {
+                if (Full && CountingReads.Mutant == 6)
+                {
+                    break;
+                }
+
                 if (Full)
                 {
                     return next;
@@ -2033,8 +2040,14 @@ internal static class CostAdjustment
             _queue.Add((version, line, date));
         }
 
+        /// <summary>From here on the batch passes late costs on. All that it passes on counts together, in takes and in names.</summary>
         private void StartPassingOn()
         {
+            if (_mostNames > 0 && CountingReads.Mutant != 15)
+            {
+                return;
+            }
+
             _takesLeft = MaxForwardTakes;
             _mostNames = _options.PageBudget is { } names ? Names + names : Math.Max(ForwardFootprint, Names + MinForwardNames);
         }
@@ -2417,7 +2430,7 @@ internal static class CostAdjustment
                 Shares = [.. _shares],
                 Revaluation = _revaluation,
                 PoolRevaluation = _poolRevaluation,
-                Forwarding = [.. _charges, .. _passes.Values, .. _pending],
+                Forwarding = [.. CountingReads.Mutant == 10 ? _charges.Take(1) : _charges, .. _passes.Values, .. _pending],
                 PoolLate = _late == _lateBefore ? null : _late,
                 BackListedFrom = _backListedFrom == _backListedBefore ? null : _backListedFrom,
                 ChangedTo = _changedTo,

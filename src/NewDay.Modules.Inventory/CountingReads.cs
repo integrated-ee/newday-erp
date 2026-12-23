@@ -12,6 +12,9 @@ public sealed class CountingReads(IReadContext inner) : IReadContext
 {
     private readonly HashSet<StreamId> _names = [];
 
+    /// <summary>Which place is broken on purpose (0: none).</summary>
+    public static int Mutant { get; set; }
+
     /// <summary>The distinct names read so far.</summary>
     public int Count => _names.Count;
 
