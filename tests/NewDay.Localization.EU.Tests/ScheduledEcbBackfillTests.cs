@@ -2,6 +2,7 @@ using System.Text.Json;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using static NewDay.Localization.EU.Tests.EcbFeeds;
 
 namespace NewDay.Localization.EU.Tests;
@@ -31,7 +32,7 @@ public sealed class ScheduledEcbBackfillTests
     private static (InMemoryKernel Kernel, ManualClock Clock, ModuleCatalog Catalog) EuCompany(DateTimeOffset at, params Command[] more)
     {
         var clock = new ManualClock(at);
-        var catalog = ModuleCatalog.Build([new FinanceModule(), new SchedulerModule(), new EuLocalizationModule()]);
+        var catalog = ModuleCatalog.Build([new FinanceModule(), new MadeUpCountries(), new SchedulerModule(), new EuLocalizationModule()]);
         var kernel = new InMemoryKernel(catalog, clock);
         Command[] givens =
         [
@@ -102,7 +103,7 @@ public sealed class ScheduledEcbBackfillTests
         // [SCENARIO] Minor 2: a schedule that applies the EU pack, saved with scopes [setup.admin], runs; the ecb-rates
         // schedule the pack saves in that run stores the same scopes, so its own runs have the same ceiling.
         var clock = new ManualClock(Nov(9, 10));
-        var catalog = ModuleCatalog.Build([new FinanceModule(), new SchedulerModule(), new EuLocalizationModule()]);
+        var catalog = ModuleCatalog.Build([new FinanceModule(), new MadeUpCountries(), new SchedulerModule(), new EuLocalizationModule()]);
         var kernel = new InMemoryKernel(catalog, clock);
         using var arguments = JsonDocument.Parse("""{"packCode":"EU"}""");
         var admin = TestContexts.Default with { Scopes = ["setup.admin"] };

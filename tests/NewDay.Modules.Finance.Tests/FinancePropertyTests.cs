@@ -47,7 +47,7 @@ public sealed class FinancePropertyTests
 
     private static InMemoryKernel NewKernel()
     {
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         var created = kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany()));
         return created.Succeeded ? kernel : throw new InvalidOperationException("The company of the property test could not be created.");
     }

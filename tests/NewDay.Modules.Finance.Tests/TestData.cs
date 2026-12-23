@@ -13,7 +13,7 @@ public static class TestData
     /// <summary>The company of the default test context (…c1).</summary>
     public static readonly CompanyId Company = TestContexts.Default.Company;
 
-    /// <summary>A fictional country: the finance core must work for any country, so its tests name none.</summary>
+    /// <summary>A fictional country: the finance core must work for any country, so its tests name none (<see cref="MadeUpCountries"/>).</summary>
     public const string Country = "XX";
 
     /// <summary>The currency every finance scenario books in.</summary>
@@ -47,9 +47,9 @@ public static class TestData
     public static CreateAccount NewAccount(string no, AccountCategory category = AccountCategory.Asset) =>
         new(Id(), no, "Account " + no, category);
 
-    /// <summary>A scenario with the finance module and any extra modules installed.</summary>
+    /// <summary>A scenario with the finance module, the made-up countries and any extra modules installed.</summary>
     /// <param name="more">Further modules, after finance.</param>
-    public static Scenario FinanceScenario(params IModule[] more) => Scenario.For([new FinanceModule(), .. more]);
+    public static Scenario FinanceScenario(params IModule[] more) => Scenario.For([new FinanceModule(), new MadeUpCountries(), .. more]);
 
     /// <summary>A scenario whose context company already exists.</summary>
     /// <param name="more">Further modules, after finance.</param>

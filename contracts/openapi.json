@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:3b6ac993a96e02d5",
+    "version": "sha256:2136f7fd17725bc3",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -58746,6 +58746,99 @@
           },
           "404": {
             "description": "The company has no logo (company-logo.not-set).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The stored bytes are missing or damaged (company-logo.content-damaged).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/documents/logo/approvals/{approvalId}": {
+      "get": {
+        "operationId": "get_waiting_company_logo",
+        "summary": "A company logo that waits for approval",
+        "description": "The stored bytes of the picture that a waiting approval would make the company's logo, under the media type decided from the bytes when it was uploaded; once the approval is approved or rejected there is none. For persons who may upload the logo.",
+        "tags": [
+          "documents"
+        ],
+        "x-operation": "documents.upload-logo",
+        "x-scope": "documents.admin",
+        "parameters": [
+          {
+            "name": "approvalId",
+            "in": "path",
+            "required": true,
+            "description": "The approval, as the queue names it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not upload the logo (auth.missing-scope, auth.not-permitted), or is not a person (read.untrusted-content).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such approval, or it does not change the logo (approval.not-found); or it was approved or rejected (approval.not-pending, argument status).",
             "content": {
               "application/json": {
                 "schema": {

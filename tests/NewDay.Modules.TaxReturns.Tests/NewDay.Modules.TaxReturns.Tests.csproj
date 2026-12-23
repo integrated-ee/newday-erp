@@ -22,4 +22,9 @@
     <Compile Include="..\NewDay.Localization.EE.Tests\PackHistory\EstonianPackHistory.cs" Link="EstonianPackHistory.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Made-up country codes for tests, as a country module may add its own (#903). -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\MadeUpCountries.cs" Link="Countries\MadeUpCountries.cs" />
+  </ItemGroup>
+
 </Project>
