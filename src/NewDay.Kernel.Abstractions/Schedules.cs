@@ -496,7 +496,10 @@ public interface IScheduledInput
 /// <param name="Step">The step index, from 0; errors name fields under <c>steps[{Step}].arguments</c>.</param>
 /// <param name="Occurrence">The occurrence (UTC).</param>
 /// <param name="OccurrenceDate">The occurrence's date in the schedule's time zone.</param>
-/// <param name="Command">The command decoded from the step's arguments, with the step's derived command id.</param>
+/// <param name="Command">
+/// The command decoded from the step's arguments, with the step's derived command id and without what they say of a member only the
+/// server fills.
+/// </param>
 /// <param name="State">
 /// Committed state of the tenant, read-only, for an input that needs to know what is stored (e.g. the latest imported
 /// rate, to backfill the days after it); null when the caller gives none.

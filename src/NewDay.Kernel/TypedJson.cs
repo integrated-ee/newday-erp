@@ -20,13 +20,7 @@ public static class TypedJson
     /// <param name="path">Where <paramref name="value"/> is; empty for the whole.</param>
     internal static IEnumerable<TypedJsonValue> Walk(Type type, JsonElement value, JsonSerializerOptions options, string path = "")
     {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (OptionalJsonConverterFactory.IsOptional(type))
-        {
-            return Walk(type.GetGenericArguments()[0], value, options, path);
-        }
-
-        var info = options.GetTypeInfo(type);
+        var info = InfoOf(type, options);
         return (info.Kind, value.ValueKind) switch
         {
             // Without regard to case, as an answer is read; a command is read with exact names before.
@@ -45,6 +39,15 @@ public static class TypedJson
             Walk(type, value, options, path).Prepend(new(path, type, value, member, inList));
 
         static string Join(string path, string name) => path.Length == 0 ? name : path + "." + name;
+    }
+
+    /// <summary>How a type is read, whether or not its value may be null or left out.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="options">The options it is read with.</param>
+    internal static JsonTypeInfo InfoOf(Type type, JsonSerializerOptions options)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return OptionalJsonConverterFactory.IsOptional(type) ? InfoOf(type.GetGenericArguments()[0], options) : options.GetTypeInfo(type);
     }
 }
 

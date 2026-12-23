@@ -472,8 +472,9 @@ public interface IModuleBuilder
     /// <summary>
     /// Declares the members of one of this module's commands that its <see cref="IScheduledInput"/> fills when the
     /// command runs on a schedule (e.g. the rate date and rates an import fetches), so a schedule's arguments need not
-    /// give them; every other required member must be given when the schedule is saved (spec currencies X8). The
-    /// input itself lives in the host; this is only its description, so saving a schedule stays pure.
+    /// give them; every other required member must be given when the schedule is saved (spec currencies X8). The input
+    /// sets each of them on every command it returns, whatever the arguments give (X93). The input itself lives in the
+    /// host; this is only its description, so saving a schedule stays pure.
     /// </summary>
     /// <typeparam name="TCommand">A command type this module handles.</typeparam>
     /// <param name="filledMembers">The members the input fills, by their C# or JSON name.</param>

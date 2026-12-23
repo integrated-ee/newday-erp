@@ -733,10 +733,14 @@ due.
 
 - **A member the command requires is given**, also one that may be null: it is then given as null. The refusal is the one of X8
   (`schedule.step-invalid`). A member that the step's scheduled input fills may still be missing.
+- **What the scheduled input fills may still be given**, also a member only the server fills, such as `refused` of
+  `contract.run-billing` ([contracts](../slice-4/contracts.md) C60). The input writes over it at every occurrence, and what the
+  step says of a member only the server fills is never sent. Where no such input is there at a run, its members are like any
+  other: the occurrence is refused with the name of the member that is missing, or that only the server fills.
 - **Everything else that is not the command's JSON** is refused `schedule.invalid-arguments`, with the member as field. The rule
   is the one REST and MCP give for a member only the server fills (`server-filled`) and for a number with more decimals than its
   member takes (`scale`), and `arguments-read-as-command` otherwise, as before. For a name in another casing the refusal gives
-  the name it must have.
+  the name it must have, unless that is there too.
 - **A step saved before this erratum is held to the same.** One that does not read so is refused when it is due, like any refused
   occurrence (§8.4), until the schedule is saved with arguments that do. A run stores no message (8.1), so the args of both
   errors name the command and the member, or the members it misses, and the work queue's item says which schedule did not run and
@@ -744,4 +748,4 @@ due.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| X93 | A command with an amount, an enum, lines and a member the server fills, and one with a required member that may be null; arguments that REST and MCP refuse as their input, and arguments that they take | `schedule.create` and `schedule.update`, simulated and executed · a tick over a schedule that holds such arguments already, and then the work queue | Refused as above and nothing saved · the run is recorded Refused with the same error, and the command does not run; the queue's item names the schedule, the command and the member. Arguments that REST and MCP take are saved, and the step runs as the command they would read |
+| X93 | A command with an amount, an enum, lines and a member the server fills, and one with a required member that may be null; arguments that REST and MCP refuse as their input, and arguments that they take | `schedule.create` and `schedule.update`, simulated and executed · a tick over a schedule that holds such arguments already, and then the work queue | Refused as above and nothing saved · the run is recorded Refused with the same error, and the command does not run; the queue's item names the schedule, the command and the member. Arguments that REST and MCP take are saved, and the step runs as the command they would read. What the step's scheduled input fills is saved too, and the command runs with what the input wrote; without the input the run is refused with the member's name |

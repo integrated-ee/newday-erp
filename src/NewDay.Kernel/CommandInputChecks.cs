@@ -81,17 +81,36 @@ public static partial class CommandInputChecks
     }
 
     /// <summary>
-    /// The name a member of a command must have when it is written in another casing: <c>letterNo</c> for <c>LETTERNO</c>. Null when the command
-    /// has no such member in any casing.
+    /// What the contract calls the member at <paramref name="path"/>, in whatever casing that is written: <c>amount</c> for
+    /// <c>lines[1].AMOUNT</c>. Null when a name on the path is not the contract's: a member its type does not have, or a key of a dictionary.
     /// </summary>
     /// <param name="commandType">The command's type.</param>
-    /// <param name="input">The command's JSON.</param>
     /// <param name="path">Where the member is (<see cref="MemberOf"/>).</param>
-    public static string? NameOf(Type commandType, JsonElement input, string path) =>
-        TypedJson.Walk(commandType, input, KernelJson.InputOptions)
-            .Where(v => v.Member is not null && string.Equals(v.Path, path, StringComparison.OrdinalIgnoreCase))
-            .Select(v => v.Member!.Name)
-            .FirstOrDefault();
+    public static string? NameOf(Type commandType, string path)
+    {
+        string? name = null;
+        var info = TypedJson.InfoOf(commandType, KernelJson.InputOptions);
+        foreach (var step in PathStep().Matches(path).Select(m => m.Value))
+        {
+            if (info.Kind == JsonTypeInfoKind.Enumerable)
+            {
+                info = TypedJson.InfoOf(info.ElementType!, KernelJson.InputOptions);
+                continue;
+            }
+
+            if (info.Kind != JsonTypeInfoKind.Object || info.Properties.FirstOrDefault(p => string.Equals(p.Name, step, StringComparison.OrdinalIgnoreCase)) is not { } member)
+            {
+                return null;
+            }
+
+            (name, info) = (member.Name, TypedJson.InfoOf(member.PropertyType, KernelJson.InputOptions));
+        }
+
+        return name;
+    }
+
+    [GeneratedRegex(@"\[\d+\]|[^.\[\]]+", RegexOptions.CultureInvariant)]
+    private static partial Regex PathStep();
 
     [GeneratedRegex("missing required properties including: '(?<name>[^']+)'", RegexOptions.CultureInvariant)]
     private static partial Regex MissingMember();

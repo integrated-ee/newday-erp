@@ -13,6 +13,7 @@ public sealed class ScheduleStepReadingTests
     private const string Code = "daily";
     private const string Take = "toy-reading.take";
     private const string Move = "toy-reading.move";
+    private const string Stamp = "toy-reading.stamp";
     private const string Unread = "arguments-read-as-command";
     private const string Incomplete = "arguments-complete";
     private const string Unfit = "The arguments of a step do not fit its command toy-reading.take";
@@ -38,6 +39,7 @@ public sealed class ScheduleStepReadingTests
     {
         { Take, """{"name":"A","keyHash":"x"}""", "keyHash", "server-filled", Unfit + ": keyHash." },
         { Take, """{"name":"A","keyHash":null}""", "keyHash", "server-filled", Unfit + ": keyHash." },
+        { Take, """{"name":"A","KeyHash":"x"}""", "keyHash", "server-filled", Unfit + ": keyHash." },
         { Take, """{"name":"A","fee":1.005}""", "fee", "scale", Unfit + ": fee." },
         { Take, """{"name":"A","fee":1e-3}""", "fee", "scale", Unfit + ": fee." },
         { Take, """{"name":"A","lines":[{"amount":1},{"amount":1.005}]}""", "lines[1].amount", "scale", Unfit + ": lines[1].amount." },
@@ -47,8 +49,12 @@ public sealed class ScheduleStepReadingTests
         { Take, """{"name":"A","lines":[{"amount":null}]}""", "lines[0].amount", Unread, Unfit + ": lines[0].amount." },
         { Take, """{"name":"A","note":"n","note":"m"}""", "note", Unread, Unfit + ": note." },
         { Take, """{"name":"A","Note":"n"}""", "Note", Unread, Unfit + ": Note must be written note." },
+        { Take, """{"name":"A","note":"n","Note":"m"}""", "Note", Unread, Unfit + ": Note." },
         { Take, """{"name":"A","lines":[{"AMOUNT":1}]}""", "lines[0].AMOUNT", Unread, Unfit + ": lines[0].AMOUNT must be written amount." },
         { Take, """{"name":"A","other":1}""", "other", Unread, Unfit + "." },
+        { Take, """{"name":"A","it's":1}""", "['it's']", Unread, Unfit + "." },
+        { Take, """{"name":"A","lines":[{"amount":1,"other":1}]}""", "lines[0].other", Unread, Unfit + "." },
+        { Take, """{"name":"A","labels":{"en":5}}""", "labels.en", Unread, Unfit + "." },
         { Move, """{"name":"A","validFrom":"2026-11-01"}""", "place", Incomplete, Lacks + "place." },
         { Move, """{"name":null,"place":null,"validFrom":null}""", "name", Incomplete, Lacks + "name, validFrom." },
     };
@@ -64,7 +70,7 @@ public sealed class ScheduleStepReadingTests
     /// <summary>What a schedule says of such a step: the code, the rule, the field and the catalogue's text.</summary>
     private static (string Code, string? Rule, string? Field, string Text) Refusal(string member, string rule, string text) => rule == Incomplete
         ? (ScheduleErrorCodes.StepInvalid, rule, "steps[0].arguments", text)
-        : (ScheduleErrorCodes.InvalidArguments, rule, "steps[0].arguments." + member, text);
+        : (ScheduleErrorCodes.InvalidArguments, rule, "steps[0].arguments" + (member.StartsWith('[') ? member : "." + member), text);
 
     private static (string Code, string? Rule, string? Field, string Text) Refusal(TypedError error) =>
         (error.Code, error.Rule, error.Field, Texts.Fill(error.Code, error.Args));
@@ -122,8 +128,56 @@ public sealed class ScheduleStepReadingTests
         Assert.Equal(ReadingTaken.By(expected), Assert.Single(kernel.Log.Select(e => e.Event).OfType<ReadingTaken>()));
     }
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"day":"2020-01-01","keyHash":"x"}""")]
+    [InlineData("""{"keyHash":null}""")]
+    public async Task X93_what_the_steps_input_fills_may_be_given_and_is_written_over(string arguments)
+    {
+        // [SCENARIO] X93: also a member only the server fills; contracts C60 (f) is such a schedule.
+        Assert.True(Scenario.For(new SchedulerModule(), new ReadingToys()).When(Create(Stamp, arguments)).Executed.Committed);
+
+        var (kernel, report) = await RunAsync(Stamp, arguments, new StampInput("by the input"));
+
+        Assert.Equal((ScheduleRunOutcome.Succeeded, "[]"), (report.Outcome, KernelJson.Serialize(report.Errors)));
+        Assert.Equal(ReadingTaken.By(new StampReading(Guid.Empty, new DateOnly(2026, 11, 9), "by the input")), Assert.Single(kernel.Log.Select(e => e.Event).OfType<ReadingTaken>()));
+    }
+
+    [Fact]
+    public async Task X93_what_a_step_says_of_a_member_only_the_server_fills_is_never_sent()
+    {
+        // [SCENARIO] X93: this input leaves the member as it gets it.
+        var (kernel, report) = await RunAsync(Stamp, """{"keyHash":"x"}""", new StampInput(null));
+
+        Assert.Equal(ScheduleRunOutcome.Succeeded, report.Outcome);
+        Assert.Equal(ReadingTaken.By(new StampReading(Guid.Empty, new DateOnly(2026, 11, 9))), Assert.Single(kernel.Log.Select(e => e.Event).OfType<ReadingTaken>()));
+    }
+
+    [Theory]
+    [InlineData("{}", "day", Incomplete, "A step is missing a value its command requires: toy-reading.stamp needs day.")]
+    [InlineData("""{"day":"2026-11-09","keyHash":"x"}""", "keyHash", "server-filled", "The arguments of a step do not fit its command toy-reading.stamp: keyHash.")]
+    public async Task X93_without_an_input_the_step_is_refused_with_the_name_of_the_member_nobody_gives(string arguments, string member, string rule, string text)
+    {
+        // [SCENARIO] X93
+        var (kernel, report) = await RunAsync(Stamp, arguments, input: null);
+
+        Assert.Equal((ScheduleRunOutcome.Refused, Refusal(member, rule, text)), (report.Outcome, Refusal(Assert.Single(report.Errors))));
+        Assert.DoesNotContain(kernel.Log, e => e.Event is ReadingTaken);
+    }
+
+    [Fact]
+    public void X93_a_member_only_the_server_fills_is_refused_beside_one_the_input_fills()
+    {
+        // [SCENARIO] X93
+        var error = Assert.Single(Scenario.For(new SchedulerModule(), new ReadingToys())
+            .When(Create(Stamp, """{"keyHash":"x","seal":"x"}"""))
+            .ThenRefused(ScheduleErrorCodes.InvalidArguments).Executed.Errors);
+
+        Assert.Equal(("steps[0].arguments.seal", "server-filled"), (error.Field, error.Rule));
+    }
+
     /// <summary>The first occurrence of a schedule stored with this step, whatever the kernel says of it when it is saved.</summary>
-    private static async Task<(InMemoryKernel Kernel, ScheduleRunReport Report)> RunAsync(string command, string arguments)
+    private static async Task<(InMemoryKernel Kernel, ScheduleRunReport Report)> RunAsync(string command, string arguments, IScheduledInput? input = null)
     {
         var clock = new ManualClock(Monday10);
         var kernel = new InMemoryKernel(Catalog, clock);
@@ -131,7 +185,7 @@ public sealed class ScheduleStepReadingTests
         kernel.SeedRecord(Record, kernel.State<ScheduleState>(Record)! with { Steps = [Step(command, arguments)] });
 
         clock.Now = new DateTimeOffset(2026, 11, 9, 16, 0, 30, TimeSpan.Zero);
-        var runner = new ScheduleRunner(kernel, Catalog, kernel, kernel, new AllowAll(), clock);
+        var runner = new ScheduleRunner(kernel, Catalog, kernel, kernel, new AllowAll(), clock, input is null ? null : [input]);
         return (kernel, Assert.Single(await runner.RunDueAsync(TestContexts.Default.Tenant, TestContext.Current.CancellationToken)));
     }
 
@@ -140,6 +194,18 @@ public sealed class ScheduleStepReadingTests
         public DateTimeOffset Now { get; set; } = start;
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    /// <summary>Gives the day, and the key hash unless it is null.</summary>
+    private sealed class StampInput(string? keyHash) : IScheduledInput
+    {
+        public string Command => Stamp;
+
+        public Task<ScheduledInputResult> PrepareAsync(ScheduledInputRequest request, CancellationToken cancellationToken = default)
+        {
+            var command = (StampReading)request.Command with { Day = request.OccurrenceDate };
+            return Task.FromResult(new ScheduledInputResult(keyHash is null ? command : command with { KeyHash = keyHash }, []));
+        }
     }
 
     private sealed class AllowAll : ISchedulePrincipals
@@ -167,6 +233,7 @@ public sealed record TakeReading(
     ReadingKind Kind = ReadingKind.Small,
     IReadOnlyList<ReadingLine>? Lines = null,
     string? Note = null,
+    IReadOnlyDictionary<string, string>? Labels = null,
     [ServerFilled] string? KeyHash = null) : Command(CommandId);
 
 /// <summary>A command with a required member that may be null.</summary>
@@ -174,6 +241,12 @@ public sealed record TakeReading(
 [Label("en", "Move meter")]
 [Label("et", "Paiguta arvesti")]
 public sealed record MoveReading(Guid CommandId, string Name, string? Place, DateOnly ValidFrom) : Command(CommandId);
+
+/// <summary>A command whose scheduled input fills the day and one of the two members only the server fills.</summary>
+[ContractName("toy-reading.stamp")]
+[Label("en", "Stamp reading")]
+[Label("et", "Tembelda näit")]
+public sealed record StampReading(Guid CommandId, DateOnly Day, [ServerFilled] string? KeyHash = null, [ServerFilled] string? Seal = null) : Command(CommandId);
 
 /// <summary>What ran.</summary>
 /// <param name="Command">The command's JSON, without the id of its occurrence.</param>
@@ -183,7 +256,7 @@ public sealed record ReadingTaken(string Command) : Event
     public static ReadingTaken By(Command command) => new(KernelJson.Canonical(command with { CommandId = Guid.Empty }));
 }
 
-/// <summary>A command with amounts, an enum, a list and a member the server fills, and one with a member that is null only when it says so.</summary>
+/// <summary>A command with amounts, an enum, a list and a member the server fills, one with a member that is null only when it says so, and one with a scheduled input.</summary>
 public sealed class ReadingToys : IModule
 {
     private static readonly StreamId Log = StreamId.For("toy-reading.log", "all");
@@ -197,6 +270,8 @@ public sealed class ReadingToys : IModule
             .Event<ReadingTaken>()
             .Projection<string>("toy-reading.log", (_, _) => "taken")
             .Handle<TakeReading>((c, _) => Decision.Emit(Log, ReadingTaken.By(c)))
-            .Handle<MoveReading>((c, _) => Decision.Emit(Log, ReadingTaken.By(c)));
+            .Handle<MoveReading>((c, _) => Decision.Emit(Log, ReadingTaken.By(c)))
+            .Handle<StampReading>((c, _) => Decision.Emit(Log, ReadingTaken.By(c)))
+            .ScheduledInput<StampReading>(nameof(StampReading.Day), nameof(StampReading.KeyHash));
     }
 }

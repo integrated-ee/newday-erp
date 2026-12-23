@@ -89,7 +89,7 @@ what lives where.
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **`ServerFilledMembers` and `CommandInputChecks`:** the `[ServerFilled]` members of a command type and the first one a JSON
-  input names; the decimals a number really has as it is written, the numbers with more than their member takes, and what is
+  input names, in any casing; the decimals a number really has as it is written, the numbers with more than their member takes, and what is
   wrong with a partner command's value. Whoever reads a command that comes from outside asks them: the API's `CommandReader`,
   the plugin host (#854) and a schedule (below), so all refuse the same. `KernelJson.InputOptions` are the JSON settings a
   command from outside is read with, and `TypedJson` walks JSON along the type it is read as.
@@ -187,9 +187,11 @@ schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos
 principal and the saver's token scopes. A step's arguments are read as strictly as REST and MCP read a command, when the
 schedule is saved and when the step is due (`ScheduleHandlers.Decode`, X93, #1042): else `schedule.invalid-arguments` with the member
 as field and the rule `server-filled`, `scale` or `arguments-read-as-command`. A member the command requires must be given,
-one that may be null as null, unless an `IScheduledInput` fills it in (`schedule.step-invalid`, X8). The args of both errors
+one that may be null as null, unless an `IScheduledInput` fills it in (`schedule.step-invalid`, X8). What the input fills may be
+given, also a member only the server fills, since the input writes over it (Contracts C60); the input gets the command without
+such a member. At a run without a registered input its members are held to the same rules as the others. The args of both errors
 name the command and the member (`member` and, for another casing, `expected`; `members`), so the item of a refused occurrence
-says what to correct.
+says what to correct. They hold only names of the contract (`CommandInputChecks.NameOf`).
 The schedule's record (`ScheduleView`) has each step's arguments as JSON text, marked `[StoredArguments]`, so a reader that
 does not see text from outside gets them by the rules of the step's command (#960); `schedule.list` has only the commands' names.
 An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no

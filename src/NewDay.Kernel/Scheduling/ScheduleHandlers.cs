@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 
 namespace NewDay.Kernel;
@@ -149,11 +150,14 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
     /// schedule is saved, and again when the step is due, for a schedule saved earlier. A run keeps no message, so the args name
     /// the command and the members to correct.
     /// </summary>
-    /// <param name="catalog">The installed commands, and what the scheduled input of each fills.</param>
     /// <param name="commandType">The command type.</param>
     /// <param name="arguments">The arguments.</param>
+    /// <param name="filled">
+    /// The members the step's scheduled input gives (<see cref="ModuleCatalog.ScheduledInputMembers"/>), so the arguments need not; none
+    /// when no input is there to give them.
+    /// </param>
     /// <param name="field">The JSON path of the arguments.</param>
-    internal static (Command? Command, TypedError? Error) Decode(ModuleCatalog catalog, Type commandType, JsonElement arguments, string field)
+    internal static (Command? Command, TypedError? Error) Decode(Type commandType, JsonElement arguments, IReadOnlySet<string> filled, string field)
     {
         var name = ContractNameAttribute.Of(commandType);
         if (arguments.ValueKind != JsonValueKind.Object)
@@ -161,7 +165,7 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return Invalid("The arguments must be a JSON object of the command's fields.");
         }
 
-        if (Missing(commandType, arguments, catalog.ScheduledInputMembers(commandType)) is { Length: > 0 } missing)
+        if (Missing(commandType, arguments, filled) is { Length: > 0 } missing)
         {
             var members = string.Join(", ", missing);
             return (null, new TypedError(
@@ -177,13 +181,15 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return Invalid("Leave out commandId: the scheduler derives one for every occurrence.", id);
         }
 
-        if (ServerFilledMembers.NamedIn(commandType, arguments) is { } serverFilled)
+        // The arguments may name one that the scheduled input gives (spec contracts C60). What they say of it is not read.
+        if (ServerFilledMembers.NamedIn(commandType, arguments, filled) is { } serverFilled)
         {
             return Invalid($"{serverFilled} is filled by the server; leave it out.", serverFilled, ServerFilledAttribute.Rule);
         }
 
         try
         {
+            arguments = WithoutServerFilled(commandType, arguments);
             if (arguments.Deserialize(commandType, ArgumentOptions) is not Command command)
             {
                 return Invalid("The arguments do not read as the command.");
@@ -195,24 +201,43 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
         }
         catch (JsonException e)
         {
-            var (member, unknown) = (CommandInputChecks.MemberOf(e), CommandInputChecks.IsUnknownMember(e));
-            return unknown && CommandInputChecks.NameOf(commandType, arguments, member!) is { } expected
+            // An unknown member that the contract knows is written in another casing. With the right one beside it, it is one too many.
+            var member = CommandInputChecks.MemberOf(e);
+            return CommandInputChecks.IsUnknownMember(e) && CommandInputChecks.NameOf(commandType, member!) is { } expected
+                && TypedJson.Walk(commandType, arguments, KernelJson.InputOptions).Count(v => string.Equals(v.Path, member, StringComparison.OrdinalIgnoreCase)) == 1
                 ? Invalid($"'{member}' of '{name}' must be written '{expected}': a member's name matches exactly.", member, expected: expected)
-                : Invalid($"The arguments do not read as the command: {e.Message}", member, named: !unknown);
+                : Invalid($"The arguments do not read as the command: {e.Message}", member);
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
         {
             return Invalid($"The arguments do not read as the command: {e.Message}");
         }
 
-        // A member the command does not have is in the field alone: the args hold names of the contract.
-        (Command?, TypedError?) Invalid(string message, string? member = null, string rule = "arguments-read-as-command", string? expected = null, bool named = true) =>
+        // A name that is not the contract's is in the field alone: a run stores the args.
+        (Command?, TypedError?) Invalid(string message, string? member = null, string rule = "arguments-read-as-command", string? expected = null) =>
             (null, new TypedError(
                 ScheduleErrorCodes.InvalidArguments,
                 message,
                 member is null ? field : member.StartsWith('[') ? field + member : field + "." + member,
                 rule,
-                args: ErrorArgs.Of(("command", name), ("member", named ? member : null), ("expected", expected))));
+                args: ErrorArgs.Of(("command", name), ("member", member is not null && CommandInputChecks.NameOf(commandType, member) is not null ? member : null), ("expected", expected))));
+    }
+
+    /// <summary>The arguments without the members only the server fills: what a step says of one never reaches the command, whatever its scheduled input does.</summary>
+    private static JsonElement WithoutServerFilled(Type commandType, JsonElement arguments)
+    {
+        if (ServerFilledMembers.NamedIn(commandType, arguments) is null)
+        {
+            return arguments;
+        }
+
+        var own = JsonObject.Create(arguments)!;
+        foreach (var member in ServerFilledMembers.Of(commandType))
+        {
+            own.Remove(member.JsonName);
+        }
+
+        return JsonSerializer.SerializeToElement(own);
     }
 
     /// <summary>
@@ -490,7 +515,7 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
                 "command-schedulable");
         }
 
-        return Decode(catalog, type, step.Arguments, field + ".arguments").Error;
+        return Decode(type, step.Arguments, catalog.ScheduledInputMembers(type), field + ".arguments").Error;
     }
 
     /// <summary>
