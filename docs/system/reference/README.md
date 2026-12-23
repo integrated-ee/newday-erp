@@ -14,7 +14,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [e-invoicing](e-invoicing.md) | 7 | 14 |
 | [extensions](extensions.md) | 4 | 0 |
 | [feature](feature.md) | 2 | 0 |
-| [finance](finance.md) | 30 | 28 |
+| [finance](finance.md) | 31 | 29 |
 | [identity](identity.md) | 7 | 0 |
 | [inbox](inbox.md) | 3 | 6 |
 | [inventory](inventory.md) | 19 | 16 |

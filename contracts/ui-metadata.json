@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f41f87bb70a4f08b",
+  "version": "sha256:d09fc6008727ef68",
   "languages": [
     "en",
     "et"
@@ -5600,6 +5600,115 @@
       "scopes": [
         "setup.admin"
       ]
+    },
+    {
+      "name": "company.set-country",
+      "module": "finance",
+      "tool": "company_set_country",
+      "labels": {
+        "en": "Correct company country",
+        "et": "Paranda ettevõtte riik"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Correct company country",
+        "x-contract": "company.set-country",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "country": {
+            "title": "Country",
+            "description": "Two-letter ISO 3166 country code.",
+            "type": "string",
+            "x-reference": "country",
+            "x-labels": {
+              "en": "Country",
+              "et": "Riik"
+            },
+            "x-hints": {
+              "en": "Two-letter ISO 3166 country code.",
+              "et": "Kahetäheline ISO 3166 riigikood."
+            }
+          },
+          "expectedVersion": {
+            "title": "Expected version",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Expected version",
+              "et": "Oodatav versioon"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "country",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Correct company country",
+          "et": "Paranda ettevõtte riik"
+        }
+      },
+      "fields": [
+        {
+          "path": "country",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Country",
+            "et": "Riik"
+          },
+          "hints": {
+            "en": "Two-letter ISO 3166 country code.",
+            "et": "Kahetäheline ISO 3166 riigikood."
+          },
+          "scale": null,
+          "options": null,
+          "reference": "country"
+        },
+        {
+          "path": "expectedVersion",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Expected version",
+            "et": "Oodatav versioon"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ],
+      "keywords": {
+        "en": [
+          "wrong country"
+        ],
+        "et": [
+          "vale riik"
+        ]
+      },
+      "requiresReason": true
     },
     {
       "name": "company.set-details",
@@ -63571,6 +63680,58 @@
       }
     },
     {
+      "name": "company.country-changed",
+      "module": "finance",
+      "labels": {
+        "en": "Company country changed",
+        "et": "Ettevõtte riik muudetud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Company country changed",
+        "x-contract": "company.country-changed",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "title": "Company",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Company",
+              "et": "Ettevõte"
+            }
+          },
+          "country": {
+            "title": "Country",
+            "type": "string",
+            "x-labels": {
+              "en": "Country",
+              "et": "Riik"
+            }
+          },
+          "previousCountry": {
+            "title": "Previous country",
+            "type": "string",
+            "x-labels": {
+              "en": "Previous country",
+              "et": "Eelmine riik"
+            }
+          }
+        },
+        "required": [
+          "companyId",
+          "country",
+          "previousCountry"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Company country changed",
+          "et": "Ettevõtte riik muudetud"
+        }
+      }
+    },
+    {
       "name": "company.created",
       "module": "finance",
       "labels": {
@@ -117612,6 +117773,13 @@
               }
             },
             {
+              "value": "company.set-country",
+              "label": {
+                "en": "Correct company country",
+                "et": "Paranda ettevõtte riik"
+              }
+            },
+            {
               "value": "company.set-details",
               "label": {
                 "en": "Set company details",
@@ -139762,6 +139930,16 @@
           "et": "Sisesta eelmise aasta esimene päev."
         }
       },
+      "annual-report.country-report-filed": {
+        "message": {
+          "en": "The country cannot be changed: the annual report {definition} for the year from {fiscalYearStart:date} is filed.",
+          "et": "Riiki ei saa muuta: majandusaasta aruanne {definition} aasta kohta alates {fiscalYearStart:date} on esitatud."
+        },
+        "nextStep": {
+          "en": "Create a new company in the right country and archive this one.",
+          "et": "Loo õige riigiga uus ettevõte ja arhiveeri see."
+        }
+      },
       "annual-report.definition-unknown": {
         "message": {
           "en": "No annual report {definition} is available to this company.",
@@ -140950,6 +141128,22 @@
           "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
+      "company.country-needs-person": {
+        "message": {
+          "en": "Only a person can change the company's country.",
+          "et": "Ettevõtte riiki saab muuta ainult inimene."
+        }
+      },
+      "company.country-pack-applied": {
+        "message": {
+          "en": "The country cannot be changed: the country pack {packs} has been applied to the company.",
+          "et": "Riiki ei saa muuta: ettevõttele on rakendatud riigipakett {packs}."
+        },
+        "nextStep": {
+          "en": "Create a new company in the right country and archive this one.",
+          "et": "Loo õige riigiga uus ettevõte ja arhiveeri see."
+        }
+      },
       "company.currency-invalid": {
         "message": {
           "en": "The base currency must be three uppercase letters with 0–4 decimals.",
@@ -141050,6 +141244,16 @@
         "message": {
           "en": "The registration number may have only letters, digits, spaces, '-', '.' and '/' (at most 35).",
           "et": "Registrikoodis võivad olla ainult tähed, numbrid, tühikud, '-', '.' ja '/' (kuni 35)."
+        }
+      },
+      "company.sent-e-invoices-keep-country": {
+        "message": {
+          "en": "E-invoices already sent keep the country {previousCountry}; those made from now on, also for older invoices, get the new one.",
+          "et": "Juba saadetud elektroonilistele arvetele jääb riik {previousCountry}; edaspidi koostatavad, ka varasemate arvete omad, saavad uue."
+        },
+        "nextStep": {
+          "en": "If an e-invoice channel is in use, check the company's address there.",
+          "et": "Kui elektrooniliste arvete kanal on kasutusel, kontrolli seal ettevõtte aadressi."
         }
       },
       "company.time-zone-invalid": {
@@ -149564,6 +149768,16 @@
         "message": {
           "en": "The filing channel is not installed or does not carry this return's format.",
           "et": "Esitamise kanal pole paigaldatud või ei edasta selle deklaratsiooni vormingut."
+        }
+      },
+      "vat.country-return-filed": {
+        "message": {
+          "en": "The country cannot be changed: the {returnCode} return for the period from {periodStart:date} is filed.",
+          "et": "Riiki ei saa muuta: deklaratsioon {returnCode} perioodi kohta alates {periodStart:date} on esitatud."
+        },
+        "nextStep": {
+          "en": "Create a new company in the right country and archive this one.",
+          "et": "Loo õige riigiga uus ettevõte ja arhiveeri see."
         }
       },
       "vat.filing-not-found": {
