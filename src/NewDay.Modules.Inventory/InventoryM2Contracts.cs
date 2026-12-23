@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Inventory;
@@ -183,6 +184,24 @@ public sealed record CostLineState(string Stream, long Version, int Line, CostEl
     /// row written before #911, where an average outbound line's <see cref="Actual"/> is this part alone.
     /// </summary>
     public decimal? Later { get; init; }
+
+    /// <summary>
+    /// A line costed on average: its late part now, what notices of late costs gave its goods (#923), in <see cref="Actual"/> and not in
+    /// <see cref="Later"/>. Null when no notice changed it since it was costed (<see cref="CostMovementRow.Late"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Late { get; init; }
+
+    /// <summary>The location's late part after the line now; null when unchanged since it was costed (<see cref="CostMovementRow.PoolLate"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
+
+    /// <summary>
+    /// The reversal of a customer's return: the part of <see cref="Late"/> beyond the return's own, taken because its goods were the last
+    /// in stock. It is on the item's adjustment account, the rest on the shipment's (#929).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? LateBeyond { get; init; }
 }
 
 /// <summary>
