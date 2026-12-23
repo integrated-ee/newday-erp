@@ -453,7 +453,8 @@ only when a row's code is not on the list. Tests:
   The pass does the same: it goes on with the next company and comes back to those that failed, with three attempts for
   each, then error 2627. When the database is away the round ends and starts again, five times in all; that is no attempt
   of a company. The pass at the next start, or under the next lease, finds a company that was left. The worker asks before
-  each command whether the lease is still held and stops when it is not (#906).
+  each command whether the lease is still held and stops when it is not (#906). It finds the tenant of an event with
+  `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore does not hold it up (#998).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
   contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
   `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of

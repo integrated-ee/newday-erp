@@ -467,6 +467,9 @@ worker's lease*, WL1 to WL16):
   the same, and nothing more is done.
 - What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
   to whoever has the lease then.
+- It asks the kernel whose event it has with `PostgresKernel.FindTenantAsync`, which reads the tenant of the command and
+  nothing else. A stored command that this version cannot restore therefore stops no worker (#998, *whose event it is*, WL28,
+  WL29). An event that itself cannot be read stops them all.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
@@ -495,8 +498,7 @@ Any other failure, such as a value that the database refuses, may come each time
 attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
 rendering, e-mail and the inbox workers ask this method. Costing and e-invoice sending leave an event after a few attempts
 whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
-#444 is to give it another way. The spec has the table. A stored command that cannot be read is waited for by every worker but
-the number series index: they read it to learn the tenant, before they count attempts (#998).
+#444 is to give it another way. The spec has the table.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most

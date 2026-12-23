@@ -181,17 +181,19 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
             await SendAsync(KernelOf(host), Person, damaged, "damaged@acme.ee");
             await SendAsync(KernelOf(host), Person, other, "other@acme.ee");
             await UntilAsync(() => IsAtTheEndOfTheLogAsync(connection), "the worker past both requests");
+            var open = host.App.Services.GetRequiredService<IReadModelStore>();
+            await UntilAsync(async () => (await open.ListAsync<EmailOpenDocument>(EmailReadNames.OpenModel, cancellationToken: Ct)).Any(r => r.Row.Items.Count == 2), "both in the list of the search");
         }
 
         await using (var source = NpgsqlDataSource.Create(connection))
         await using (var damage = source.CreateCommand(
             $"""
-            ALTER TABLE audit_record DISABLE TRIGGER USER;
-            UPDATE audit_record SET actor = '[]' WHERE command_id = '{damaged:D}';
-            ALTER TABLE audit_record ENABLE TRIGGER USER;
+            ALTER TABLE event DISABLE TRIGGER USER;
+            UPDATE event SET data = '[]' WHERE command_id = '{damaged:D}';
+            ALTER TABLE event ENABLE TRIGGER USER;
             """))
         {
-            Assert.Equal(1, await damage.ExecuteNonQueryAsync(Ct)); // Test setup: the stored command of the first one.
+            Assert.Equal(1, await damage.ExecuteNonQueryAsync(Ct)); // Test setup: the stored request of the first one. The worker is past it, so only the search reads it again.
         }
 
         var fakes = new Fakes { Clock = earlier.Clock, Blobs = earlier.Blobs };

@@ -230,14 +230,13 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         // An event that comes again after a failure that passes is on the list already, with the tries it had.
         if (!_waiting.TryGetValue(request.MessageId, out var waiting))
         {
-            var audit = await loop.Kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-            if (audit.Count == 0)
+            if (await loop.Kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
             {
                 LogNoAudit(logger, recorded.Stream.ToString(), recorded.CommandId);
                 return;
             }
 
-            waiting = new Waiting(audit[0].Tenant, recorded, 0, DateTimeOffset.MinValue);
+            waiting = new Waiting(tenant, recorded, 0, DateTimeOffset.MinValue);
         }
 
         await TryAsync(loop, waiting, cancellationToken).ConfigureAwait(false);
@@ -418,15 +417,14 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>The request of a message with its tenant, or null when there is none.</summary>
     private static async Task<Waiting?> FindAsync(PostgresKernel kernel, CompanyId company, Guid message, CancellationToken cancellationToken)
     {
-        var audit = await kernel.FindAuditAsync(default, [message], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(message, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             return null;
         }
 
-        var events = await kernel.ReadStreamAsync(audit[0].Tenant, EmailStreams.Message(company, message), cancellationToken).ConfigureAwait(false);
+        var events = await kernel.ReadStreamAsync(tenant, EmailStreams.Message(company, message), cancellationToken).ConfigureAwait(false);
         return events.FirstOrDefault(e => e.Event is DocumentEmailRequested) is { } request
-            ? new Waiting(audit[0].Tenant, request, 0, DateTimeOffset.MinValue)
+            ? new Waiting(tenant, request, 0, DateTimeOffset.MinValue)
             : null;
     }
 

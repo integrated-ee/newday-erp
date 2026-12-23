@@ -704,9 +704,7 @@ the sending stops and a line when it goes on, and the home queue shows each mess
 **What the renderer or the mail server answered** is stored without the character U+0000, with U+FFFD in its place. PostgreSQL
 cannot store that character, so with it in an answer somebody outside could cause an error that comes each time.
 
-**The limits.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for. And a
-worker learns the tenant of an event from the stored command. When that cannot be read, only the number series index counts it as
-an attempt; the other workers wait for it (#998).
+**The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for.
 
 WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 on PostgreSQL, WL22 on both.
 
@@ -714,15 +712,42 @@ WL17, WL21 and WL23 are on the in-memory kernel, WL18 to WL20 and WL24 to WL27 o
 | --- | --- | --- | --- |
 | WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, a read-only database, a statement that was ended, conflicts that do not end, a full lock table. No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
 | WL18 | A new company; the connection is lost, or a failover ends the session, each time its number series index is made, more often than an event has attempts | The database can again | The index is made; nothing was skipped |
-| WL19 | Two new companies; the database refuses the first one's index each time; or the stored command that made the first one cannot be read | The worker follows the log; later a server starts for which the database takes it | The second one's index is made and the worker reaches the end of the log. The log has an error with the first company and the failure. The next start makes its index |
+| WL19 | Two new companies; the database refuses the first one's index each time | The worker follows the log; later a server starts for which the database takes it | The second one's index is made and the worker reaches the end of the log. The log has an error with the first company and the failure. The next start makes its index |
 | WL20 | Three companies without an index; the database refuses the first one's each time; or the connection is lost at the first one, twice; or lost once, and then the first one is refused each time; or the first one is refused each time while the connection is lost at the second one, three times | A server starts | The other two get theirs in the same round. The first has 3 attempts, and then the log has an error with it. When the connection is lost, the round ends there and starts again; that is no attempt of the company, and one that has had its 3 is left out |
 | WL21 | Rendering; the database cannot store the record of a PDF for a while; or refuses the one of SI-1 each time; or refuses the record of the failure too | The events come again, more often than an event has attempts | It is waited for, then the PDF is there. SI-1 gets `document.render-error` after its attempts, and SI-2 is rendered. The request stays pending until the database takes the failure; the first attempt after that records it |
 | WL22 | The mail server took message 1, and the database refuses the record of that each time; message 2 is requested too | The worker follows the log; then time passes; then the database takes the record | Message 2 is sent. Message 1 stays `requested`, with an error in the log; it is tried again after a wait, never sent again and never failed. Then it is `sent`. A message that cannot be sent at all, and whose failure the database refuses too, fails at the first try after the database takes that. Two messages like message 1 stop the new e-mails of everybody, on purpose, rather than send invoices twice (WL24) |
 | WL23 | What the renderer answered, what the mail server answered when it took or refused a message, or why a message was given up holds the character U+0000 | It is recorded | The record has U+FFFD there |
 | WL24 | Messages 1, 2 and 3. The mail server takes 1, and refuses for good the recipient of 2, which is another company's. The database refuses every record | The worker follows the log; time passes; then the database takes the record of 1; then every record | 3 is not sent, and that is no failed try of it. The records of 1 and 2 are tried again each time that they are due. Once 1 is recorded, 3 is sent, although 2 is still refused. Nothing is sent twice. The log says once that nothing new is sent and once that it goes on |
 | WL25 | The mail server took a message; its record is refused, or the connection is lost before it. This server loses its lease, and another one sends the message and records it. The same again with a second message. Messages 2 and 3 are requested while the other server has the lease | This server has its lease again | 3 is sent at once: an answer that another server has recorded since does not count, and the log has no error that nothing new is sent. This server sends neither message again |
-| WL26 | An earlier server left two requested messages, and the stored command of the first cannot be read; or a message waits, and the search for requested messages fails each time | A server starts; time passes | The second one is sent; the message that waits has its turn. The log has the unreadable message once, and the search that failed once a minute. The unreadable one stays `requested` |
+| WL26 | An earlier server left two requested messages, and the stored request of the first cannot be read; or a message waits, and the search for requested messages fails each time | A server starts; time passes | The second one is sent; the message that waits has its turn. The log has the unreadable message once, and the search that failed once a minute. The unreadable one stays `requested` |
 | WL27 | A message fails each time for a reason of its own | It is tried until it is given up, or, once the mail server took it, until it is recorded | The log has an error with the failure for the first attempt and when the attempts have run out, and a warning without the stack for each other one |
+
+### Erratum, 23 Dec 2026: whose event it is (#998)
+
+*Decided by the orchestrator, 23 Dec 2026.* All tenants of a database share one event log, and an event does not say whose it
+is. A worker finds that through the command that made the event. For that the workers restored the whole stored command: its
+type, its content, who gave it and why. A command of a type that this version no longer knows cannot be restored. Its event then
+came again without end, and the worker stood still for every tenant. The tenant has a column of its own, and the workers need
+nothing else.
+
+**The rule.** Whoever works for every tenant reads that column only (`PostgresKernel.FindTenantAsync`): each of the nine workers
+above for an event, the search for e-mails that wait, the pass over the pending items, and the upgrade of seller details. A
+command that cannot be restored has its tenant all the same, so it holds up nobody. An id that no command has gives no tenant,
+and that event or company is left out, as before.
+
+**Only they may ask.** The question names no tenant, so the answer may be another tenant's id; it says nothing else of the
+command. No interface of the kernel has it. REST, the MCP tools, the modules' queries and the plugins do not call it.
+
+**The limits.** What shows a command to people still restores it: explain, the activity log, and who asked for an e-mail. One that
+cannot be restored fails there, for whoever looks at it. Production costing explains a posting on an account of a fixed overhead
+rule. When that fails, the event is skipped and logged (5405), and the month's overhead is settled again only after another
+posting there or a change of its hours or its period. An event that itself cannot be read still stops every worker, because the
+kernel cannot deliver it.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| WL28 | The nine workers; from the first command on, no stored command can be restored, because this version does not know its type | Two units of work come for each worker | Every unit is done once. The read alone: the tenant of such a command is found, also with two tenants in the database, while restoring it fails; an id that no command has gives none |
+| WL29 | The product's code | It is scanned | Whoever follows the event log restores no stored command, and finds the tenant with `FindTenantAsync`. Only hosted workers and the upgrade of seller details call that, and it is on no interface of the kernel |
 
 ### Erratum, 23 Dec 2026: a PDF that is late, and requests without a row (review of #971)
 

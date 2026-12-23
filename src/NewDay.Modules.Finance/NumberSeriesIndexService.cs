@@ -179,14 +179,13 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
         try
         {
-            var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-            if (audit.Count == 0)
+            if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
             {
                 LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
                 return;
             }
 
-            await EnsureIndexedAsync(kernel, audit[0].Tenant, company, cancellationToken).ConfigureAwait(false);
+            await EnsureIndexedAsync(kernel, tenant, company, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))

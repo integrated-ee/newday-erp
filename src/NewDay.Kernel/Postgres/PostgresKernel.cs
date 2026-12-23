@@ -944,6 +944,26 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         })];
     }
 
+    /// <summary>
+    /// The tenant of a committed command, or null when no command has the id. For the host's workers only: they follow the event log
+    /// of every tenant, and an event does not say whose it is. No tenant is asked for, so the answer may be another tenant's id;
+    /// whoever works for a caller takes the tenant from the caller's context.
+    /// </summary>
+    /// <remarks>
+    /// Only that column is read. A command that this version cannot restore has its tenant all the same, so it holds up no worker
+    /// (#998). <see cref="FindAuditAsync"/> restores the command and throws for such a one.
+    /// </remarks>
+    /// <param name="commandId">The command's id; an event has it as <see cref="RecordedEvent.CommandId"/>.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public async Task<TenantId?> FindTenantAsync(Guid commandId, CancellationToken cancellationToken = default)
+    {
+        await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await Sql.ScalarAsync(connection, null, "SELECT tenant FROM audit_record WHERE command_id = $1", cancellationToken, commandId).ConfigureAwait(false) is Guid tenant
+            ? new TenantId(tenant)
+            : null;
+    }
+
     /// <summary>True when the provenance's reason or a label has a sealed form.</summary>
     private static bool HasSealedText(Provenance provenance) =>
         ProvenanceSealing.HasSealedForm(provenance.Reason) || provenance.Sources.Any(s => ProvenanceSealing.HasSealedForm(s.Label));

@@ -270,7 +270,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
   default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged; before every
   command it asks through `BeforeStep` whether its server still has the lease, and when that is gone it stops, also between
-  two orders, until it has the lease again, #906): on every order event and on `cost.applied` that
+  two orders, until it has the lease again, #906; the service finds the tenant of every event of the log with
+  `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore holds up nothing, #998): on every order event and on `cost.applied` that
   notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice
   run, in the sequence below; on `production.fixed-overhead-settled` it runs the
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with

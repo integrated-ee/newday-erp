@@ -388,15 +388,14 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             return; // every committed command has an audit record; without one the tenant is unknown
         }
 
         // What cannot be sent now waits and the log goes on. Another failure is rethrown (the event is delivered again after
         // a pause) until the event's attempts are used up.
-        Log(await Workers(kernel, audit[0].Tenant).Deliveries.HandleAsync(recorded, cancellationToken).ConfigureAwait(false));
+        Log(await Workers(kernel, tenant).Deliveries.HandleAsync(recorded, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>What became of a document; with the codes of the errors when an automatic send was refused.</summary>

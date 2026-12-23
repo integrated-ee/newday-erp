@@ -234,13 +234,12 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
     private async Task HandleAsync(PostgresKernel kernel, IExplainService explain, RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             return;
         }
 
-        var worker = WorkerOf(kernel, explain, audit[0].Tenant);
+        var worker = WorkerOf(kernel, explain, tenant);
         var attempts = new List<ProductionCostBatchAttempt>();
         try
         {
