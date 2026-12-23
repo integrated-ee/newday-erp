@@ -479,13 +479,14 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     {
         // [SCENARIO] #1020. No late cost here. 3,000 pieces came on lines of their own, so each is a layer. Six issues of 500 are booked on one day before the
         // costing service gets to them. A layer that goods leave needs two names, so one batch of all six would need over 6,000. With lots each receipt is one,
-        // and the last one is issued first.
+        // and the last one is issued first. A large lot that came before them stays: the issues do not take the oldest layer.
         var lots = method == CostingMethod.Specific;
         string? Lot(int receipt) => lots ? $"L-{receipt}" : null;
         await using var world = await CompanyAsync(
             false,
             [
                 Item(Long, "Many layers", "PCS", Goods, method, lots ? ItemTracking.Lot : ItemTracking.None),
+                .. lots ? [StockIn(Nov(2), Plant, RLine(Long, 9000m, 2.00m, "L-LARGE"))] : Array.Empty<Command>(),
                 .. Enumerable.Range(0, 6).Select(n => StockIn(Nov(2), Plant, [.. Prices(n * 500, 500).Select(price => RLine(Long, 1m, price, Lot(n)))])),
                 .. Enumerable.Range(0, 6).Select(n => StockOut(Nov(5), Plant, ILine(Long, 500m, Lot(5 - n)))),
             ]);
@@ -494,7 +495,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         // Four fit in one batch.
         Assert.Equal([4, 2], await BatchesAsync(world, -500m));
         Assert.Equal(Enumerable.Range(0, 6).Select(n => Prices((lots ? 5 - n : n) * 500, 500).Sum()), await CostsAsync(world, -500m));
-        Assert.Equal(0m, await OnHandAsync(world, Plant));
+        Assert.Equal(lots ? 18_000m : 0m, await OnHandAsync(world, Plant));
         await AssertDoneAsync(world);
     }
 
@@ -522,6 +523,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Theory]
     [InlineData(5, 500, 5, false)]
     [InlineData(2, 850, 4, true)]
+    [InlineData(2, 2000, 8, false)]
     public async Task Issues_that_took_from_many_layers_are_reversed_on_one_day(int issues, int layers, int receipts, bool sentBack)
     {
         // [SCENARIO] #1020. Goods that come back bring what each layer they were taken from got of late costs, here the freight. For that the batch needs two names
