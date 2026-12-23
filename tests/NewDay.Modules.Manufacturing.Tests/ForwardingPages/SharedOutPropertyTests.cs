@@ -13,7 +13,7 @@ namespace NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 /// <summary>
 /// #943 on random days of an average item where it is received. The histories of #923 (<see cref="ShortPagesTests"/>) have one movement a
 /// day. Here several fall on one day, an invoice can have freight for two receipts, and while the costing service is stopped someone costs
-/// by hand: the next batch, the next movement or the next notice.
+/// by hand: the next batch, the next movements or the next notice.
 /// </summary>
 public sealed class SharedOutPropertyTests(ITestOutputHelper output)
 {
@@ -46,12 +46,20 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
 
     private sealed record Step(Op Op, int Pick);
 
-    private static readonly Gen<Step[]> AnyDays = Gen.Select(
-        Gen.Frequency(
-            (2, Op.Receive), (4, Op.Freight), (3, Op.TwoFreights), (1, Op.Credit), (5, Op.Issue), (4, Op.Move), (3, Op.Ship), (3, Op.Return), (1, Op.Consume), (3, Op.Undo), (3, Op.NextDay),
-            (4, Op.Stop), (2, Op.Start), (6, Op.ByHand)),
-        Gen.Int[0, 999],
-        (op, pick) => new Step(op, pick)).Array[16, 32];
+    private static readonly (int, Op)[] Goods =
+        [(2, Op.Receive), (5, Op.Issue), (4, Op.Move), (4, Op.Ship), (3, Op.Return), (1, Op.Consume), (3, Op.Undo), (2, Op.NextDay)];
+
+    /// <summary>The service stops, late costs come, goods move on their day or later, and someone costs by hand.</summary>
+    private static readonly Gen<Step[]> Behind = Gen.Select(
+        Some(1, 3, (3, Op.Freight), (3, Op.TwoFreights), (1, Op.Credit)),
+        Some(1, 4, Goods),
+        Some(3, 8, (1, Op.ByHand)),
+        Some(0, 4, [.. Goods, (6, Op.ByHand), (3, Op.Start)]),
+        (costs, goods, byHand, after) => (Step[])[new(Op.Stop, 0), .. costs, .. goods, .. byHand, .. after]);
+
+    private static readonly Gen<Step[]> AnyDays = Gen.Select(Some(8, 14, Goods), Behind.Array[1, 3], (before, behind) => (Step[])[.. before, .. behind.SelectMany(b => b)]);
+
+    private static Gen<Step[]> Some(int from, int to, params (int, Op)[] ops) => Gen.Select(Gen.Frequency(ops), Gen.Int[0, 999], (op, pick) => new Step(op, pick)).Array[from, to];
 
     /// <summary>One of two companies. What it books depends on quantities and documents, never on costs, so both book the same.</summary>
     /// <param name="h">The company.</param>
@@ -92,7 +100,8 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                     _stopped = false;
                     break;
                 case Op.ByHand when _stopped:
-                    CostByHand(at, pick / 3 % 4);
+                    CostByHand(Plant, pick % 5);
+                    CostByHand(Shop, pick / 5 % 5);
                     break;
                 case Op.Receive:
                     var pieces = (pick / 3 % 6) + 2m;
@@ -206,13 +215,18 @@ public sealed class SharedOutPropertyTests(ITestOutputHelper output)
                 returned += batches.Any(b => b.Forwarding.Any(f => f.Sharing is { Returned: true })) ? 1 : 0;
                 notices += batches.Any(b => b.FromNotice > 0) ? 1 : 0;
             },
-            iter: Histories,
+            iter: CountingReads.Mutant == 100 ? 800 : Histories,
             threads: 1,
             print: steps => string.Join(" ", steps.Select(s => $"{s.Op}:{s.Pick}")));
 
         var cases = $"Of {Histories} histories, movements given by hand waited in {told}, two late costs of one invoice in {two}, a late cost over goods that customers returned in {returned}, and notices were applied by hand meanwhile in {notices}.";
         output.WriteLine(cases);
         Assert.False(CountingReads.Mutant == 100, "MEASURED " + cases);
+        if (CountingReads.Mutant != 0)
+        {
+            return;
+        }
+
         Assert.True(told >= Histories / 10 && two >= Histories / 10 && returned > 0 && notices > 0, cases);
     }
 }

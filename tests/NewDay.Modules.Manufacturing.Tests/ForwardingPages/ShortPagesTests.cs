@@ -143,11 +143,10 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
         Assert.Equal(last, h.Kernel.State<CostInboxState>(inbox)!.Applied);
         Assert.Contains(Cost(h, W, Shop).Forwarding, f => f.Sharing is not null);
 
-        // What a batch shares out and what it passes on of the notice count together.
+        // What a batch shares out and what it passes on of the notice count together: 8 names, besides the about 11 of every batch.
         h.StartCosting();
-        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Lines.Count: 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
-        Assert.False(CountingReads.Mutant is 100 or 115, $"MEASURED names of SHOP's batches ({CountingReads.Mutant}): {string.Join(", ", names)}.");
-        Assert.True(names.Max() <= 30, $"The names of the batches: {string.Join(", ", names)}.");
+        var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Lines.Count: 0, FromNotice: 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
+        Assert.True(names.Length >= 5 && names.Max() <= 20, $"The names of the batches: {string.Join(", ", names)}.");
         Assert.Equal(Balances(JournalOf(NewHarness([.. goods, .. freights]))), Balances(JournalOf(h)));
         await AssertSettledAsync(h, (W, Plant), (W, Shop));
     }

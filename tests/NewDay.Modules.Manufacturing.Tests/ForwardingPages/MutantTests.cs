@@ -17,8 +17,8 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
     [InlineData(10, "random days")]
     [InlineData(14, "random days")]
     [InlineData(0, "notices by hand")]
-    [InlineData(100, "notices by hand")]
-    [InlineData(115, "notices by hand")]
+    [InlineData(15, "notices by hand")]
+    [InlineData(14, "notices by hand")]
     public async Task Is_noticed(int mutant, string test)
     {
         CountingReads.Mutant = mutant;
