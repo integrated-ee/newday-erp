@@ -464,9 +464,7 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = _poll;
-        var retries = new RenderRetries(
-            configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts,
-            e => e is KernelConflictException or TransientResultException);
+        var retries = new RenderRetries(configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts);
 
         // One instance renders at a time: a second server waits on the lock, so two do not render the same event.
         await SubscriberLease.RunWhileHeldAsync(
