@@ -30,7 +30,7 @@
 | Event | Label (en / et) | Members |
 |---|---|---|
 | `cost-version.created` | Cost version created / Kuluversioon loodud | `code`, `description`, `effectiveDate` |
-| `cost.applied` | Cost applied / Kulu arvestatud | `itemNo`, `locationCode`, `fromVersion`, `toVersion`, `movementDate`, `entryDate`, `documentNo`, `lines`, `layersOpened`, `dependants`, `notified`?, `fromNotice`?, `toNotice`?, `revaluation`?, `poolRevaluation`?, `poolLate`?, `forwarding`?, `changedTo`?, `backListedFrom`?, `shares`? |
+| `cost.applied` | Cost applied / Kulu arvestatud | `itemNo`, `locationCode`, `fromVersion`, `toVersion`, `movementDate`, `entryDate`, `documentNo`, `lines`, `layersOpened`, `dependants`, `notified`?, `fromNotice`?, `toNotice`?, `revaluation`?, `poolRevaluation`?, `poolLate`?, `forwarding`?, `changedTo`?, `backListedFrom`?, `layerValues`?, `shares`? |
 | `inventory.late-cost-rule-set` | Late cost rule set / Hilinenud kulude reegel määratud | `rule`, `validFrom` |
 | `item.costing-method-changed` | Costing method changed / Kulumeetod muudetud | `itemNo`, `from`, `to`, `postingDate`, `openingValue`, `documentNo`, `restatementAccount`?, `streams`? |
 | `lot.attributes-corrected` | Lot attributes corrected / Partii tunnused parandatud | `itemNo`, `lot`, `attributes` |

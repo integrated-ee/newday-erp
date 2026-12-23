@@ -365,7 +365,7 @@ postings of the same item and location serialise.
       the next batch, and the quantity found stays in it (`CostForwarding.OnHand`). The next late cost on such a receipt searches again.
     - *A line changed after it was costed.* `CostState.ChangedTo` is the last movement with such a line, so that the cycle settlement
       reads `CostLineState` only up to there. Null for changes made before #923.
-  - **Late costs for goods of before a change to FIFO** (costing.md, erratum #932; COST124–COST134). A line costed on average opened no
+  - **Late costs for goods of before a change to FIFO** (costing.md, erratum #932; COST124–COST134, COST139–COST143; a known limit of the `fifo` opening value is #1075). A line costed on average opened no
     layer. A late cost that names one, by its revalue line or by a notice, is shared up to the change as for an average item, and
     what the goods on hand had of it goes to the change's layer as R (`CostWork.AddToChangedLayer`), from where *Forwarding*
     takes it on. The change is found in `inventory.method-change` (`MethodChangeState`); only such a late cost, or the
