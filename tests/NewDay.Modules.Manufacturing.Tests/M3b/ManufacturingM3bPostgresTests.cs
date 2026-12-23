@@ -3,6 +3,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using Npgsql;
 using static NewDay.Modules.Manufacturing.Tests.CycData;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
 using static NewDay.Modules.Manufacturing.Tests.M3Data;
@@ -166,6 +167,58 @@ public sealed class ManufacturingM3bPostgresTests(ManufacturingPostgres postgres
         }
 
         Assert.Equal(before, (await pg.ReadLogAsync(Ct)).Count);
+    }
+
+    [Fact]
+    public async Task The_read_of_changed_members_gives_the_same_on_PostgreSQL()
+    {
+        // #983. The change is refused now, so SPENT's cycle is taken off its stored graph row while it is made, and put back.
+        var database = await postgres.CreateDatabaseAsync();
+        await using var pg = await PostgresKernel.CreateAsync(database, TestModules(), new PostgresKernelOptions(), Ct);
+        foreach (var command in Givens().Concat(Givens13c()))
+        {
+            await OkAsync(pg, command);
+        }
+
+        await DrainAsync(pg);
+        await GCycAsync(pg);
+        await using var source = NpgsqlDataSource.Create(database);
+        var graph = ManufacturingStreams.GraphItem(Company, Spent);
+        await using var read = source.CreateCommand("SELECT state::text FROM stream WHERE category = $1 AND key = $2");
+        read.Parameters.Add(new NpgsqlParameter { Value = graph.Category });
+        read.Parameters.Add(new NpgsqlParameter { Value = graph.Key });
+        var row = (string)(await read.ExecuteScalarAsync(Ct))!;
+        async Task StoreAsync(string sql)
+        {
+            await using var write = source.CreateCommand($"UPDATE stream SET state = {sql} WHERE category = $1 AND key = $2");
+            write.Parameters.Add(new NpgsqlParameter { Value = graph.Category });
+            write.Parameters.Add(new NpgsqlParameter { Value = graph.Key });
+            write.Parameters.Add(new NpgsqlParameter { Value = row });
+            Assert.Equal(1, await write.ExecuteNonQueryAsync(Ct));
+        }
+
+        await StoreAsync("jsonb_set($3::jsonb, '{cycle}', 'null')");
+        await OkAsync(pg, new ChangeCostingMethod(Id(), Spent, Jan(1), CostingMethod.Fifo));
+        await StoreAsync("$3::jsonb");
+        await DrainAsync(pg);
+        await OkAsync(pg, Settle(Solvent, Dec26));
+
+        var query = Assert.Single(pg.Catalog.Queries, q => q.Name == InventoryM3bReadNames.CycleChangedMembers);
+        async Task<CycleChangedMemberRow> RowAsync()
+        {
+            var scope = new ReadScope(Ctx.Tenant, Company, pg, pg.ReadModels, new ExplainService(pg.Catalog, pg)) { Committed = pg };
+            var page = await query.Read(scope, new QueryRequest(new Dictionary<string, string>(), null, 50), Ct);
+            return Assert.IsType<CycleChangedMemberRow>(Assert.Single(page.Rows));
+        }
+
+        await DrainAsync(pg);
+        var settled = await RowAsync();
+        Assert.Equal((Spent, Plant, Solvent, Jan(1), (decimal?)19.20m, false), (settled.ItemNo, settled.LocationCode, settled.CycleKey, settled.ChangedOn, settled.Difference, settled.CostPending));
+        Assert.Equal(settled.AccountValue - settled.LayerValue, settled.Difference);
+
+        await OkAsync(pg, StockOut(Jan(2), Plant, ILine(Spent, 24m, "SP-2")));
+        var pending = await RowAsync();
+        Assert.Equal(((decimal?)null, true), (pending.Difference, pending.CostPending));
     }
 
     [Fact]

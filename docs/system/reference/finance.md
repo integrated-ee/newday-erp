@@ -12,6 +12,7 @@
 | `company.create` | Create company / Loo ettevõte | `companyId`, `name`, `registrationNo`, `baseCurrency`, `country`, `fiscalYearStart`, `baseCurrencyDecimals`?, `timeZone`?, `commandId` |
 | `company.open-fiscal-year` | Open fiscal year / Ava majandusaasta | `start`, `commandId` |
 | `company.restore-details-version` | Restore company details version / Taasta ettevõtte andmete versioon | `version`, `commandId` |
+| `company.set-country` | Correct company country / Paranda ettevõtte riik | `country`, `expectedVersion`?, `commandId` |
 | `company.set-details` | Set company details / Määra ettevõtte andmed | `legalName`, `registrationNumber`?, `vatNumber`?, `address`?, `email`?, `phone`?, `website`?, `bankAccounts`?, `expectedVersion`?, `commandId` |
 | `company.set-time-zone` | Set company time zone / Määra ettevõtte ajavöönd | `timeZone`, `expectedVersion`?, `commandId` |
 | `countrypack.acknowledge-update` | Mark pack update as read / Märgi paketi uuendus loetuks | `packCode`, `version`, `commandId` |
@@ -42,6 +43,7 @@
 |---|---|---|
 | `account.created` | Account created / Konto loodud | `no`, `name`, `category`, `directPosting`, `cash`? |
 | `account.updated` | Account updated / Konto muudetud | `no`, `version`, `name`, `category`, `directPosting`, `blocked`, `cash`? |
+| `company.country-changed` | Company country changed / Ettevõtte riik muudetud | `companyId`, `country`, `previousCountry` |
 | `company.created` | Company created / Ettevõte loodud | `companyId`, `name`, `registrationNo`, `baseCurrency`, `baseCurrencyDecimals`, `country`, `fiscalYearStart`, `timeZone`? |
 | `company.fiscal-year-opened` | Fiscal year opened / Majandusaasta avatud | `companyId`, `start`, `end` |
 | `company.time-zone-changed` | Company time zone changed / Ettevõtte ajavöönd muudetud | `companyId`, `timeZone`, `previousTimeZone` |

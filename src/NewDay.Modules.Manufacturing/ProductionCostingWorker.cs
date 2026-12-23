@@ -171,9 +171,10 @@ public sealed partial class ProductionCostingWorker
 
             case ProductionOrderClosed closed when recorded.Stream.Category == ProductionStreams.OrderCategory:
                 // Closing the order settles the remainder at once (section 9), oldest period first, also while it is
-                // still cost-pending (the close path has no caught-up guard).
+                // still cost-pending (the close path has no caught-up guard). An old close, of an order that was reopened
+                // since, settles nothing: a released order waits for the period-end pass or its next close (#912).
                 await BatchLoopAsync(company, closed.OrderNo, attempts, cancellationToken).ConfigureAwait(false);
-                await SettleVariancesAsync(company, closed.OrderNo, FixedOverhead.Month(closed.PostingDate), attempts, cancellationToken).ConfigureAwait(false);
+                await SettleVariancesAsync(company, closed.OrderNo, FixedOverhead.Month(closed.PostingDate), attempts, cancellationToken, closing: true).ConfigureAwait(false);
                 break;
 
             case CostApplied applied:
@@ -659,7 +660,7 @@ public sealed partial class ProductionCostingWorker
     /// </summary>
     private static bool ClosedDue(CompanyId company, string order, IReadContext reads)
     {
-        if (reads.Get<ProductionOrderState>(ProductionStreams.Order(company, order))?.Status != ProductionOrderStatus.Closed
+        if (!IsClosed(company, order, reads)
             || ProductionCostRows.Get(reads, company, order) is not { } state
             || ProductionCloseBlockers.PendingDate(company, order, reads) is not null)
         {
@@ -670,11 +671,16 @@ public sealed partial class ProductionCostingWorker
         return ProductionVariances.Months(state, DateOnly.MaxValue).Any(m => ProductionVariances.Unsettled(state, settlements, m));
     }
 
+    private static bool IsClosed(CompanyId company, string order, IReadContext reads) =>
+        reads.Get<ProductionOrderState>(ProductionStreams.Order(company, order))?.Status == ProductionOrderStatus.Closed;
+
     /// <summary>
     /// Settles every unsettled month of a standard order up to <paramref name="last"/>, oldest first. With
-    /// <paramref name="requireCaughtUp"/> (the period-end pass) it stops at a month the order is still cost-pending for.
+    /// <paramref name="requireCaughtUp"/> (the period-end pass) it stops at a month the order is still cost-pending for;
+    /// with <paramref name="closing"/> (a close event) it goes on only while the order is closed.
     /// </summary>
-    private async Task SettleVariancesAsync(CompanyId company, string order, DateOnly last, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken, bool requireCaughtUp = false, bool closedOnly = false)
+    private async Task SettleVariancesAsync(
+        CompanyId company, string order, DateOnly last, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken, bool requireCaughtUp = false, bool closedOnly = false, bool closing = false)
     {
         var context = new CommandContext(Tenant, company, Actor);
         for (var round = 0; round < 120; round++)
@@ -691,7 +697,7 @@ public sealed partial class ProductionCostingWorker
 
                     // The closed-order rule re-checks in every round's snapshot: a reopen or a new cost row in between
                     // stops it (review minor).
-                    if (closedOnly && !ClosedDue(company, order, reads))
+                    if ((closedOnly && !ClosedDue(company, order, reads)) || (closing && !IsClosed(company, order, reads)))
                     {
                         return null;
                     }

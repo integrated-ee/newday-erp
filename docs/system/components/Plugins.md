@@ -63,7 +63,7 @@
   such members as the kernel does).
 - **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
   `approval.`, `notice.`, `policy.`, `identity.`, `person-data.`, `schedule.`, `extensions.`, `rule-binding.`, `feature.`,
-  `release-ring.` and `schema.`, nor `company.archive` and `company.unarchive`, and none has an id of these families.
+  `release-ring.` and `schema.`, nor `company.archive`, `company.unarchive` and `company.set-country`, and none has an id of these families.
   `ExtensionPackageVerifier` checks the manifest (`extensions.defaulter-not-allowed`), so it holds offline, at install and when
   the server mounts a package. `PluginCommandsTests` sorts every family of commands of the shipped server and lists the commands
   of these (and of `company.`) one by one; a new family or command fails until someone decides about it.

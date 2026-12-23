@@ -251,7 +251,7 @@ public sealed partial class CostingWorker
     /// The period-end pass (docs/specs/manufacturing.md, "Cyclic production (M3b)", erratum E61): for every company the
     /// worker has seen and every cycle with activity in a period whose last day is before <paramref name="today"/>, oldest
     /// period first, it sends <c>cost.settle-cycle</c> when the settlement is missing, stale or has a page left (one per
-    /// cycle per call), under an id derived from company, key, period, fingerprint and cursor, so a repeated pass is a
+    /// cycle per call), under an id derived from company, key, period, fingerprint, cursor and settlements so far, so a repeated pass is a
     /// duplicate. Workers have no clock: the host calls it on its schedule.
     /// </summary>
     /// <param name="today">The host's day.</param>
@@ -300,7 +300,7 @@ public sealed partial class CostingWorker
             foreach (var plan in plans)
             {
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-                var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-");
+                var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-", Text(plan.Settlements));
                 if (BeforeStep is { } before)
                 {
                     await before(cancellationToken).ConfigureAwait(false);
