@@ -408,10 +408,15 @@ public static class PersonalDataSlots
 
     /// <summary>
     /// Facts about a subject. Chained from null: the module that owns the kind answers from the subject's record; null
-    /// means no module knows the subject.
+    /// means no module knows the subject. A later provider keeps that the subject is a natural person and every linked
+    /// subject, so an erasure reaches them (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<PersonalDataSubject, PersonalDataSubjectFacts?> Subjects =
-        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>("person-data.subjects", _ => null);
+        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>(
+            "person-data.subjects",
+            _ => null,
+            keeps: facts => (facts!.Linked ?? []).Select(l => new KeptAnswer($"linked subject {l}"))
+                .Concat(facts.NaturalPerson ? [new KeptAnswer("natural person")] : []));
 }
 
 /// <summary>
@@ -546,7 +551,8 @@ public static class PersonalDataSources
 /// <param name="Member">The camel-case JSON path, e.g. <c>email</c> or <c>billing.address</c>.</param>
 /// <param name="Value">The value, opened.</param>
 /// <param name="Restricted">True for document data of a subject erased during retention.</param>
-public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false);
+/// <param name="At">When the command was committed, for a reason or source label given with it (PD101, PD104); null otherwise.</param>
+public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false, DateTimeOffset? At = null);
 
 /// <summary>Everything a tenant holds about a set of subjects, machine-readable (spec personal-data PD42).</summary>
 /// <param name="Subjects">The subjects, as asked.</param>

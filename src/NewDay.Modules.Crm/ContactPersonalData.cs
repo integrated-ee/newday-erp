@@ -7,6 +7,6 @@ internal sealed class ContactPersonalData : IChainedProvider<PersonalDataSubject
 {
     public PersonalDataSubjectFacts? Provide(PersonalDataSubject request, PersonalDataSubjectFacts? previous, IReadContext reads) =>
         request.Kind == "contact" && reads.Get<ContactState>(CrmStreams.Contact(reads.Context.Company, request.Id)) is { } contact
-            ? new PersonalDataSubjectFacts(contact.Kind == ContactKind.Person, [])
+            ? new PersonalDataSubjectFacts(previous?.NaturalPerson == true || contact.Kind == ContactKind.Person, previous?.Linked ?? [])
             : previous;
 }

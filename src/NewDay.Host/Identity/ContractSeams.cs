@@ -209,6 +209,13 @@ internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServi
         return open ? null : refusal;
     }
 
+    /// <summary>The stored text of an error about access or personal data is for who may read those commands' own history (spec identity I61).</summary>
+    public bool MayReadErrorText(Caller caller, string code)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return !scopes.IsGuardedError(code) || GuardedRefusal(caller) is null;
+    }
+
     /// <summary>The one right that opens what is guarded; null when the caller has it.</summary>
     private static TypedError? GuardedRefusal(Caller caller) =>
         caller.Scopes.Contains(NewDayScopes.IdentityAdmin)
