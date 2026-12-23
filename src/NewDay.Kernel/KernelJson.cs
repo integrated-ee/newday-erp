@@ -60,9 +60,14 @@ public static class KernelJson
         return options;
     }
 
-    /// <summary>Writes an <see cref="Optional{T}"/> member only when it was given (null included).</summary>
-    private static void SkipLeftOutOptionals(JsonTypeInfo typeInfo)
+    /// <summary>
+    /// Writes an <see cref="Optional{T}"/> member only when it was given (null included), so left out and given as null stay two
+    /// things. A resolver modifier, for every setting a command is written with.
+    /// </summary>
+    /// <param name="typeInfo">The type to write.</param>
+    public static void SkipLeftOutOptionals(JsonTypeInfo typeInfo)
     {
+        ArgumentNullException.ThrowIfNull(typeInfo);
         if (typeInfo.Kind != JsonTypeInfoKind.Object)
         {
             return;

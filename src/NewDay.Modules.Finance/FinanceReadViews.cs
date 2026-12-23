@@ -23,6 +23,9 @@ public static class FinanceReadNames
     /// </summary>
     public const string Currency = "currency";
 
+    /// <summary>The countries a party or company may have, by code (lookup only; <see cref="CountryCodes"/>, #1014).</summary>
+    public const string Country = "country";
+
     /// <summary>The account record (<c>/records/account/{no}</c>) and the lookup of every account: id = label = number, detail = name (spec A6, A17).</summary>
     public const string Account = "account";
 

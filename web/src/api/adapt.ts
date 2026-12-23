@@ -7,6 +7,7 @@ import type {
   CommandMeta,
   CommandResult,
   ContractCatalog,
+  ContractSchema,
   FieldGroup,
   FieldHints,
   FieldMeta,
@@ -30,6 +31,7 @@ import type {
   RecordActionEach,
   RuleProviderMeta,
 } from '../contracts/types';
+import { isNumber, numberText } from './exactJson';
 import type { PlanOutcome } from './plans';
 
 type Json = Record<string, unknown>;
@@ -475,7 +477,13 @@ function adaptKeywords(raw: unknown): { en?: string[]; et?: string[] } | undefin
 function adaptMessages(raw: unknown): MessageCatalog | undefined {
   if (!isObject(raw)) return undefined;
   const section = <T>(value: unknown): Record<string, T> => (isObject(value) ? (value as Record<string, T>) : {});
-  return { errors: section(raw.errors), facts: section(raw.facts), values: section(raw.values), scopes: section(raw.scopes) };
+  return {
+    errors: section(raw.errors),
+    facts: section(raw.facts),
+    values: section(raw.values),
+    scopes: section(raw.scopes),
+    ...(isObject(raw.commands) ? { commands: Object.fromEntries(Object.entries(raw.commands).map(([name, label]) => [name, adaptLabel(label, name)])) } : {}),
+  };
 }
 
 export function adaptQuery(raw: Json): QueryMeta {
@@ -597,23 +605,40 @@ export function adaptRecordMeta(raw: Json): RecordMeta {
   };
 }
 
+/** The fields with what their lookup's options are codes of, so that a form knows it without the catalogue (#1014). */
+function withCodes(fields: FieldMeta[], codes: ReadonlyMap<string, string>): FieldMeta[] {
+  return fields.map((field) => {
+    const codesOf = field.reference && codes.get(field.reference.entity);
+    return codesOf ? { ...field, reference: { ...field.reference!, codesOf } } : field;
+  });
+}
+
 export function adaptCatalog(raw: unknown): ContractCatalog {
   const body = isObject(raw) ? raw : {};
+  const codes = new Map((Array.isArray(body.lookups) ? body.lookups : []).filter(isObject).flatMap((l) => (str(l.codesOf) ? [[str(l.entity) ?? '', str(l.codesOf)!] as const] : [])));
   return {
     version: str(body.version) ?? '0',
-    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand),
+    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand).map((c) => (codes.size > 0 ? { ...c, fields: withCodes(c.fields, codes) } : c)),
     queries: (Array.isArray(body.queries) ? body.queries : []).filter(isObject).map(adaptQuery),
     records: (Array.isArray(body.records) ? body.records : []).filter(isObject).map(adaptRecordMeta),
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
     ...(Array.isArray(body.events)
-      ? { events: body.events.filter(isObject).map((e) => ({ name: str(e.name) ?? '', label: adaptLabel(e.label ?? e.labels, str(e.name) ?? '') })) }
+      ? {
+          events: body.events.filter(isObject).map((e) => ({
+            name: str(e.name) ?? '',
+            label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
+            ...(str(e.module) ? { module: str(e.module)! } : {}),
+            ...(e.partner === true ? { partner: true } : {}),
+            ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
+          })),
+        }
       : {}),
     ...(Array.isArray(body.lookups)
       ? {
           lookups: body.lookups
             .filter(isObject)
             .filter((l) => typeof l.entity === 'string')
-            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string') })),
+            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string'), ...(str(l.codesOf) ? { codesOf: str(l.codesOf) } : {}) })),
         }
       : {}),
     ...adaptLimits(body.limits),
@@ -658,9 +683,10 @@ function resultWarnings(body: Json): TypedError[] {
   return (Array.isArray(body.steps) ? body.steps : []).filter(isObject).flatMap((s) => typedErrors(s.warnings));
 }
 
-const decimal = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : typeof v === 'number' ? String(v) : '0');
+const decimal = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : isNumber(v) ? numberText(v) : '0');
 
-function adaptLine(raw: Json): JournalLine {
+/** A line of a journal entry, from an answer read in either way (`parseJsonExact`, `parseJsonKept`). */
+export function adaptLine(raw: Json): JournalLine {
   // Either debit/credit, or one signed amount (positive = debit).
   let debit = decimal(raw.debit);
   let credit = decimal(raw.credit);
@@ -699,6 +725,12 @@ function adaptNumbers(raw: unknown, simulated: boolean): NumberDrawn[] {
  * screens show it as any refusal; `localizeError` gives its text in the person's language (`error.notCommitted`).
  */
 export const NOT_COMMITTED = { code: 'client.not-committed', message: 'Not done: the server answered that nothing was committed.' } as const;
+
+/** The commands a plan-shaped result ran, each once, in order; empty for any other body. */
+export function stepCommands(raw: unknown): string[] {
+  const steps = isObject(raw) && Array.isArray(raw.steps) ? raw.steps.filter(isObject) : [];
+  return [...new Set(steps.map((s) => str(s.command)).filter((command) => command !== undefined))];
+}
 
 /**
  * The server's plan-shaped result { committed, succeeded, steps: [{ events, journalEntries, numbers,

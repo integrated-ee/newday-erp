@@ -79,14 +79,14 @@ public static partial class CommandReader
             // A custom field's decimals are the kernel's check, with its own typed error (schema.value-too-many-decimals).
             .Where(f => f.Scale is not null && f.Custom is null)
             .SelectMany(f => Numbers(input, f.Path.Split('.'), 0, "").Select(n => (Field: f, n.Path, n.Raw)))
-            .FirstOrDefault(n => DecimalPlaces(n.Raw) > n.Field.Scale!.Value);
+            .FirstOrDefault(n => CommandInputChecks.DecimalPlaces(n.Raw) > n.Field.Scale!.Value);
         if (tooPrecise.Field is not null)
         {
             return new CommandReadResult(null, [new TypedError(
                 ContractErrorCodes.InvalidPayload,
-                string.Create(CultureInfo.InvariantCulture, $"{tooPrecise.Path} has more than {tooPrecise.Field.Scale} decimals; round it before sending."),
+                CommandInputChecks.TooManyDecimals(tooPrecise.Path, tooPrecise.Field.Scale!.Value),
                 Prefixed(fieldPrefix, tooPrecise.Path),
-                "scale")]);
+                CommandInputChecks.ScaleRule)]);
         }
 
         return new CommandReadResult(command, []);
@@ -143,7 +143,7 @@ public static partial class CommandReader
                 continue;
             }
 
-            if (ValidatePartnerFieldValue(field, value) is { } failure)
+            if (CommandInputChecks.PartnerValue(value, field.Path, field.Kind, field.Scale, field.Options) is { } failure)
             {
                 return new CommandReadResult(null, [new TypedError(
                     ContractErrorCodes.InvalidPayload,
@@ -154,35 +154,6 @@ public static partial class CommandReader
         }
 
         return new CommandReadResult(new PartnerCommand(commandId, contract.Name, input.Clone()), []);
-    }
-
-    private static (string Message, string Rule)? ValidatePartnerFieldValue(FieldContract field, JsonElement value) => field.Kind switch
-    {
-        "text" => value.ValueKind == JsonValueKind.String ? null : ($"Field '{field.Path}' must be a string.", "schema"),
-        "uuid" => value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out _) ? null : ($"Field '{field.Path}' must be a UUID.", "schema"),
-        "date" => value.ValueKind == JsonValueKind.String && DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
-            ? null : ($"Field '{field.Path}' must be a yyyy-MM-dd date.", "schema"),
-        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : ($"Field '{field.Path}' must be a boolean.", "schema"),
-        "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _) ? null : ($"Field '{field.Path}' must be an integer.", "schema"),
-        "number" => ValidatePartnerNumber(field, value),
-        "enum" => value.ValueKind == JsonValueKind.String && field.Options is { } opts && opts.Contains(value.GetString()!, StringComparer.Ordinal)
-            ? null : ($"Field '{field.Path}' must be one of: {string.Join(", ", field.Options ?? [])}.", "schema"),
-        _ => null,
-    };
-
-    private static (string Message, string Rule)? ValidatePartnerNumber(FieldContract field, JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out _))
-        {
-            return ($"Field '{field.Path}' must be a number.", "schema");
-        }
-
-        if (field.Scale is { } scale && DecimalPlaces(value.GetRawText()) > scale)
-        {
-            return (FormattableString.Invariant($"{field.Path} has more than {scale} decimals; round it before sending."), "scale");
-        }
-
-        return null;
     }
 
     /// <summary>The decimal values at <paramref name="path"/> (segments; <c>name[]</c> walks array items), with their concrete paths.</summary>
@@ -231,28 +202,6 @@ public static partial class CommandReader
         {
             yield return (here, value.GetRawText());
         }
-    }
-
-    /// <summary>
-    /// The decimals a JSON number token really has, counted on the text (not on a decimal, which rounds
-    /// past 28 digits): <c>1.50</c> → 1, <c>12.345</c> → 3, <c>1.5e1</c> → 0, <c>1e-30</c> → 30.
-    /// </summary>
-    private static long DecimalPlaces(string token)
-    {
-        var e = token.IndexOfAny(['e', 'E']);
-        var mantissa = e < 0 ? token : token[..e];
-        var exponent = e < 0 ? 0 : long.TryParse(token[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var x) ? x : 0;
-        var dot = mantissa.IndexOf('.', StringComparison.Ordinal);
-        var fraction = dot < 0 ? 0 : mantissa[(dot + 1)..].TrimEnd('0').Length;
-        if (fraction == 0)
-        {
-            // Trailing zeros of an integer mantissa absorb a negative exponent: 100e-2 is 1.
-            var digits = (dot < 0 ? mantissa : mantissa[..dot]).TrimStart('-');
-            var zeros = digits.Length - digits.TrimEnd('0').Length;
-            return digits.Trim('0').Length == 0 ? 0 : Math.Max(0, -exponent - zeros);
-        }
-
-        return Math.Max(0, fraction - exponent);
     }
 
     /// <summary>

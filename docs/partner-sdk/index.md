@@ -26,9 +26,9 @@ flowchart LR
 
 1. **Extension hooks** ([`wasm-plugin-host`](../specs/wasm-plugin-host.md)):
    - **Validators** (enforcing or advisory warnings) on any core or partner command
-   - **Defaulters** (with per-field ownership checks)
+   - **Defaulters** for the fields their manifest claims, on any command but those reserved for people (below)
    - **Contributors** (emitting additional events or refusals atomically with the command)
-   - **Providers** (exclusive/chained provider slots) and **decision-rule providers** (ADR 0041)
+   - **Providers** (exclusive/chained provider slots) and **decision-rule providers** (ADR 0041), on every slot but `company.member`, which only the server answers (rule `slot-host-only`)
    - **Sync reactors** (issuing atomic follow-up commands in the same plan)
 2. **Full partner modules** ([Partner modules](partner-modules.md)):
    - Own versioned records with sequential deterministic schema migrations
@@ -43,6 +43,10 @@ flowchart LR
 - **Exact decimal money:** Every money and decimal field crosses the Wasm boundary as an invariant string (`"19.99"`). Always use `Decimal` from the plugin kit — never floating-point arithmetic for amounts.
 - **Least privilege:** Every stream or record category your plugin reads must be listed in `permissions.readCategories`. Protected platform categories (`person-data.*`, `identity.*`, `extensions.*`, `number-series`) are never readable by partner plugins.
 - **Provenance stays out of decisions:** `get_context()` deliberately omits caller `Provenance` so untrusted text cannot drive business logic.
+- **Follow-ups are commands from outside:** What a sync reactor returns is read as strictly as a command sent over REST: a command the server offers, exact member names, every required member, nothing the command does not have, no more decimals than a member takes, and a new `commandId`. Anything else refuses the whole plan (`plugin.invalid-output`). A number may be sent as text, as your plugin receives it.
+- **A defaulter fills in what it claims:** List the command's fields it fills in under the hook's `fields` in the manifest; an extension without them is not installed. A change to any other field, or to one the server fills, refuses the command, and the values are read as strictly as a follow-up's. Two extensions never claim the same field.
+- **Some commands are reserved for people:** No extension sends, or fills in fields of, commands about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company (`company.archive`, `company.unarchive`), and no extension id may start with one of these families.
+- **Keep what others reported:** In slots that protect something, such as the period close blockers, return the `previous` answer with your own added. Dropping or weakening a part of it refuses the command (`kernel.provider-dropped-answer`). So does an answer the slot cannot use, such as a list with a `null` in it (`plugin.invalid-output`).
 
 ## Guides
 

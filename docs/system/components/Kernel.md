@@ -88,6 +88,11 @@ what lives where.
   `ModuleCatalog.TakesAttachments`: the categories of the record reads marked `Attachments`, a frozen set built once
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
+- **`ServerFilledMembers` and `CommandInputChecks`:** the `[ServerFilled]` members of a command type and the first one a JSON
+  input names; the decimals a number really has as it is written, and what is wrong with a partner command's value. Whoever
+  reads a command that comes from outside asks them: the API's `CommandReader` and the plugin host (#854), so both refuse
+  the same. `ModuleCatalog.IsOffered(name)` says whether a caller from outside can send a command at all: a module's or
+  partner module's, or one of the kernel's that a module offers with `Surface<T>`, and not an internal one.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
   command cannot write to core categories or another partner's categories (`kernel.reserved-stream`), while cross-plugin
@@ -417,6 +422,17 @@ and checked as the handler's; a contributed event or record never goes into a ke
 [Kernel.Abstractions](Kernel.Abstractions.md#extension-points)). `PostgresKernelOptions.RecordSinks`
 (`IRecordCommitSink`) lets the host project records of chosen categories into its own tables inside the commit (used by
 identity).
+
+**What the earlier providers reported stays (#909, [period close](../../specs/slice-4/period-close.md) erratum #909).** In most
+chained slots a provider may replace the answer. Ten protect something (close blockers, protected accounts, a filed tax
+period, a revoked membership, a refused line; the erratum lists them) and are declared with `keeps`. After each provider's
+step `RecordingReadContext.Provide` compares its answer with what was reported before, copied before the step, so a list
+changed in place is found too. Something missing or weaker refuses the command with `kernel.provider-dropped-answer`
+(rule `earlier-answers-kept`, no field, args `slot`, `provider`, `problem`) before the next provider is asked; no answer
+(null) counts as the empty one. An answer from which this cannot be told, such as a list with nothing in one place, is
+`kernel.provider-answer-invalid` (rule `provider-answer-valid`, args `slot`, `provider`), from the only provider too; the
+exception goes to the trace, not into the refusal. Simulate and execute answer the same. The catalog refuses such a slot as a decision rule,
+and `ChainedSlotGuardTests` makes every new chained slot choose a side.
 
 ## Workers and integrations
 
@@ -919,6 +935,8 @@ surface nulls them for a redacted reader, so the read model no longer checks the
 - One kernel database serves every tenant today, although the PostgreSQL kernel's reads assume "a database holds one
   tenant" and do not filter by tenant; database per tenant is #266 and #37.
 - `IAsyncReactor` is declared and dispatchable (`AsyncReactorDispatch`) but no host runs it.
+- A provider that drops what others reported (#909) refuses a command with a typed error; a read outside a command that
+  asks such a slot (e.g. for a person's linked records) fails instead, as with any failing provider of a plugin.
 - Only the primary ledger (`Ledger = null`) is used; parallel ledgers are reserved.
 - No WebAssembly plugin host.
 

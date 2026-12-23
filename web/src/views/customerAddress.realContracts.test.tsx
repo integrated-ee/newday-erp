@@ -79,7 +79,7 @@ describe('BA29 the customer forms and the address', () => {
     expect(fieldLabels(section)).toEqual(ADDRESS[locale].fields);
     expect(fieldLabels(page)).toEqual([...others, ...ADDRESS[locale].fields]);
     for (const text of ADDRESS[locale].fields) {
-      expect(within(section).getByRole('textbox', { name: text }), text).toBeVisible();
+      expect(within(section).getByRole(text === 'Country' || text === 'Riik' ? 'combobox' : 'textbox', { name: text }), text).toBeVisible();
     }
   });
 

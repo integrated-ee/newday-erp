@@ -19,10 +19,11 @@ public static class OrderSlots
     /// <summary>
     /// Links subcontract lines of purchase orders, receipts and receipt reversals to operations of production orders
     /// (docs/specs/manufacturing.md, "Subcontracting (M4)"): Manufacturing provides it. Declared chained from null so that
-    /// "no provider" is an answer: without one a subcontract line is refused <c>purchase.subcontract-unavailable</c>.
+    /// "no provider" is an answer: without one a subcontract line is refused <c>purchase.subcontract-unavailable</c>. A later
+    /// provider keeps every error: each refuses its line (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<SubcontractLinkRequest, SubcontractLinkAnswer?> SubcontractLink =
-        ProviderSlot.Chained<SubcontractLinkRequest, SubcontractLinkAnswer?>("purchase.subcontract-link", _ => null);
+        ProviderSlot.Chained<SubcontractLinkRequest, SubcontractLinkAnswer?>("purchase.subcontract-link", _ => null, keeps: answer => KeptAnswer.OfErrors(answer!.Errors));
 
     /// <summary>
     /// <c>sales.price</c> (docs/specs/price-rules.md): the unit price of a sales order line given without one. A decision

@@ -30,10 +30,14 @@ public static class PeriodSlots
 {
     /// <summary>
     /// The close steps that are not done for a period (<c>period.close-blockers</c>). Chained: starts empty; each module
-    /// returns the list it was given plus its own blockers. Providers are pure and read through the command's read
+    /// returns the list it was given plus its own blockers. The kernel refuses one that drops a blocker (its code and
+    /// subject) or makes a hard one a warning (erratum #909). Providers are pure and read through the command's read
     /// context, so what they read is in <c>period.close</c>'s read set. The kernel sorts the result by error code, then
     /// subject (ordinal).
     /// </summary>
     public static readonly ProviderSlot<CloseBlockersRequest, IReadOnlyList<CloseBlocker>> CloseBlockers =
-        ProviderSlot.Chained<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>("period.close-blockers", _ => []);
+        ProviderSlot.Chained<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>(
+            "period.close-blockers",
+            _ => [],
+            keeps: blockers => blockers.Select(b => new KeptAnswer($"{b.Error.Code} ({b.Subject})", b.Severity == CloseBlockerSeverity.Hard ? 1 : 0)));
 }
