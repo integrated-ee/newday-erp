@@ -517,6 +517,26 @@ company logo*, and the stored command holds a hash and sizes. So the approver ap
 | CL45 | The queue has a waiting logo, another waiting item and a notice about a logo | A person who may upload logos opens the home page | One picture, in the logo's row, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Without the right: no picture, and it is not asked for |
 | CL46 | CL43; or the server does not answer; or the approval was answered meanwhile | The home page is opened | In the row: *The stored picture cannot be read.* / *Salvestatud pilti ei saa lugeda.*; *The picture could not be loaded.* / *Pilti ei õnnestunud laadida.*; nothing. The queue itself is shown in every case |
 
+*From the review of #1011, 23 Dec 2026:*
+
+- The route reads the approval with the same check as the other reads of an approval. One the caller may not read is not
+  found, with the answer of CL41.
+- An approval's id is derived from its tenant, company and plan, so one of another tenant is not found either, also where
+  that tenant has a company of the same id holding the same picture.
+- Every file the documents routes hand out from the books (the logo, a waiting picture, a preview, an attachment's content)
+  is sent with `Cache-Control: private, no-store`: what was read with the rights of that moment is not read again from a
+  cache once the approval is answered or the rights are gone.
+- A file the browser cannot show is a picture that could not be loaded (CL46).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CL39a | An upload of a JPEG waits | A person who may upload logos reads the waiting picture | Its bytes, byte for byte, as `image/jpeg`, the download `logo.jpg` |
+| CL41a | An upload of P1 waits; another tenant has a company of the same id that holds P1 too | A person of that tenant with every right there reads it | 404 `approval.not-found`, the answer an unknown approval gets |
+| CL41b | A plan that sets P1 and runs another command waits | A person who may upload logos but may not read that approval reads it; one who may | 404 `approval.not-found`, the answer an unknown approval gets; P1 |
+| CL43a | An upload of P1 waits; its stored command no longer reads as one | The waiting picture is read | 500 `company-logo.content-damaged` |
+| CL46a | The picture is in the queue | The browser cannot show the file | In the row: *The picture could not be loaded.* / *Pilti ei õnnestunud laadida.*; the picture's memory is given back |
+| CL47 | The logo, a waiting picture, an invoice's HTML preview, its rendered PDF | Each is read | `Cache-Control: private, no-store` |
+
 ### Errata (B), from writing the tests
 
 *Decided by the orchestrator, 22 Dec 2026.*

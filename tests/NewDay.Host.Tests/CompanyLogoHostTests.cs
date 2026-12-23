@@ -894,6 +894,146 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
         Assert.Equal("read.untrusted-content", (await ErrorAsync(agent, HttpStatusCode.Forbidden)).Code);
     }
 
+    [Fact]
+    public async Task CL39a_a_waiting_jpeg_is_shown_as_it_was_uploaded()
+    {
+        // [SCENARIO] CL39a (review of #1011): the other type a logo may have, byte for byte with a camera's place and thumbnail
+        // (decision 11).
+        await using var s = await StartAsync();
+        var file = TestJpeg.With(TestJpeg.Exif());
+        var approval = await WaitingUploadAsync(s, file);
+
+        using var waiting = await GetWaitingAsync(s, approval, await AdminApproverAsync(s));
+
+        Assert.Equal(
+            (HttpStatusCode.OK, "image/jpeg", "logo.jpg"),
+            (waiting.StatusCode, waiting.Content.Headers.ContentType?.MediaType, waiting.Content.Headers.ContentDisposition?.FileName?.Trim('"')));
+        Assert.Equal(file, await waiting.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task CL41b_a_waiting_picture_is_read_with_the_check_of_the_other_reads_of_its_approval()
+    {
+        // [SCENARIO] CL41b (review of #1011): the route uses the same check as the other reads of an approval. To an approver who
+        // may not read this one it is not there, with the answer an unknown approval gets; to one who may, it is the picture.
+        await using var s = await StartAsync();
+        await s.Content.PutAsync(new TenantId(DevTenant.TenantId), new CompanyId(Demo), P1, Ct);
+        var approval = await ProposedAsync(
+            s,
+            "documents.set-company-logo",
+            new SetCompanyLogo(Guid.NewGuid(), Sha(P1), P1.Length, "image/png", 400, 120),
+            new InvitePerson(Guid.NewGuid(), Guid.NewGuid(), "invited.person@example.com", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(5)), [new RoleGrant("Accountant")], "Invited Person"));
+        var approver = await AdminApproverAsync(s);
+        var admin = await s.Host.SignInWebAsync(DevTenant.Accountant, ApproverScopes + " " + NewDayScopes.IdentityAdmin);
+        Assert.Contains(NewDayScopes.IdentityAdmin, admin.Scopes);
+
+        Assert.Equal(await NotFoundAsync(s, Guid.NewGuid(), approver), await NotFoundAsync(s, approval, approver));
+
+        using var shown = await GetWaitingAsync(s, approval, admin.RequireAccessToken());
+        Assert.Equal(HttpStatusCode.OK, shown.StatusCode);
+        Assert.Equal(P1, await shown.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task CL41a_the_same_company_in_another_tenant_has_no_such_approval()
+    {
+        // [SCENARIO] CL41a (review of #1011). In development and tests every tenant shares one kernel database, whose reads do not
+        // filter by tenant (#266), and here the other tenant holds the same picture for a company of the same id: only the tenant
+        // tells them apart.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P1);
+        await s.Content.PutAsync(new TenantId(OtherTenant), new CompanyId(Demo), P1, Ct);
+        var outsider = await OutsiderAsync(s);
+
+        Assert.Equal(await NotFoundAsync(s, Guid.NewGuid(), outsider), await NotFoundAsync(s, approval, outsider));
+
+        using var own = await GetWaitingAsync(s, approval, await AdminApproverAsync(s));
+        Assert.Equal(P1, await own.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task CL43a_a_waiting_picture_whose_stored_command_no_longer_reads_is_said_to_be_damaged()
+    {
+        // [SCENARIO] CL43a (review of #1011): the stored command names the picture; when it no longer reads as one, no other
+        // picture is shown.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P1);
+        var approver = await AdminApproverAsync(s);
+        var stream = Approvals.Stream(new CompanyId(Demo), approval);
+        await using (var connection = new NpgsqlConnection(s.Database))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(
+                "UPDATE stream SET state = jsonb_set(state, '{steps,0,input,length}', '\"many\"'::jsonb, false) "
+                + "WHERE category = @category AND key = @key AND state #> '{steps,0,input,length}' IS NOT NULL",
+                connection);
+            command.Parameters.AddWithValue("category", stream.Category);
+            command.Parameters.AddWithValue("key", stream.Key);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        }
+
+        using var response = await GetWaitingAsync(s, approval, approver);
+
+        Assert.Equal("company-logo.content-damaged", (await ErrorAsync(response, HttpStatusCode.InternalServerError)).Code);
+    }
+
+    [Fact]
+    public async Task CL47_every_file_the_documents_routes_hand_out_is_kept_in_no_cache()
+    {
+        // [SCENARIO] CL47 (review of #1011): what was read with the caller's rights of this moment, such as a picture that waits,
+        // is not read again from a cache once the approval is answered or the rights are gone.
+        await using var s = await StartAsync();
+        await UploadedAsync(s, P1, changed: true);
+        await PostInvoiceAsync(s);
+        var status = await StatusAsync(s, "SI-1", "rendered");
+        var approval = await WaitingUploadAsync(s, P2);
+        var approver = await AdminApproverAsync(s);
+
+        using var current = await SendAsync(s, HttpMethod.Get, Route);
+        using var waiting = await GetWaitingAsync(s, approval, approver);
+        using var preview = await PreviewAsync(s, "html");
+        using var content = await SendAsync(s, HttpMethod.Get, $"/attachments/{(string?)status["attachmentId"]}/content");
+
+        foreach (var (what, response) in new[] { ("logo", current), ("waiting logo", waiting), ("preview", preview), ("attachment", content) })
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{what}: HTTP {(int)response.StatusCode}");
+            Assert.True(response.Headers.CacheControl is { Private: true, NoStore: true }, $"{what}: Cache-Control is '{response.Headers.CacheControl}'");
+        }
+    }
+
+    private static readonly Guid OtherTenant = new("0d000000-0000-4000-8000-0000000920f2");
+
+    private const string Outsider = "outsider@dev";
+
+    /// <summary>The answer for an approval that is not there, with its id taken out.</summary>
+    private static async Task<string> NotFoundAsync(Started s, Guid approval, string token)
+    {
+        using var response = await GetWaitingAsync(s, approval, token);
+        var error = await ErrorAsync(response, HttpStatusCode.NotFound);
+        Assert.Equal(("approval.not-found", "approvalId"), (error.Code, error.Field));
+        return (await response.Content.ReadAsStringAsync(Ct)).Replace(approval.ToString("D"), "(id)", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A person of another tenant only, with every role there, signed in on the web with the approver's scopes.</summary>
+    private static async Task<string> OutsiderAsync(Started s)
+    {
+        await s.Host.UpdateIdentityAsync(db =>
+        {
+            var person = Guid.NewGuid();
+            var since = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30);
+            db.Tenants.Add(new TenantRecord { Id = OtherTenant, Slug = "other", Name = "Other tenant" });
+            db.Persons.Add(new PersonRecord { Id = person, Issuer = DevTenant.DevIssuer, Subject = Outsider, Email = Outsider, DisplayName = "Outsider" });
+            db.PermissionSets.Add(new PermissionSetRecord { Id = Guid.NewGuid(), TenantId = OtherTenant, Name = "Everything", Commands = ["*"] });
+            db.Roles.Add(new RoleRecord { Id = Guid.NewGuid(), TenantId = OtherTenant, Name = "Admin", PermissionSets = ["Everything"] });
+            db.RoleAssignments.Add(new RoleAssignmentRecord { Id = Guid.NewGuid(), TenantId = OtherTenant, PrincipalId = person, Role = "Admin", ValidFrom = since });
+            db.Memberships.Add(new MembershipRecord { Id = Guid.NewGuid(), TenantId = OtherTenant, PersonId = person, Status = MembershipStatus.Active, ValidFrom = since, GrantedBy = "test" });
+            return Task.CompletedTask;
+        });
+        var signIn = await s.Host.SignInWebAsync(Outsider, ApproverScopes);
+        Assert.Contains(NewDayScopes.DocumentsAdmin, signIn.Scopes);
+        return signIn.RequireAccessToken();
+    }
+
     // --- CL33a: an agent's preview --------------------------------------------------------------------------------------------------------------------
 
     [Fact]

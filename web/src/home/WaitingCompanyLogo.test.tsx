@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { Company, QueueItem } from '../api/client';
 import type { CompanyLogoRead, WaitingCompanyLogoClient } from '../api/companyLogo';
@@ -147,6 +147,23 @@ describe('CL46 no picture to show', () => {
 
     expect(await within(await row('Set company logo')).findByText(text)).toBeInTheDocument();
     expect(await row('Create customer')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'The picture could not be loaded.'],
+    ['et', 'Pilti ei õnnestunud laadida.'],
+  ] as const)('CL46a says that it could not be loaded when the browser cannot show the file, and gives its memory back (%s)', async (locale, text) => {
+    given(async () => ({ ok: true, logo: PICTURE }));
+    open(locale);
+    const logo = await row('Set company logo');
+    const picture = await within(logo).findByRole('img');
+    const url = picture.getAttribute('src');
+
+    fireEvent.error(picture);
+
+    expect(await within(logo).findByText(text)).toBeInTheDocument();
+    expect(within(logo).queryByRole('img')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
   });
 
   it('says nothing about an approval that was answered meanwhile', async () => {
