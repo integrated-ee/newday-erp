@@ -1,8 +1,10 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using Npgsql;
 using static NewDay.Modules.Banking.Tests.BankPartsTestData;
 using static NewDay.Modules.Banking.Tests.BankTestData;
 
@@ -139,6 +141,58 @@ public sealed class BankUploadFailureTests
         // The decision's text: the part may not have been written (a transient failure can happen after the commit).
         Assert.True(Names((string?)error["message"], "LHV-A~3"), $"The error must name LHV-A~3: {error["message"]}");
         Assert.Contains("may not have been written", (string?)error["message"], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a time limit")]
+    [InlineData("a time limit, wrapped")]
+    [InlineData("a value that the database refuses")]
+    [InlineData("several, one of them a conflict")]
+    public async Task WL34_the_parts_already_imported_are_listed_when_a_later_one_runs_into_a_time_limit_or_any_error_of_the_database(string kind)
+    {
+        // [SCENARIO] WL34 (docs/specs/e-invoice-channel-seams.md), B127: the person sees what is in the books, and uploading the file
+        // again completes it.
+        var (a, b) = Statements();
+        await using var host = await BankUploadHost.StartAsync(wrap: kernel => new ThrowingKernel(kernel, "LHV-A~3", () => kind switch
+        {
+            "a time limit" => new TimeoutException("injected"),
+            "a time limit, wrapped" => new InvalidOperationException("wrapped", new TimeoutException("injected")),
+            "several, one of them a conflict" => new AggregateException(new InvalidOperationException("injected"), new KernelConflictException("injected")),
+            _ => new PostgresException("injected", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation),
+        }));
+        var file = Camt(a, b);
+
+        var results = UploadResult.All(await host.UploadAsync(file));
+
+        Assert.Equal([("LHV-A~1", true), ("LHV-A~2", true), ("LHV-A~3", false), (B, true)], results.Select(r => (r.StatementId, r.Committed == true)));
+        results[2].Error(BankFileErrors.ImportFailed);
+
+        var again = UploadResult.All(await host.UploadAsync(file));
+        Assert.Equal(["LHV-A~3"], again.Where(r => r.Committed == true).Select(r => r.StatementId));
+        Assert.Equal(1210, EntriesImported(host.Kernel).Length);
+    }
+
+    [Fact]
+    public async Task WL34_a_pattern_that_takes_too_long_is_a_bug_and_fails_the_request()
+    {
+        // [SCENARIO] WL34: "upload the file again" would not help.
+        var (a, b) = Statements();
+        await using var host = await BankUploadHost.StartAsync(wrap: kernel => new ThrowingKernel(kernel, "LHV-A~3", () => new RegexMatchTimeoutException("text", "pattern", TimeSpan.FromSeconds(1))));
+
+        // As below: a 500, or the exception itself from the test server.
+        HttpStatusCode? status = null;
+        try
+        {
+            using var response = await host.PostAsync(Camt(a, b));
+            status = response.StatusCode;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+        }
+
+        Assert.True(status is null or HttpStatusCode.InternalServerError, $"Expected a server error, got {status}.");
+        await host.IdleAsync();
+        Assert.Equal(1000, EntriesImported(host.Kernel).Length);
     }
 
     [Fact]

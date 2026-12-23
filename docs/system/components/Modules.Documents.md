@@ -313,8 +313,9 @@ snapshot (or the current seller when no snapshot exists), selects the template, 
 company time zone, converts it to PDF and stores it in the content store, then sends `documents.record-rendering`.
 Command ids are version-8 GUIDs derived from the trigger's stream and version, so redelivery cannot render twice.
 
-**`RenderRetries`**: transient failures retry until they pass: the renderer cannot be reached, or the database is away or too
-busy (`SubscriberFailures.Passes`, [Host](Host.md)). A renderer rejection gets 2 attempts, other failures 5
+**`RenderRetries`**: transient failures retry until they pass: the renderer cannot be reached, the database is away or too
+busy, or a time limit ran out, but not that of a text pattern (`SubscriberFailures.Passes`, [Host](Host.md)). What the renderer itself
+answered counts before its cause. A renderer rejection gets 2 attempts, other failures 5
 (`Documents:MaxAttempts`), also an error that the database would give each time (#964). Then
 `documents.record-render-failure` with `renderer.rejected` or `document.render-error`, without the character U+0000, which
 the database cannot store. If that cannot be recorded either, the event comes again, with one attempt each time: a request that
@@ -352,7 +353,8 @@ returns (none while the one-tenant-per-database check fails, #449). Assigns addr
 as an `unreadable` item. The mail subject and body are never read (design rule 7).
 
 **`InboxHandOnService`**: per registered subscriber, under the lease of that name, hands new items of its kind to the reading
-module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. After the last attempt
+module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. A failure of the moment, such
+as a database that is away, is no attempt (#1061); a content store that cannot be read is one, unless a time limit ran out. After the last attempt
 it records `inbox.hand-on-failed` on the item and goes on. If the database cannot record that at the moment, or the server
 stops or loses its lease just then, it does not go on: the event comes again (#906). The attempts are counted in memory, so
 they still count while the server runs. An error that the database would give each time, such as a value it refuses, is
@@ -457,7 +459,7 @@ A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-clo
 record nothing for it and throw `TransientResultException` (`ThrowIfTransient`):
 - **Inbox hand-on** (`InboxHandOnRunner`, both the e-invoice and the bank worker): the hand-on command's answer and the
   `inbox.record-hand-on-refusal` that would record a refusal. No `InboxHandOnRefused`, the item stays new, and the
-  hand-on service delivers the event again (counted toward IN95's attempts, as a kernel conflict is). The same answer to
+  hand-on service delivers the event again (no attempt of IN95, as a kernel conflict is none, #1061). The same answer to
   the `inbox.hand-on-failed` after the last attempt brings the event once more (#906).
 - **Inbound mail** (`InboundMailWorker`): the receive of a part is a Retry, not Skipped; the message stays listed.
 - **Rendering and email** (`DocumentRenderWorker`, `DocumentEmailWorker`): recording the PDF, the render failure or the

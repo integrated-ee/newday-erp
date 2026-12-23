@@ -304,8 +304,8 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
 (`RecordReadDefinition.LocatedByRead` with a state-row probe first). A return whose first period was recorded is located
 from its state row alone. A return the company's localization defines but nobody changed (a company created before first
 periods were recorded) has no row; for it the probe runs the read, which asks committed reads and the definitions slot,
-so citing it as a provenance source costs that read, as before, and is accepted. A read that fails or throws means "not
-located" (an unknown code is refused as before). `tax-period` uses the kernel's key-form probe.
+so citing it as a provenance source costs that read, as before, and is accepted. A read that fails for its own
+reason means "not located" (an unknown code is refused as before); a fault of the platform comes out (#1062). `tax-period` uses the kernel's key-form probe.
 
 ## Extension points
 
@@ -368,7 +368,8 @@ to the second `FindAsync` of step 4, is recorded, although the lease was lost me
 submitted and the filing stays `Pending` for whoever has the lease next (#906, [Host](Host.md), *Subscriber leases*).
 
 Deferring throws `TaxFilingDeferredException` (reason `QueryFailed`, `InProgress`, `UnknownDelivery`): nothing is
-submitted or recorded, the filing stays pending, the event is delivered again. The worker keeps nothing in memory
+submitted or recorded, the filing stays pending, the event is delivered again. When that lasts for an hour the log has an
+error ([Host](Host.md), `LongWait`), but not for `InProgress`: an authority that is at work asks for the wait. The worker keeps nothing in memory
 between deliveries (DF31). Which channel implementations exist is decided by the server; see
 [Localization.EE](Localization.EE.md) for the only one today (a local fake).
 

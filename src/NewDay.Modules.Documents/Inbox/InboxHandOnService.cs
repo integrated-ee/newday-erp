@@ -134,6 +134,7 @@ public sealed partial class InboxHandOnService : BackgroundService
         var dataSource = _services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(_name);
         var (interval, retryDelay) = (_poll, _retryDelay);
+        var wait = new LongWait(_name, _logger);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             _name,
@@ -141,7 +142,7 @@ public sealed partial class InboxHandOnService : BackgroundService
             (lease, held) =>
             {
                 _lease = lease;
-                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held);
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held, wait);
             },
             failure => SubscriberLease.LogInterrupted(_logger, _name, failure),
             stoppingToken).ConfigureAwait(false);
@@ -183,7 +184,8 @@ public sealed partial class InboxHandOnService : BackgroundService
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (_failures.AddOrUpdate(key, 1, (_, n) => n + 1) < MaxAttempts)
+            // A failure of the moment is no attempt: the item has nothing to do with it (#1061).
+            if (SubscriberFailures.Passes(e) || _failures.AddOrUpdate(key, 1, (_, n) => n + 1) < MaxAttempts)
             {
                 throw;
             }
