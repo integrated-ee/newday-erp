@@ -1,5 +1,5 @@
 {
-  "version": "sha256:43e32d0b5621ed74",
+  "version": "sha256:3abaa55c7909e6da",
   "languages": [
     "en",
     "et"
@@ -2409,7 +2409,7 @@
             "default": null,
             "x-labels": {
               "en": "Applications",
-              "et": "Rakendused"
+              "et": "Seotud dokumendid"
             }
           },
           "source": {
@@ -2526,7 +2526,7 @@
           "nullable": true,
           "labels": {
             "en": "Applications",
-            "et": "Rakendused"
+            "et": "Seotud dokumendid"
           },
           "hints": {},
           "scale": null,
@@ -4037,7 +4037,7 @@
                   "default": null,
                   "x-labels": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               },
@@ -4218,7 +4218,7 @@
             "default": null,
             "x-labels": {
               "en": "Provisional unit cost",
-              "et": "Esialgne ühikukulu"
+              "et": "Ühiku esialgne omahind"
             }
           },
           "commandId": {
@@ -4488,7 +4488,7 @@
           "nullable": true,
           "labels": {
             "en": "Provisional unit cost",
-            "et": "Esialgne ühikukulu"
+            "et": "Ühiku esialgne omahind"
           },
           "hints": {},
           "scale": null,
@@ -4663,7 +4663,7 @@
           "nullable": true,
           "labels": {
             "en": "Provisional unit cost",
-            "et": "Esialgne ühikukulu"
+            "et": "Ühiku esialgne omahind"
           },
           "hints": {},
           "scale": null,
@@ -22450,7 +22450,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Abnormal loss",
-              "et": "Ebatavalised kaod"
+              "et": "Ebatavalised tootmiskaod"
             }
           },
           "commandId": {
@@ -22649,7 +22649,7 @@
           "nullable": false,
           "labels": {
             "en": "Abnormal loss",
-            "et": "Ebatavalised kaod"
+            "et": "Ebatavalised tootmiskaod"
           },
           "hints": {},
           "scale": null,
@@ -28533,7 +28533,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "commandId": {
@@ -28594,7 +28594,7 @@
           "nullable": true,
           "labels": {
             "en": "Payables account",
-            "et": "Võlgade konto"
+            "et": "Hankijate võlgade konto"
           },
           "hints": {},
           "scale": null,
@@ -28627,7 +28627,7 @@
             "x-reference": "business-posting-group",
             "x-labels": {
               "en": "Business posting group",
-              "et": "Äri konteerimisgrupp"
+              "et": "Äripartneri konteerimisgrupp"
             }
           },
           "productGroup": {
@@ -28697,7 +28697,7 @@
           "nullable": false,
           "labels": {
             "en": "Business posting group",
-            "et": "Äri konteerimisgrupp"
+            "et": "Äripartneri konteerimisgrupp"
           },
           "hints": {},
           "scale": null,
@@ -29186,7 +29186,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "commandId": {
@@ -29247,7 +29247,7 @@
           "nullable": true,
           "labels": {
             "en": "Payables account",
-            "et": "Võlgade konto"
+            "et": "Hankijate võlgade konto"
           },
           "hints": {},
           "scale": null,
@@ -53617,7 +53617,7 @@
                   "x-scale": 6,
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "dimensions": {
@@ -53871,7 +53871,7 @@
           "nullable": true,
           "labels": {
             "en": "Unit cost",
-            "et": "Ühiku hind"
+            "et": "Ühiku omahind"
           },
           "hints": {},
           "scale": 6,
@@ -54369,7 +54369,7 @@
                   "x-scale": 6,
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "bin": {
@@ -54662,7 +54662,7 @@
           "nullable": true,
           "labels": {
             "en": "Unit cost",
-            "et": "Ühiku hind"
+            "et": "Ühiku omahind"
           },
           "hints": {},
           "scale": 6,
@@ -59182,7 +59182,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Labour rate",
-                    "et": "Tööjõu määr"
+                    "et": "Tööjõu tunnihind"
                   }
                 },
                 "machineRate": {
@@ -59191,7 +59191,7 @@
                   "default": 0,
                   "x-labels": {
                     "en": "Machine rate",
-                    "et": "Masinatöö määr"
+                    "et": "Masinatöö tunnihind"
                   }
                 }
               },
@@ -59367,7 +59367,7 @@
           "nullable": false,
           "labels": {
             "en": "Labour rate",
-            "et": "Tööjõu määr"
+            "et": "Tööjõu tunnihind"
           },
           "hints": {},
           "scale": null,
@@ -59380,7 +59380,7 @@
           "nullable": false,
           "labels": {
             "en": "Machine rate",
-            "et": "Masinatöö määr"
+            "et": "Masinatöö tunnihind"
           },
           "hints": {},
           "scale": null,
@@ -59516,7 +59516,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Labour rate",
-                    "et": "Tööjõu määr"
+                    "et": "Tööjõu tunnihind"
                   }
                 },
                 "machineRate": {
@@ -59525,7 +59525,7 @@
                   "default": 0,
                   "x-labels": {
                     "en": "Machine rate",
-                    "et": "Masinatöö määr"
+                    "et": "Masinatöö tunnihind"
                   }
                 }
               },
@@ -59675,7 +59675,7 @@
           "nullable": false,
           "labels": {
             "en": "Labour rate",
-            "et": "Tööjõu määr"
+            "et": "Tööjõu tunnihind"
           },
           "hints": {},
           "scale": null,
@@ -59688,7 +59688,7 @@
           "nullable": false,
           "labels": {
             "en": "Machine rate",
-            "et": "Masinatöö määr"
+            "et": "Masinatöö tunnihind"
           },
           "hints": {},
           "scale": null,
@@ -63409,7 +63409,7 @@
                   "default": null,
                   "x-labels": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               },
@@ -63586,7 +63586,7 @@
             ],
             "x-labels": {
               "en": "Provisional unit cost",
-              "et": "Esialgne ühikukulu"
+              "et": "Ühiku esialgne omahind"
             }
           }
         },
@@ -65555,7 +65555,7 @@
                   "type": "string",
                   "x-labels": {
                     "en": "Unit cost (fraction)",
-                    "et": "Ühikukulu (murd)"
+                    "et": "Ühiku omahind (murd)"
                   }
                 },
                 "unitCost": {
@@ -65563,7 +65563,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühikukulu"
+                    "et": "Ühiku omahind"
                   }
                 }
               },
@@ -65577,7 +65577,7 @@
             },
             "x-labels": {
               "en": "Cycle unit costs",
-              "et": "Tsükli ühikukulud"
+              "et": "Tsükli ühikute omahinnad"
             }
           },
           "cursor": {
@@ -75772,7 +75772,7 @@
             "type": "string",
             "x-labels": {
               "en": "Business posting group",
-              "et": "Äri konteerimisgrupp"
+              "et": "Äripartneri konteerimisgrupp"
             }
           },
           "productGroup": {
@@ -76124,7 +76124,7 @@
             ],
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           }
         },
@@ -76186,7 +76186,7 @@
             ],
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           }
         },
@@ -77886,7 +77886,7 @@
                           ],
                           "x-labels": {
                             "en": "Provisional unit cost",
-                            "et": "Esialgne ühikukulu"
+                            "et": "Ühiku esialgne omahind"
                           }
                         }
                       },
@@ -77939,7 +77939,7 @@
                               "type": "number",
                               "x-labels": {
                                 "en": "Unit cost",
-                                "et": "Ühikukulu"
+                                "et": "Ühiku omahind"
                               }
                             }
                           },
@@ -77998,7 +77998,7 @@
                               "type": "number",
                               "x-labels": {
                                 "en": "Labour rate",
-                                "et": "Tööjõu määr"
+                                "et": "Tööjõu tunnihind"
                               }
                             },
                             "machineRate": {
@@ -78006,7 +78006,7 @@
                               "type": "number",
                               "x-labels": {
                                 "en": "Machine rate",
-                                "et": "Masinatöö määr"
+                                "et": "Masinatöö tunnihind"
                               }
                             },
                             "overheadRate": {
@@ -78157,7 +78157,7 @@
                         "type": "string",
                         "x-labels": {
                           "en": "Abnormal loss",
-                          "et": "Ebatavalised kaod"
+                          "et": "Ebatavalised tootmiskaod"
                         }
                       }
                     },
@@ -78630,7 +78630,7 @@
                       ],
                       "x-labels": {
                         "en": "Provisional unit cost",
-                        "et": "Esialgne ühikukulu"
+                        "et": "Ühiku esialgne omahind"
                       }
                     }
                   },
@@ -78683,7 +78683,7 @@
                           "type": "number",
                           "x-labels": {
                             "en": "Unit cost",
-                            "et": "Ühikukulu"
+                            "et": "Ühiku omahind"
                           }
                         }
                       },
@@ -78742,7 +78742,7 @@
                           "type": "number",
                           "x-labels": {
                             "en": "Labour rate",
-                            "et": "Tööjõu määr"
+                            "et": "Tööjõu tunnihind"
                           }
                         },
                         "machineRate": {
@@ -78750,7 +78750,7 @@
                           "type": "number",
                           "x-labels": {
                             "en": "Machine rate",
-                            "et": "Masinatöö määr"
+                            "et": "Masinatöö tunnihind"
                           }
                         },
                         "overheadRate": {
@@ -78901,7 +78901,7 @@
                     "type": "string",
                     "x-labels": {
                       "en": "Abnormal loss",
-                      "et": "Ebatavalised kaod"
+                      "et": "Ebatavalised tootmiskaod"
                     }
                   }
                 },
@@ -81092,7 +81092,7 @@
                   ],
                   "x-labels": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               },
@@ -81606,7 +81606,7 @@
                   ],
                   "x-labels": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               },
@@ -81932,7 +81932,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Unit cost",
-                        "et": "Ühikukulu"
+                        "et": "Ühiku omahind"
                       }
                     }
                   },
@@ -81991,7 +81991,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Labour rate",
-                        "et": "Tööjõu määr"
+                        "et": "Tööjõu tunnihind"
                       }
                     },
                     "machineRate": {
@@ -81999,7 +81999,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Machine rate",
-                        "et": "Masinatöö määr"
+                        "et": "Masinatöö tunnihind"
                       }
                     },
                     "overheadRate": {
@@ -82166,7 +82166,7 @@
                 "type": "string",
                 "x-labels": {
                   "en": "Abnormal loss",
-                  "et": "Ebatavalised kaod"
+                  "et": "Ebatavalised tootmiskaod"
                 }
               }
             },
@@ -83733,7 +83733,7 @@
                       ],
                       "x-labels": {
                         "en": "Labour rate",
-                        "et": "Tööjõu määr"
+                        "et": "Tööjõu tunnihind"
                       }
                     },
                     "standardLabourRate": {
@@ -83741,7 +83741,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Standard labour rate",
-                        "et": "Standardne tööjõu määr"
+                        "et": "Standardne tööjõu tunnihind"
                       }
                     },
                     "machineHours": {
@@ -83760,7 +83760,7 @@
                       ],
                       "x-labels": {
                         "en": "Machine rate",
-                        "et": "Masinatöö määr"
+                        "et": "Masinatöö tunnihind"
                       }
                     },
                     "standardMachineRate": {
@@ -83768,7 +83768,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Standard machine rate",
-                        "et": "Standardne masinatöö määr"
+                        "et": "Standardne masinatöö tunnihind"
                       }
                     }
                   },
@@ -85087,7 +85087,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -85119,7 +85119,7 @@
             "type": "string",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "lines": {
@@ -86019,7 +86019,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -86051,7 +86051,7 @@
             "type": "string",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "lines": {
@@ -87118,7 +87118,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -87150,7 +87150,7 @@
             "type": "string",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "lines": {
@@ -91245,7 +91245,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -92086,7 +92086,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -93477,7 +93477,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "netCurrency": {
@@ -93621,7 +93621,7 @@
             "type": "number",
             "x-labels": {
               "en": "Net",
-              "et": "Neto"
+              "et": "Netosumma"
             }
           },
           "tax": {
@@ -98127,7 +98127,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Unit cost",
-                        "et": "Ühikukulu"
+                        "et": "Ühiku omahind"
                       }
                     }
                   },
@@ -98186,7 +98186,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Labour rate",
-                        "et": "Tööjõu määr"
+                        "et": "Tööjõu tunnihind"
                       }
                     },
                     "machineRate": {
@@ -98194,7 +98194,7 @@
                       "type": "number",
                       "x-labels": {
                         "en": "Machine rate",
-                        "et": "Masinatöö määr"
+                        "et": "Masinatöö tunnihind"
                       }
                     },
                     "overheadRate": {
@@ -98671,7 +98671,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Book quantity",
-                    "et": "Laoseis"
+                    "et": "Arvestuslik kogus"
                   }
                 },
                 "countedQuantity": {
@@ -98698,7 +98698,7 @@
                   ],
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "value": {
@@ -99846,7 +99846,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "value": {
@@ -104786,7 +104786,7 @@
           "required": false,
           "label": {
             "en": "Payables account",
-            "et": "Võlgade konto"
+            "et": "Hankijate võlgade konto"
           }
         },
         {
@@ -104795,7 +104795,7 @@
           "required": false,
           "label": {
             "en": "Payables account name",
-            "et": "Võlgade konto nimi"
+            "et": "Hankijate võlgade konto nimi"
           }
         }
       ],
@@ -104966,7 +104966,7 @@
           "required": true,
           "label": {
             "en": "Business posting group",
-            "et": "Äri konteerimisgrupp"
+            "et": "Äripartneri konteerimisgrupp"
           }
         },
         {
@@ -105909,7 +105909,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         }
@@ -111191,7 +111191,7 @@
           "required": false,
           "label": {
             "en": "Unit cost",
-            "et": "Ühiku hind"
+            "et": "Ühiku omahind"
           },
           "scale": 6
         },
@@ -111717,7 +111717,7 @@
           "required": false,
           "label": {
             "en": "Unit cost",
-            "et": "Ühiku hind"
+            "et": "Ühiku omahind"
           },
           "scale": 6
         },
@@ -112542,7 +112542,7 @@
           "required": false,
           "label": {
             "en": "Unit cost",
-            "et": "Ühiku maksumus"
+            "et": "Ühiku omahind"
           },
           "scale": 6
         }
@@ -115026,7 +115026,7 @@
           "required": false,
           "label": {
             "en": "Unit cost (fraction)",
-            "et": "Ühikukulu (murd)"
+            "et": "Ühiku omahind (murd)"
           }
         },
         {
@@ -115035,7 +115035,7 @@
           "required": false,
           "label": {
             "en": "Unit cost",
-            "et": "Ühikukulu"
+            "et": "Ühiku omahind"
           },
           "scale": 6
         },
@@ -115081,7 +115081,7 @@
           "required": false,
           "label": {
             "en": "Standard unit cost",
-            "et": "Standardne ühikukulu"
+            "et": "Ühiku standardne omahind"
           },
           "scale": 6
         },
@@ -116654,7 +116654,7 @@
           "required": false,
           "label": {
             "en": "Labour rate",
-            "et": "Tööjõu määr"
+            "et": "Tööjõu tunnihind"
           },
           "scale": 6
         },
@@ -116664,7 +116664,7 @@
           "required": false,
           "label": {
             "en": "Machine rate",
-            "et": "Masinatöö määr"
+            "et": "Masinatöö tunnihind"
           },
           "scale": 6
         },
@@ -121613,7 +121613,7 @@
           "required": false,
           "label": {
             "en": "Payables account",
-            "et": "Võlgade konto"
+            "et": "Hankijate võlgade konto"
           }
         },
         {
@@ -121622,7 +121622,7 @@
           "required": false,
           "label": {
             "en": "Payables account name",
-            "et": "Võlgade konto nimi"
+            "et": "Hankijate võlgade konto nimi"
           }
         }
       ],
@@ -121817,7 +121817,7 @@
           "required": true,
           "label": {
             "en": "Business posting group",
-            "et": "Äri konteerimisgrupp"
+            "et": "Äripartneri konteerimisgrupp"
           }
         },
         {
@@ -123140,7 +123140,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -123545,7 +123545,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -124113,7 +124113,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "netCurrency",
           "hints": {
@@ -125259,7 +125259,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -126252,7 +126252,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -126618,7 +126618,7 @@
           "required": true,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -127987,7 +127987,7 @@
               "required": true,
               "label": {
                 "en": "Net",
-                "et": "Neto"
+                "et": "Netosumma"
               },
               "scale": 2
             },
@@ -131237,7 +131237,7 @@
               "required": true,
               "label": {
                 "en": "Net",
-                "et": "Neto"
+                "et": "Netosumma"
               },
               "scale": 2
             },
@@ -131988,7 +131988,7 @@
           "required": false,
           "label": {
             "en": "Net",
-            "et": "Neto"
+            "et": "Netosumma"
           },
           "currencyField": "currency"
         },
@@ -133412,7 +133412,7 @@
               "required": false,
               "label": {
                 "en": "Unit cost",
-                "et": "Ühiku hind"
+                "et": "Ühiku omahind"
               },
               "scale": 6
             },
@@ -133476,7 +133476,7 @@
               "required": false,
               "label": {
                 "en": "Book quantity",
-                "et": "Laoseis"
+                "et": "Arvestuslik kogus"
               },
               "scale": 6
             },
@@ -134021,7 +134021,7 @@
                   "required": true,
                   "label": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   },
                   "scale": 6
                 }
@@ -134080,7 +134080,7 @@
                   "required": true,
                   "label": {
                     "en": "Labour rate",
-                    "et": "Tööjõu määr"
+                    "et": "Tööjõu tunnihind"
                   },
                   "scale": 6
                 },
@@ -134090,7 +134090,7 @@
                   "required": true,
                   "label": {
                     "en": "Machine rate",
-                    "et": "Masinatöö määr"
+                    "et": "Masinatöö tunnihind"
                   },
                   "scale": 6
                 },
@@ -137548,7 +137548,7 @@
                   "required": false,
                   "label": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               ]
@@ -137701,7 +137701,7 @@
               "required": false,
               "label": {
                 "en": "Provisional unit cost",
-                "et": "Esialgne ühikukulu"
+                "et": "Ühiku esialgne omahind"
               }
             },
             {
@@ -139788,7 +139788,7 @@
               "required": true,
               "label": {
                 "en": "Labour rate",
-                "et": "Tööjõu määr"
+                "et": "Tööjõu tunnihind"
               }
             },
             {
@@ -139797,7 +139797,7 @@
               "required": true,
               "label": {
                 "en": "Machine rate",
-                "et": "Masinatöö määr"
+                "et": "Masinatöö tunnihind"
               }
             }
           ]
@@ -142944,11 +142944,11 @@
       "cost.cycle-fixed-value-missing": {
         "message": {
           "en": "{item} at {location} has no settled or provisional unit cost to value its cycle outputs with.",
-          "et": "Kaubal {item} laos {location} ei ole arveldatud ega esialgset ühikukulu tsükli väljundite hindamiseks."
+          "et": "Kaubal {item} laos {location} ei ole arveldatud ega esialgset ühiku omahinda tsükli väljundite hindamiseks."
         },
         "nextStep": {
           "en": "Give the BOM output a provisionalUnitCost (bom.save-version).",
-          "et": "Anna koosluse väljundile esialgne ühikukulu (bom.save-version)."
+          "et": "Anna koosluse väljundile ühiku esialgne omahind (bom.save-version)."
         }
       },
       "cost.cycle-history-too-long": {
@@ -142964,7 +142964,7 @@
       "cost.cycle-negative-cost": {
         "message": {
           "en": "The unit cost of {item} at {location} would be negative ({unitCost}).",
-          "et": "Kauba {item} ühikukulu laos {location} oleks negatiivne ({unitCost})."
+          "et": "Kauba {item} ühiku omahind laos {location} oleks negatiivne ({unitCost})."
         },
         "nextStep": {
           "en": "Settle the cycle with useFixedValues.",
@@ -147766,11 +147766,11 @@
       "production.provisional-cost-missing": {
         "message": {
           "en": "{item} is part of a production cycle and has no settled or provisional unit cost to enter stock at.",
-          "et": "Kaup {item} kuulub tootmistsüklisse ja tal ei ole arveldatud ega esialgset ühikukulu, millega lattu tulla."
+          "et": "Kaup {item} kuulub tootmistsüklisse ja tal ei ole arveldatud ega esialgset ühiku omahinda, millega lattu tulla."
         },
         "nextStep": {
           "en": "Give the BOM version or output a provisionalUnitCost (bom.save-version).",
-          "et": "Anna koosluse versioonile või väljundile esialgne ühikukulu (bom.save-version)."
+          "et": "Anna koosluse versioonile või väljundile ühiku esialgne omahind (bom.save-version)."
         }
       },
       "production.quantity-below-output": {
@@ -150748,7 +150748,7 @@
       "stock.unit-cost-invalid": {
         "message": {
           "en": "The unit cost must be at least 0 with at most 6 decimals.",
-          "et": "Ühiku hind peab olema vähemalt 0, kuni 6 komakohaga."
+          "et": "Ühiku omahind peab olema vähemalt 0, kuni 6 komakohaga."
         }
       },
       "stock.unit-cost-required": {
@@ -151900,7 +151900,7 @@
       "cost.cycle-unit-cost": {
         "label": {
           "en": "Cycle unit cost",
-          "et": "Tsükli ühikukulu"
+          "et": "Tsükli ühiku omahind"
         },
         "kind": "text"
       },

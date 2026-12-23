@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:43e32d0b5621ed74",
+    "version": "sha256:3abaa55c7909e6da",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -65954,7 +65954,7 @@
             "default": null,
             "x-labels": {
               "en": "Applications",
-              "et": "Rakendused"
+              "et": "Seotud dokumendid"
             }
           },
           "source": {
@@ -66859,7 +66859,7 @@
                   "default": null,
                   "x-labels": {
                     "en": "Provisional unit cost",
-                    "et": "Esialgne ühikukulu"
+                    "et": "Ühiku esialgne omahind"
                   }
                 }
               },
@@ -67040,7 +67040,7 @@
             "default": null,
             "x-labels": {
               "en": "Provisional unit cost",
-              "et": "Esialgne ühikukulu"
+              "et": "Ühiku esialgne omahind"
             }
           },
           "commandId": {
@@ -76244,7 +76244,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Abnormal loss",
-              "et": "Ebatavalised kaod"
+              "et": "Ebatavalised tootmiskaod"
             }
           },
           "commandId": {
@@ -79270,7 +79270,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "commandId": {
@@ -79312,7 +79312,7 @@
             "x-reference": "business-posting-group",
             "x-labels": {
               "en": "Business posting group",
-              "et": "Äri konteerimisgrupp"
+              "et": "Äripartneri konteerimisgrupp"
             }
           },
           "productGroup": {
@@ -79627,7 +79627,7 @@
             "x-reference": "posting-account",
             "x-labels": {
               "en": "Payables account",
-              "et": "Võlgade konto"
+              "et": "Hankijate võlgade konto"
             }
           },
           "commandId": {
@@ -92150,7 +92150,7 @@
                   "x-scale": 6,
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "dimensions": {
@@ -92474,7 +92474,7 @@
                   "x-scale": 6,
                   "x-labels": {
                     "en": "Unit cost",
-                    "et": "Ühiku hind"
+                    "et": "Ühiku omahind"
                   }
                 },
                 "bin": {
@@ -94946,7 +94946,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Labour rate",
-                    "et": "Tööjõu määr"
+                    "et": "Tööjõu tunnihind"
                   }
                 },
                 "machineRate": {
@@ -94955,7 +94955,7 @@
                   "default": 0,
                   "x-labels": {
                     "en": "Machine rate",
-                    "et": "Masinatöö määr"
+                    "et": "Masinatöö tunnihind"
                   }
                 }
               },
@@ -95095,7 +95095,7 @@
                   "type": "number",
                   "x-labels": {
                     "en": "Labour rate",
-                    "et": "Tööjõu määr"
+                    "et": "Tööjõu tunnihind"
                   }
                 },
                 "machineRate": {
@@ -95104,7 +95104,7 @@
                   "default": 0,
                   "x-labels": {
                     "en": "Machine rate",
-                    "et": "Masinatöö määr"
+                    "et": "Masinatöö tunnihind"
                   }
                 }
               },
