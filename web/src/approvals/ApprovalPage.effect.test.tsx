@@ -2,14 +2,14 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ContractSchema } from '../contracts/types';
-import { button, changedRows, COMPANY, H, open, pageText, part, ready, T } from '../test/approvalCardPage';
-import { ApprovalCardServer, effectStep, INVOICE_COMMAND, invoiceStep, LABELS, r1, stored, type StoredCommand } from '../test/approvalCardServer';
+import { button, changedRows, COMPANY, H, noButton, open, pageText, part, ready, T } from '../test/approvalCardPage';
+import { ANNE, ApprovalCardServer, effectStep, INVOICE_COMMAND, invoiceStep, LABELS, MARI, PEETER, r1, stored, type StoredCommand } from '../test/approvalCardServer';
 import type { EffectStep } from './compareEffects';
 
 /*
- * Spec docs/specs/approval-review-card.md, errata RVA36, RVA42 and RVA43 (#116), written with the implementation: what the
- * card says of a journal entry besides its accounts and amounts, of a command that nobody described, and when a changed effect
- * can be approved.
+ * Spec docs/specs/approval-review-card.md, errata RVA36 and RVA42 to RVA44 (#116), written with the implementation: what the
+ * card says of a journal entry besides its accounts and amounts, of a command that nobody described, when a changed effect can
+ * be approved, and what somebody who sees no effect is told when the request cannot be read.
  */
 
 vi.mock('../shell/session', async () => {
@@ -177,4 +177,28 @@ it('the record of the company itself has its name', async () => {
   await ready();
   expect(part(H.effect)).toHaveTextContent(`documents.company-logo ${COMPANY.name}`);
   expect(part(H.effect)).not.toHaveTextContent(COMPANY.id);
+});
+
+it.each([
+  ['on their own request', MARI, [], 'Withdraw'],
+  ['who may only reject', PEETER, ['approval.approve'], 'Reject'],
+] as const)('RVA44: somebody %s is refused, as another person has answered: told so also when the request cannot be read at once', async (_, caller, notPermitted, press) => {
+  const server = new ApprovalCardServer();
+  server.caller = caller;
+  const { user } = open(server, { notPermitted });
+  await user.click(await screen.findByRole('button', { name: press }));
+  await user.click(screen.getByRole('radio', { name: 'It was already done' }));
+  server.approveAs(ANNE);
+  server.readsFail = true;
+  await user.click(button(`${press} request`));
+
+  await waitFor(() => expect(document.activeElement).toHaveTextContent(T[34]));
+  for (const name of [press, `${press} request`]) expect(button(name)).toBeDisabled();
+
+  server.readsFail = false;
+  await user.click(button('Try again'));
+  await waitFor(() => expect(pageText()).toContain(T[28]));
+  expect(pageText()).not.toContain(T[34]);
+  noButton(press);
+  expect(server.rejections()).toHaveLength(1);
 });

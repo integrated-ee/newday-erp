@@ -29,13 +29,18 @@ const ACTIONS = ['Approve', 'Reject', 'Withdraw'];
 const signedIn: { auth: unknown } = { auth: null };
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => signedIn.auth }));
 
-/** The server of the test, and what was read from it; `losing` keeps the answer to an approval from arriving, once. */
+/**
+ * The server of the test, and what was read from it; `losing` keeps the answer to an approval from arriving, once, and
+ * `unreadable` every answer to a read of a request.
+ */
 let server: MockServer;
 let reads: string[];
 let losing: boolean;
+let unreadable: boolean;
 const fetchOver: typeof fetch = async (url, init) => {
   const path = String(url);
   if ((init?.method ?? 'GET') === 'GET') reads.push(path);
+  if (unreadable && path.startsWith('/approvals/')) throw new TypeError('Failed to fetch');
   const headers = Object.fromEntries([...new Headers(init?.headers)].map(([name, value]) => [name.toLowerCase(), value]));
   // The mock seeds one admin's role: the second one may run the same commands.
   if (path === '/me/commands') headers.authorization = `Bearer dev:${ASKER}`;
@@ -55,6 +60,7 @@ beforeEach(async () => {
   server = new MockServer();
   reads = [];
   losing = false;
+  unreadable = false;
   vi.stubGlobal('fetch', fetchOver);
   window.localStorage.clear();
   window.localStorage.setItem('newday.company', 'demo');
@@ -207,6 +213,22 @@ describe('what the app knows is read again', () => {
     expect(document.activeElement).toHaveTextContent(refusal ?? BANNER);
     expect(offered()).toEqual([]);
     expect(screen.getByText('Waiting for approval')).toBeInTheDocument();
+  });
+
+  it('when the company was archived, and the request cannot be read at once: says so when it can', async () => {
+    const { user } = openAs(ASKER, await asked('customer.create', { customerId: crypto.randomUUID(), name: 'Saare Kala OÜ', postingGroup: 'DOMESTIC' }));
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    await archive();
+    unreadable = true;
+    await user.click(screen.getByRole('radio', { name: 'It is not needed' }));
+    await user.click(screen.getByRole('button', { name: 'Withdraw request' }));
+    expect(await screen.findByText(/^There is no connection, so we do not know yet/)).toBeInTheDocument();
+
+    unreadable = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getAllByText(BANNER)).toHaveLength(2));
+    expect(screen.queryByText(/^There is no connection/)).toBeNull();
+    expect(offered()).toEqual([]);
   });
 
   it.each([

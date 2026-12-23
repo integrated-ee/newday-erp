@@ -595,7 +595,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   command (T58), those inside an object of it too: *Address · City*. A member that the contract knows and that may be
   null counts as null when the stored input does not have it; one that can be cleared keeps its value then, and is not
   named. The same holds for a partner module's command. The arguments of a scheduled step are a command of their own,
-  with a line of their own.
+  with a line of their own. The version that a command of the product expects its record to have, a member named exactly
+  `expectedVersion`, is no value of the record: it is not named when it is empty, and shown when it has a value.
 - **RVA39.** A table of lines has a column for every member that one of its rows has, and in a command also for those
   that may be null. A cell without a value reads T40.
 - **RVA40.** Two labels say the same when their English words are the same, but for capitals, full stops and the word
@@ -615,7 +616,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   archived or taken out of the archive, and the contracts when a feature or the release ring was changed. After another
   person's answer the app stays in its company, also when that is archived now. When an answer is refused because the
   company was archived since the card was opened, the card reads the request again too (decision 16): T28 or T29, or
-  that the company is archived.
+  that the company is archived. When it cannot read the request after such a refusal, somebody who sees no effect (one's
+  own request, or no right to approve) reads T34 with *Try again*.
 
 ## Known limits
 

@@ -845,8 +845,9 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
 - Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
   contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
   fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
-  when it may be null and has no such mark. A table of lines has a column for each of its members, and *(empty)* in a
-  cell without a value (RVA39).
+  when it may be null and has no such mark. Only an empty `expectedVersion` of the product's own commands is not named:
+  it is no value of the record. A table of lines has a column for each of its members, and *(empty)* in a cell without a
+  value (RVA39).
 - A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
@@ -870,7 +871,7 @@ approved, the session reads again what the commands changed: the companies and t
 | The server answers the simulation or the approval with | The card |
 |---|---|
 | nothing, 429 or a 5xx | Reads the request and says where it stands; it never says that the approval failed |
-| `approval.not-pending`, or a simulation with `duplicate` true | Reads the request: approved by this person, back to the queue; else who answered it and how |
+| `approval.not-pending`, or a simulation with `duplicate` true | Reads the request: approved by this person, back to the queue; else who answered it and how. When it cannot be read, the card says so, to somebody who sees no effect beside the actions, and offers *Try again* |
 | 401 | Signs in and comes back to the card; nothing is sent again by itself |
 | 403 | The server's text, and that the request can still be rejected |
 | `kernel.recent-sign-in-required` | The server's text, and to sign in again |

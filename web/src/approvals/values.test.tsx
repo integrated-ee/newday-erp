@@ -112,6 +112,15 @@ describe('what a command leaves empty', () => {
     expect(lines).toEqual([`${LEFT_EMPTY}Note, Address`]);
   });
 
+  it('is not the version that a change expects, but for a partner module\'s field of that name', async () => {
+    const change = { note: maybe('Note'), expectedVersion: maybe('Expected version', { type: ['integer', 'null'] }) };
+    for (const value of [{ expectedVersion: null }, {}]) {
+      expect((await page(value, described(change))).lines).toEqual([`${LEFT_EMPTY}Note`]);
+      expect((await page(value, described(change, { own: false, module: 'acme' }))).lines).toEqual([`${LEFT_EMPTY}Note, Expected version`]);
+    }
+    expect(await shown({ note: 'a', expectedVersion: 3 }, described(change))).toEqual({ Note: 'a', 'Expected version': '3' });
+  });
+
   it('needs no line when there is nothing', async () => {
     expect((await page({ note: 'a', address: { street: 'Pikk 1', city: 'Tallinn', region: 'Harju' } }, described(properties))).lines).toEqual([]);
   });
@@ -160,19 +169,17 @@ it('the arguments of a step of a schedule are read by the contract of the comman
   expect(table[1]![0]).toBe('Change customer');
   // As for the command itself: its VAT number is cleared, and what else it leaves empty is named under its own fields.
   expect(rows).toMatchObject({ 'Payment terms (days)': '0', 'VAT number': '(empty)' });
-  expect(lines).toEqual([`${LEFT_EMPTY}Name, Posting group, Expected version, VAT treatment, Blocked, Custom fields`]);
+  expect(lines).toEqual([`${LEFT_EMPTY}Name, Posting group, VAT treatment, Blocked, Custom fields`]);
 });
 
 // RV25, RVA38: some commands of the product, with what their fields are called.
 describe('what the product\'s own commands leave empty', () => {
-  const input = (more: Record<string, unknown>) => ({ expectedVersion: 3, ...more });
-
   it.each([
     ['en', 'Legal name', 'Registration number, VAT number, Address, E-mail, Phone, Website, Bank accounts on documents', LEFT_EMPTY],
     ['et', 'Ärinimi', 'Registrikood, KMKR number, Aadress, E-post, Telefon, Veebileht, Pangakontod dokumentidel', 'Tühjaks jäetud. Praegune väärtus võib kustuda: '],
   ] as const)('company.set-details with a legal name only (%s)', async (locale, name, empty, told) => {
     const nothing = Object.fromEntries(['registrationNumber', 'vatNumber', 'address', 'email', 'phone', 'website', 'bankAccounts'].map((member) => [member, null]));
-    for (const value of [input({ legalName: 'Kask OÜ', ...nothing }), input({ legalName: 'Kask OÜ' })]) {
+    for (const value of [{ legalName: 'Kask OÜ', ...nothing, expectedVersion: null }, { legalName: 'Kask OÜ' }]) {
       const { rows, lines } = await page(value, contracts.command('company.set-details'), locale);
       expect(rows).toMatchObject({ [name]: 'Kask OÜ' });
       expect(lines).toEqual([`${told}${empty}`]);
@@ -181,16 +188,16 @@ describe('what the product\'s own commands leave empty', () => {
 
   it('company.set-details with an address that has a street only', async () => {
     const rest = { registrationNumber: '10137025', vatNumber: 'EE100137025', email: 'a@example.com', phone: '1', website: 'example.com', bankAccounts: [] };
-    const { lines } = await page(input({ legalName: 'Kask OÜ', ...rest, address: { street: 'Pikk 1', street2: null, postalCode: '10123' } }), contracts.command('company.set-details'));
+    const { lines } = await page({ legalName: 'Kask OÜ', ...rest, address: { street: 'Pikk 1', street2: null, postalCode: '10123' } }, contracts.command('company.set-details'));
     expect(lines).toEqual([`${LEFT_EMPTY}Address · Address line 2, Address · City, Address · Region`]);
   });
 
   it.each([['en', 'Callback phone', LEFT_EMPTY], ['et', 'Tagasihelistamise telefon', 'Tühjaks jäetud. Praegune väärtus võib kustuda: ']] as const)('vendor.set-callback-phone with no phone (%s)', async (locale, phone, told) => {
-    expect((await page(input({ vendorId: CUSTOMER, phone: null }), contracts.command('vendor.set-callback-phone'), locale)).lines).toEqual([`${told}${phone}`]);
+    expect((await page({ vendorId: CUSTOMER, phone: null, expectedVersion: null }, contracts.command('vendor.set-callback-phone'), locale)).lines).toEqual([`${told}${phone}`]);
   });
 
   it('customer.update: what its contract says is cleared has a row, and what is left out of that keeps its value and is not named', async () => {
-    const { rows, lines } = await page(input({ customerId: CUSTOMER, name: 'Kask OÜ', email: null, postingGroup: null }), contracts.command('customer.update'));
+    const { rows, lines } = await page({ customerId: CUSTOMER, name: 'Kask OÜ', email: null, postingGroup: null, expectedVersion: 3 }, contracts.command('customer.update'));
     expect(rows).toMatchObject({ Name: 'Kask OÜ', 'E-mail': '(empty)' });
     expect(Object.keys(rows)).not.toContain('Phone');
     expect(lines).toEqual([`${LEFT_EMPTY}Posting group, VAT treatment, Blocked, Custom fields`]);

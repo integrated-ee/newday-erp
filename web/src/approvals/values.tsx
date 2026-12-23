@@ -209,7 +209,10 @@ export function CommandFields({ value, contract, leaveOut = () => false }: Comma
   const { contracts } = useCard();
   const label = useLabel();
   const members = membersOf(value, contract.schema, contract, contracts, true).filter((member) => !leaveOut(member));
-  const empty = emptyIn(value, contract.schema).map((way) => way.map(([name, schema]) => label({ name, schema, contract })).join(' · '));
+  const empty = emptyIn(value, contract.schema)
+    // The version that a change expects its record to have is no value of the record.
+    .filter(([first]) => !(contract.own && first?.[0] === 'expectedVersion'))
+    .map((way) => way.map(([name, schema]) => label({ name, schema, contract })).join(' · '));
   // A module names its fields itself, so the names are set apart from the sentence.
   const [before = '', after = ''] = t('card.leftEmpty').split('{fields}');
   return (

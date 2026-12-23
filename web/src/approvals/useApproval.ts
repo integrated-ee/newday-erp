@@ -30,8 +30,8 @@ export type EffectState =
   | { kind: 'shown'; effect: ShownEffect; changed: Changed | null };
 
 /**
- * What the card says of an answer that got no answer: it looks, the request still waits, or it cannot look either; and to
- * somebody who sees no effect, that the company was archived since the card was opened.
+ * What the card says of an answer that got no answer: it looks, the request still waits, or it cannot look either. Somebody who
+ * sees no effect is also told here that it cannot look after a refusal, or that the company was archived since the card was opened.
  */
 export type Told = 'checking' | 'approval-waits' | 'rejection-waits' | 'unknown' | 'archived';
 
@@ -118,6 +118,8 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
   const pressed = useRef(false);
   /** The last answer of theirs that nothing came back to: it may still arrive. */
   const unanswered = useRef<'approve' | 'reject' | null>(null);
+  /** The refusal that made the card look at the request: *Try again* looks for the same reason when it could not be read. */
+  const lookedFor = useRef<Refused | undefined>(undefined);
 
   const tell = (what: Told): Outcome => {
     setTold(what);
@@ -173,12 +175,14 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
 
   /** Reads where the request stands and says it. `refusal` is what the answer was refused with, when it was. */
   const look = async (here: () => boolean, refusal?: Refused): Promise<Outcome | undefined> => {
+    lookedFor.current = refusal;
     let found: Approval | null;
     try {
       found = await client.getApproval(approvalId, company.id);
     } catch (error) {
       if (!here() || isSignedOut(error)) return undefined;
-      return unanswered.current ? tell('unknown') : show({ kind: 'failed' });
+      // Whoever sees no effect is told beside the actions.
+      return unanswered.current || !approves ? tell('unknown') : show({ kind: 'failed' });
     }
     if (!here()) return undefined;
     setTold(null);
@@ -304,7 +308,7 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     act('look', (here) => {
       if (told !== 'unknown') return workOut(here);
       tell('checking');
-      return look(here);
+      return look(here, lookedFor.current);
     });
 
   return { commandId, request, readFailed, load, effect, canBeApproved, told, busy, outcome, approve, reject, tryAgain };
