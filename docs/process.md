@@ -81,7 +81,10 @@ runs at a time, so it is no longer run on every PR head.
   selects them as before. It runs the PostgreSQL (Testcontainers) tests when the PR
   touches the core (`src/NewDay.Kernel*`, `src/NewDay.Host`, `src/NewDay.Server`), PostgreSQL
   code, or a read-model or projection registration, and skips them for module-only logic changes
-  and for web, docs and tools changes; the log and the status description say which and why. When
+  and for web, docs and tools changes; the log and the status description say which and why. A changed
+  test file of a project whose tests need PostgreSQL still runs with it, in a stage of its own (#965):
+  the changed test classes, or the whole project when a helper, a base class, test data or a class that
+  other files name changed. A project that links in a changed file of another one runs too. When
   they are skipped, a test whose class fixture needs PostgreSQL fails with the fixture's skip, and so
   does a CsCheck `Sample`/`SampleAsync` property whose samples reach PostgreSQL (its "Set seed"
   failure wraps the skip; any other CsCheck form stays a real failure). The gate accepts exactly
@@ -109,6 +112,11 @@ runs at a time, so it is no longer run on every PR head.
   `dotnet test tests/NewDay.Modules.Sales.Tests --filter "FullyQualifiedName~CreditMemo"`), never
   the whole solution: local CI is the whole-solution run, and two whole-solution runs at once
   make tests time out (#394) and run out of PostgreSQL connections (#395).
+- **GitHub's API limit (#966).** GitHub allows the account 5,000 REST calls an hour. When they are used up,
+  `merge-when-green.sh` and `local-ci.sh` say so and wait for the reset, 30 minutes at most; `remote-test.sh` waits
+  as long as it takes. A result that could not be posted is kept in `~/.newday-ci/unposted`; running the gate
+  again posts it and does not run the tests again. A gate that does not merge says so in its last line.
+  `tools/test-rate-limit.sh` checks this with a fake `gh`.
 - The gate (`tools/merge-when-green.sh`) accepts `local-ci-fast` or `local-ci` on the exact head,
   but never merges a head whose full `local-ci` failed.
 
