@@ -1,5 +1,5 @@
 {
-  "version": "sha256:99014c33c48e7386",
+  "version": "sha256:69eb98595b06dd80",
   "languages": [
     "en",
     "et"
@@ -149160,8 +149160,12 @@
       },
       "schedule.invalid-arguments": {
         "message": {
-          "en": "The arguments of a step do not fit its command.",
-          "et": "Sammu argumendid ei sobi selle käsuga."
+          "en": "The arguments of a step do not fit its command[ {command:command}][: {member}][ must be written {expected}].",
+          "et": "Sammu argumendid ei sobi selle käsuga[ {command:command}][: {member}][ tuleb kirjutada kujul {expected}]."
+        },
+        "nextStep": {
+          "en": "Correct the arguments of the step and save the schedule again.",
+          "et": "Paranda sammu argumendid ja salvesta ajakava uuesti."
         }
       },
       "schedule.invalid-recurrence": {
@@ -149236,8 +149240,12 @@
       },
       "schedule.step-invalid": {
         "message": {
-          "en": "A step is missing a value its command requires.",
-          "et": "Sammul puudub väärtus, mida selle käsk nõuab."
+          "en": "A step is missing a value its command requires[: {command:command} needs {members}].",
+          "et": "Sammul puudub väärtus, mida selle käsk nõuab[: {command:command} vajab {members}]."
+        },
+        "nextStep": {
+          "en": "Add the missing values to the step and save the schedule again.",
+          "et": "Lisa sammule puuduvad väärtused ja salvesta ajakava uuesti."
         }
       },
       "schedule.unknown-command": {

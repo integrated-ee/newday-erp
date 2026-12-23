@@ -12,6 +12,9 @@ namespace NewDay.Plugins;
 /// </summary>
 public sealed partial class WasmPluginModule
 {
+    /// <summary>The category of the stream the package's own events go to.</summary>
+    private string LogCategory => $"{_package.Manifest.Id}.log";
+
     private void RegisterPartnerObjects(IModuleBuilder builder)
     {
         var manifest = _package.Manifest;
@@ -45,8 +48,7 @@ public sealed partial class WasmPluginModule
 
         if ((manifest.Events ?? []).Count > 0)
         {
-            // Default event-stream projection category for partner events: `{moduleId}.log`.
-            var logCategory = $"{manifest.Id}.log";
+            var logCategory = LogCategory;
             builder.Projection<PartnerRecordState>(logCategory, (state, ev) =>
                 ev is PartnerEvent pe ? new PartnerRecordState(logCategory, pe.SchemaVersion, pe.Payload) : state);
         }

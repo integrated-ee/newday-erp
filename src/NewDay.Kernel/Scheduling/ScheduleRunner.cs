@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json;
 
@@ -436,14 +437,16 @@ public sealed class ScheduleRunner
                 return await RefusedAsync(new TypedError(ScheduleErrorCodes.UnknownCommand, $"No installed module has a command named '{step.Command}'.", field + ".command", "command-exists")).ConfigureAwait(false);
             }
 
-            var (decoded, error) = ScheduleHandlers.Decode(type, step.Arguments, field + ".arguments");
+            // Without an input nothing gives the members it fills, so the step is held to them like any other.
+            _inputs.TryGetValue(step.Command, out var input);
+            var (decoded, error) = ScheduleHandlers.Decode(type, step.Arguments, input is null ? FrozenSet<string>.Empty : _catalog.ScheduledInputMembers(type), field + ".arguments");
             if (decoded is null)
             {
                 return await RefusedAsync(error!).ConfigureAwait(false);
             }
 
             var command = decoded with { CommandId = stepId };
-            if (_inputs.TryGetValue(step.Command, out var input))
+            if (input is not null)
             {
                 var prepared = await input.PrepareAsync(
                     new ScheduledInputRequest(principal, schedule.Code, i, occurrence, Recurrences.LocalDate(schedule.Recurrence, occurrence), command, _states),
