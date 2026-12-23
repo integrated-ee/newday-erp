@@ -170,7 +170,7 @@ public sealed record CostNoticeLine(long Version, int Line, CostElements Delta)
 }
 
 /// <summary>cost-line/{company}:{stream}:{version}:{line}: a costed line's current actual (base + R), display only.</summary>
-[Label("en", "Cost of a stock line"), Label("et", "Laokande rea kulu")]
+[Label("en", "Cost of a stock line"), Label("et", "Laoliikumise rea kulu")]
 public sealed record CostLineState(string Stream, long Version, int Line, CostElements Actual)
 {
     /// <summary>

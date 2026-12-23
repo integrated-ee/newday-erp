@@ -150,7 +150,7 @@ public sealed record ProductionVarianceState(string OrderNo, IReadOnlyList<Produ
 /// <summary>A standard order whose fingerprint changed since its last settlement (row <c>production-variance-pending/{company}:{order}</c>).</summary>
 /// <param name="OrderNo">The order.</param>
 /// <param name="Pending">False once a settlement on the current fingerprint removed it.</param>
-[Label("en", "Production variance to settle"), Label("et", "Arveldamata tootmishälve")]
+[Label("en", "Production variance status"), Label("et", "Tootmise hälbe olek")]
 public sealed record ProductionVariancePendingRow(string OrderNo, bool Pending);
 
 /// <summary>A fixed overhead rule's settlement of one month (stream <c>production-fixed-overhead/{company}:{rule}:{period}</c>, folded from <see cref="FixedOverheadSettled"/>).</summary>
@@ -208,7 +208,7 @@ public sealed record FixedOverheadHoursRow(string RuleCode, DateOnly Period, dec
 /// </summary>
 /// <param name="OrderNo">The order.</param>
 /// <param name="Open">Always true.</param>
-[Label("en", "Released production order"), Label("et", "Kinnitatud tootmistellimus")]
+[Label("en", "Released production order"), Label("et", "Vabastatud tootmistellimus")]
 public sealed record ProductionPendingRow(string OrderNo, bool Open);
 
 /// <summary>The production cost log of an order (stream <c>manufacturing.production-cost-log</c>): how many batches it applied.</summary>

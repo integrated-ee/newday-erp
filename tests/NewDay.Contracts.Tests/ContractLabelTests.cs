@@ -125,7 +125,7 @@ public sealed class ContractLabelTests
     [Theory]
     [InlineData("finance.company-details", "Company details", "Ettevõtte andmed")]
     [InlineData("documents.company-logo", "Company logo", "Ettevõtte logo")]
-    [InlineData("company-archive", "Company archiving", "Ettevõtte arhiveerimine")]
+    [InlineData("company-archive", "Company archive status", "Ettevõtte arhiivi olek")]
     [InlineData("inventory.cost-layer", "Cost layer", "Kulukiht")]
     public void E42_a_record_that_is_no_kind_of_its_own_is_named_by_its_category(string category, string english, string estonian)
     {
