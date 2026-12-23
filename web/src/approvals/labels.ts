@@ -35,6 +35,8 @@ export class Contracts {
   private readonly commands = new Map<string, Contract>();
   private readonly events = new Map<string, Contract>();
   private readonly records = new Map<string, Contract>();
+  /** What a record is called, by its stream category: the kinds of record, and what is no kind of its own (#1027). */
+  private readonly categories = new Map<string, Texts>();
   private readonly named = new Map<string, Named>();
   /** What nobody sends, but a person approves or needs the right to. */
   private readonly others: Readonly<Record<string, Texts>>;
@@ -52,6 +54,8 @@ export class Contracts {
       }
     }
     for (const { name, label, module, partner, schema } of catalog.events ?? []) this.events.set(name, { label, module, schema, own: !partner, command: false });
+    for (const [category, label] of Object.entries(catalog.messages?.records ?? {})) this.categories.set(category, label);
+    for (const { stream, label } of catalog.records ?? []) if (stream) this.categories.set(stream, label);
     for (const { entity, fields } of catalog.records ?? []) this.records.set(entity, { schema: schemaOfFields(fields), module: undefined, own: true, command: false });
   }
 
@@ -70,6 +74,12 @@ export class Contracts {
   /** What a command or an event is called; its contract name when the catalogue does not know it. */
   commandLabel = (name: string, locale: Locale): string => textOf(this.commands.get(name)?.label ?? this.others[name], locale) ?? name;
   eventLabel = (type: string, locale: Locale): string => textOf(this.events.get(type)?.label, locale) ?? type;
+
+  /** What a record is called, by its key `category/id`; its stream category when the catalogue does not name it. */
+  recordLabel(key: string, locale: Locale): string {
+    const category = key.split('/')[0]!;
+    return textOf(this.categories.get(category), locale) ?? category;
+  }
 
   /**
    * What a member is called: its own label in the reader's language; else, as only commands have labels in every language,

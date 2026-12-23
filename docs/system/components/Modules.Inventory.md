@@ -564,7 +564,7 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   `ScanVersion`, `LaterVersions`, `ScanNotice` and `LaterNotices` of decision 100, #788: where its run's scan of
   movement rows and applied notices ended, so the next period's build starts there; null on a row written before #788)
   and
-  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CostCycleRow` and
+  `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CycleChangedMemberRow` (`cost.cycle-changed-members`, #983; Manufacturing fills it), `CostCycleRow` and
   `CostCycleSystemRow`, the error codes (`CycleErrors`, en and et texts) and the notice conventions (source
   `cycle:{key}:{period}`, notes `{kind}@{item}|{location}`). Manufacturing registers the handler, records and reads.
 - **Slots.** `inventory.cycle-members` (`InventorySlots.CycleMembers`, chained, default false): is an item a member of a
@@ -577,8 +577,8 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   into K.
 - **Worker.** `CostingWorker.SettleCyclesAsync(today)`: for each company the worker has seen (from the
   `stock.movement-posted` and `cost.applied` events it handled) it asks `inventory.cycle-plans` and sends each
-  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint and cursor, so a redelivery is a
-  duplicate; it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
+  `cost.settle-cycle` with a command id derived from company, key, period, fingerprint, cursor and the number of
+  settlements so far (`CyclePlan.Settlements`), so a redelivery is a duplicate and inputs that return to earlier values are settled again (#1031); it returns a `CycleSettlementAttempt` per plan (committed, duplicate, up to date or refused). The worker has
   no clock: an internal overload takes the host's instant and works out each company's today in its time zone
   (`CompanyTime.Zone`, `CompanyTime.Today`), and takes more companies to settle.
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
@@ -687,7 +687,8 @@ quantity or value as `0` (not `0.00`), so replaying gives identical state text.
 **Costing worker** (`CostingWorker`, run by the hosted `CostingService` that `InventoryServer` registers through
 `IHostedModule` when the PostgreSQL kernel runs). An `EventSubscriber` named `inventory.costing`, one instance at a time
 under the `SubscriberLease` of the same name, polls the log (`Costing:PollInterval`, default 100 ms) and hands each
-event to the worker of the tenant whose command committed it (from the audit record). For `stock.movement-posted` past
+event to the worker of the tenant whose command committed it (`PostgresKernel.FindTenantAsync`, which does not restore the
+command, so one that this version cannot read holds up nothing, #998). For `stock.movement-posted` past
 the position it costs that item and location; for `cost.applied` it continues it and wakes its dependants; for
 `period.opened`, `period.soft-closed` and `period.reopened` it retries every pending item and location. Each batch is
 `cost.adjust(position + 1, newest row, at most + 999)` under a derived id
@@ -737,7 +738,7 @@ does not start; the failure names the setting (a number alone counts days, so `6
 the event loop and both passes have ended.
 
 The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
-none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
+none), archived ones too; each one's tenant is that of the command that created it (found the same way), and only the tenants that
 `TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event 5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
 another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed

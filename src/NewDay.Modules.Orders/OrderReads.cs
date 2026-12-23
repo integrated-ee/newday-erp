@@ -77,6 +77,7 @@ public static class OrderReadNames
 /// <param name="CogsAccount">The cost of goods sold account.</param>
 /// <param name="PriceDifferenceAccount">The price-difference account.</param>
 /// <param name="Warnings">The setup's warnings, e.g. <c>order.unreferenced-balance</c>.</param>
+[Label("en", "Order posting setup"), Label("et", "Tellimuste konteerimise seadistus")]
 public sealed record OrderPostingSetupView(
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string ProductGroup,
     [Label("en", "Goods received not invoiced"), Label("et", "Saabunud arveteta kaubad")] string GrniAccount,
@@ -168,6 +169,7 @@ public sealed record PurchaseOrderVersionView(
 /// <param name="Receipts">The receipts posted for it.</param>
 /// <param name="Versions">Every version.</param>
 /// <param name="SourceRef">Display text naming where the order came from, e.g. <c>PLN-1</c> (docs/specs/planning.md P3), or null.</param>
+[Label("en", "Purchase order"), Label("et", "Ostutellimus")]
 public sealed record PurchaseOrderView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Vendor"), Label("et", "Hankija"), Reference(PurchaseReadNames.Vendor)] Guid VendorId,
@@ -231,6 +233,7 @@ public sealed record PurchaseReceiptLineView(
 /// <param name="CanInvoice">True while a line is not invoiced and the receipt stands (offers Invoice).</param>
 /// <param name="InvoiceLines">The not-invoiced lines as purchase invoice lines (Invoice prefills them).</param>
 [AgentVisible(TrustReasons.CompanyText)]
+[Label("en", "Purchase receipt"), Label("et", "Kauba vastuvõtt")]
 public sealed record PurchaseReceiptView(
     [Label("en", "No."), Label("et", "Nr")] string No,
     [Label("en", "Order no."), Label("et", "Tellimuse nr"), Reference(OrderReadNames.PurchaseOrder)] string OrderNo,

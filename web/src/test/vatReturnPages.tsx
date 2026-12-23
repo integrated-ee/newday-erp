@@ -6,6 +6,7 @@ import type { Company } from '../api/client';
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, type VatReturnsClient } from '../api/vatReturns';
 import type { AuthUser } from '../auth/auth';
 import type { Locale } from '../contracts/types';
+import { commandLabelIn } from '../i18n/serverText';
 import type { Session } from '../shell/session';
 import { VatPeriodPage, VatReturnsPage } from '../vatReturns/pages';
 import { fakeClient } from './fixtures';
@@ -48,7 +49,7 @@ export function sessionWith(client: FakeVatClient, scopes: readonly string[] = F
     companies: [DEMO],
     company: DEMO,
     switchCompany: () => {},
-    commandLabel: (name) => realCatalog.commands.find((c) => c.name === name)?.label.en ?? name,
+    commandLabel: (name) => commandLabelIn(realCatalog, name, 'en'),
     userScopes: scopes,
     permitted: (name) => !notPermitted.includes(name),
   };

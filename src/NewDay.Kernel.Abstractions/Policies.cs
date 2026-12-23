@@ -58,6 +58,7 @@ public sealed record UpdatePolicy(
 
 /// <summary>The policy record's state.</summary>
 /// <param name="Rules">The rules, in the order saved.</param>
+[Label("en", "Policy"), Label("et", "Poliitika")]
 public sealed record PolicyState(IReadOnlyList<PolicyRule> Rules);
 
 /// <summary>The policy record of a company and the commands no policy ever checks (spec policy-engine decisions 1, 6).</summary>
