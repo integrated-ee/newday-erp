@@ -169,6 +169,7 @@ public static class DocumentRoutes
     {
         Query = typeof(LogoUploadQuery),
         Operation = LogoUploadOperation,
+        OperationLabels = new Dictionary<string, string> { ["en"] = "Upload company logo", ["et"] = "Laadi üles ettevõtte logo" },
         Upload = new EndpointUpload("file", CompanyLogoImages.MaxBytes, typeof(UploadReasonForm)),
     };
 

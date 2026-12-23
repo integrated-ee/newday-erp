@@ -82,6 +82,11 @@ public sealed class KernelTenantReadAuditTests
         ["RunPersonalDataMaintenanceAsync(CancellationToken)"] = WholeDatabase,
         ["StateAsync(StreamId, CancellationToken)"] = WholeDatabase,
         ["StreamsAsync(CancellationToken)"] = WholeDatabase,
+
+        // Takes a command id and answers with its tenant (#998).
+        ["FindTenantAsync(Guid, CancellationToken)"] =
+            "Returns the id of the command's tenant and nothing else of the command. Only the host's workers call it, to act for the tenant of "
+            + "an event of the log they follow; WL29 keeps it out of REST, MCP and plugin reads. " + OneTenant,
     };
 
     /// <summary>
@@ -92,7 +97,7 @@ public sealed class KernelTenantReadAuditTests
     private static readonly Dictionary<string, string> UsesTenantWithoutFiltering = new(StringComparer.Ordinal)
     {
         ["ExportPersonalDataAsync(TenantId, IReadOnlyList<PersonalDataSubject>, Boolean, CancellationToken)"] =
-            "Uses the tenant for the subjects' keyring only; its reads of events and records have no tenant filter. " + OneTenant,
+            "Filters the reasons in audit records by the tenant and uses it for the subjects' keyring; its reads of events, records and commands have no tenant filter. " + OneTenant,
         ["FindSubjectsAsync(TenantId, CompanyId, String, CancellationToken)"] =
             "Uses the tenant for the subjects' keyring only; its search has no tenant filter. " + OneTenant,
     };

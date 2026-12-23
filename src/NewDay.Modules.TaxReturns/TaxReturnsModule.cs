@@ -97,6 +97,7 @@ public sealed class TaxReturnsModule : IHostedModule
             .Projection<TaxPeriodState>(TaxReturnStreams.PeriodCategory, TaxReturnFolds.ApplyPeriod)
             .Projection<TaxReturnStartState>(TaxReturnStreams.StartCategory, TaxReturnStartHandlers.Apply)
             .SyncProjection<TaxLateLinesRow>(TaxReturnStreams.LateLinesCategory, TaxLateLines.EventTypes, TaxLateLines.Key, TaxLateLines.Apply)
+            .SyncProjection<TaxFiledPeriods>(TaxReturnStreams.FiledCategory, TaxFiledPeriodsRow.Events, TaxFiledPeriodsRow.Key, TaxFiledPeriodsRow.Apply)
             .SyncProjection<TaxPendingReversals>(
                 TaxReturnStreams.PendingReversalsCategory,
                 [typeof(TaxSettlementReversalPending), typeof(TaxSettlementReversed)],
@@ -137,6 +138,8 @@ public sealed class TaxReturnsModule : IHostedModule
             .Contribute(new AmendmentDueContributor<PostBankEntryToAccount>())
             .Contribute(new AmendmentDueContributor<ReverseBankEntryPosting>())
             .Contribute(new FirstPeriodOnCompanyCreate())
+            .Validate(new CompanyCountryRules())
+            .Contribute(new CompanyCountryRules())
             .Contribute(new InternalCorrectionAmendmentDueContributor<MarkSalesInternalCorrection>())
             .Contribute(new InternalCorrectionAmendmentDueContributor<UnmarkSalesInternalCorrection>())
             .Contribute(new InternalCorrectionAmendmentDueContributor<MarkPurchaseInternalCorrection>())
@@ -274,6 +277,7 @@ public sealed record TaxFilingView(
 /// <param name="Filings">Every filing, in order.</param>
 /// <param name="Boxes">The boxes of the last counting filing; empty when open.</param>
 /// <param name="LateDocuments">Documents posted into the period after its last counting filing.</param>
+[Label("en", "Tax return"), Label("et", "Maksudeklaratsioon")]
 public sealed record TaxPeriodView(
     [Label("en", "Id"), Label("et", "Id")] string Id,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,

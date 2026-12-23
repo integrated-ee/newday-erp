@@ -46,7 +46,7 @@ The component declares no commands; it carries every module's. Generation (`Cont
 1. Commands (the catalog's commands plus kernel commands offered with `Surface<T>`) and events, in ordinal name order.
 2. `SchemaGenerator` exports JSON Schema 2020-12 with .NET's `JsonSchemaExporter` and `ContractJson.Options`, then adds
    `title`, `description`, `x-labels`, `x-hints`, `x-scale` and `multipleOf` from `[Label]`, `[Hint]`, `[Scale]`.
-3. `ServerFilledMembers.Strip` removes `[ServerFilled]` members; `CommandUiHints.Apply` adds `x-money`,
+3. `ServerFilledSchema.Strip` removes `[ServerFilled]` members (the kernel's `ServerFilledMembers` names them, #854); `CommandUiHints.Apply` adds `x-money`,
    `x-currency-field`, `x-ui` (group, importance, widget, hidden), `x-new-id`, `x-required-unless` and root `x-groups`;
    misuse is a generation problem naming `{Type}.{Member}`. **Conditional requirement and per-command hiding (#468).**
    `[RequiredUnless(nameof(A), nameof(B), ...)]` on an optional member writes `x-required-unless: ["a", "b", ...]` (the
@@ -114,7 +114,8 @@ contracts stops the server at startup.
   Wasm partner module manifest (`PartnerCommandDefinition`, `PartnerEventDefinition`, `PartnerRecordDefinition`) flow
   through `ContractSet.Generate` into the same OpenAPI, MCP tools and UI metadata surfaces as compiled C# modules, and
   `CommandReader.Read` validates incoming JSON for `PartnerCommand` against the generated `FieldContract`s (required,
-  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties).
+  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties). The checks of a value and the count of a number's
+  decimals are the kernel's `CommandInputChecks`, which the plugin host asks too (#854).
 - **UI extensions (`ReadMetadata.cs`, `ContractSet.WithUiExtensions`, #553):** `ReadMetadata.Record` emits `sections`,
   `fieldOrder` and `hiddenFields` when present (omitted when empty) and validates field references; `ContractSet.WithUiExtensions`
   overlays company-level `RecordExtension`s deterministically onto `ToUiMetadata()` with a `~ui:<hash>` version suffix.
@@ -123,6 +124,13 @@ Outputs, each a fresh `JsonObject`: `ToOpenApi()` (OpenAPI 3.1; internal command
 per non-internal command, then `simulate`, `explain` and `execute_plan`, then the declared endpoint tools in module
 order, mcp-parity decision 10), `ToUiMetadata()` (commands, events,
 queries, records, lookups, messages, scope labels; for a tenant view also `features` and `releaseRing`).
+`messages.commands` and `messages.events` (#1022, [explain-palette-et](../../specs/explain-palette-et.md) decision 7a) hold
+the labels, and only the labels, of the commands and events no surface describes but a history, an approval or a notice
+names: internal commands, the kernel's commands no module surfaces, and the kernel's events. A guard
+(`ContractLabelTests`, E37, E38) fails when a registered command or event has no Estonian label or is not in the metadata.
+`messages.records` (#1027, decision 7c) does the same for the record categories, internal ones too, that no kind of record
+in `records` describes: the labels stand on the state type given to `Record<TState>` or `InternalRecord<TState>`, and an
+approval names the records it saves by them. The same guard (E41) wants both languages on each, and on the view of every kind of record (E43, #1048).
 `ContractFiles.Render` writes them as `contracts/openapi.json`, `contracts/mcp-tools.json` and
 `contracts/ui-metadata.json`: indented, LF line endings, one trailing newline, deterministic.
 
@@ -164,7 +172,7 @@ public `GET /openapi/v1.json`:
 | `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`), each with its `kind` ([below](#one-request-and-what-the-queue-says-of-its-items-116)); designed views |
 | `GET /approvals/{approvalId}` | one request that waits, or waited, for a person, also a `ReadRoute` ([below](#one-request-and-what-the-queue-says-of-its-items-116)) |
-| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
+| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). A lookup of standard codes (`LookupDefinition.CodesOf`, metadata `codesOf`; #1014) is answered whole without a limit. A lookup whose definition says `HoldsNoCompanyData` (no by default; today `country`) is also answered to a member who names no company. These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
 | `GET /search?q=&types=&limit=` | the global search over the record types the caller may search, also a `ReadRoute` ([below](#global-search-122)) |
 | `GET /principals/{id}`, `GET /me/commands` | who a principal is; the commands and route operations the caller may run in a company |
 | `/mcp` | MCP over Streamable HTTP, stateless |
@@ -282,6 +290,10 @@ of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61)
 refusal of the last two exactly as a record that does not exist. A request names the command and withholds its input
 ([below](#one-request-and-what-the-queue-says-of-its-items-116)). The last two let everything through unless a policy says
 otherwise.
+`MayReadErrorText` is about one thing: a schedule run stored before #741 holds the text of its errors. `OldRunErrors` shows an
+error whose text the caller may not read by its codes, and leaves out whole a text that joins such an error with others, in the
+history of the runs, the run list and the schedule's view ([currencies](../../specs/slice-2/currencies.md) 8.10). The view
+gives the codes beside the text, so there they decide.
 
 **What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
 `CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
@@ -367,7 +379,9 @@ outside. Everyone else is a redacted reader:
   an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, so its
   members are found in any casing, as the kernel reads them; the paths keep the contract's names. It is nulled whole when
   the type is unknown or it does not read as its type. `ApplyStored` is that rule for one command by itself (null: show
-  nothing of it). Applying twice changes nothing more.
+  nothing of it). A text member with the marker holds that JSON as text (the `arguments` of a step in a schedule's record,
+  #960): it is read, redacted by the same rule and written back as text, or left to the letter when there is nothing to
+  hide. Applying twice changes nothing more.
 - `ContractEndpoints.ReadJson` writes a module's JSON answer (today the bank statement upload): a person gets today's
   bytes; a redacted reader gets the nulled answer and the hidden paths in a `redacted` member (object answers) or the
   `X-Redacted-Fields` header (lists). `GET /records/...` sends both. The other module routes (documents status and
@@ -379,7 +393,8 @@ outside. Everyone else is a redacted reader:
   redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`, a schedule's
   `steps[].arguments`) by their own command
   type; a history field change at, under or above an untrusted path (a list such as `statements`, written whole) keeps
-  its name with null values. An error marked as quoting an outside file is also hidden in command results.
+  its name with null values. A field above stored commands (`steps`) is withheld only when a command in the state before
+  or after has something to hide (#960). An error marked as quoting an outside file is also hidden in command results.
 - `Caller.Surface` is `Unknown` until a surface stamps it, and only a person on `Rest` sees untrusted text (fail closed). Explain free text is only for a reader that sees untrusted text.
 - Queries: `ReadEndpoints` passes `QueryRequest.SeesUntrustedText`, so search skips untrusted members; a query whose
   searchable members are all untrusted refuses `q`; a sort by an untrusted column is refused with `query.invalid-sort`
@@ -496,7 +511,13 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
 - **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
   module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
   kernel stores it in (`PartnerCommand`, told by its `contractName`, so also for a module that is gone); whatever else is
-  stored is shown as it is. Its label and the names of its fields are the module's own.
+  stored is shown as it is. Its label and the names of its fields are the module's own: the UI metadata marks every command
+  and event that a partner module declares with `"partner": true` (`ContractSet.WithPartner`, RVA28), so a client can say
+  whose words they are. Nothing else has the member.
+- **What a client can name but not send.** `messages.commands` of the UI metadata has a label in every language for each
+  internal command with an `ApproverOperation`, its own, and for that operation, which one of its routes declares in
+  `EndpointContract.OperationLabels` (`ContractSet.ApproverLabels`, RVA37). `commands` lists neither. No other internal
+  command is named. `ApproverLabelTests` goes over all shipped ones.
 - **Sources** have the ids of `SourceIds.Shown`, for persons too.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An

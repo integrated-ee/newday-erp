@@ -175,17 +175,17 @@ public sealed class OutboundWorkerTests
     }
 
     [Fact]
-    public async Task N28_when_rendering_failed_the_e_invoice_goes_without_a_pdf()
+    public async Task N28_when_rendering_failed_the_e_invoice_does_not_go_without_its_pdf()
     {
-        // [SCENARIO] N28: the documents worker gave up on SI-1 (render failure recorded); the channel decides.
+        // [SCENARIO] N28 as changed by #907: the documents worker gave up on SI-1. How it waits then is in PdfRequiredTests.
         var (rig, request) = await RequestedAsync(render: false);
         var posting = rig.Logged<SalesInvoicePosted>();
         await rig.Render.GiveUpAsync(posting, new InvalidOperationException("renderer broke"), Ct);
 
-        Assert.Equal(EInvoiceOutcomeKind.Sent, (await rig.Outbound.HandleAsync(request, Ct)).Kind);
-        var message = Assert.Single(rig.Channel.Sends);
-        Assert.Null(message.Pdf);
-        Assert.Null(message.PdfFileName);
+        await Assert.ThrowsAnyAsync<EInvoicePdfNotReadyException>(() => rig.Outbound.HandleAsync(request, Ct));
+
+        Assert.Empty(rig.Channel.Sends);
+        Assert.Empty(Logged<EInvoiceSent>(rig.Kernel));
     }
 
     [Fact]

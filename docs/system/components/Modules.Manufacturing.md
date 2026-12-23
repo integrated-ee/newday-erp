@@ -270,7 +270,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
   default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged; before every
   command it asks through `BeforeStep` whether its server still has the lease, and when that is gone it stops, also between
-  two orders, until it has the lease again, #906): on every order event and on `cost.applied` that
+  two orders, until it has the lease again, #906; for every event of a company, whatever its kind, the service finds the tenant with
+  `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore holds up nothing, and an event whose
+  command is not in the database is left out with a warning, 5409, #998): on every order event and on `cost.applied` that
   notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice
   run, in the sequence below; on `production.fixed-overhead-settled` it runs the
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
@@ -301,7 +303,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   whole actual overhead. A command committed during a pass is outside this contract: its line on an account added in the
   same pass waits for one of those three. On `production.order-closed` it runs the order's
   cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
-  and fingerprint).
+  and fingerprint), but only while the order is closed: a close that comes after the order was reopened (delivered again,
+  or read by a worker that was behind) settles nothing, and the order's months wait for the period-end pass or its next
+  close (#912).
 - **The sequence of rows and notices** (`ProductionCostSequence`, pure; spec erratum E14, #879). Notices are numbered and
   applied in the order they were sent, not by date. They go before the order's next movement row while any of them is
   dated before it (rows go first on the same date). The exception: while the *next* notice names a posting that is not
@@ -596,10 +600,24 @@ average items (a standard item cuts every loop through it); its key is the lowes
   build it this way; the fingerprint hashes the same text as before (a line valued `none` as 0), so no settlement
   committed before goes stale. `CycleSettlementOptions.ReadAllLineValues` (a registration option for tests only, MF339)
   reads every value as the build before #788 did.
+- **A line's current value and late costs** (`CycleSystem.ValueOf`, #923, COST135). The current value of goods that left is what they
+  took out of the pool: as costed, plus what late costs changed on the line since (`CostLineState`), plus the late part a transfer-out or a
+  transfer sent back passed on in a notice. Costing writes that part into the line's `CostLineState` too, so it is added only when that row was not read. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
+  the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
+  member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
+  other line already. The re-take takes a reversed arrival at its own value plus its late part.
+  *Goods sent back:* a transfer between member locations reversed in the same month enters no equation (role `SentBack` where the goods
+  came from, `Cancelled` where they went). All four lines get the value the goods arrived with: if goods left the other location in between
+  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back with its own cost and its late part, at most what is left of that there (of 2.00 on 20 of 30 pieces, 5 issued took 0.33: 41.67 of 42.00 come back), as an external arrival,
+  not at `q × c` of the location it leaves; that location may have dropped out, and the value was then written off as a rest.
+  *Books of before* (#995): an open month whose values come out differently is settled again. A closed month is not looked at, and
+  its stored closing value starts the next one, so a difference to the account stays (COST137): compare `cost.cycle`'s closing value with the
+  stock account at the month's end. A line of the settled month that a late cost changed before the upgrade is taken at its first cost,
+  because `ChangedTo` does not name it.
 - **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
   (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
   stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line
-  (`CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
+  (Inventory's `CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
   `CycleSettlementOptions.PageBudget` when a test set one at registration. `CycleSettlement.Page` covers lines from the
   cursor while their names fit, counted exactly before any value is read (`PageNames`: 2 per line for its two rows, 1
   per sale for its COGS record, 1 per distinct production order for its notice plus its inbox when the base does not
@@ -638,7 +656,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
   effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
 - **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
   periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
-  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending` (also while a member's long notice from before #1005 is applied in part, whatever its date: the re-take takes only whole notices back out of the pool; and while a late cost is passed on only in part in a member's stream, #943: its lines have only some of it), `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
   With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
   `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
   its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.
@@ -647,6 +665,15 @@ average items (a standard item cuts every loop through it); its key is the lowes
   oldest open month first (of the oldest 24), one plan per cycle; a fixed settlement made only because of an earlier
   month goes back to solved once that month is settled, and only when the solved system is regular and non-negative,
   so a run that would be refused is not sent again under the same id every pass.
+  A plan also says how often its month was settled so far (`CyclePlan.Settlements`, the version of the month's `cost-cycle` record). It
+  is part of the worker's command id, so inputs that return to earlier values are settled again (#1031).
+- **Changed members** (`cost.cycle-changed-members`, #983): the members that an earlier version let become FIFO, by location, with the
+  value on the account (`StockState.Value` + `CostState.AdjustmentTotal`) and that of the layers. A cycle settled after the change writes
+  to a pool the item no longer has, so the two can differ. An item is listed also when they agree: goods issued since
+  can have been charged too much. The read does not tell whether a period was settled after the change. While cost is pending
+  (a movement, a notice or a forwarding not costed yet) the difference is empty and `costPending` is true: the account has a movement at once,
+  the layers only when it is costed. While the item has not moved at any of its locations since the change, `item.reverse-costing-method-change`
+  puts it right; the next movement takes that way out away (`item.moved-since-method-change`), and nothing corrects the item after that yet.
 - **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
   settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
   start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a

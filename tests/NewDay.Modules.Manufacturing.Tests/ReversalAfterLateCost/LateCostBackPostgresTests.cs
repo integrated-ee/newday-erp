@@ -24,7 +24,7 @@ public sealed class LateCostBackPostgresTests(ManufacturingPostgres postgres) : 
     private static readonly CommandContext Ctx = TestContexts.Default;
 
     /// <summary>An app server with new workers, each with its own place in the log.</summary>
-    private sealed class Server(PostgresKernel kernel) : IAsyncDisposable
+    internal sealed class Server(PostgresKernel kernel) : IAsyncDisposable
     {
         private readonly CostingWorker _costing = new(kernel, kernel, Ctx.Tenant);
         private readonly ProductionCostingWorker _production = new(kernel, kernel, Ctx.Tenant);
@@ -52,7 +52,7 @@ public sealed class LateCostBackPostgresTests(ManufacturingPostgres postgres) : 
 
         public async Task CostAsync()
         {
-            for (var log = await kernel.ReadLogAsync(Ct); _delivered < log.Count; log = await kernel.ReadLogAsync(Ct))
+            for (var (log, round) = (await kernel.ReadLogAsync(Ct), 1); _delivered < log.Count; (log, round) = (await kernel.ReadLogAsync(Ct), NextRound(round)))
             {
                 for (; _delivered < log.Count; _delivered++)
                 {
@@ -77,7 +77,7 @@ public sealed class LateCostBackPostgresTests(ManufacturingPostgres postgres) : 
         Json(new { log = (await pg.ReadLogAsync(Ct)).Count, journal = (await pg.ReadJournalAsync(Ct)).Count, streams = Canon(await pg.StreamsAsync(Ct)) });
 
     /// <summary>Every entry sums to zero, a replay rebuilds the state, and every event again to a new server changes nothing.</summary>
-    private static async Task AssertSettledAsync(Server server, string database)
+    internal static async Task AssertSettledAsync(Server server, string database)
     {
         Assert.All(await server.JournalAsync(), e => Assert.Equal(0m, e.Lines.Where(l => l.Ledger is null).Sum(l => l.Amount.Amount)));
         Assert.Equal(Canon(await server.Kernel.ReplayAsync(Ct)), Canon(await server.Kernel.StreamsAsync(Ct)));
@@ -134,9 +134,12 @@ public sealed class LateCostBackPostgresTests(ManufacturingPostgres postgres) : 
     /// table after <see cref="BooksOfBefore"/> and <see cref="NotCostedBefore"/> ran on main at fa155d6e (schema 21). Made and
     /// loaded as Perf515's fixture (<c>CostRowUpgradePostgresTests</c>).
     /// </summary>
-    private async Task<string> DatabaseOfBeforeAsync()
+    private Task<string> DatabaseOfBeforeAsync() => LoadAsync(postgres, Path.Combine("ReversalAfterLateCost", "Fixtures", "main-fa155d6e-shares-left.json.gz"));
+
+    /// <summary>A new database with the tables of a fixture file (schema 21).</summary>
+    internal static async Task<string> LoadAsync(ManufacturingPostgres postgres, string fixture)
     {
-        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ReversalAfterLateCost", "Fixtures", "main-fa155d6e-shares-left.json.gz"));
+        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, fixture));
         await using var gzip = new GZipStream(file, CompressionMode.Decompress);
         var dump = (await JsonSerializer.DeserializeAsync<Dictionary<string, string>>(gzip, cancellationToken: Ct))!;
         Assert.Equal(FixtureSchema.ToString(CultureInfo.InvariantCulture), dump["$schema"]);

@@ -33,7 +33,8 @@ public sealed record SellerDetailsUpgradeRun(TenantId Tenant, CompanyId Company,
 /// <param name="PageSize">How many <c>company.created</c> events are read per page; at least 1.</param>
 /// <param name="Attempts">How often one company is tried when its attempt throws; at least 1.</param>
 /// <param name="RetryDelay">The pause between attempts; null for the default back-off.</param>
-public sealed record SellerDetailsUpgradeHostOptions(int PageSize = 200, int Attempts = 5, TimeSpan? RetryDelay = null);
+/// <param name="LeftOut">Gets every company that has no run because nothing tells its tenant; null when nobody wants to know.</param>
+public sealed record SellerDetailsUpgradeHostOptions(int PageSize = 200, int Attempts = 5, TimeSpan? RetryDelay = null, Action<CompanyId>? LeftOut = null);
 
 /// <summary>
 /// The start-up step that upgrades every company of every tenant on the PostgreSQL kernel (spec seller-master-data
@@ -48,7 +49,10 @@ public static class SellerDetailsUpgradeHost
     /// <summary>The system actor the upgrade runs as.</summary>
     public static readonly Actor Actor = new("seller-details-upgrade", ActorKind.System);
 
-    /// <summary>Upgrades every company; returns one run per company, in the order run.</summary>
+    /// <summary>
+    /// Upgrades every company; returns one run per company, in the order run. A company whose tenant nothing tells has none
+    /// (<see cref="SellerDetailsUpgradeHostOptions.LeftOut"/>).
+    /// </summary>
     /// <param name="kernel">The PostgreSQL kernel.</param>
     /// <param name="options">Settings; null for the defaults.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -59,8 +63,8 @@ public static class SellerDetailsUpgradeHost
         ArgumentOutOfRangeException.ThrowIfLessThan(options.PageSize, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Attempts, 1);
 
-        // Every company, page by page (the company streams, one per company.created), with its tenant from the audit
-        // record of the command that created it (as the render worker finds an event's tenant).
+        // Every company, page by page (the company streams, one per company.created), with the tenant of the command that
+        // created it (as the render worker finds an event's tenant).
         var companies = new List<(TenantId Tenant, CompanyId Company)>();
         string? after = null;
         while (true)
@@ -74,10 +78,13 @@ public static class SellerDetailsUpgradeHost
                 }
 
                 var created = (await kernel.ReadStreamAsync(default, row.Stream, cancellationToken).ConfigureAwait(false)).FirstOrDefault(e => e.Event is CompanyCreated);
-                var audit = created is null ? [] : await kernel.FindAuditAsync(default, [created.CommandId], cancellationToken).ConfigureAwait(false);
-                if (audit.Count > 0)
+                if (created is not null && await kernel.FindTenantAsync(created.CommandId, cancellationToken).ConfigureAwait(false) is { } tenant)
                 {
-                    companies.Add((audit[0].Tenant, new CompanyId(company.CompanyId)));
+                    companies.Add((tenant, new CompanyId(company.CompanyId)));
+                }
+                else
+                {
+                    options.LeftOut?.Invoke(new CompanyId(company.CompanyId));
                 }
             }
 

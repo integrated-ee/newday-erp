@@ -40,6 +40,7 @@ public sealed class FinanceModule : IHostedModule
         builder
             .Event<CompanyCreated>()
             .Event<CompanyTimeZoneChanged>()
+            .Event<CompanyCountryChanged>()
             .Event<FiscalYearOpened>()
             .Event<AccountCreated>()
             .Event<AccountUpdated>()
@@ -81,6 +82,7 @@ public sealed class FinanceModule : IHostedModule
             .Projection<TaxCategoryState>(FinanceStreams.TaxCategoryCategory, TaxHandlers.Apply)
             .Projection<TaxTreatmentMappingState>(FinanceStreams.TaxTreatmentMappingCategory, TaxTreatmentMappingHandlers.Apply)
             .Projection<AppliedSetupPackState>(FinanceStreams.SetupPackCategory, SetupPackHandlers.ApplyPack)
+            .SyncProjection<AppliedSetupPacksRow>(AppliedSetupPacks.Category, [typeof(CountryPackApplied)], AppliedSetupPacks.Key, AppliedSetupPacks.Apply)
             .SyncProjection<FinanceAccountUsesRow>(AccountUses.Category, AccountUses.Events, AccountUses.Key, AccountUses.Apply)
             .Provide(FinanceSlots.AccountUses, new AccountUses.Provider())
 
@@ -99,6 +101,7 @@ public sealed class FinanceModule : IHostedModule
             .Handle<CreateCompany>(CompanyHandlers.Create)
             .Handle<OpenFiscalYear>(CompanyHandlers.OpenYear)
             .Handle<SetCompanyTimeZone>(CompanyHandlers.SetTimeZone)
+            .Handle<SetCompanyCountry>(CompanyHandlers.SetCountry)
             .Default(new CompanyHandlers.TimeZoneDefaulter())
             .Provide(CompanyTime.Zone, new CompanyHandlers.ZoneProvider())
             .Handle<SetCompanyDetails>(CompanyDetailsHandlers.Set)

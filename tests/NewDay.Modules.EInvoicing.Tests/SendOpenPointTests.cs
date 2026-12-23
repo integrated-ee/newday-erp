@@ -106,14 +106,16 @@ public sealed class SendOpenPointTests
             },
         };
         var rig = new SendRig(kernel, clock, channel);
+        // The limit is real time. 3 s, as in ES29q (the review of #1010): 200 ms could run out on a loaded machine before the
+        // call was even started; the question still has to wait the whole limit out.
         var worker = new EInvoiceOutboundWorker(
             kernel, kernel, rig.Content, EInvoiceProviders.Of(AllModules()), [channel], Tenant,
-            NoPdf with { Time = clock, CallTimeout = TimeSpan.FromMilliseconds(200) }, new InMemoryEInvoicePollLeases(), "instance-a");
+            NoPdf with { Time = clock, CallTimeout = TimeSpan.FromSeconds(3) }, new InMemoryEInvoicePollLeases(), "instance-a");
 
         var ended = await Assert.ThrowsAsync<EInvoiceChannelUnavailableException>(() => worker.RefreshStatusesAsync(Company, Ct).WaitAsync(Patience, Ct));
         never.Set();
 
-        Assert.Equal("no answer within 0.2 s", ended.Message);
+        Assert.Equal("no answer within 3 s", ended.Message);
         Assert.Empty(Logged<EInvoiceDeliveryStatusRecorded>(kernel));
 
         channel.Report = _ => new EInvoiceDeliveryReport(EInvoiceDeliveryState.Delivered, null);

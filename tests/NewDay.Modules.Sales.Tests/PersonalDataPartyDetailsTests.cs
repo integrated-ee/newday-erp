@@ -260,6 +260,8 @@ public sealed class PersonalDataPartyDetailsTests(SalesPostgres postgres) : ICla
             .. v1.Select(i => Item(MSubject, PersonalDataSources.Command, create, null, "customer.create", i.Member, i.Value)),
             Item(MSubject, PersonalDataSources.Command, update, null, "customer.update", "email", MNewEmail),
             Item(MSubject, PersonalDataSources.Command, update, null, "customer.update", "city", MNewCity),
+            Reason(MSubject, create, "customer.create"),
+            Reason(MSubject, update, "customer.update"),
             .. v1.Select(i => Item(MSubject, PersonalDataSources.Record, record, 1, SalesStreams.CustomerCategory, i.Member, i.Value)),
             .. v2.Select(i => Item(MSubject, PersonalDataSources.Record, record, 2, SalesStreams.CustomerCategory, i.Member, i.Value)),
         ];
@@ -278,6 +280,8 @@ public sealed class PersonalDataPartyDetailsTests(SalesPostgres postgres) : ICla
             .. v1.Select(i => Item(TSubject, PersonalDataSources.Command, create, null, "vendor.create", i.Member, i.Value)),
             Item(TSubject, PersonalDataSources.Command, update, null, "vendor.update", "phone", TNewPhone),
             Item(TSubject, PersonalDataSources.Command, update, null, "vendor.update", "contactName", TNewContact),
+            Reason(TSubject, create, "vendor.create"),
+            Reason(TSubject, update, "vendor.update"),
             .. v1.Select(i => Item(TSubject, PersonalDataSources.Record, record, 1, PurchaseStreams.VendorCategory, i.Member, i.Value)),
             .. v2.Select(i => Item(TSubject, PersonalDataSources.Record, record, 2, PurchaseStreams.VendorCategory, i.Member, i.Value)),
         ];
@@ -285,6 +289,10 @@ public sealed class PersonalDataPartyDetailsTests(SalesPostgres postgres) : ICla
 
     private static string Item(PersonalDataSubject subject, string source, string location, long? version, string contract, string member, string value) =>
         Json(new PersonalDataItem(subject, source, location, version, contract, member, value));
+
+    /// <summary>The reason the test context gives with every command, as the export lists it (PD101).</summary>
+    private static string Reason(PersonalDataSubject subject, string location, string contract) =>
+        Json(new PersonalDataItem(subject, PersonalDataSources.Command, location, null, contract, "provenance.reason", TestContexts.Reason, At: Start));
 
     private static string[] Items(PersonalDataExportDocument export) => [.. export.Items.Select(i => Json(i)).Order(StringComparer.Ordinal)];
 

@@ -51,7 +51,7 @@ stopped.
 - **Per item and location** (Villem's decision 3). Each stock stream `stock/{company}:{item}:{location}` has one
   **cost stream**, `cost/{company}:{item}:{location}`. Only `cost.adjust` writes it. Its state holds:
   - the **position**: the last stock version costed, and that movement's posting date;
-  - for an average item, the **pool** (quantity, value);
+  - for an average item, the **pool** (quantity, value; its value is a base and a late part, erratum #923);
   - for a FIFO item, the **open layers**, oldest first, each with its movement (version, line), date, quantity and
     value in, and quantity and value left;
   - the **adjustment total**: the sum of every adjustment to this item and location's value.
@@ -117,13 +117,13 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    - *FIFO and specific:* the new layer's base is the base cost taken, without any share; the share is the layer's revaluation R,
      also a share that was there when the taking was costed. So the layer is the same whenever the late cost came, and
      so are the cents of later takes. When the layer is taken again, its R goes along.
-   - *Average:* into the pool.
+   - *Average:* into the pool (since #923: base to base and late part to late part, see the next erratum).
    - *Consumption:* the order hears of the share once, in the reversal's cost or in a notice, never in both.
 5. **Average items, two more cases.** They follow from the rule and were wrong too:
    - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
      Before, the share went to the other location and stayed there without stock.
    - *A customer's return that was reversed* takes the returned goods out again with their share, so COGS holds what it would
-     without the return. *Known limit (#929):* this holds while the pool still has goods. When other postings took the last of
+     without the return. *Known limit, ended by #923 (next erratum, point 3; #929):* this held while the pool still has goods. When other postings took the last of
      them, those took the pool's whole value, the returned goods' share included, and the reversal posts that share a second
      time. Example: 10 WIDGET, 4 shipped, 1 returned, freight 5.00, 6 issued, the return reversed: 4010 can have 1.50 instead of
      2.00, with the 0.50 on 4000. The total is right, the account is not.
@@ -134,7 +134,8 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
 7. **Cents.** FIFO and specific items without transfers: the same to the cent. With an average item's one pool, or a transfer
    that was reversed (it comes back at one amount, base and share together), a balance can differ by some cents.
    An average transfer that is reversed after **other** goods left the location it went to is not covered by point 1. A moving
-   average mixes them, so there the balances depend on which was booked first, the late cost or the reversal.
+   average mixes them, so there the balances depend on which was booked first, the late cost or the reversal
+   (next erratum, point 7, #923).
 8. **Books that already hold such a rest.** There is no migration, and nothing is corrected by itself: `cost.up-to-date` still
    holds for reversals that are costed. A later late cost brings back **its own share only**. It never picks up the old rest,
    because a person may have corrected it. A reversal posted before the fix but not costed yet is costed by the new rule.
@@ -159,18 +160,131 @@ CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.0
 | COST85 | C | G-F; PASTE 3 shipped; freight 3.33 (their share 1.00) | 1 returned; freight 0.03 (share 1.01); 1 returned; 1 returned | The first return brings 0.33. At the end the three layers have R 0.34, 0.33, 0.34; COGS 0.00, stock 23.36. Two units of two receipts, freight 0.01 on each, one returned: 0.02 comes back (each take rounded), not 0.01 |
 | COST86 | C | G-F; PASTE 4 issued, freight, reversed; then all 10 shipped | Freight again; the shipment reversed | COGS has freight 5.00, then 10.00, then 0.00; stock 30.00 |
 | COST87 | C | G-F; WIDGET 4 to SHOP and back | Freight before the reversal; after it | PLANT 25.00, SHOP 0.00 both times |
-| COST88 | C | G-F; 4 shipped, 1 returned, the return reversed (CONTROLLER 1, 1) | Freight before the return; between; after | COGS has the share of all 4: 2.00 (CONTROLLER 2.50). While the pool still has goods (point 5, #929) |
+| COST88 | C | G-F; 4 shipped, 1 returned, the return reversed (CONTROLLER 1, 1) | Freight before the return; between; after | COGS has the share of all 4: 2.00 (CONTROLLER 2.50). Also when other postings took the last goods of the pool, since #923 (COST109) |
 | COST89 | C | G-S; KIT 2 issued 28 Nov | (a) SCREW 30 Nov, November closed, reversed 5 Dec. (b) SCREW 30 Nov, reversed 30 Nov with item costing behind, November soft-closed without `cost.adjust`. (c) SCREW 5 Dec, then reversed 29 Nov | The 0.20 comes back on (a) 5 Dec, November unchanged; (b) 1 Dec; (c) 29 Nov |
 | COST90 | C | COST84, item costing behind for both the late cost and the reversal | Item costing starts | Every month has the amounts of a company whose late cost of 30 Nov was posted after the reversal |
 | COST91 | C | PostgreSQL, books written before the fix: rests of 2.00 on 4000 (PASTE), 2.00 on 4010 (WIDGET) and 1.00 in MO-1's WIP; the reversal of an issue of S-1 not costed | Every event again to new workers; freight on each item; a person's issue and receipt; MO-1 closed | S-1 comes back whole. The rests do not change until the person moves them: then 4000 and 4010 are free of them, and MO-1's 1.00 is abnormal loss |
 | COST92 | C | *Found in the review.* G-F; WIDGET taken in COST83's ways on average, then `item.change-costing-method` to FIFO, or that and its reversal (no other change is allowed) | The goods brought back; without freight, or with it before the taking, before the change, after the change or after the reversal | Every balance is as if the goods had never been taken, with the same change. Without freight: stock 20.00 (the customer's return of 1 of 4: 14.00). 4 shipped, 1 returned, freight, the change, the return and then the shipment reversed: stock 25.00, COGS 0.00 |
 | COST93 | C | *Found in the review.* PostgreSQL, books written before the fix: all 10 WIDGET to SHOP and back; of 10 WIDGET-2, 4 shipped, 1 returned and 7 issued, 10 more received, the return reversed | After the upgrade, freight 5.00 on WIDGET, then on the first WIDGET-2 | WIDGET: PLANT 25.00, SHOP 0.00. WIDGET-2: COGS 2.00 (all 4), 4000 +3.00 (6 of the 7), stock 18.00 as before |
 | COST94 | C | *Found in the review.* G-F; WIDGET 4 shipped, 1 returned, freight 5.00; with and without the return reversed. COST84's KIT that came back | The effect of a method change at past dates; `cost.layers` | The carrying value counts the returned goods' share once: 7 at 17.50, after the return's reversal 6 at 15.00. Each layer: value left 0.80, later costs left 0.20; an average pool has no such amount |
-| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again |
+| COST95 | C | *Found in the second review.* PostgreSQL, at most 150 names per plan, 200 more movements between the receipt and the charge. New books: 10 WIDGET to SHOP. Old books (COST93), the 10 issued after they came back: the movements after the upgrade, or before it | Freight 5.00, twice | New books, and old books with the movements after the upgrade: both freights are costed, so the movements are not read. Before the upgrade: the first is refused `kernel.plan-too-large`; with the limit raised it is costed, and the second one is costed under the old limit again (*at the product's limit of 5,000 names nothing is refused since #943: a batch ends at 2,500*) |
 
 COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
 changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
 with all of them last, have the same balances (point 7), and an order with nothing on it has no work in progress.
+
+**Erratum, 22 Dec 2026 (#923, decided by the decision lead, 22 Dec 2026): a late cost of an average item counts from the
+movement it names.** Late-cost rule 2 sends a late cost after the goods that were moved to another location, in a notice
+(`manufacturing.md`, E30). E30 put the notice into the average pool wherever costing happened to stand. A worker that kept up had
+already costed the goods that left, so they got none of it; a worker that was behind gave them their share. In the example of
+#889 (point 6, *Average items*) that is 10.00 or 9.00 left in stock. **9.00 is right.** Now:
+
+> A late cost that reaches an average item by a notice counts from the movement it names, as if the goods had arrived with it. It
+> does not count from the moment costing reads it.
+
+1. **Two pools.** An average item at a location has a **base**, from its movements only, which no notice changes, and a **late
+   part**, from notices. The value on hand is their sum. Everything that shows or uses the pool's value uses the sum:
+   `cost.layers`, the stock position, a method change, a cycle's start value.
+2. **The late part follows the movements in the order they were booked.**
+
+   | Movement | Late part |
+   | --- | --- |
+   | Goods in | Adds all notices that name the line |
+   | Goods out | Takes round(late part × quantity / quantity on hand). The last unit takes all of it |
+   | Goods brought back: an issue, count, shipment or consumption reversed, or a customer's return | Bring back what they took; a part of them by quantity, cumulative (#911, point 3) |
+   | An arrival reversed, such as a transfer sent back | Takes the late part of that line, at most what is left. The last unit takes all of it |
+
+   So the late part is 0 when the quantity is 0: a location that is sold out keeps no value.
+3. **Movements that are costed already.** When a notice changes their late part, the change is posted as part C posts a share: to the
+   account of the taking with its party and dimensions, to the order, or as a notice to the next location. A movement costed later
+   takes its late part at once. A transfer, also one sent back, always passes its late part on in a notice, never inside its base cost.
+   *A customer's return that is reversed* gives its share to the shipment's account, also when its goods are the last in stock
+   and the reversal takes the whole value (#929). Only what goes beyond that share is the item's adjustment account's. This holds at
+   the receipt's own location too.
+   *Known limit (#932):* a return costed while the item was average and reversed after the change to FIFO. When its goods are the
+   last in stock, its share stays on the item's adjustment account.
+4. **Date.** The later of the notice's date and the movement's date, then the first day the period accepts `cost.adjust`.
+5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
+   (decision 26), standard items, and the cycle settlement of cycle members. *A new member:* an item can have late parts from before it
+   became a member. The settlement takes each line at its cost now, late part included, and also what a transfer passed on in a
+   notice, so that a location's value in the settlement is its account's (COST135). *Months settled before that* (#995): an open one
+   is settled again. A closed one is final (`manufacturing.md`, decision 72), and its stored closing value starts the next month also when
+   it is not the account's; the difference then stays, and nothing books it (COST137). To see it, compare a location's closing value in
+   `cost.cycle` with its stock account at that month's end. It needs late-cost rule 2 and an average item that had a late cost before it became a member.
+   A line of the settled month itself, changed by a late cost before the upgrade, is still taken at the cost it had first.
+6. **Reads.** Costing a movement reads nothing more. A notice needs one pass over the location's movements, from the earliest one it
+   names, for all notices of the run together. The pass stops where the late part is what it was before, or where stock was 0. A batch
+   changes at most 500 lines and leaves a cursor; until the pass is done the item has cost pending there.
+   *Books of before #923:* the pass needs the quantity on hand before its first line, and lines costed before do not say it. It is
+   found by adding up the lines from there on, to the first one that says it or to the pool. These lines count towards the 500 as well:
+   the search also leaves a cursor, and the pass starts when the quantity is known (COST136).
+7. **What "replaying costs gives the same result to the cent" means.** The same bookings in the same order give the same balance per
+   account, party, item, location and order, however fast costing ran, in whatever batches and after any restart. Months can differ
+   (#894), balances cannot. It does **not** promise the same result for another order of the bookings, because a moving average
+   depends on that:
+   - *The receipt's own location:* PLANT has 10 at 8.00, receives 10 more at 8.00 and issues 5. Freight of 10.00 on the receipt leaves
+     125.00 when it is booked after the issue and 127.50 before it.
+   - *A transfer sent back:* SHOP has 10 at 8.00, gets 2 from PLANT and issues 6; then the 2 go back. With the freight booked before
+     that, 4000 has 49.00 and PLANT 89.00; with the freight after it, 48.00 and 90.00.
+8. **Books that already hold such a difference.** Nothing is corrected by itself, because a person may have done it and months may be
+   closed. The late part starts at 0, and a later late cost brings only its own share. A notice that was not applied yet follows the
+   new rule.
+   - *Who can have one:* companies on late-cost rule 2 with average items that were moved between locations before a late cost came.
+   - *What happens to it:* it leaves with the units still in stock. In a location without stock it stays until goods arrive.
+   - *What a person can do:* `stock.post-issue` of the units and `stock.post-receipt` of the same units at what they should cost, both
+     with the account that should have the difference as offset account. In COST100's case 1: out at 10.00, in at 9.00. Without stock:
+     receive one unit and issue it again, both against that account; the issue takes the rest along.
+   - *How it is seen:* there is no list. A location with quantity 0 and a value in `cost.layers` shows one kind. A method change
+     restates such a value (`manufacturing.md`, E19, which now concerns old books only).
+   - *What the user is told:* two sentences in the release note, for example: "Freight and price differences on average items that were
+     moved between warehouses are now shared with the units already sold or used. Earlier differences are not corrected by
+     themselves."
+9. **A method change** (`item.change-costing-method`, average to FIFO) closes both pools into the layer it opens, and its reversal gives
+   both back. Goods that left before the change and come back after it bring back what they took. A late cost that is booked after
+   the change, for a receipt before it, is not decided here: today all of it stays on the price-difference account.
+10. **Explain.** The `CA` line of a share names the late cost and the transfer it came through, as it does for FIFO items.
+
+Given **G-A**: `manufacturing.md`'s G-STOCK, late-cost rule 2; WIDGET (average) 10 at 8.00 received at PLANT on 2 Nov, 2 of them moved to
+SHOP on 28 Nov; freight is 10.00 on the receipt, dated 30 Nov, so 2.00 is for the two and PLANT keeps 8 pieces, 72.00.
+
+COST100's cases:
+
+| Case | Then | Result |
+| --- | --- | --- |
+| 1 | 1 issued at SHOP on 5 Dec | 4000 9.00, SHOP 9.00 |
+| 2 | SHOP already had 10 at 8.00; 6 issued | 4000 49.00, SHOP 49.00 |
+| 3 | Both issued | 4000 18.00, SHOP 0.00 |
+| 4 | 1 moved on to STORE | SHOP 9.00, STORE 9.00 |
+| 5 | 1 consumed by an order | WIP 9.00, SHOP 9.00 |
+| 6 | 1 issued and the issue reversed, freight before or after the reversal | 4000 0.00, SHOP 2 pieces, 18.00 |
+| 7 | The transfer reversed with nothing issued, freight before or after the reversal | PLANT 10 pieces, 90.00; SHOP 0.00 |
+| 8 | Case 1, then the freight credited | 4000 8.00, SHOP 8.00, PLANT 64.00 |
+| 9 | Case 1 under late-cost rule 1 | 4000 8.00, SHOP 8.00, PLANT 72.00; 2.00 stays on 4020 |
+| 10 | SPENT (average): 4 moved to SHOP at 4.00 in all, an order gives back 4 more at 4.00, 4 issued, the order's posting reversed; the freight for the 4 moved is 2.00 | 4000 5.00, SHOP 0.00. The reversal takes the last 4 at 5.00; they were posted at 4.00, and the order keeps the 1.00 (its reversal difference, #910: in WIP while it is open, on 4059 at its close) |
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST100 | C | G-A | Each case, costing keeping up | The amounts of the table. `cost.layers` shows the same quantity and value |
+| COST101 | C | G-A | Each case, item costing stopped before any of its bookings and started after any later one | The same amounts every time |
+| COST102 | C | G-A, SHOP has 10 more at 8.00 | SHOP issues 2 on 27 Nov, before the move; 5 on 5 Dec; receives 5 at 8.00; issues 5 on 7 Dec; then the freight | Of the 2.00 the first issue gets nothing, the second 1.00, the third 0.50. 5 pieces and 40.50 stay |
+| COST103 | C | G-A; both pieces at SHOP shipped to C1; 3 more received there at 8.00 | The freight; then the customer returns 1; then all 4 issued | COGS +2.00 and the three stay at 24.00; COGS 1.00 and SHOP 33.00; SHOP 0.00 |
+| COST104 | C | G-A; 1 of the two issued | (a) Issued 5 Dec, freight 30 Nov. (b) Issued 29 Nov, freight 10 Dec. (c) Issued 29 Nov, freight 30 Nov with costing behind, November soft-closed without `cost.adjust` | The 1.00 on 4000 is dated (a) 5 Dec, (b) 10 Dec, (c) 1 Dec |
+| COST105 | C | 1,200 WIDGET moved to SHOP, 1,100 issued on lines of 1; freight 12.00; the worker stopped | `cost.adjust` SHOP until nothing is pending, simulated and executed | At least 3 batches with at most 500 shares each, 1,100 in all; `cost.pending` lists SHOP between them. 4000 +11.00; 100 pieces and 801.00 stay |
+| COST106 | C | Case 1 | The `CA` line on 4000 explained | It names the freight invoice, the transfer and the issue |
+| COST107 | C | Point 7, both examples | Costing keeping up, and behind | 125.00 and 127.50; 49.00 and 89.00, 48.00 and 90.00. The same both times |
+| COST108 | C | PostgreSQL, books written before the fix: 1 piece at SHOP at 10.00 (1.00 too much), STORE 0 pieces and 2.00, and a second freight of 10.00 that nothing has costed | Every event again to new workers; then a person's receipts and issues; or a method change and its reversal | The second freight brings SHOP 1.00 and 4000 3.00; SHOP is 11.00 and STORE still 2.00. The person moves the rests to 4000: SHOP 10.00, STORE 0.00. The method change restates STORE's 2.00 and its reversal gives it back |
+| COST109 | C | G-A without the move: PLANT ships 4, issues 6, C1 returns 1. Or 3 moved to SHOP, which ships 2 and issues 1, C1 returns 1 | The return reversed; the freight before the return, before the reversal, after it; costing keeping up, and behind | COGS has the share of all the shipped pieces, PLANT 4.00 and SHOP 2.00; 4000 has the issue only, 54.00 and 9.00; the location has 0.00 |
+| COST122 | C | Case 1 | The freight, then WIDGET changed to FIFO on 10 Dec; or changed and changed back, the freight before or after that; then nothing, or the issue reversed | The amounts of case 1, or of case 6 when the issue is reversed |
+| COST123 | C | G-A without the move: 10 WIDGET at 8.00 at PLANT | WIDGET changed to FIFO on 1 Dec, 3 issued on 5 Dec, the issue reversed; costing keeping up, and behind | `cost.layers` has two rows, 7 at 56.00 and 3 at 24.00: goods that come back are a layer of their own. Together 10 and 80.00, as the stock account |
+| COST135 | C | SOLVENT (average), 100 at 2.00 at PLANT on 2 Nov, 20 moved to L1 on 5 Nov, 10 issued there on 6 Nov, freight 10.00 of 5 Nov; costing keeping up, and behind. A BOM valid from 1 Dec makes it a member of a cycle | December is settled; also with the 20 or 10 of them moved on, moved or sent back within December (L1 empty before, or with 10 of its own at 3.00, all there or 5 issued in between; one of two transfers), all but 5 issued moved back, sent back in December after a move in November, or issued or sent back in January before the settlement | L1 starts and closes at 21.00, PLANT starts at 168.00. Goods sent back leave no rest: nothing is written off, and L1's own 10 are 30.00 again. With 10 moved on, L1 and L2 close at 21.00 each. Every location's closing value, pool and account are the same, and so are the balances of both runs. Also on PostgreSQL |
+| COST138 | C | COST135's "sent back within December" without the freight, L1 empty before; December settled by the code of before, which wrote the 40.00 of the 20 that came back off to the adjustment account (#1003); December open, and closed | The period-end pass | Open: December is settled again, the 40.00 are in stock at PLANT and off the adjustment account, and closing value, pool and account are the same. Closed: nothing is posted, the row stays. On PostgreSQL |
+| COST137 | C | COST135's first case, December settled by the code of before and closed: its fingerprint is not the one worked out now, or its closing values were wrong as well (PLANT 136.00 for 134.40, L1 22.00 for 21.00) | The period-end pass; `cost.settle-cycle` for December; an issue in January, the pass and the close of January | December is never settled again (`period.closed` by hand), nothing is posted into it, and its rows stay as they were. January is settled once, starts at December's stored closing values, and keeps the difference: 1.60 and 1.00, not booked. Also on PostgreSQL |
+| COST136 | C | SHOP has 1 WIDGET, 2 come from PLANT, then 1,201 lines of 1, all costed before #923 | Two freights, one after the other; the same with 3 movements costed since; on PostgreSQL with a limit of 1,600 names | Each `cost.adjust` stays within the limit, and the balances are those of books that record the quantity |
+
+COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two workers at once. **Property, both kernels:** random histories of an
+average item received at several locations, moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs on any of the receipts, credits and method changes, item
+costing stopping at random. Every balance equals that of a worker that kept up, to the cent, quantity 0 has value 0, a replay
+rebuilds the state, and every event again changes nothing.
 
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 
@@ -229,6 +343,9 @@ same posting date as the first one. A movement is **never split**. The batch **e
 - the next movement with another posting date;
 - the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
   its own, and documents have at most 500 lines (*500 lines under `manufacturing.md` decision 101, #788*);
+- the next movement for which the batch may have too few names left (*`manufacturing.md`, C4, #943*);
+- a movement with a late cost of an average item that the batch does not share out to the end (*`manufacturing.md`,
+  Forwarding is paged, #943*);
 - a cross-stream `follows` line whose source is not yet costed.
 
 `cost.applied.toVersion` records where the batch really ended. The worker continues from there.
@@ -241,6 +358,7 @@ same posting date as the first one. A movement is **never split**. The batch **e
 | Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
 | The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
 | `sources` with a notice that names a movement not costed yet (*erratum of 22 Dec 2026, #889, below*) | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of that movement), suggesting `cost.adjust` for the item and location |
+| Movements given while a late cost of the average item is still shared out there (*`manufacturing.md`, Forwarding is paged, #943*) | Not refused. The batch goes on with the late cost and costs none of the movements, with the warning `cost.late-cost-first` (`fromVersion`, args `item`, `location`, `version` of the movement to cost next) |
 | Movements given while a cost notice is dated before them and the next notice can be applied (*the same erratum*) | `cost.source-pending` (`itemNo`, rule `notices-first`, args `item`, `location`, `date` of the earliest notice), suggesting the same |
 | An unknown item or location | `item.not-found`, `location.not-found` |
 
@@ -406,10 +524,9 @@ the close. Now:
      reversal brings back its base value only and the share stays in the expense, work in progress or COGS. A late cost that
      comes after the reversal comes back whole (MF83). This also happens when costing is never behind, and it makes balances
      depend on what came first. It is a fault of its own, not decided here (#911).
-   - *Average items* (#923). A notice goes into the average pool and is never shared with units already issued. So the balance
-     depends on whether costing was behind: 2 units at 8.00 come to SHOP on 28 Nov, 1 is issued on 5 Dec, and freight dated 30 Nov
-     adds 2.00 to the two. Never behind, the issue is costed first and 10.00 is left in stock; behind, the notice goes
-     first and 9.00 is left. The other 1.00 is in the expense.
+   - *Average items.* Decided since by #923 (erratum above): 9.00 is left in stock, whether costing was behind or not. Before, a notice
+     went into the average pool and was not shared with units already issued: 2 units at 8.00 come to SHOP on 28 Nov, 1 is
+     issued on 5 Dec, and freight dated 30 Nov adds 2.00 to the two; 10.00 was left when costing kept up.
 7. **Items stuck before this release** continue by themselves when the server starts (*#924, COST121; before it, the worker
    acted on new events only, and such an item needed a period event, a new movement or notice, or one `cost.adjust` with
    the item and location*).
@@ -480,7 +597,7 @@ cost 35.00, so a location's costing posts 2.50 to its stock. "Missed" means that
 | COST114 | B | 15 move from MAIN to SHOP on 30 Nov; November soft-closed without `cost.adjust`, no period after | Three passes; later December opens, that event missed, and one more pass | MAIN waits for a period and SHOP for MAIN: at most 3 reads and one `cost.adjust` each a pass, nothing written, thrown or logged. Then both are costed on 1 Dec, MAIN +2.50 and SHOP −2.50 |
 | COST115 | B | Nothing pending; then 150 items missed, 3 of them throwing | A pass | One read and no command; then 147 costed, 3 reported, and at most 151 reads |
 | COST116 | B | COST110; for the stop also a `period.soft-closed` event without a pass, whose first item throws as the server stops | The database goes away after the first read; a command of MAIN times out; the server stops during the first item | The pass ends after at most one more call; SHOP and STORE are costed and MAIN is reported; the pass ends and sends no more. The event comes again to the next server, which costs all three |
-| COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws | At most three passes (a property) | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
+| COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws. Also FILTER moved SHOP → STORE → SHOP → MAIN → STORE → MAIN with every event missed | Passes until one costs nothing: at most one more than there were transfers, because each arrival waits for the location before it (a property); four for the FILTER moved back and forth | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
 | COST118 | B | PostgreSQL, the hosted service. A server whose costing of FILTER threw has skipped G-3's events | A new server without the pass; one with it; one with it on which MAIN still throws at first | Without it all three stay pending. With it they are costed after the start and November closes. MAIN's failure is logged, and a regular pass costs it once the fault is gone |
 | COST119 | B | The same, no pass. One location throws on a bug; another loses its connection twice; in both orders | `period.soft-closed` | The event is delivered three times and the second location is costed; the first stays pending |
 | COST120 | B | COST118 with two servers; and two passes at the same time over 40 items and locations, transfers among them | The first holds the lease, then stops; both passes run | The second sends nothing until it has the lease, then its pass costs all. No pass throws, and every movement is costed once, with the costs of one worker |
@@ -737,4 +854,5 @@ The spike's broken variants carry over as tests that must each fail a check:
 | `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
 | `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
 | `cost.source-pending` | The cost of {item} at {location} must be brought up to date in order first. | Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada. |
+| `cost.late-cost-first` | A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet. | Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata. |
 | `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

@@ -83,7 +83,7 @@
   so it records nothing. Both have defaults, so other implementations of `IReadContext` keep compiling: `Exists` reads
   through `Use`, and `TakesAttachments` throws `NotSupportedException` like `GetWithVersion`, never answering a "no" a
   context without a catalog does not know (`ExistsAndTakesAttachmentsDefaultTests`). The modules' own wrappers
-  (`CountingReads` in Manufacturing, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
+  (`CountingReads` in Inventory, `LoadedReads` in Planning) implement both. `ExistsReadTests` covers the kernel's
   implementation.
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
   `Prefetch(streams)` is a hint that these streams are about to be read (#786,
@@ -115,13 +115,14 @@ tenant; `DerivedIds.IsReserved` lets the gateway refuse client-sent version 8 id
 ## Commands
 
 The project declares, but does not handle, the kernel's built-in commands and events. Handlers are in the kernel.
+Each has a `[Label]` in English and Estonian (#1022), also those no surface offers: a history or an approval names them.
 
 | Area | Commands | Events |
 |---|---|---|
 | Periods (`Periods.cs`) | `period.open`, `period.soft-close`, `period.close`, `period.reopen` (`[RequiresReason]`) | `period.opened`, `period.soft-closed`, `period.closed`, `period.reopened` |
 | Number series (`NumberSeries.cs`, `Numbering.cs`) | `number-series.define` (implements `IPersonCommitRule`; `lastSequence` hint), `number-series.index-prefixes` (`[InternalCommand]`, #549) | `number-series.defined` |
 | Records (`Records.cs`) | `record.restore-version` | — |
-| Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
+| Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` (`[InternalCommand]`) | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
 | Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
@@ -134,7 +135,8 @@ first later day a period (open, or soft-closed allowing the command) accepts it,
 
 Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSeriesErrorCodes`, `RecordErrorCodes`,
 `ScheduleErrorCodes`, `FeatureErrorCodes`, `PolicyErrorCodes`, `ApprovalErrorCodes`, `NoticeErrorCodes`,
-`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`), `AccessErrorCodes` (`auth.unauthenticated`,
+`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`; `personal-data.provider-failed` also comes from
+`IPersonalDataExport.FindSubjectsAsync` as a `QueryRefusedException`, #969), `AccessErrorCodes` (`auth.unauthenticated`,
 `auth.missing-scope`, `auth.not-permitted`, `auth.no-membership`, `auth.unknown-command`, `auth.company-required`,
 `auth.internal-command`).
 
@@ -161,7 +163,7 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 `ListIndexReads.cs`, `ListPaging.cs`, `ReadModels.cs`, `JournalReads.cs`, `Explain.cs`, `Activity.cs`, `Audit.cs`):
 
 - `RecordReadDefinition` (`GET /records/{entity}/{id}`), `QueryDefinition` (`GET /queries/{name}`),
-  `LookupDefinition` (`GET /lookup/{entity}`), `RelatedList`, `RecordAction`, `RecordDownload`, with field attributes
+  `LookupDefinition` (`GET /lookup/{entity}`; `CodesOf` marks a list of standard codes, `HoldsNoCompanyData` one that is answered without a company, #1014), `RelatedList`, `RecordAction`, `RecordDownload`, with field attributes
   `[Reference]`, `[Money]`, `[Importance]`, `[Link]`, `[RecordLink]`, `[ExplainBalance]`, `[ExplainDocument]`,
   `[Filter]`, `[Searchable]`, `[RangeFilter]`, `[Sortable]`, `[FixedCodes]`, `[Option]`, `[Hidden]`,
   `[CommandOptions]`, `[ActorKindField]`. `[Filter]` has `Multiple` (the filter takes several values, sent
@@ -270,7 +272,9 @@ whether agents may use it (`AgentReadable`). Since [mcp-parity](../../specs/mcp-
 more init members, all optional: `Command` (the command whose permission authorizes the route instead of a route
 operation), `AgentWritable` (a POST that changes state only through commands: an MCP tool that is not read-only),
 `Upload` (`EndpointUpload(Field, MaxBytes, Form)`: a multipart file and the record of the other form fields) and
-`Binary` (`EndpointBinary(MediaTypes)`: the 200 answer is a file). The catalog's checks are in Kernel.md. `MetaTools`
+`Binary` (`EndpointBinary(MediaTypes)`: the 200 answer is a file). `OperationLabels` says in each language what the
+operation is called where a person reads of it (approval-review-card RVA37, #116); the operation of an
+`InternalCommandAttribute.ApproverOperation` needs it. The catalog's checks are in Kernel.md. `MetaTools`
 (`Access.cs`) names the non-command MCP tools: `simulate`, `explain`, `execute_plan`.
 | `CountryPack`, `About`, `ExtensionPoint`, `Provides`, `CompanyCountryPacks` | packs and the System and modules page |
 
@@ -278,7 +282,12 @@ Hook interfaces (`Hooks.cs`): `ICommandHandler<T>`, `ICommandDefaulter<T>`, `ICo
 (returns a `Contribution`: events, journal entries, errors and, since manufacturing M4 (#523, erratum E65), `Records`,
 versions of the contributing module's own records that the kernel saves and checks as a handler's), `IProvider<TReq,TRes>`, `IChainedProvider<TReq,TRes>`, `ISyncReactor<TEvent>`,
 `IAsyncReactor<TEvent>`. All but the async reactor must be pure. Provider slots: `ProviderSlot.Exclusive(name)` and
-`ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. Slots declared here:
+`ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. A chained slot whose answers protect
+something also gives `keeps` (#909): the `KeptAnswer(name, weight)`s an answer reports, which no later provider may take
+back or weaken (`KeepsEarlierAnswers`, `CheckKept`; `KeptAnswer.OfErrors` for errors by code and field). The kernel checks
+it after each step (`kernel.provider-dropped-answer`, `kernel.provider-answer-invalid`, see [Kernel](Kernel.md#extension-points)). Here `period.close-blockers`
+keeps every blocker, a hard one hard; `person-data.subjects` that the subject is a natural person, and every linked
+subject; `company.member` that a membership is revoked. Slots declared here:
 `PeriodSlots.CloseBlockers` (`period.close-blockers`), `PersonalDataSlots` (`person-data.subjects`,
 `person-data.retention`), `CompanyTime` (`company.time-zone`, `company.default-time-zone`), and `KernelSlots.CompanyMember`
 (`company.member`, chained from null, #140 A2): `CompanyMemberRequest(company, personId)` → `CompanyMembership(personId,
@@ -287,6 +296,9 @@ list, in a module marked `IHostModule`). `HostSlots` (`HostSlots.cs`, [inventory
 closed list of slots only the host fills, `company.member` today: `IHostModule` marks a module as the host's, which is a
 statement about trusted in-process code and not a protection against hostile .NET code. `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
 person-id fields (inventory counts' `countedBy`).
+
+A person's data export is read with `IPersonalDataExport` (`PersonalData.cs`): a `PersonalDataExportDocument` of
+`PersonalDataItem`s. `At` is set for the reason and source labels of a command only: the time it was committed (#815).
 
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
 `ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals` (may a schedule's principal, or via `RefusalOfAsync` whoever asked for a plan that approves another approval, run a command now, #921), `IScheduledInput` (its result
@@ -395,7 +407,9 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   `kernel.rule-reads-exceeded`, each with en/et text and a suggested `rule-binding.set`.
 - **Exceptions.** `RuleRefusedException` carries a rule's `TypedError`; `StreamNotLoadedException` (now shared, public)
   says a read-side view has not loaded a stream yet. Both pass through every provider step untouched, as do
-  `MissingProviderException` and `OperationCanceledException`.
+  `MissingProviderException` and `OperationCanceledException`. `PlatformFaults.Is` names what the plugin host, the rule
+  engine, a policy's figures and the search for a person let through because it is not the hook's fault: these signals, a database error or timeout and a
+  lost key (#1026). A pattern that takes too long to match (`RegexMatchTimeoutException`) is not among them.
 - **Read side.** `ReadScope.Rules` (`IReadSideRules`) opens an `IRuleSession` for the slots a read-side computation
   asks: `IsBuiltIn`, `BoundProvider` (the provider the binding loaded at open names; null for none or `built-in`; #549),
   `NeedsDiscovery`, `BeginPass`, `Provide`, `LoadPendingAsync` and `Reads`. Null means the built-in
@@ -440,7 +454,8 @@ Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/004
 statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
 (`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
 every text member of a read type to carry one of them. `[StoredArguments(commandMember)]` marks a JSON member that holds the
-fields of the command named by that sibling (`ScheduledStep.Arguments`): a redacted reader gets them by that command's own
+fields of the command named by that sibling (`ScheduledStep.Arguments`), or a text member that holds them as JSON text
+(`ScheduleStepView.Arguments`): a redacted reader gets them by that command's own
 markers, or not at all. It says nothing about personal data, unlike `[PersonalDataCommand]`, which does the same for a
 whole stored command (`ProposedStep.Input`) and also tells what to seal. `ReadScope.SeesUntrustedText` and
 `QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
@@ -459,7 +474,8 @@ anyone but a person signed in now before the handler); the record state `Company
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
 `person-data.erase`, `person-data.export`; the answer to a waiting request to unarchive passes the gate without it, #885);
 `CompanyArchiveErrorCodes` (`company.archived`,
-`company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
+`company.unarchive-needs-person`, `company.archive-restore-not-supported`, `company.nobody-can-unarchive` and the warning
+`company.unarchive-depends-on-policy` (#994), with en/et texts and next steps). The
 static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
 inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler
 `ArchivedAsync` (every archived company of a tenant, paged), `IsArchivedAsync` and `LeaveArchivedOutAsync` (the one

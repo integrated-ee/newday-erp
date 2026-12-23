@@ -720,9 +720,11 @@ carry more of the cost already spent. The two give the same result once the orde
 **Batches, dates and the guards** (reviews M1, M3, M4).
 - A `production.adjust-cost` batch is either a run of the order's movement rows of **one date**, or a **notice run**:
   `sources` = `{fromNotice, toNotice}`, consecutive notices of the order's inbox that all have **the same date** (at most
-  1,000). The same holds for `cost.adjust` on item streams: `sources` names a notice run of the stream's inbox.
+  1,000). The same holds for `cost.adjust` on item streams: `sources` names a notice run of the stream's inbox. There a
+  run has at most 500 lines (*Cost notices*).
 - A notice run's derived command id is a hash of (target, fromNotice, toNotice); a row batch's of (order, fromVersion,
-  toVersion), as part B.
+  toVersion), as part B. For an item stream the hash also has the version of its cost stream, which every batch raises:
+  two runs can have the same notice (*Cost notices*, #1005).
 - **`production.stale-batch`**: `fromVersion` or `fromNotice` is not the stream's next (another batch applied it); the
   worker drops it.
 - **`production.source-pending`**: a row batch dated d while the inbox holds an unapplied notice dated before d. The
@@ -848,6 +850,8 @@ labour efficiency, not rate.
   "changes to earlier units".
 - **Closing the order settles the remainder**: after `production.close-order` the worker sends the settlements of
   every unsettled period up to the close date's period at once, oldest first, without waiting for the period's end.
+  It does so only while the order is closed. A close that reaches the worker after the order was reopened (delivered
+  again, or late) settles nothing; its periods wait for the period-end pass or the next close (#912).
   A cost that reaches the order after its close is settled at once in the same way (*Amended by #598*, decision 93,
   *Amendment: late costs on closed orders*).
 - Unfinished work stays in WIP. So between settlements WIP holds the cost charged minus the standard credits minus the
@@ -927,7 +931,8 @@ Costing part B gives each movement a **base** actual cost, forward only, from th
 second channel, **revaluation R**, for cost that arrives later: an order attributing more to a unit, a landed-cost
 charge, or a revaluation passed on from another stream. Base values never change and keep every part B scenario as it
 is. R exists only in FIFO and specific streams and in production cost streams. Average streams never have R, and
-standard streams never do (their changes are variances or PPV).
+standard streams never do (their changes are variances or PPV). An average stream has a **late part** instead: a second pool for
+what notices bring, shared with the goods that leave in the order of the movements (`costing.md`, erratum of 22 Dec 2026, #923).
 
 **Specific costing** (Inventory). `costingMethod` `specific` needs lot or serial tracking
 (`item.specific-needs-tracking`). Each inbound line opens a layer per lot or serial, and an outbound line takes from
@@ -944,10 +949,33 @@ cumulative quantity taken, and a **forwarding cursor**. Each take is its own row
 `cost-take/{company}:{item}:{location}:{version}:{line}:{n}`: the outbound line, its quantity, cumulative quantity T and
 the share forwarded so far. Emptied layers keep their rows, so a late cost can still find who took them.
 
-**Forwarding is paged.** A revaluation of a layer with many takes is forwarded **1,000 takes per batch**: the batch
-records R's new value and the cursor (the next take number), and the worker sends the next page as its own `cost.adjust`
-batch (derived id from the layer, R's version and the page). Each page's shares are cumulative from T, so pages never
-change each other's cents, and the layer is pending (for `cost.pending`) until its cursor reaches the last take.
+**Forwarding is paged.** A batch forwards to at most **1,000 takes, over all the layers it revalues**, one layer after
+another. It stops earlier once it has touched 2,500 names, half of what one plan may touch, but always has 500 names for
+the forwarding (as decision 99 has it for a cycle's page): a take with a document, an order or a sale of its own needs
+more names than another. *(#1005, decided by the orchestrator, 23 Dec 2026. It was 1,000 takes of each layer: freight on
+three receipt lines of 1,000 pieces each touched over 6,000 names and was refused `kernel.plan-too-large` for good.)*
+The batch records R's new value and, for each layer it did not finish, the cursor (the next take number), and the worker
+sends the next page as its own `cost.adjust` batch (derived id from the version of the item's cost stream). Each page's
+shares are cumulative from T, so pages never change each other's cents, and a layer is pending (for `cost.pending`) until
+its cursor reaches the last take. The pass over an average item's lines (`costing.md`, erratum #923), at most 500 lines a
+batch, stops at the same number of names.
+A `cost.adjust` given by hand, with versions or sources, may come between two pages: what waits goes on waiting, and
+the next `cost.adjust` without them passes it on (#976). When the batch brings the same layer another late cost, the
+pages start again at the first take, and the takes still left get what they have not had yet, dated no earlier than
+either late cost.
+
+**A late cost of an average item where it was received** (*Late price differences*, rule 2) is shared out within the same
+limits: 1,000 takes or 2,500 names a batch. *(#943, decided by the orchestrator, 23 Dec 2026. One batch did it all: when 1,000
+orders had used the receipt before its freight came, it was refused `kernel.plan-too-large` for good.)* What is left to share
+waits with the item's cost, which is pending until then. Two rules come with it:
+- **The item's later movements at that location wait** until the late cost is shared out. Otherwise the cents would depend on the
+  order: a movement takes its part of the pool, and how much is in the pool depends on how much of the late cost has gone out of
+  it. FIFO and specific items do not wait, because a take's share depends only on R and T, and neither does the late part of
+  an average pool (`costing.md`, erratum #923). A `cost.adjust` with versions given in the meantime goes on with the late cost,
+  costs none of its movements, and says so in the warning `cost.late-cost-first`.
+- **Books of before #911** do not list a reversed transfer or return with the line it undid. When the sharing reaches a line that
+  may have been undone, the movements since the receipt are first looked through for what undid them, in as many batches as that
+  takes. Then the sharing goes on. So no line gets a share before it is known whether its goods came back.
 
 **A revaluation of a layer** changes R by Δ. The takes then get the cumulative share
 `share_j = round(R × T_j / in) − round(R × T_{j−1} / in)`, and the layer keeps R − round(R × T_n / in). A take's actual
@@ -976,10 +1004,19 @@ The same holds for goods that come back: a `follows` line costed after its sourc
   line, element values of the change and its date. Targets are `stock:{item}:{location}` or `production:{order}`.
 - A source writes the next notice and the counter in its own command. Two sources writing the same target serialise
   on the counter; only cost commands do this, never postings.
+- **A notice to an item has at most 500 lines** *(#1005, decided by the orchestrator, 23 Dec 2026)*: a batch applies it
+  whole, and the one of an order that had reported 3,000 pieces one by one, with a line for each, was refused
+  `kernel.plan-too-large` for good. A source with more lines of one date writes several notices of that date, one after
+  another.
 - The target's command reads its counter with a version read and the notices after its applied number, at most 1,000
   per batch, and records the applied number. *A stock stream's notice run (`cost.adjust`) is at most 500 under decision
-  101 (#788); a production order's run (`CostNotices.Unapplied`) stays at 1,000.* The source's event lists the target in `dependants`, which wakes the
-  target's worker.
+  101 (#788), and since #1005 its notices have at most 500 lines together; a production order's run (`CostNotices.Unapplied`)
+  stays at 1,000, with any number of lines, because an order reads nothing for a line.* The source's event lists the target in
+  `dependants`, which wakes the target's worker.
+- *Books of before #1005* can hold a longer notice for an item. It is a run of its own and is applied 500 lines at a time.
+  Until the last of them the applied number stays below it, and the inbox says how many of its lines are applied. Nothing
+  is written to the notice, and later ones go behind it. A cycle is not settled meanwhile (`cost.cycle-pending`), whatever
+  the notice's date.
 - A target's batch is either a run of movement rows of one date (as part B) or a run of notices, dated the latest
   notice date. Every result is a function of totals, so the cents do not depend on how notices and movements are
   batched.
@@ -1104,7 +1141,8 @@ Under rule 2:
   share to the takes (WIP and the orders' outputs, COGS, issues), and the layer keeps the rest.
 - **Average:** the receipt line acts as a **virtual layer** of its quantity q_r, whose takes are the stream's
   outbound lines after the receipt, oldest first, until q_r is used up (BC's average-cost adjustment applies late costs
-  to the entries after the receipt in the same way). The share of the takes is forwarded as above; the rest goes into
+  to the entries after the receipt in the same way). The share of the takes is forwarded as above, in several batches when there
+  are many (*Forwarding is paged*, #943); the rest goes into
   the pool. The posting's provisional on-hand share (I5) is corrected by the worker to that rest.
 - **Standard:** unchanged: the difference goes to PPV, with the vendor.
 - So late vendor price differences and charges reach WIP, the outputs of every stage and COGS, as Villem asked.
@@ -1156,8 +1194,8 @@ code; cycle orders by order no.
   fallback run found the system regular and non-negative, and was used only because an earlier period was unsettled)
   returns to `solved` once that period is settled. A `fixed` basis with `fixedReason` `singular` or `negative` stays
   until a person or agent runs `useFixedValues: false` (review M12 and minor, decisions 68 and 87). People and agents may run it, or simulate it,
-  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor), so a
-  redelivered run is a duplicate.
+  at any time. Its derived command id is a hash of (company, cycle key, period, input fingerprint, cursor, the number of times the
+  period was settled so far; E61, #1031), so a redelivered run is a duplicate and a period whose inputs return to earlier values is settled again.
 - It refuses: an unknown key (`cost.cycle-not-found`); a closed period (`period.closed`); **an earlier open period
   of the cycle, after the last closed period and not before the period of its `formedOn`, with cycle activity whose settlement is missing, stale or has a page
   left** (`cost.cycle-previous-unsettled`, args `period`; review M1 and K1, decisions 57 and 72). A closed period is
@@ -1165,7 +1203,8 @@ code; cycle orders by order no.
   fallback (`useFixedValues: true`) does not check this precondition: it settles on the earlier period's current
   closing values, and settling that period later makes this one stale through the start values in its fingerprint
   (MF262); a member stream or cycle order with unprocessed movement rows or notices
-  dated on or before the period's end (`cost.cycle-pending`, args the stream, suggestion `cost.adjust` or
+  dated on or before the period's end, or a member stream in which a late cost is passed on only in part, whatever its date
+  (#943) (`cost.cycle-pending`, args the stream, suggestion `cost.adjust` or
   `production.adjust-cost`); the same inputs as the current settlement with no page left (`cost.cycle-up-to-date`,
   nothing written).
 
@@ -1188,6 +1227,9 @@ code; cycle orders by order no.
     outbound line of member stream t dated in the period: q × c_t;
   - a `fixed` outbound line whose source is a cycle output of this period: minus that output's term (the line and
     its source cancel, and neither enters the average);
+  - *(#923)* a transfer between member streams that is reversed in the period: none of its four lines enters an equation, and
+    the goods come back at the value they arrived with, late costs included. Reversed in a later period, the arrival is in K_s with
+    the goods' own cost and their late part, at most what is left of that at the location they leave;
   - a `returned` output of q from component j in order o: its cumulative share of V_oj ÷ q_oj, where q_oj is the
     order's cumulative consumed quantity of j and V_oj its value: the consumptions of earlier periods at their settled
     values, those of this period at q × c of the stream they came from;
@@ -2047,7 +2089,7 @@ PLANT) and SH-12 10 Nov TP 2 lot TP-1 to C2.
 | MF168 | MF123 with every hop's worker redelivered and run twice | — | No cent changes: notices applied once, batches duplicates or stale |
 | MF169 | MO-6 released | A subcontract receipt on PO-6 and `production.close-order` MO-6, concurrently | Either the receipt commits first and the close after it, or the close commits and the receipt is refused `production.order-closed` |
 | MF170 | Concurrent consumption, output and shipment of the same lots | Trace afterwards | Every committed movement with a lot has its edge; no edge for a refused posting |
-| MF171 | A COST72-style load test (#487): one order with 2,000 outputs and 5,000 time postings over a month; a landed cost on a layer taken by 10,000 shipments; two workers per stream kind on two app servers | The workers to quiescence | Every command reads and writes O(batch): no batch over 1,000 rows, notices or takes; the layer forwards in 10 pages; at most one notice per target stream per batch; the close reads only the pending index. The business fingerprint equals a single worker's run. Throughput is recorded against #487's baseline |
+| MF171 | A COST72-style load test (#487): one order with 2,000 outputs and 5,000 time postings over a month; a landed cost on a layer taken by 10,000 shipments; two workers per stream kind on two app servers | The workers to quiescence | Every command reads and writes O(batch): no batch over 1,000 rows, notices or takes; the layer forwards in pages of at most 1,000 takes and about 2,500 names (#1005); at most one notice per target stream, date and 500 lines in a batch; the close reads only the pending index. The business fingerprint equals a single worker's run. Throughput is recorded against #487's baseline |
 
 ## 17. Read models and explain
 
@@ -2468,7 +2510,9 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
     posting before an order's last date is refused (`production.backdated`). *Reason: review M1–M3; one path to test.*
 47. **Take rows and paged forwarding**: each take is a `cost-take` row; forwarding pages 1,000 takes per batch with a
     cursor, one notice per target stream; a `production-pending` index and per-item graph rows. *Reason: review
-    M13; bounded writes at any history size.*
+    M13; bounded writes at any history size.* Amended by #1005: 1,000 takes over all the layers of a batch, a stop at 2,500
+    names, and at most 500 lines in a notice to an item (*Forwarding is paged*, *Cost notices*). Since #943 the same limits
+    hold for an average item's late cost where it was received, and its later movements wait for it.
 48. **[Villem] Abnormal loss (IAS 2.16)**: consumption and hours above the allowance (BOM scrap and
     `abnormalTolerancePercent`) go to `abnormalLossAccount`, never to the units. *Reason: IAS 2.16 and RTJ 4.*
 49. **[Villem] The accounting policy section and `docs/policies/inventory-costing-policy.md`** state which IAS 2 / RTJ
@@ -2783,6 +2827,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   account (the account cost adjustment uses for a sold-out pool), inventory against adjustment, so the stream starts
   FIFO with no layer at 0. The event's stream entry carries it as `residue`; the reversal gives it back to the pool from
   the same account. `cost.pending` still blocks a stream with a movement, forwarding or notice not yet applied.
+  *Amended by #923 (decided by the decision lead, 22 Dec 2026):* a late cost no longer stays in a sold-out pool, so only books
+  written before #923 can hold such a residue (`costing.md`, COST108).
 - **E20 (fixed overhead reductions without a setup, review N4).** `production.fixed-overhead-settled` lists its
   `reductions` in ordinal order of the order number. An order without a posting setup posts no reduction, so the
   settlement keeps what it had recorded for that order: Sum(reductions) can then be less than the excess, and the
@@ -2791,7 +2837,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   scenario in M2: an `average` stream receives no cost notice under late-cost rule 1 (the costing method is per item, so
   a transfer's two streams share it, and average pools have no takes to forward), and a price difference at Q = 0 makes
   no movement (orders I5). The path is M3's rule 2, where an average receipt's virtual layer forwards its transfer-out
-  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`.
+  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`. *Since #923 that path
+  leaves no residue either* (E30 as amended).
 
   | # | Given | When | Then |
   | --- | --- | --- | --- |
@@ -2839,19 +2886,21 @@ this spec; the orchestrator confirms or overrules them on #194:
   even when Q = 0, because the receipt's virtual layer needs the row to forward the takes' share (IAS 2.10: the cost of
   the units already sold or used). So a receipt whose units were all shipped sends the whole difference to COGS. Under
   rule 1 nothing changes.
-- **E30 (MF279, the method-change residue, E21).** Under rule 2 an average receipt's virtual layer forwards a
-  transfer-out's share to the destination stream as a notice. An average destination takes the notice into its **pool**
-  (a transfer-in is not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open
-  one), so when the destination has sold out, the share stays as the pool's value at quantity 0: E19's residue. MF279:
+- **E30 (MF279, a late cost for a sold-out average location; amended by #923, decided by the decision lead, 22 Dec 2026).** Under
+  rule 2 an average receipt's virtual layer forwards a transfer-out's share to the destination stream as a notice (a transfer-in is
+  not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open one). **An average
+  destination counts the notice from the transfer-in it names, as if the goods had arrived with it**, and shares it with the goods
+  that left since (`costing.md`, erratum #923). This replaces "takes the notice into its pool", by which the share stayed as the
+  pool's value at quantity 0 when the destination had sold out. MF279:
   - Given: late-cost rule 2 from 1 Nov; GLUE (GOODS, average); 1 Dec PO from V1 GLUE 10 × 1.00 received at PLANT;
     2 Dec transfer GLUE 6 PLANT → SHOP; 3 Dec GLUE 6 shipped from SHOP to C1 (SHOP sold out, COGS 6.00);
   - When: 5 Dec PI from V1 matching the receipt line at 1.50 (D 5.00); the workers; 10 Dec `item.change-costing-method`
     GLUE to `fifo` (carrying); then `item.reverse-costing-method-change` on 10 Dec;
   - Then: provisional share round(5.00 × 4 / 10) = 2.00 into GLUE/PLANT (1500 +2.00, 4020 −2.00 V1); the worker: the
-    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00: 1500 +3.00 (GLUE/SHOP),
-    4020 −3.00 (V1), a notice to SHOP, whose pool holds 3.00 at quantity 0 (COGS stays 6.00); 4020 nets 0.00. The change:
-    PLANT opens one layer 4 / 6.00; SHOP's `method-change` restates the residue: 1500 −3.00 (GLUE/SHOP), 4000 +3.00,
-    the event's SHOP entry `residue` 3.00. The reversal: 1500 +3.00 (GLUE/SHOP), 4000 −3.00, GLUE `average` again.
+    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00, a notice to SHOP, where the
+    shipment took all 6: COGS 9.00 instead of 6.00 (4010 +3.00 C1), 4020 nets 0.00, GLUE/SHOP is 0 pieces and 0.00. The change: PLANT
+    opens one layer 4 / 6.00; no stream has a `residue`, and neither the change nor its reversal posts anything. With the invoice
+    at 0.50 (D −5.00) COGS is 3.00 and there is no residue either.
 - **E31 (pinned contract lists).** As E13: the pinned lists of INV100 and PV40 gain `inventory.set-late-cost-rule`
   (an inventory command, `[RequiresReason]`), and the purchase line schemas of P53 and SCM61 gain `chargeReceiptNo` and
   `chargeReceiptLineNo`.
@@ -2864,7 +2913,7 @@ this spec; the orchestrator confirms or overrules them on #194:
   shipment (the take); the invoice may appear too.
 - **E34 (provisional stock values).** `cost.adjust` and `production.adjust-cost` never write the stock stream (MF165),
   so an item/location's `stock` value stays provisional: MF124's "PB/PLANT 1.5 m³ at 594.00" is the 1530 balance and the
-  layers (the stock stream keeps 540.00), and MF279's SHOP residue 3.00 is SHOP's pool (`CostState.PoolValue`) and its
+  layers (the stock stream keeps 540.00). An average location's value is likewise its pool, base and late part together, and its
   1500 balance, not the stock stream's value.
 - **E35 (elements of a share).** "Total first, then split by element" (MF95, MF120) splits each output line's total
   over the elements; an element's sum over the lines may differ from that element's pool by a cent per line, while
@@ -2991,7 +3040,8 @@ The co-product settlement errata of the PR #520 re-review (M3) continue at E53.
 - **E61 (the worker's period-end send).** Workers have no clock: the costing worker's `SettleCyclesAsync(today)` is called
   by the host on its schedule; for every cycle with activity in an ended, open period (oldest first) that is missing,
   stale, posting, or `fixed` for reason `previous`, it sends `cost.settle-cycle` with a command id derived from company,
-  key, period, fingerprint and cursor, so a redelivery is a duplicate.
+  key, period, fingerprint, cursor and the number of settlements of the cycle and month so far, so a redelivery is a
+  duplicate. The number is there because the inputs can return to what an earlier settlement had (#1031, as decision 96).
 - **E62 (`fixedReason: requested`).** A person's `useFixedValues: true` run on a regular, non-negative system with no
   earlier period left records `fixedReason: requested`. On G-CYC: c = 2.00 for both members, no member line changes,
   MO-51's pool 30.00 goes to 4059 (MO-51).
@@ -3971,9 +4021,14 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
 - A batch ends at the movement that would take it past **500** lines (was 1,000).
 - The worker's `toVersion` is at most `fromVersion` + 499 (`CostingWorker.MaxBatchMovements` follows
   `CostAdjustment.MaxBatchLines`).
-- A stock stream's notice run applies at most 500 notices too: `cost.adjust` uses the same limit. A production
-  order's notice run (`production.adjust-cost`, `CostNotices.Unapplied`) stays at 1,000 (*Known limits*).
+- A stock stream's notice run applies at most 500 notices too: `cost.adjust` uses the same limit. Since #1005 that is
+  500 lines of notices. A production order's notice run (`production.adjust-cost`, `CostNotices.Unapplied`) stays at 1,000
+  (*Known limits*).
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
+- Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
+  the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
+  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good. *Known
+  limit (#1020):* a line that takes from many layers needs two names for each of them, which the batch does not count.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
@@ -4073,9 +4128,9 @@ lines after it. They still grow with:
     month (a late charge, as MF219) on a busy member.
 - **The blocker's look-back**: when a period has no settlement, the blocker builds the system of each earlier open
   month (at most 24, E79).
-- **Not measured here**: `cost.adjust`'s forwarding of at most 1,000 takes per batch (`CostAdjustment.MaxForwardTakes`)
-  and a production order's notice run of up to 1,000 (`CostNotices.Unapplied`). Neither occurs in our tests at that
-  size.
+- **Not measured here**: a production order's notice run of up to 1,000 (`CostNotices.Unapplied`). It does not occur in
+  our tests at that size. `cost.adjust`'s forwarding was measured for #1005: a batch of several layers, or of a long
+  notice, touched over 5,000 names, and now stops at 2,500 (*Forwarding is paged*).
 
 A follow-up issue, filed with the implementation, covers:
 - the start value of a period without a previous stream row (new cycles over long-history members);

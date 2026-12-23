@@ -100,10 +100,10 @@ public static class EInvoicingTestData
     public static readonly Guid D1Id = new("00000000-0000-4000-8000-0000000ed001");
 
     /// <summary>The modules: the sales and purchasing company, documents, e-invoicing, the test providers and the country packs, in hook order.</summary>
-    public static IModule[] AllModules(TestJsonFormat? format = null) =>
+    public static IModule[] AllModules(TestJsonFormat? format = null, string environment = EInvoiceEnvironments.Local) =>
     [
         new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new BankModule(), new DocumentsModule(),
-        new EInvoicingModule(), new TestProvidersModule(format ?? new TestJsonFormat()), new EuLocalizationModule(), new EstonianLocalizationModule(),
+        new EInvoicingModule(), new TestProvidersModule(format ?? new TestJsonFormat(), environment), new EuLocalizationModule(), new EstonianLocalizationModule(),
     ];
 
     public static Guid Id() => Guid.NewGuid();
@@ -385,7 +385,7 @@ public sealed class FakeChannel : IEInvoiceChannel
     private int _fetches;
     private int _receiverChecks;
 
-    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [TestJsonFormat.FormatCode], Sends: true, Receives: true);
+    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [TestJsonFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local };
 
     public string Code => ChannelCode;
 
@@ -465,7 +465,7 @@ public sealed class FakeChannel : IEInvoiceChannel
 }
 
 /// <summary>Offers the test format and the test channel the way a localization module offers its own.</summary>
-public sealed class TestProvidersModule(TestJsonFormat format) : IModule, IEInvoiceProviderSource
+public sealed class TestProvidersModule(TestJsonFormat format, string environment = EInvoiceEnvironments.Local) : IModule, IEInvoiceProviderSource
 {
     public string Name => "test.e-invoicing-providers";
 
@@ -473,7 +473,7 @@ public sealed class TestProvidersModule(TestJsonFormat format) : IModule, IEInvo
 
     public IReadOnlyList<IEInvoiceFormat> EInvoiceFormats() => [format];
 
-    public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [FakeChannel.Info];
+    public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [FakeChannel.Info with { Environment = environment }];
 }
 
 /// <summary>A PDF renderer for tests: <c>%PDF-1.7 fake</c> plus the SHA-256 of the HTML.</summary>

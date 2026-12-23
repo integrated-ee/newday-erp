@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:2bc40bae614857e8",
+    "version": "sha256:e40816af35ff1d83",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -1263,7 +1263,7 @@
       "get": {
         "operationId": "lookup",
         "summary": "Look up values",
-        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
+        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one. A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none.",
         "tags": [
           "read"
         ],
@@ -1290,7 +1290,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Options, 1 to 100 (default 20).",
+            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
             "schema": {
               "type": "integer"
             }
@@ -1325,7 +1325,7 @@
             }
           },
           "400": {
-            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required).",
+            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required; not for a lookup that holds no company's data, such as country).",
             "content": {
               "application/json": {
                 "schema": {

@@ -51,12 +51,13 @@ public sealed class RegisterOpenPointTests
         var (channel, store, clock) = await CopiedAsync();
         var never = new TaskCompletionSource();
         channel.WhileListing = cancellationToken => heedsCancellation ? Task.Delay(Timeout.Infinite, cancellationToken) : never.Task;
-        var sync = new EInvoiceRegisterSync(store, clock) { ListTimeout = TimeSpan.FromMilliseconds(200) };
+        // The limit is real time. 3 s, as in ES29q (the review of #1010); the listing still has to wait the whole limit out.
+        var sync = new EInvoiceRegisterSync(store, clock) { ListTimeout = TimeSpan.FromSeconds(3) };
 
         var outcome = await sync.RunAsync(channel, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         Assert.Equal((EInvoiceRegisterSyncKind.Failed, 2, EInvoiceErrors.ChannelUnavailable), (outcome.Kind, outcome.Count, outcome.Error?.Code));
-        Assert.Equal("no answer within 0.2 s", outcome.Error!.Message);
+        Assert.Equal("no answer within 3 s", outcome.Error!.Message);
         await ReceiverStoreChecks.HoldsExactlyAsync(store, channel.Code, channel.Environment, Copy, []);
 
         // The right to sync was given back, so the next list is taken.

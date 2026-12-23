@@ -455,6 +455,17 @@ public sealed partial class ScopeCatalog
     /// <param name="name">A command's contract name or a stream's category.</param>
     public bool IsGuarded(string name) => CommandsOf(NewDayScopes.IdentityAdmin).Any(p => CommandPattern.Matches(p, name));
 
+    /// <summary>
+    /// True for an error code of the families of those commands. A code starts with its commands' family, but for the errors about
+    /// personal data: they are <c>personal-data.*</c>, the commands <c>person-data.*</c>.
+    /// </summary>
+    /// <param name="code">The error's code.</param>
+    public bool IsGuardedError(string code)
+    {
+        const string errors = "personal-data.";
+        return IsGuarded(code.StartsWith(errors, StringComparison.Ordinal) ? "person-data." + code[errors.Length..] : code);
+    }
+
     /// <summary>True when the command acts on the tenant rather than on one company.</summary>
     /// <param name="contractName">The command's contract name.</param>
     public bool IsTenantLevel(string contractName) => _tenantLevel.Any(p => CommandPattern.Matches(p, contractName));

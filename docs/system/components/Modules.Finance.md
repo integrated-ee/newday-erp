@@ -70,7 +70,7 @@ projection registered in `FinanceModule` unless marked *record*.
 
 | Stream (category / key) | State | Folded from |
 |---|---|---|
-| `finance.company/{company}` | `CompanyState` (version 1, +1 per zone change) | `company.created`, `company.time-zone-changed` |
+| `finance.company/{company}` | `CompanyState` (version 1, +1 per zone or country change) | `company.created`, `company.time-zone-changed`, `company.country-changed` |
 | `finance.fiscal-year/{company}:{yyyy}` | `FiscalYearState(Start, End)` | `company.fiscal-year-opened` |
 | `finance.company-details/{company}` | `CompanyDetails` — *record* (versioned, no events) | `company.set-details`, `company.restore-details-version` |
 | `finance.account/{company}:{no}` | `AccountState` | `account.created`, `account.updated` |
@@ -86,6 +86,7 @@ projection registered in `FinanceModule` unless marked *record*.
 | `finance.tax-category/{company}:{code}` | `TaxCategoryState` (rates sorted, one per date) | `tax.category-created`, `tax.category-updated`, `tax.rate-set` |
 | `finance.tax-treatment-mapping/{company}:{eu\|non-eu}` | `TaxTreatmentMappingState` | `tax.treatment-mapping-set` |
 | `finance.currency/{company}:{code}` | `CurrencyState` (rates sorted, one per date) | `currency.created`, `currency.exchange-rate-set` |
+| `finance.applied-packs/{company}` | `AppliedSetupPacksRow(Packs)` | `countrypack.applied` |
 | `finance.setup-pack/{company}:{pack}` | `AppliedSetupPackState(PackCode, Version)` | `countrypack.applied` |
 | `finance.calendar/{company}:{code}` | `CalendarState` — *record* (versioned, no events) | `calendar.create`, `calendar.update` |
 
@@ -132,6 +133,14 @@ Every command except `company.create` refuses `company.not-found` when the conte
   day of a year starting on `start`. The ledger's year-end close finds previous and next years with it (#71).
 - **`company.set-time-zone`** (reason required) — `company.time-zone-required`, `company.time-zone-invalid`,
   `company.version-conflict`; emits `company.time-zone-changed`; same zone saves nothing.
+- **`company.set-country`** (reason required, consequence class `address`; people only, `company.country-needs-person` for
+  agents and plugins; [parties](../../specs/slice-4/parties.md) section 9, #1017) — corrects the
+  country with the check of `company.create` (`company.country-invalid`, `company.version-conflict`); emits
+  `company.country-changed` with the warning `company.sent-e-invoices-keep-country`; the same country saves nothing, also an unknown stored one. Refused with
+  `company.country-pack-applied` when any pack is applied (sync row `finance.applied-packs/{company}`, the codes a person
+  applied). Modules whose records depend on the country validate the command themselves: Tax returns
+  (`vat.country-return-filed`) and Reporting (`annual-report.country-report-filed`). Time zone, currency, fiscal year and
+  posted documents stay.
 - **`company.set-details`** — replaces the whole seller record. Only a person (`company.details-needs-person` for
   agents and plugins); changing the VAT number or bank accounts needs a recent sign-in (step-up refusal). Checks legal
   name, registration number shape, VAT number `^[A-Z]{2}[A-Z0-9]{2,13}$` (stored compact, upper case), street, e-mail,
@@ -275,7 +284,8 @@ inventory accounts (`NoDirectPosting`); Orders the accounts of its order posting
 invoiced with `NoDirectPosting`, #139). `account.update` refuses turning direct posting back on for a
 `NoDirectPosting` use, and Finance's setups refuse an account another module lists, both `account.in-use` (args
 `account`, `use`, `owner`). `NoDirectPosting` defaults to false; the owning module sets it (Inventory: true), so
-Finance knows no use names.
+Finance knows no use names. A later provider keeps every use and its `NoDirectPosting` (#909,
+[Kernel](Kernel.md#extension-points)).
 
 No finance command posts to the ledger. Corrections are new versions (master data) or a later dated row (rates);
 there is nothing to reverse.
@@ -359,7 +369,7 @@ Provider slots (all chained; the core default is shown):
 | `finance.tax-rate` (`TaxSlots.Rate`) | the category's rate row and report code | none today |
 | `finance.tax-reporting-date` (`TaxSlots.ReportingDate`) | the tax point | Localization.EE (VAT return) |
 | `finance.party-vat-treatment` (`TaxSlots.PartyTreatment`) | null | Localization.EU; asked by Tax returns |
-| `finance.party-numbers` (`PartySlots.Numbers`) | no problems | Localization.EE |
+| `finance.party-numbers` (`PartySlots.Numbers`) | no problems; a later provider keeps every problem (#909) | Localization.EE |
 | `finance.party-registration-number` (`PartySlots.RegistrationNumberForm`) | the trimmed number | Localization.EE |
 | `finance.company-bank-account` (`CompanyBankAccounts.Slot`) | null | Banking |
 | `finance.country-codes` (`CountryCodes.AddCountryCodes`): a module's own country codes; the core unites them with the list, so none is taken away | none | none today |
@@ -408,7 +418,8 @@ release; the list is data, the same on every machine, and no code is treated spe
 is entered or changed: `company.create`, and customers and vendors through `PartyDetails.CheckContact`. A party's stored
 country given again is not checked, and a restore checks nothing. A refusal carries arg `instead` when another code is
 meant (`UK` and `XI` → `GB`, `EL` → `GR`). The customer and vendor lists read through `ReadAsync`, which asks the modules
-only when a row's code is not on the list. Tests:
+only when a row's code is not on the list. The lookup `country` gives the codes, with those modules add and
+without names, to the forms and over MCP (#1014, P66–P69). Tests:
 `CountryCodesTests`, `CustomerCountryCodeTests`, `VendorCountryCodeTests`.
 
 ## Workers and integrations
@@ -447,9 +458,14 @@ only when a row's code is not on the list. Tests:
   run, [migration off](../../specs/migration-off.md), #643), it does the same after each
   `company.created` and each `number-series.defined` of a company not indexed yet. It runs as the system actor
   `number-series.index`; the command id derives from tenant, company and the record's version, so a repeat is a
-  duplicate. A conflict or database error is delivered again until it succeeds; any other failure is skipped after
-  three attempts (the pass at the next start, or under the next lease, indexes the company). It asks before each command
-  whether the lease is still held and stops when it is not (#906).
+  duplicate. An event whose work fails because the database is away or too busy (`SubscriberFailures.Passes`,
+  [Host](Host.md)) is delivered again until it succeeds. After any other failure, also an error that the database would give
+  each time, it is left after three attempts (error 2624), so that one company never holds up those of all tenants (#964).
+  The pass does the same: it goes on with the next company and comes back to those that failed, with three attempts for
+  each, then error 2627. When the database is away the round ends and starts again, five times in all; that is no attempt
+  of a company. The pass at the next start, or under the next lease, finds a company that was left. The worker asks before
+  each command whether the lease is still held and stops when it is not (#906). It finds the tenant of an event with
+  `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore does not hold it up (#998).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
   contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
   `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of

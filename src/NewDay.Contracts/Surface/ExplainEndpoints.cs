@@ -145,7 +145,7 @@ internal static class ExplainEndpoints
 
         var catalog = http.RequestServices.GetService<ModuleCatalog>();
         return Results.Json(
-            ExplainWire.From(result, freeText, redact: !caller.SeesUntrustedText, catalog is null ? null : catalog.CommandType),
+            ExplainWire.From(OldRunErrors.Shown(result, caller, policy), freeText, redact: !caller.SeesUntrustedText, catalog is null ? null : catalog.CommandType),
             ContractJson.Options);
     }
 

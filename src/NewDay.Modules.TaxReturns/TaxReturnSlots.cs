@@ -71,10 +71,12 @@ public static partial class TaxReturnSlots
     /// The status of one tax period, for rules outside the module that depend on it (e.g. a localization's
     /// reporting-date rule for late purchase invoices, spec K27). Starts from <see cref="TaxPeriodStatus.Open"/>; the
     /// tax returns module answers it from the period's stream (recording the read), so without the module installed
-    /// every period is open.
+    /// every period is open. A later provider keeps the status or gives a later one (open, filed, amended): a filed period
+    /// is not open again (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<TaxPeriodStatusRequest, TaxPeriodStatus> PeriodStatus =
-        ProviderSlot.Chained<TaxPeriodStatusRequest, TaxPeriodStatus>("tax-returns.period-status", _ => TaxPeriodStatus.Open);
+        ProviderSlot.Chained<TaxPeriodStatusRequest, TaxPeriodStatus>(
+            "tax-returns.period-status", _ => TaxPeriodStatus.Open, keeps: status => [new KeptAnswer("status of the tax period", (int)status)]);
 
     /// <summary>
     /// How a return's result is posted (spec slice-4/vat-settlement); starts with none: a return without a settlement

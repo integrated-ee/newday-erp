@@ -216,7 +216,7 @@ public sealed class CompanyDateTests
         var rig = new EInvoicingRig(kernel, clock);
         await rig.RenderFromAsync();
         clock.Now = LateEvening;
-        kernel.Seed(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Si1Model()));
+        kernel.Seed(Outbound(), new EInvoiceSendRequested(Si, "SI-1", 1, FakeChannel.ChannelCode, TestJsonFormat.FormatCode, null, Si1Model(), Environment: EInvoiceEnvironments.Local));
         var request = rig.Logged<EInvoiceSendRequested>();
         Assert.Equal(LateEvening, request.CommittedAt);
 

@@ -130,7 +130,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         lock (_gate)
         {
             var items = new List<PersonalDataItem>();
-            void Add(object value, string source, string location, long? version, string contract)
+            void Add(object value, string source, string location, long? version, string contract, DateTimeOffset? at = null)
             {
                 if (!PersonalDataInventory.Holds(value.GetType()))
                 {
@@ -168,21 +168,26 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
                     }
                 }
 
-                // A provenance text of several people, as the PostgreSQL kernel (spec provenance-shared-key decisions 10 and
-                // 11): listed for each exported person of its list when nobody is erased; a restricted person's only with
-                // restricted data and when that person is exported too; marked restricted when any of its people is.
                 foreach (var text in shared)
                 {
-                    var exported = text.People.Where(p => wanted.Contains(p.Subject)).Select(p => p.Subject).Distinct().ToArray();
-                    if (exported.Length == 0 || SharedHidden(text, includeRestricted ? wanted : null, out var restricted))
-                    {
-                        continue;
-                    }
+                    AddShared(text, source, location, version, contract, at);
+                }
+            }
 
-                    foreach (var subject in exported)
-                    {
-                        items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, text.Value, restricted));
-                    }
+            // A provenance text of several people, as the PostgreSQL kernel (spec provenance-shared-key decisions 10 and 11):
+            // listed for each exported person of its list when nobody is erased; a restricted person's only with restricted
+            // data and when that person is exported too; marked restricted when any of its people is.
+            void AddShared(SharedPersonalText text, string source, string location, long? version, string contract, DateTimeOffset? at)
+            {
+                var exported = text.People.Where(p => wanted.Contains(p.Subject)).Select(p => p.Subject).Distinct().ToArray();
+                if (exported.Length == 0 || SharedHidden(text, includeRestricted ? wanted : null, out var restricted))
+                {
+                    return;
+                }
+
+                foreach (var subject in exported)
+                {
+                    items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, text.Value, restricted, at));
                 }
             }
 
@@ -198,7 +203,24 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
 
             foreach (var audit in _audit.Where(a => a.Tenant == tenant))
             {
-                Add(audit.Command, PersonalDataSources.Command, audit.CommandId.ToString("D"), null, audit.CommandName);
+                Add(audit.Command, PersonalDataSources.Command, audit.CommandId.ToString("D"), null, audit.CommandName, audit.CommittedAt);
+                if (audit.CommandName == ProvenanceSealing.CarrierCommand)
+                {
+                    continue;
+                }
+
+                // The reason and labels, for the people the PostgreSQL kernel seals them for (PD101).
+                PersonalTextHolder[] people =
+                [
+                    .. (_auditSeals.GetValueOrDefault(audit.CommandId) ?? [])
+                        .Select(s => (Subject: PersonalDataLedgers.Parse(s.Subject), s.Key))
+                        .Where(s => s.Subject is not null)
+                        .Select(s => new PersonalTextHolder(s.Subject!.Value, s.Key)),
+                ];
+                foreach (var (path, text) in ProvenanceSealing.Texts(audit.Provenance))
+                {
+                    AddShared(new SharedPersonalText(path, text, people), PersonalDataSources.Command, audit.CommandId.ToString("D"), null, audit.CommandName, audit.CommittedAt);
+                }
             }
 
             return Task.FromResult(new PersonalDataExportDocument(
@@ -229,23 +251,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
             // Decisions 12 (x) and 12 (aa), PD78, PD81, PD82: only subjects the subjects providers know in the company the
             // export or erasure will run in, and the subjects their facts link by the same rule (as the PostgreSQL kernel).
             var reads = new RecordingReadContext(TestContexts.Default with { Tenant = tenant, Company = company }, new Unlocked(this, company, tenant), Catalog);
-            var found = new HashSet<PersonalDataSubject>();
-            foreach (var subject in matches)
-            {
-                if (reads.Provide(PersonalDataSlots.Subjects, subject) is not { } facts)
-                {
-                    continue;
-                }
-
-                found.Add(subject);
-                foreach (var linked in facts.Linked.Where(l => reads.Provide(PersonalDataSlots.Subjects, l) is not null))
-                {
-                    found.Add(linked);
-                }
-            }
-
-            IReadOnlyList<PersonalDataSubject> ordered = [.. found.OrderBy(s => s.ToString(), StringComparer.Ordinal)];
-            return Task.FromResult(ordered);
+            return Task.FromResult(PersonalDataSubjectFactsReader.Known(reads, matches));
         }
     }
 

@@ -220,6 +220,24 @@ public sealed class CycleScanMarkTests
         Assert.Equal(321.60m, Inv(h.Kernel, Spent));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_notice_dated_after_the_period_holds_its_settlement_only_while_it_is_applied_in_part(bool begun)
+    {
+        // [SCENARIO] #1005. A notice of more than 500 lines, stored before, is applied in parts. One of January does not concern December, but
+        // once a part of it is in the item's pool, December waits for the rest: the settlement takes only whole notices back out of the pool.
+        var h = CycHarness();
+        Cyc(h);
+        var target = InventoryM2Streams.StockTarget(Solvent, Plant);
+        h.Kernel.SeedRecord(InventoryM2Streams.CostInbox(Company, target), new CostInboxState(target, 1, 0, Jan(5)) { AppliedLines = begun ? 500 : null });
+
+        var settled = h.Kernel.Simulate(TestContexts.Default, CommandPlan.Of(Settle(Solvent, Dec26)));
+
+        (string, string?)[] refused = begun ? [(CycleErrors.Pending, "cost.adjust")] : [];
+        Assert.Equal(refused, settled.Errors.Select(e => (e.Code, e.Suggestion?.Command)));
+    }
+
     [Fact]
     public async Task MF334c_a_period_waits_for_the_earlier_periods_pages_even_with_fixed_values_and_then_settles_on_the_fixed_basis()
     {

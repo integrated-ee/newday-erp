@@ -165,6 +165,8 @@ the answer for a record that does not exist, on REST and through the MCP read to
   command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
   the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
   no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **An error about these commands is told by its code** (`ScopeCatalog.IsGuardedError`: `identity.*`, `personal-data.*`). Its text,
+  where a schedule run stored before #741 still holds one, is for the same readers (`MayReadErrorText`, [Contracts](Contracts.md)).
 - **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
   what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
   step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
@@ -175,9 +177,9 @@ the answer for a record that does not exist, on REST and through the MCP read to
 - **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
   ordinary now is open as a record, also when an earlier version closes its history.
 - **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
-  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. An `identity.*` or
-  `person-data.*` command that a plugin adds as a follow-up is stored with the approval's follow-ups and counts like any
-  other.
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. A WebAssembly plugin sends no
+  command of these families as a follow-up (`ReservedCommands`, [Plugins](Plugins.md)). One that a module in the server's own
+  process adds, or that an approval stored earlier holds, counts like any other.
 
 ## Extension points
 
@@ -467,6 +469,10 @@ worker's lease*, WL1 to WL16):
   the same, and nothing more is done.
 - What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
   to whoever has the lease then.
+- It asks the kernel whose event it has with `PostgresKernel.FindTenantAsync`, which reads the tenant of the command and
+  nothing else. A stored command that this version cannot restore therefore stops no worker (#998, *whose event it is*, WL28,
+  WL29). An event whose command is not in the database is left out with a warning. An event that itself cannot be read stops
+  them all.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
@@ -480,6 +486,22 @@ The answer about the lease is true for the moment it is given. In two rare cases
 
 A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
 side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
+
+**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL27).
+The log is one for all tenants and comes in order, so an event that comes again holds up everything behind it.
+`SubscriberFailures.Passes` is true for a failure that passes, also when it is inside another:
+- an error that Npgsql calls transient: a lost connection, a failover, too many connections, a full disk, its own time limit for
+  a statement;
+- two more answers of PostgreSQL: it is read-only (25006: a standby, or a server whose disk is nearly full), or it ended the
+  statement (57014: its time limit, or a person);
+- a conflict that outlasts the kernel's attempts (`KernelConflictException`);
+- a full lock table (`TransientResultException`).
+
+Any other failure, such as a value that the database refuses, may come each time. A worker then gives the event a number of
+attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
+rendering, e-mail and the inbox workers ask this method. Costing and e-invoice sending leave an event after a few attempts
+whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
+#444 is to give it another way. The spec has the table.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
@@ -618,7 +640,8 @@ from ServiceDefaults.
   `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
   `EInvoiceTablesMigrationTests`; subscriber leases:
   `SubscriberLeaseTests`, `SubscriberLeaseFollowTests`, `WorkerLeaseLossTests` (every worker, with one and two servers) and
-  `WorkerLeaseArchitectureTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `WorkerLeaseArchitectureTests`; failures that a worker waits for: `SubscriberFailuresTests`,
+  `NumberSeriesIndexFailureTests`, `EmailRefusedRecordTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 

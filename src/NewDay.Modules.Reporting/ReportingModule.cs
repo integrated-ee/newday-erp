@@ -84,6 +84,8 @@ public sealed class ReportingModule : IHostedModule
             .Handle<SetAnnualReportComparatives>(AnnualReportHandlers.SetComparatives)
             .Event<AnnualReportFiledByHand>()
             .Projection<AnnualReportYearState>(AnnualReportStreams.YearCategory, AnnualReportFilings.Apply)
+            .SyncProjection<AnnualReportFiledRow>(AnnualReportStreams.FiledCategory, [typeof(AnnualReportFiledByHand)], AnnualReportCountry.Key, AnnualReportCountry.Apply)
+            .Validate(new AnnualReportCountry())
             .Handle<RecordAnnualReportFiling>(AnnualReportFilings.Record)
             .RecordRead(RecordReadDefinition.For<AnnualReportYearView>(AnnualReportReadNames.Year, AnnualReportStreams.YearCategory, AnnualReportFilings.ReadYearAsync) with
             {

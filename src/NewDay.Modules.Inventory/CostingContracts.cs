@@ -91,6 +91,22 @@ public sealed record CostAppliedLine(
     /// line costed before #911, whose actual cost is all in its layer's value.
     /// </summary>
     public decimal? Share { get; init; }
+
+    /// <summary>
+    /// An average item's line: its late part, what notices of late costs gave its goods when it was costed (#923); null is 0. It is
+    /// in <see cref="Actual"/>, and for goods brought back in <see cref="Share"/>, but for a transfer-out or a transfer sent back,
+    /// which passes it on in a notice. A later notice changes it on the line's <see cref="CostLineState"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Late { get; init; }
+
+    /// <summary>An average item's line: the location's late part after it, as it was costed; null is 0. On a change to FIFO, what went into the layer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
+
+    /// <summary>An average item's line: the quantity on hand after it. A notice that names an earlier line starts from it. Null on lines costed before #923.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OnHand { get; init; }
 }
 
 /// <summary>
@@ -160,8 +176,16 @@ public sealed record CostApplied(
     /// <summary>An average stream's part of <see cref="Revaluation"/>: it goes into the pool (average streams keep no R).</summary>
     public decimal PoolRevaluation { get; init; }
 
-    /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), after this one.</summary>
+    /// <summary>An average stream's late part after the batch (<see cref="CostState.PoolLate"/>); null when the batch did not change it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
+
+    /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), and an average stream's passes (500 lines per batch), after this one.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+
+    /// <summary>An average stream: the last movement with a costed line that this batch changed, or null (<see cref="CostState.ChangedTo"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChangedTo { get; init; }
 
     /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -182,11 +206,73 @@ public sealed record CostApplied(
 /// <param name="Source">The notice's note on what revalued the layer (e.g. the order and its shared pool), or null.</param>
 public sealed record CostForwardedShare(long LayerVersion, int LayerLine, string? LayerDocumentNo, StockLineRef Take, string? TakeDocumentNo, DateOnly? TakeDate, decimal Amount, string? Source);
 
-/// <summary>A layer whose revaluation is still being forwarded to its takes, page by page.</summary>
-/// <param name="Version">The layer's stock version.</param>
-/// <param name="Line">The layer's line.</param>
-/// <param name="Date">The date its forwarding started (the notice's date); a share is dated max(this, the take's date).</param>
-public sealed record CostForwarding(long Version, int Line, DateOnly Date);
+/// <summary>
+/// A layer whose revaluation is still being forwarded to its takes, page by page; on an average stream the line from which the late
+/// part of the costed movements is still to be worked out again (#923), or a late cost on a receipt there that is still being shared
+/// out (<see cref="Sharing"/>, #943).
+/// </summary>
+/// <param name="Version">The layer's stock version; on an average stream the next line's, or the late cost's.</param>
+/// <param name="Line">The layer's line; on an average stream the next line, or the late cost's.</param>
+/// <param name="Date">The date its forwarding started (the notice's or the late cost's date); a share is dated max(this, the take's date).</param>
+public sealed record CostForwarding(long Version, int Line, DateOnly Date)
+{
+    /// <summary>An average stream: the line the notice named, for explain; null for a layer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StockLineRef? Origin { get; init; }
+
+    /// <summary>What brought the late cost (the notice's note, or the document), for explain, or null.</summary>
+    [AgentVisible(TrustReasons.CompanyText)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; init; }
+
+    /// <summary>An average stream: the quantity on hand before the next line, once it is known (#923).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OnHand { get; init; }
+
+    /// <summary>
+    /// An average stream whose lines were costed before #923: the search for that quantity is not done. It goes on from here, and the
+    /// late part is worked out again only after it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostQuantitySearch? Search { get; init; }
+
+    /// <summary>
+    /// An average stream: the entry is a late cost on goods received there, and this is how far it is shared out over what left after
+    /// them. No later movement is costed before that is done (#943).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostSharing? Sharing { get; init; }
+}
+
+/// <summary>
+/// How far the quantity on hand before a line was searched for: forward to the next line that recorded it, or to the pool.
+/// </summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">The sum of the signed quantities of the lines passed.</param>
+public sealed record CostQuantitySearch(long Version, int Line, decimal Quantity);
+
+/// <summary>How far a late cost on a receipt of an average item is shared out: first over the goods that left, then over those that customers returned.</summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">Of the quantity received, what has its share.</param>
+public sealed record CostSharing(long Version, int Line, decimal Quantity)
+{
+    /// <summary>The first movement with goods that a customer returned, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReturnedFrom { get; init; }
+
+    /// <summary>True once everything that left has its share and the returned goods get theirs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Returned { get; init; }
+
+    /// <summary>
+    /// Books of before #911: the next movement to look through for one that undid a line and is not listed with it. The sharing waits
+    /// for that (<see cref="CostState.BackListedFrom"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Listing { get; init; }
+}
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants
@@ -204,7 +290,7 @@ public interface ICostDependants
 /// <param name="Position">The last stock version costed.</param>
 /// <param name="PositionDate">That movement's posting date.</param>
 /// <param name="PoolQuantity">An average item's quantity.</param>
-/// <param name="PoolValue">An average item's value.</param>
+/// <param name="PoolValue">An average item's value, its late part (<see cref="PoolLate"/>) included.</param>
 /// <param name="Layers">A FIFO item's open layers, oldest first.</param>
 /// <param name="AdjustmentTotal">The sum of every adjustment to the value on hand.</param>
 /// <param name="Followed">The outbound lines partly or wholly followed back, with what was followed; null when none.</param>
@@ -219,8 +305,15 @@ public sealed record CostState(
     decimal AdjustmentTotal,
     IReadOnlyList<CostFollowed>? Followed = null)
 {
-    /// <summary>The layers whose forwarding continues (costing part C); empty when none.</summary>
+    /// <summary>The layers whose forwarding continues (costing part C), or an average stream's lines to work out again; empty when none.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+
+    /// <summary>
+    /// The late part of <see cref="PoolValue"/>: what notices of late costs brought and the goods that left did not take (#923). The
+    /// rest is the base, from the movements only. Null is 0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
 
     /// <summary>
     /// An average stream: every movement from this stock version on that brought goods back, or took returned goods out again, is
@@ -230,6 +323,13 @@ public sealed record CostState(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
+
+    /// <summary>
+    /// An average stream: the last movement with a line that a late cost changed after it was costed. A cycle's settlement reads the
+    /// changed cost (<see cref="CostLineState"/>) of the lines up to it. Null when there was none since #923.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChangedTo { get; init; }
 }
 
 /// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>
@@ -263,6 +363,18 @@ public sealed record CostMovementRow(
 {
     /// <summary>The part of <see cref="Actual"/> goods brought back of later costs (<see cref="CostAppliedLine.Share"/>), or null.</summary>
     public decimal? Share { get; init; }
+
+    /// <summary>The line's late part (<see cref="CostAppliedLine.Late"/>), or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Late { get; init; }
+
+    /// <summary>The location's late part after the line (<see cref="CostAppliedLine.PoolLate"/>), or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PoolLate { get; init; }
+
+    /// <summary>The quantity on hand after the line (<see cref="CostAppliedLine.OnHand"/>), or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OnHand { get; init; }
 }
 
 /// <summary>Whether a stock ledger line has its actual cost yet.</summary>
