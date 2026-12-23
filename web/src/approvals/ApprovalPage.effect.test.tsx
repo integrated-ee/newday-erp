@@ -250,7 +250,7 @@ it('RVA36: commands of one name whose content is not shown are each asked for on
 it('the record of the company itself has its name', async () => {
   open(doing([effectStep({ command: 'company.set-logo', commandId: INVOICE_COMMAND, records: [{ record: `documents.company-logo/${COMPANY.id}`, version: 2, data: { width: 200 } }] })]));
   await ready();
-  expect(part(H.effect)).toHaveTextContent(`documents.company-logo ${COMPANY.name}`);
+  expect(part(H.effect)).toHaveTextContent(`Company logo ${COMPANY.name}`);
   expect(part(H.effect)).not.toHaveTextContent(COMPANY.id);
 });
 
