@@ -68,7 +68,7 @@ const draftRecord: Raw = {
     recordField('supplyDate', 'date', 'Supply date', 'Tarne kuupäev'),
     recordField('dueDate', 'date', 'Due date', 'Maksetähtaeg'),
     recordField('currency', 'text', 'Currency', 'Valuuta'),
-    recordField('netCurrency', 'text', 'Net currency', 'Neto valuuta', hidden),
+    recordField('netCurrency', 'text', 'Net currency', 'Netosumma valuuta', hidden),
     recordField('reference', 'text', 'Reference', 'Viide'),
     recordField('quoteId', 'text', 'Quote', 'Pakkumine'),
     recordField('issuedNo', 'text', 'Issued no.', 'Väljastatud nr'),
