@@ -17,6 +17,7 @@ import { useI18n } from '../i18n';
 import { ActorName } from '../records/ActorName';
 import { usePrincipal, useResolved, type Resolver } from '../records/principals';
 import { recordPath, recordTitle } from '../records/recordModel';
+import { ScrollBox } from '../widgets/ScrollBox';
 import type { Contract, Contracts } from './labels';
 
 /** What every part of a card needs to show a value. */
@@ -359,7 +360,7 @@ function Rows({ items, name, schema, contract }: List<Record<string, unknown>>) 
   const align = (column: string) => (numbers.has(column) && !words.has(column) ? 'right' : undefined);
   return (
     <InTable.Provider value={true}>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption className="visually-hidden">{label({ name, schema, contract })}</caption>
           <thead>
@@ -383,7 +384,7 @@ function Rows({ items, name, schema, contract }: List<Record<string, unknown>>) 
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {cut.button}
     </InTable.Provider>
   );

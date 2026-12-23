@@ -10,6 +10,7 @@ import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { localizeWarning, ServerTextContext } from '../i18n/serverText';
 import { recordForStreams } from '../records/recordModel';
+import { ScrollBox } from '../widgets/ScrollBox';
 import type { EffectDifference, EffectStep, Place } from './compareEffects';
 import { ChangedRecord, madeBy, stepsRun, visibleProblem, type ShownEffect } from './Effect';
 import { useEntrySchema, useLineDetails, type Entry } from './journal';
@@ -30,7 +31,7 @@ export function ChangedTable({ changed, commandId }: { changed: Changed; command
   const cell = ({ show }: Row, side: unknown) => <td>{side === undefined ? <Empty /> : show(side)}</td>;
   return (
     <InTable.Provider value={true}>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption className="visually-hidden">{t('card.changedTable')}</caption>
           <thead>
@@ -52,7 +53,7 @@ export function ChangedTable({ changed, commandId }: { changed: Changed; command
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {cut.button}
     </InTable.Provider>
   );

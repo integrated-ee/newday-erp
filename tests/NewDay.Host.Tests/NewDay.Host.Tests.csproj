@@ -23,6 +23,8 @@
     <Compile Include="..\NewDay.Localization.EE.Tests\PackHistory\EstonianPackHistory.cs" Link="EstonianPackHistory.cs" />
     <!-- The logo files of the company logo tests (docs/specs/invoice-logo-and-address.md B, #503). -->
     <Compile Include="..\NewDay.Modules.Documents.Tests\LogoFiles.cs" Link="Documents\LogoFiles.cs" />
+    <!-- Country codes a module adds, for tests (#903). -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\MadeUpCountries.cs" Link="Countries\MadeUpCountries.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -55,7 +55,7 @@ public enum ExtensionInstallStatus
 /// <param name="Hooks">Declared hooks.</param>
 /// <param name="ReadCategories">Declared least-privilege read categories.</param>
 /// <param name="MergedWasmDigest">SHA-256 digest of the deterministic-WASI merged binary when merged at install time (#179); null otherwise.</param>
-[Label("en", "Installed extension"), Label("et", "Paigaldatud laiendus")]
+[Label("en", "Extension"), Label("et", "Laiendus")]
 public sealed record InstalledExtensionState(
     string ExtensionId,
     string Version,

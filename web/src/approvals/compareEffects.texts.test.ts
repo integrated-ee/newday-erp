@@ -77,6 +77,10 @@ describe('RVA46: a number is also found as it is written in a key', () => {
     expect(paths(effectChanges(drew('SI-1', keyed('A%3AB')), drew('SI-1', keyed('A:B'))))).toEqual(both);
   });
 
+  it('is a change when a part without the number is written another way', () => {
+    expect(paths(effectChanges(drew('SI-1', keyed('A%20B:SI-1')), drew('SI-2', keyed('A B:SI-2'))))).toEqual(both);
+  });
+
   it('is compared as it is when it is no such text', () => {
     expect(effectChanges(drew('SI-1', keyed('50%:SI-1')), drew('SI-2', keyed('50%:SI-2')))).toEqual([]);
     expect(paths(effectChanges(drew('SI-1', keyed('50%')), drew('SI-2', keyed('60%'))))).toEqual(both);

@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
@@ -37,7 +38,7 @@ export function DecisionRules({ rules, onChanged }: { rules: readonly SystemComp
 
   return (
     <>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption>{t('system.rules')}</caption>
           <thead>
@@ -83,7 +84,7 @@ export function DecisionRules({ rules, onChanged }: { rules: readonly SystemComp
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       {editing && (
         <RuleBindingDialog
           rule={editing}

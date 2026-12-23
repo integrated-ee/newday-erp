@@ -247,7 +247,7 @@ public sealed class ProductPostingGroupTests
         // [SCENARIO] Setup is per company: a description created in another company must not leak into this
         // company's journal lines.
         var other = TestContexts.Default with { Company = new CompanyId(new Guid("00000000-0000-0000-0000-0000000000c2")) };
-        var kernel = new InMemoryKernel([new FinanceModule(), new ProductGroupNameModule()]);
+        var kernel = new InMemoryKernel([new FinanceModule(), new MadeUpCountries(), new ProductGroupNameModule()]);
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany())).Committed);
         Assert.True(kernel.Execute(other, CommandPlan.Of(new CreateCompany(Id(), other.Company.Value, "Other Ltd", "87654321", "EUR", Country, new DateOnly(2026, 1, 1)))).Committed);
         Assert.True(kernel.Execute(other, CommandPlan.Of(Services("Other company's services"))).Committed);
@@ -342,7 +342,7 @@ public sealed class ProductPostingGroupTests
     {
         // [SCENARIO] Setup is per company: a group another company created is not offered here.
         var other = TestContexts.Default with { Company = new CompanyId(new Guid("00000000-0000-0000-0000-0000000000c2")) };
-        var kernel = new InMemoryKernel([new FinanceModule()]);
+        var kernel = new InMemoryKernel([new FinanceModule(), new MadeUpCountries()]);
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany())).Committed);
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(Services())).Committed);
         Assert.True(kernel.Execute(other, CommandPlan.Of(new CreateCompany(Id(), other.Company.Value, "Other Ltd", "87654321", "EUR", Country, new DateOnly(2026, 1, 1)))).Committed);

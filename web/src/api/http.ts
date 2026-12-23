@@ -100,6 +100,9 @@ const UPLOAD_TOO_LARGE = 'attachment.too-large';
 /** The answer of GET /documents/logo for a company without a logo. */
 const LOGO_NOT_SET = 'company-logo.not-set';
 
+/** The 404 answers of GET /documents/logo/approvals/{approvalId} once no picture waits there (#920). */
+const NO_LONGER_WAITING: ReadonlySet<string> = new Set(['approval.not-pending', 'approval.not-found']);
+
 /** The refusal of a command whose preview feature the tenant has not turned on. */
 const FEATURE_NOT_ENABLED = 'feature.not-enabled';
 
@@ -412,12 +415,23 @@ export class HttpApiClient
     return { ok: false, error: await this.refusalOf(response, 'POST /documents/logo') };
   }
 
-  /** The logo route. No Content-Type: the browser writes the multipart boundary itself. */
-  private async companyLogo(method: 'GET' | 'POST', companyId: string, body?: FormData): Promise<Response> {
+  /**
+   * GET /documents/logo/approvals/{approvalId} (spec invoice-logo-and-address CL39-CL46, #920): the picture of a logo change
+   * that waits for approval. A 404 `approval.not-pending` or `approval.not-found` means that nothing waits any more.
+   */
+  async getWaitingCompanyLogo(approvalId: string, companyId: string): Promise<CompanyLogoRead> {
+    const response = await this.companyLogo('GET', companyId, undefined, `/approvals/${encodeURIComponent(approvalId)}`);
+    if (response.ok) return { ok: true, logo: await response.blob() };
+    const error = await this.refusalOf(response, 'GET /documents/logo/approvals/{approvalId}');
+    return response.status === 404 && NO_LONGER_WAITING.has(error.code) ? { ok: true, logo: null } : { ok: false, error };
+  }
+
+  /** The logo routes, `/documents/logo` and below it. No Content-Type: the browser writes the multipart boundary itself. */
+  private async companyLogo(method: 'GET' | 'POST', companyId: string, body?: FormData, below = ''): Promise<Response> {
     const headers: Record<string, string> = { [COMPANY_HEADER]: companyId };
     const token = await this.options.getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await this.fetchImpl(`${this.options.baseUrl}/documents/logo`, { method, headers, body });
+    const response = await this.fetchImpl(`${this.options.baseUrl}/documents/logo${below}`, { method, headers, body });
     if (response.status === 401) {
       this.options.onUnauthorized?.();
       throw new ApiError('Not signed in.', 401);

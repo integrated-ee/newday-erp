@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a9488c29832e9cb8",
+  "version": "sha256:66f9f10382d7800c",
   "languages": [
     "en",
     "de",
@@ -2553,8 +2553,8 @@
     },
     "records": {
       "company-archive": {
-        "en": "Company archiving",
-        "et": "Ettevõtte arhiveerimine"
+        "en": "Company archive status",
+        "et": "Ettevõtte arhiivi olek"
       },
       "feature-set": {
         "en": "Features turned on",

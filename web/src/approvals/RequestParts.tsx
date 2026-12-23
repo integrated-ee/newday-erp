@@ -8,9 +8,11 @@ import { Link } from 'react-router';
 import { approvalPath, type Approval } from '../api/approvals';
 import { formatDateTime } from '../format/date';
 import { visible } from '../format/visible';
+import { SET_COMPANY_LOGO, WaitingCompanyLogo, waitingLogoClient } from '../home/WaitingCompanyLogo';
 import { useI18n } from '../i18n';
 import { ActorName } from '../records/ActorName';
 import { usePrincipal } from '../records/principals';
+import { useSession } from '../shell/session';
 import { Tag } from '../widgets';
 import { fieldOf, textOf } from './labels';
 import { CommandFields, isNothing, isObject, MOST, Said, useCard, useCut, Value, type Member } from './values';
@@ -126,18 +128,21 @@ export function Words({ request: { reason, sources } }: { request: Approval }) {
 }
 
 /** What was asked: every stored command with its input (decision 7), numbered when there are several. */
-export function Asked({ request: { steps } }: { request: Approval }) {
+export function Asked({ request: { id, status, steps } }: { request: Approval }) {
   const { t } = useI18n();
   const cut = useCut(steps.length, MOST.commands);
+  // A request that sets the logo twice has one picture that waits, that of the last command that does (RVA47).
+  const logoAt = status === 'pending' ? steps.findLastIndex((step) => step.command === SET_COMPANY_LOGO) : -1;
+  const asked = (step: Approval['steps'][number], i: number) => <AskedCommand command={step} picture={i === logoAt && <LogoAsked approvalId={id} />} />;
   return (
     <Part title={t('card.asked')}>
       {steps.length === 1 ? (
-        <AskedCommand command={steps[0]!} />
+        asked(steps[0]!, 0)
       ) : (
         <ol className="card-commands">
           {steps.slice(0, cut.shown).map((step, i) => (
             <li key={i} {...cut.item(i)}>
-              <AskedCommand command={step} />
+              {asked(step, i)}
             </li>
           ))}
         </ol>
@@ -147,7 +152,17 @@ export function Asked({ request: { steps } }: { request: Approval }) {
   );
 }
 
-function AskedCommand({ command }: { command: Approval['steps'][number] }) {
+/** The picture of a logo that waits, for whoever may upload one (RV95, #920); for anyone else, that they may not see it (T45). */
+function LogoAsked({ approvalId }: { approvalId: string }) {
+  const { t } = useI18n();
+  const { client, company, operationPermitted } = useSession();
+  const logos = waitingLogoClient(client, operationPermitted);
+  if (!logos) return <p className="muted">{t('card.noPicture')}</p>;
+  // The card says that the picture is still to come: *Approve* does not wait for it.
+  return <WaitingCompanyLogo client={logos} approvalId={approvalId} companyId={company.id} loading={<p className="muted">{t('app.loading')}</p>} />;
+}
+
+function AskedCommand({ command, picture }: { command: Approval['steps'][number]; picture: ReactNode }) {
   const { t } = useI18n();
   const { contracts, commandLabel } = useCard();
   const { command: name, input, partnerModule } = command;
@@ -161,6 +176,7 @@ function AskedCommand({ command }: { command: Approval['steps'][number] }) {
         <bdi>{visible(commandLabel(name))}</bdi>
       </h3>
       {partnerModule && <FromModule name={name} module={partnerModule} />}
+      {picture}
       {inner !== undefined && (
         <p>
           <Link to={approvalPath(inner)}>{t('card.openInner')}</Link>

@@ -25,7 +25,7 @@ const saves = (record: string, data: unknown = {}): EffectStep => effectStep({ c
 const RECORDS = [
   ['finance.company-details', 'Company details', 'Ettevõtte andmed'],
   ['documents.company-logo', 'Company logo', 'Ettevõtte logo'],
-  ['company-archive', 'Company archiving', 'Ettevõtte arhiveerimine'],
+  ['company-archive', 'Company archive status', 'Ettevõtte arhiivi olek'],
 ] as const;
 
 describe.each(['en', 'et'] as const)('E42 (%s): the effect names a record that is no kind of its own', (locale: Locale) => {
