@@ -1141,7 +1141,8 @@ Under rule 2:
   outbound lines after the receipt, oldest first, until q_r is used up (BC's average-cost adjustment applies late costs
   to the entries after the receipt in the same way). The share of the takes is forwarded as above, in several batches when there
   are many (*Forwarding is paged*, #943); the rest goes into
-  the pool. A reversed transfer or customer's return can have taken units of the receipt too (`costing.md`, erratum #1069). The posting's provisional on-hand share (I5) is corrected by the worker to that rest.
+  the pool. A reversed transfer or customer's return can have taken units of the receipt too (`costing.md`, erratum #1069). The
+  posting's provisional on-hand share (I5) is corrected by the worker to that rest.
 - **Standard:** unchanged: the difference goes to PPV, with the vendor.
 - So late vendor price differences and charges reach WIP, the outputs of every stage and COGS, as Villem asked.
 

@@ -21,11 +21,16 @@ internal static class PiecesLeftKit
     [
         "1 transfer reversed, no stock left", "2 then more received", "3 transfer reversed, one piece left", "4 transfer reversed, then the issue",
         "5 the issue reversed, then the transfer", "6 issued after the receipt", "7 return reversed, no stock left", "8 one of two returns reversed, no stock left",
-        "9 one of two returns reversed, two pieces left", "10 two shipments", "11 shipped after the receipt",
+        "9 one of two returns reversed, two pieces left", "10 two shipments", "11 shipped after the receipt", "12 two lines received",
     ];
 
-    /// <summary>What a case leaves: the stock accounts of PLANT and SHOP, and what it books on cost of goods sold and on the item's adjustment account.</summary>
-    public sealed record Amounts(decimal Plant, decimal Shop, decimal Cogs, decimal Adjusted);
+    /// <summary>What a case leaves on the stock accounts of PLANT and SHOP, and what it books on three others.</summary>
+    /// <param name="Plant">1500 at PLANT.</param>
+    /// <param name="Shop">1500 at SHOP.</param>
+    /// <param name="Shipped">1510, shipped not invoiced: the cost at which goods were shipped. No case has a sales invoice.</param>
+    /// <param name="Cogs">4010, cost of goods sold: the shipped goods' part of a late cost.</param>
+    /// <param name="Adjusted">4000, the item's adjustment account.</param>
+    public sealed record Amounts(decimal Plant, decimal Shop, decimal Shipped, decimal Cogs, decimal Adjusted);
 
     /// <param name="Givens">WIDGET received at PLANT on 2 Nov as GR-5.</param>
     /// <param name="Bookings">The bookings, the late cost among them.</param>
@@ -42,21 +47,22 @@ internal static class PiecesLeftKit
         var story = new Story(first, oneDay, odd);
         return name.Split(' ')[0] switch
         {
-            "1" => story.Move(2m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Case(Bought(10m, 8.00m), new(78.00m, 0m, 0m, 8.00m)),
-            "2" => story.Move(2m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Receive(5m, 5.00m).Case(Bought(10m, 8.00m), new(78.00m, 25.00m, 0m, 8.00m)),
+            "1" => story.Move(2m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Case(Bought(10m, 8.00m), new(78.00m, 0m, 0m, 0m, 8.00m)),
+            "2" => story.Move(2m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Receive(5m, 5.00m).Case(Bought(10m, 8.00m), new(78.00m, 25.00m, 0m, 0m, 8.00m)),
             "3" => story.Move(4m).Issue(4m).Receive(5m, 5.00m).LateCost(5.00m).Undo("ST-3")
-                .Case(Bought(10m, 5.00m), first ? new(50.00m, 10.00m, 0m, 20.00m) : new(54.00m, 6.00m, 0m, 20.00m)),
-            "4" => story.Move(5m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Undo("ST-4").Case(Bought(10m, 8.00m), new(78.00m, 8.00m, 0m, 0m)),
-            "5" => story.Move(2m).Issue(2m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-4").Undo("ST-3").Case(Bought(10m, 8.00m), new(80.00m, 6.00m, 0m, 0m)),
-            "6" => story.Move(2m).Receive(1m, 5.00m).Issue(1m).LateCost(1.00m).Undo("ST-3").Undo("ST-4").Case(Bought(10m, 8.00m), new(78.00m, 8.00m, 0m, 0m)),
-            "7" => story.Ship(1m).Return("SH-1", 1m).Issue(1m, Plant).Receive(1m, 5.00m, Plant).LateCost(1.00m).UndoReturn("SRT-1").Case(Bought(1m, 8.00m), new(0m, 0m, 8.00m, 6.00m)),
+                .Case(Bought(10m, 5.00m), first ? new(50.00m, 10.00m, 0m, 0m, 20.00m) : new(54.00m, 6.00m, 0m, 0m, 20.00m)),
+            "4" => story.Move(5m).Issue(1m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-3").Undo("ST-4").Case(Bought(10m, 8.00m), new(78.00m, 8.00m, 0m, 0m, 0m)),
+            "5" => story.Move(2m).Issue(2m).Receive(1m, 5.00m).LateCost(1.00m).Undo("ST-4").Undo("ST-3").Case(Bought(10m, 8.00m), new(80.00m, 6.00m, 0m, 0m, 0m)),
+            "6" => story.Move(2m).Receive(1m, 5.00m).Issue(1m).LateCost(1.00m).Undo("ST-3").Undo("ST-4").Case(Bought(10m, 8.00m), new(78.00m, 8.00m, 0m, 0m, 0m)),
+            "7" => story.Ship(1m).Return("SH-1", 1m).Issue(1m, Plant).Receive(1m, 5.00m, Plant).LateCost(1.00m).UndoReturn("SRT-1").Case(Bought(1m, 8.00m), new(0m, 0m, 8.00m, 0m, 6.00m)),
             "8" => story.Ship(5m).Return("SH-1", 2m).Return("SH-1", 1m).Issue(3m, Plant).Receive(2m, 5.00m, Plant).LateCost(2.00m).UndoReturn("SRT-1")
-                .Case(Bought(5m, 8.00m), new(0m, 0m, 32.00m, 20.00m)),
+                .Case(Bought(5m, 8.00m), new(0m, 0m, 32.00m, 0m, 20.00m)),
             "9" => story.Ship(5m).Return("SH-1", 2m).Return("SH-1", 1m).Issue(3m, Plant).Receive(4m, 8.00m, Plant).LateCost(4.00m).UndoReturn("SRT-1")
-                .Case(Bought(5m, 8.00m), first ? new(20.00m, 0m, 32.00m, 24.00m) : new(18.00m, 0m, 32.00m, 26.00m)),
+                .Case(Bought(5m, 8.00m), first ? new(20.00m, 0m, 32.00m, 0m, 24.00m) : new(18.00m, 0m, 32.00m, 0m, 26.00m)),
             "10" => story.Ship(3m).Return("SH-1", 1m).Issue(1m, Plant).Receive(4m, 8.00m, Plant).Ship(2m).Return("SH-2", 2m).LateCost(4.00m).UndoReturn("SRT-1").UndoReturn("SRT-2")
-                .Case(Bought(3m, 8.00m), first ? new(10.00m, 0m, 42.00m, 8.00m) : new(9.00m, 0m, 42.00m, 9.00m)),
-            "11" => story.Ship(4m).Return("SH-1", 4m).LateCost(10.00m, Receipt).UndoReturn("SRT-1").Case(Bought(10m, 8.00m), new(54.00m, 0m, 36.00m, 0m)),
+                .Case(Bought(3m, 8.00m), first ? new(10.00m, 0m, 40.00m, 2.00m, 8.00m) : new(9.00m, 0m, 40.00m, 2.00m, 9.00m)),
+            "11" => story.Ship(4m).Return("SH-1", 4m).LateCost(10.00m, Receipt).UndoReturn("SRT-1").Case(Bought(10m, 8.00m), new(54.00m, 0m, 32.00m, 4.00m, 0m)),
+            "12" => story.Move(2m).Issue(2m).Receive(1m, 8.00m, more: 2m).LateCost(1.00m).Undo("ST-3").Case(Bought(10m, 8.00m), new(80.00m, 9.00m, 0m, 0m, 16.00m)),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
     }
@@ -71,7 +77,7 @@ internal static class PiecesLeftKit
     /// <summary>What the accounts hold after a case, less what they held before it.</summary>
     public static Amounts AmountsOf(IReadOnlyCollection<JournalEntry> before, IReadOnlyCollection<JournalEntry> after) => new(
         Sum(after, InventoryAccount, new StockRef(W, Plant)), Sum(after, InventoryAccount, new StockRef(W, Shop)),
-        Sum(after, Cogs) - Sum(before, Cogs), Sum(after, Adjustment) - Sum(before, Adjustment));
+        Sum(after, Sni) - Sum(before, Sni), Sum(after, Cogs) - Sum(before, Cogs), Sum(after, Adjustment) - Sum(before, Adjustment));
 
     /// <summary>The bookings of a case, in order. G-STOCK takes ST-1 and ST-2, so the first stock document is ST-3.</summary>
     private sealed class Story(bool first, bool oneDay, bool odd)
@@ -86,10 +92,14 @@ internal static class PiecesLeftKit
 
         public Story Issue(decimal quantity, string at = Shop) => Add(AverageLateCostKit.Issue(Next(), quantity, at));
 
-        public Story Receive(decimal quantity, decimal price, string at = Shop)
+        /// <summary>A purchase receipt; with <paramref name="more"/> it has a second line, and the late cost is for the first.</summary>
+        public Story Receive(decimal quantity, decimal price, string at = Shop, decimal more = 0m)
         {
             var (day, order) = (Next(), $"PO-{++_purchases}");
-            return Add(Po(V1, day, at, PoLine(W, quantity, price + (odd ? 0.07m : 0m))), IssuePo(order), ManufacturingTestData.Receive(order, day, RcLine(1, quantity)));
+            decimal[] lines = more > 0m ? [quantity, more] : [quantity];
+            return Add(
+                Po(V1, day, at, [.. lines.Select(q => PoLine(W, q, price + (odd ? 0.07m : 0m)))]), IssuePo(order),
+                ManufacturingTestData.Receive(order, day, [.. lines.Select((q, i) => RcLine(i + 1, q))]));
         }
 
         public Story Ship(decimal quantity)
