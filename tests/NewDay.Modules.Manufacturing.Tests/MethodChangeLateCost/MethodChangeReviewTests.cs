@@ -154,6 +154,25 @@ public sealed class MethodChangeReviewTests(ManufacturingPostgres postgres, ITes
     }
 
     [Theory]
+    [InlineData(2, 1, 8.00, 1.00, 0)]
+    [InlineData(2, 2, 8.50, 0, 0.50)]
+    [InlineData(1, 1, 0, 1.00, 0)]
+    [InlineData(1, 2, 0, 0, 1.00)]
+    public async Task With_the_fifo_value_the_last_line_of_a_receipt_came_last(int second, int charged, decimal stock, decimal adjusted, decimal sold)
+    {
+        // [SCENARIO] #932. One receipt has WIDGET on two lines at 8.00, 1 piece and then 1 or 2. One piece is issued and then one shipped, FIFO at the FIFO value,
+        // freight of 1.00 on one of the lines. The piece of the first line left first, with the issue, and one of the second line with the shipment. What
+        // is on hand is of the second line, which is how the opening value counts it.
+        var h = Books([
+            CreateV4(), LateCostRule(2, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 1m, 8.00m), PoLine(W, second, 8.00m)), IssuePo("PO-4"),
+            ManufacturingTestData.Receive("PO-4", Nov(2), RcLine(1, 1m), RcLine(2, second)), Issue(Dec(10), 1m, Plant), .. Take("shipment", Plant, second, 1m, Dec(11)),
+            ToFifo(Jan1, OpeningValueBasis.Fifo), ChargeInvoice(V4, "F-1", Jan(5), Receipt, charged, 1.00m)]);
+
+        Assert.Equal((stock, 8.00m + adjusted, sold), (StockBalance(h.Kernel, InventoryAccount, W, Plant), Adjusted(h), Balance(h.Kernel, Cogs)));
+        await AssertSettledAsync(h, (W, Plant));
+    }
+
+    [Theory]
     [InlineData(490, 1000)]
     [InlineData(300, 1000)]
     [InlineData(1000, 1000)]
