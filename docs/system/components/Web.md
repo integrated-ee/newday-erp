@@ -169,10 +169,12 @@ annual report read (the years, a report, its mapping) refused the same way rejec
 any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
-`contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
+`contracts/openapi.json` and writes two files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
 operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
-so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
-(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
+so a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
+`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read that
+is gone from the contract stops the script. It runs under TypeScript 5 through a `module.registerHooks` alias
+(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale; `tools/merge-main.sh` and
 the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `vatReconciliation.ts`, `system.ts` and
 `keyFigures.ts`.
 
@@ -448,7 +450,7 @@ the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, o
 range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
-| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` and `reads.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
 runs the e2e suites.
@@ -543,6 +545,13 @@ optional in the contract and its hint shows under the lines grid.
   *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
   (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
   generated *Family* / *Pere* column in the order the read gives (RDN107).
+- **Reversal difference marker (#910, [spec](../../specs/production-web.md) PW138).** `records/ReversalDifferenceMarker.tsx`:
+  under a `reversalDifference` other than zero that is not booked stands *Booked when the order is closed* /
+  *Konteeritakse tellimuse sulgemisel* (`record.bookedAtClose`) while the order is open, and *Not booked yet* / *Veel
+  konteerimata* (`record.notBookedYet`) on a closed order whose cost is pending with the amount still in its WIP. It is on
+  the order record's header (`withReversalDifferenceMarker`), in its *Unit costs* and in the *Work in progress* list
+  (`withReversalDifferenceMarkers`); a unit cost row knows only its amount, so the related list takes the status, WIP and
+  *Cost pending* from its record.
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).

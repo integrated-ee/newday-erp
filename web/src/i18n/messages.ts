@@ -221,6 +221,8 @@ export const en = {
 
   'record.details': 'Details',
   'record.history': 'History',
+  'record.bookedAtClose': 'Booked when the order is closed',
+  'record.notBookedYet': 'Not booked yet',
   'record.tabs': 'Record sections',
   'record.notFound': 'This record does not exist.',
   'record.breadcrumb': 'Breadcrumb',
@@ -1031,6 +1033,8 @@ export const et: Messages = {
 
   'record.details': 'Andmed',
   'record.history': 'Ajalugu',
+  'record.bookedAtClose': 'Konteeritakse tellimuse sulgemisel',
+  'record.notBookedYet': 'Veel konteerimata',
   'record.tabs': 'Kirje osad',
   'record.notFound': 'Sellist kirjet pole.',
   'record.breadcrumb': 'Navigeerimisrada',
@@ -1103,8 +1107,8 @@ export const et: Messages = {
   'upload.alreadyListed': '{name} on juba loendis.',
   'upload.formBlocked': 'Eemalda või laadi uuesti failid, mida ei õnnestunud üles laadida.',
   'upload.openPosted': 'Ava {number}',
-  'upload.formAttachWaiting': '{number} on kinnitatud; faili {name} lisamine ootab heakskiitu.',
-  'upload.waiting': 'Faili {name} pole veel lisatud: lisamine ootab heakskiitu.',
+  'upload.formAttachWaiting': 'Dokument {number} on kinnitatud, kuid faili {name} lisamine ootab veel inimese kinnitamist.',
+  'upload.waiting': 'Faili {name} pole veel lisatud: lisamine ootab kinnitamist.',
 
   'history.caption': 'Muudatused',
   'history.version': 'Versioon',
@@ -1226,7 +1230,7 @@ export const et: Messages = {
   'each.nothing': 'Pole midagi aktiveerida.',
   'each.tooMany': 'Kõik korraga saab aktiveerida kuni {max} kaupa; selles versioonis on aktiveerida {count}. Aktiveeri kaubad ükshaaval või lase agendil plaan osadeks jagada.',
   'each.tooManyMore': 'Kõik korraga saab aktiveerida kuni {max} kaupa; selles versioonis on aktiveerida rohkem kui {max}. Aktiveeri kaubad ükshaaval või lase agendil plaan osadeks jagada.',
-  'each.waiting': 'Ootab heakskiitu: {count} sammuga plaan käivitub, kui inimene selle heaks kiidab.',
+  'each.waiting': 'Ootab kinnitamist: {count} sammuga plaan käivitub, kui inimene selle kinnitab.',
   'each.refused': '{row}: {error}',
   'each.unavailable': 'Pole saadaval: server ei ütle, mitu sammu võib ühes plaanis olla.',
   'each.reading': 'Loen ridu…',

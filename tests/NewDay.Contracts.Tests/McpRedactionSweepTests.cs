@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.TestHost;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NewDay.Kernel;
+using NewDay.Kernel.Testing;
+using NewDay.Localization.EU;
+using NewDay.Modules.Banking;
 using static NewDay.Contracts.Tests.JsonRead;
 
 namespace NewDay.Contracts.Tests;
@@ -30,6 +33,21 @@ public sealed partial class AgentRedactionRestTests
         var structured = result.StructuredContent is null ? null : JsonSerializer.SerializeToNode(result.StructuredContent);
         var text = string.Concat(result.Content.OfType<TextContentBlock>().Select(b => b.Text));
         return new Answer(result.IsError == true ? HttpStatusCode.BadRequest : HttpStatusCode.OK, structured, null, null, text);
+    }
+
+    private static string GivenWaitingStatement(InMemoryKernel kernel, Sentinels s)
+    {
+        var id = Guid.NewGuid();
+        var read = new Camt053Format().Read(SentinelCamt(s, "08", "LHV-AR100-HELD", 1m, 12));
+        var statement = read.Statements[0];
+        var command = new ImportBankStatement(Guid.NewGuid(), BankWorld.Lhv, statement.Iban, statement.StatementId, statement.FromDate, statement.ToDate,
+            statement.Currency, statement.OpeningBalance, statement.ClosingBalance, statement.Lines);
+        var step = new ProposedStep(ContractNameAttribute.Of(typeof(ImportBankStatement))!, JsonSerializer.SerializeToElement(command, ContractJson.Options));
+        kernel.Seed(Approvals.Stream(BankWorld.Company, id), new ApprovalRequested(
+            id, Guid.NewGuid(), [step], ReaderCallerContext.P, null, null,
+            new Provenance(s.New("approval reason"), [new SourceReference("file", "held", null, s.New("approval source label"))]),
+            new PolicyDecision(AutonomyLevel.ApprovalRequired, "statements", 1, false, id, null), null, null, [step], null));
+        return id.ToString("D");
     }
 
     [Fact]
@@ -89,6 +107,12 @@ public sealed partial class AgentRedactionRestTests
         Assert.True(records >= 10, "The sweep must reach the sentinel world's records.");
         calls.Add(("list_companies", new JsonObject()));
         calls.Add(("get_queue", new JsonObject { ["limit"] = 500 }));
+
+        // get_approval (approval-review-card RV2): a waiting bank statement whose every text is a sentinel, asked with one.
+        var approval = GivenWaitingStatement(world.Kernel, s);
+        var seenByP = await OkAsync(client, "/approvals/" + approval, "P");
+        Assert.Contains("AR-SENTINEL", seenByP.ToJsonString(), StringComparison.Ordinal);
+        calls.Add(("get_approval", new JsonObject { ["approvalId"] = approval }));
         calls.Add(("get_principal", new JsonObject { ["id"] = ReaderCallerContext.P.Id }));
 
         // A new generic read tool joins the sweep or fails here.
