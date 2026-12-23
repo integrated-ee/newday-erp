@@ -21,7 +21,9 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private const string Gadget = "GADGET";
 
     /// <summary>GADGET (FIFO, actual cost) is made of 1 LONG.</summary>
-    private static Command[] MadeOfLong => [Item(Gadget, "Gadget", "PCS", Products, CostingMethod.Fifo), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)];
+    private static Command[] MadeOfLong => GadgetOf(CostingMethod.Fifo);
+
+    private static Command[] GadgetOf(CostingMethod method) => [Item(Gadget, "Gadget", "PCS", Products, method), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)];
 
     private static readonly CommandContext Ctx = TestContexts.Default;
 
@@ -161,6 +163,24 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     }
 
     [Theory]
+    [InlineData(CostingMethod.Fifo, false)]
+    [InlineData(CostingMethod.Fifo, true)]
+    [InlineData(CostingMethod.Average, true)]
+    public async Task Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(CostingMethod method, bool issued)
+    {
+        // [SCENARIO] #1005. One order makes 3,000 and puts them out on lines of 1. The freight on its material changes the cost of every
+        // piece, and the order tells the item so with a line for each.
+        await using var world = await PiecesAsync(method, issued);
+        await ServeAsync(world);
+        var expense = await BalanceAsync(world, Adjustment);
+
+        await RunAsync(world, Freight(1, 3000));
+        await ServeAsync(world);
+
+        await AssertPiecesAsync(world, method, issued, expense);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Freight_on_a_receipt_that_was_moved_on_many_lines_follows_the_goods(bool issued)
@@ -201,6 +221,41 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertSharesAsync(world, Plant, 2 * Late(1000), 2000);
         Assert.Equal((Late(1000), 0m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant)));
         await AssertDoneAsync(world);
+    }
+
+    /// <summary>An order that made 3,000 GADGET of 3,000 LONG and put them out on lines of 1. They are still there, or issued on lines of 1.</summary>
+    private async Task<World> PiecesAsync(CostingMethod method, bool issued)
+    {
+        var world = await CompanyAsync(false, Received(1, 3000, GadgetOf(method)));
+        var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
+        await RunAsync(world, Release(order, Nov(3)));
+        await RunAsync(world, Consume(order, Nov(4), Comp(1, 3000m)));
+        for (var i = 0; i < 6; i++)
+        {
+            await RunAsync(world, OutputLines(order, Nov(4), [.. Enumerable.Repeat(new ProductionOutputLine(1m), 500)]));
+        }
+
+        foreach (var issue in issued ? Issued(Plant, 3000, item: Gadget) : [])
+        {
+            await RunAsync(world, issue);
+        }
+
+        return world;
+    }
+
+    /// <summary>The 30.07 of freight went through the order to every piece, and on with those that were issued.</summary>
+    private static async Task AssertPiecesAsync(World world, CostingMethod method, bool issued, decimal expense)
+    {
+        await AssertSharesAsync(world, Plant, Late(3000), 1);
+        if (method == CostingMethod.Fifo)
+        {
+            await AssertSharesAsync(world, Plant, Late(3000), issued ? 3000 : 0, Gadget);
+        }
+
+        Assert.Equal(
+            (issued ? Late(3000) : 0m, 0m, 0m, issued ? 0m : 6000m + Late(3000)),
+            (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await BalanceAsync(world, Wip), await BalanceAsync(world, FinishedGoods)));
+        await AssertDoneAsync(world, Gadget);
     }
 
     /// <summary>What a layer of <paramref name="pieces"/> gets: 0.01 for each, and 0.07 more, which only some of them get.</summary>
