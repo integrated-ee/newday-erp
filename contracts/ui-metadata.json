@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ce231a445d067e8c",
+  "version": "sha256:3285edf220791e81",
   "languages": [
     "en",
     "et"
@@ -125068,7 +125068,8 @@
     {
       "entity": "tax-period",
       "label": {
-        "en": "Tax period view"
+        "en": "VAT return",
+        "et": "Käibemaksudeklaratsioon"
       },
       "stream": "tax-returns.period",
       "titleField": "id",
@@ -125394,7 +125395,8 @@
     {
       "entity": "tax-return-start",
       "label": {
-        "en": "Tax return start view"
+        "en": "First VAT period",
+        "et": "Esimene deklareerimisperiood"
       },
       "stream": "tax-return-start",
       "titleField": "id",
@@ -127154,7 +127156,8 @@
     {
       "entity": "bank-import-proposal",
       "label": {
-        "en": "Bank import proposal view"
+        "en": "Bank statement import",
+        "et": "Pangaväljavõtte import"
       },
       "stream": "bank.import-proposal",
       "titleField": "title",
@@ -127371,7 +127374,8 @@
     {
       "entity": "company-bank-account",
       "label": {
-        "en": "Bank account view"
+        "en": "Bank account",
+        "et": "Pangakonto"
       },
       "stream": "bank.account",
       "titleField": "name",
@@ -127515,7 +127519,8 @@
     {
       "entity": "bank-statement",
       "label": {
-        "en": "Bank statement view"
+        "en": "Bank statement",
+        "et": "Pangaväljavõte"
       },
       "stream": "bank.statement",
       "titleField": "title",
@@ -127711,7 +127716,8 @@
     {
       "entity": "bank-entry",
       "label": {
-        "en": "Bank entry view"
+        "en": "Bank entry",
+        "et": "Pangakanne"
       },
       "stream": "bank.entry",
       "titleField": "title",
@@ -128272,7 +128278,8 @@
     {
       "entity": "payment-file",
       "label": {
-        "en": "Payment file view"
+        "en": "Payment file",
+        "et": "Maksefail"
       },
       "stream": "bank.payment-file",
       "titleField": "messageId",
@@ -129686,7 +129693,8 @@
     {
       "entity": "annual-report-year",
       "label": {
-        "en": "Annual report year view"
+        "en": "Annual report",
+        "et": "Majandusaasta aruanne"
       },
       "stream": "annual-report.year",
       "titleField": "id",
@@ -129822,7 +129830,8 @@
     {
       "entity": "inbox-item",
       "label": {
-        "en": "Inbox item view"
+        "en": "Inbox item",
+        "et": "Sisendkausta kirje"
       },
       "stream": "inbox.item",
       "titleField": "fileName",
@@ -131129,7 +131138,8 @@
     {
       "entity": "item",
       "label": {
-        "en": "Item view"
+        "en": "Item",
+        "et": "Kaup"
       },
       "stream": "inventory.item",
       "titleField": "description",
@@ -131411,7 +131421,8 @@
     {
       "entity": "location",
       "label": {
-        "en": "Location view"
+        "en": "Location",
+        "et": "Ladu"
       },
       "stream": "inventory.location",
       "titleField": "name",
@@ -131514,7 +131525,8 @@
     {
       "entity": "stock-document",
       "label": {
-        "en": "Stock document view"
+        "en": "Stock document",
+        "et": "Laodokument"
       },
       "stream": "inventory.document",
       "titleField": "no",
@@ -131840,7 +131852,8 @@
     {
       "entity": "inventory-posting-setup",
       "label": {
-        "en": "Inventory posting setup view"
+        "en": "Inventory posting setup",
+        "et": "Varude konteerimise seadistus"
       },
       "stream": "inventory.posting-setup",
       "titleField": "productGroup",
@@ -131937,7 +131950,8 @@
     {
       "entity": "cost-version",
       "label": {
-        "en": "Cost version view"
+        "en": "Cost version",
+        "et": "Kuluversioon"
       },
       "stream": "inventory.cost-version",
       "titleField": "description",
@@ -132024,7 +132038,8 @@
     {
       "entity": "standard-cost",
       "label": {
-        "en": "Standard cost view"
+        "en": "Standard cost",
+        "et": "Standardkulu"
       },
       "stream": "inventory.standard-cost",
       "titleField": "itemNo",
@@ -132401,7 +132416,8 @@
     {
       "entity": "stock-lot",
       "label": {
-        "en": "Stock lot view"
+        "en": "Lot",
+        "et": "Partii"
       },
       "stream": "inventory.lot",
       "titleField": "lot",
@@ -132625,7 +132641,8 @@
     {
       "entity": "order-posting-setup",
       "label": {
-        "en": "Order posting setup view"
+        "en": "Order posting setup",
+        "et": "Tellimuste konteerimise seadistus"
       },
       "stream": "order-posting-setup",
       "titleField": "productGroup",
@@ -132713,7 +132730,8 @@
     {
       "entity": "purchase-order",
       "label": {
-        "en": "Purchase order view"
+        "en": "Purchase order",
+        "et": "Ostutellimus"
       },
       "stream": "purchase-order",
       "titleField": "no",
@@ -133410,7 +133428,8 @@
     {
       "entity": "purchase-receipt",
       "label": {
-        "en": "Purchase receipt view"
+        "en": "Receipt",
+        "et": "Kauba vastuvõtt"
       },
       "stream": "purchase-receipt",
       "titleField": "no",
@@ -133890,7 +133909,8 @@
     {
       "entity": "sales-order",
       "label": {
-        "en": "Sales order view"
+        "en": "Sales order",
+        "et": "Müügitellimus"
       },
       "stream": "sales-order",
       "titleField": "no",
@@ -134606,7 +134626,8 @@
     {
       "entity": "sales-shipment",
       "label": {
-        "en": "Sales shipment view"
+        "en": "Shipment",
+        "et": "Lähetus"
       },
       "stream": "sales-shipment",
       "titleField": "no",
@@ -135073,7 +135094,8 @@
     {
       "entity": "purchase-return",
       "label": {
-        "en": "Purchase return view"
+        "en": "Return to vendor",
+        "et": "Tagastus hankijale"
       },
       "stream": "purchase-return",
       "titleField": "no",
@@ -135306,7 +135328,8 @@
     {
       "entity": "sales-return",
       "label": {
-        "en": "Sales return view"
+        "en": "Customer return",
+        "et": "Kliendi tagastus"
       },
       "stream": "sales-return",
       "titleField": "no",
@@ -135540,7 +135563,8 @@
     {
       "entity": "bom",
       "label": {
-        "en": "Bom view"
+        "en": "BOM",
+        "et": "Kooslus"
       },
       "stream": "manufacturing.bom",
       "titleField": "itemNo",
@@ -136028,7 +136052,8 @@
     {
       "entity": "routing",
       "label": {
-        "en": "Routing view"
+        "en": "Routing",
+        "et": "Marsruut"
       },
       "stream": "manufacturing.routing",
       "titleField": "itemNo",
@@ -137935,7 +137960,8 @@
     {
       "entity": "work-center",
       "label": {
-        "en": "Work center view"
+        "en": "Work center",
+        "et": "Töökeskus"
       },
       "stream": "manufacturing.work-center",
       "titleField": "name",
@@ -138096,7 +138122,8 @@
     {
       "entity": "overhead-rule",
       "label": {
-        "en": "Overhead rule view"
+        "en": "Overhead rule",
+        "et": "Üldkulu reegel"
       },
       "stream": "manufacturing.overhead-rule",
       "titleField": "code",

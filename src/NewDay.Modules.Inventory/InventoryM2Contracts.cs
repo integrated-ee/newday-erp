@@ -244,6 +244,7 @@ public sealed record StockLotLocationView(
 /// <param name="Locations">The lot's quantity per location.</param>
 /// <param name="Attributes">The lot's attributes, for the correction's prefill.</param>
 /// <param name="HasAttributes">"true" when the item has lot attributes.</param>
+[Label("en", "Lot"), Label("et", "Partii")]
 public sealed record StockLotView(
     [Label("en", "Item no."), Label("et", "Kauba nr"), Reference("item")] string ItemNo,
     [Label("en", "Lot"), Label("et", "Partii")] string Lot,

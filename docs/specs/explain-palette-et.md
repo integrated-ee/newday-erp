@@ -111,6 +111,8 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
    (`finance.company-details`). Each carries its English and Estonian label on its C# state type, the one given to
    `Record<TState>(category)` or `InternalRecord<TState>(category)`, and the UI metadata has them in `messages.records`,
    category to label. Nothing else of such a record is there, so it gets no page, list or link.
+   A kind of record has both labels on the view its page reads, in the words of its page and menu: *Item* / *Kaup*, not
+   "Item view" (#1048).
 8. **Palette synonyms are metadata.** Commands and views carry `keywords` per language (generated for commands
    from the C# record, shipped in the view JSON for views). Matching stays case- and diacritic-insensitive and
    word-prefix based (no infix or typo matching in this change, see open questions; extended by 8a).
@@ -195,6 +197,7 @@ positive, as every explain amount); only the panel shows Debit / Credit (decisio
 | E38 | The shipped contracts | UI in Estonian: the history of a fiscal year names `period.open`, a result names `period.opened` | *Ava periood*, *Periood avatud*. The UI metadata has both labels of every registered command and event, in its entry or in `messages.commands` / `messages.events`, never in both; `period.open` and `vat.record-filing-result` are still in no command list. A name the server does not know is shown as it is |
 | E41 | The shipped distribution | — | Guard: every record category, internal ones too, that no kind of record describes has an English and an Estonian label written on its state type, and the UI metadata has both in `messages.records`; a category that a kind of record describes is not there. The failure names each without one. An exception, for a record nobody can meet in an approval, stands in the test's list with its reason; there is none today |
 | E42 | A request that sets the company's details, one that sets its logo and one that archives it | Its approval page in Estonian | The effect names *Ettevõtte andmed*, *Ettevõtte logo*, *Ettevõtte arhiveerimine*, also in the table of what changed since. A category the server does not name is shown as it is |
+| E43 | The shipped distribution | — | Guard: every kind of record has an English and an Estonian label written on its view type. The failure names each without one. A partner module's kind has its labels in the module's manifest |
 
 ## 3. The palette (#243)
 

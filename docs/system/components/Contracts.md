@@ -129,7 +129,7 @@ names: internal commands, the kernel's commands no module surfaces, and the kern
 (`ContractLabelTests`, E37, E38) fails when a registered command or event has no Estonian label or is not in the metadata.
 `messages.records` (#1027, decision 7c) does the same for the record categories, internal ones too, that no kind of record
 in `records` describes: the labels stand on the state type given to `Record<TState>` or `InternalRecord<TState>`, and an
-approval names the records it saves by them. The same guard (E41) wants both languages on each.
+approval names the records it saves by them. The same guard (E41) wants both languages on each, and on the view of every kind of record (E43, #1048).
 `ContractFiles.Render` writes them as `contracts/openapi.json`, `contracts/mcp-tools.json` and
 `contracts/ui-metadata.json`: indented, LF line endings, one trailing newline, deterministic.
 
