@@ -399,8 +399,12 @@ there, and a location without stock could keep the late cost. In case 1 below, S
 2. **Where the part goes.** A reversed transfer passes it on, in a notice, to the location its goods went back to. A reversed customer's
    return gives it to the item's adjustment account, as when the late cost comes first (#929). The shipment's account has the share of its
    own goods only.
-3. **The order of the bookings.** When the reversal leaves no stock, the balances are the same whether the late cost comes before it or after it.
-   When goods are left they can differ (previous erratum, point 7).
+3. **The order of the bookings.** When the reversal leaves no stock, the balances are the same whether the late cost is booked just before it or
+   after it. When goods are left they can differ (previous erratum, point 7).
+   - *A return of goods that were shipped after the receipt* stays as it was before #1069. When it is reversed, the late cost is with the
+     goods that are still there, if it was booked before the reversal, and in the cost of sales if it was booked after it. No value is lost.
+     Example at 8.00 a piece: PLANT has 10 and moves 1 to SHOP. SHOP receives 1, ships 1, moves 1 to PLANT and gets the shipped one back;
+     that return is reversed. A late cost of 1.00 on SHOP's receipt gives PLANT 81.00 and 4010 0.00 before the reversal, 80.00 and 1.00 after it.
 4. **Unchanged:** every history without such a reversal after the receipt, a late cost that comes in a notice, late-cost rule 1, and FIFO
    and specific items, whose reversals take layers.
 5. **Books that exist.** Nothing is worked out again. What a location without stock has kept stays until goods arrive there or a person moves it
@@ -418,7 +422,7 @@ Given **G-R(n, p)**: late-cost rule 2; WIDGET (average), n pieces at p received 
 receipt, and the late cost is for that one.
 
 COST144's cases. No sales invoice is posted, so what shipped goods cost is on 1510 (shipped not invoiced), and only their part of the late cost is
-on 4010:
+on 4010. The issues' cost is on 4000, which is named where a returned piece's part goes there too:
 
 | Case | Bookings | Late cost, booked last | Booked before the reversal |
 | --- | --- | --- | --- |
