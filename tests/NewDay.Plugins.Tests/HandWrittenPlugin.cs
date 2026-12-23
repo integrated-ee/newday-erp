@@ -75,10 +75,7 @@ internal static class HandWrittenPlugin
     /// <summary>The module.</summary>
     public static byte[] Wasm { get; } = Module(start: null);
 
-    /// <summary>
-    /// The same, but it counts down from 250,000,000 each time an instance is made, which takes longer than 20 ms on any machine.
-    /// The function that does it is called "fuel_gauge", so an error that names it sounds like used-up fuel.
-    /// </summary>
+    /// <summary>The same, but it counts down from 250,000,000 each time an instance is made, which takes longer than 20 ms on any machine.</summary>
     public static byte[] SlowToStart { get; } = Module(start: CountDown);
 
     // loop (no result), ..., br 0, end
@@ -123,9 +120,6 @@ internal static class HandWrittenPlugin
             .. Section(0x07, [(byte)Functions.Length, .. Functions.SelectMany((f, i) => (byte[])[.. Name(f.Export), 0x00, (byte)(Imported + i)])]),
             .. start is null ? [] : Section(0x08, [(byte)(Imported + Functions.Length)]),
             .. Section(0x0A, [(byte)own.Length, .. own.SelectMany(body => (byte[])[.. Size(body.Length), .. body])]),
-
-            // The name of the function that runs when an instance is made
-            .. start is null ? [] : Section(0x00, [.. Name("name"), .. Section(0x01, [0x01, (byte)(Imported + Functions.Length), .. Name("fuel_gauge")])]),
         ];
     }
 

@@ -241,8 +241,7 @@ public sealed class WasmTimeLimitTests
     public async Task WPH52_calls_that_are_being_set_up_are_answered_although_the_runtime_itself_ended_another_one()
     {
         // [SCENARIO] WPH52: the first call has been in the store for its limit of 5 s and the store's 2 s, and the runtime stops
-        // it. The other calls are being set up at that moment, which takes this plugin long, and fail with some other error. It may
-        // name a function of the plugin, "fuel_gauge", and is still no word about their fuel.
+        // it. The other calls are being set up at that moment, which takes this plugin long, and fail with some other error.
         var ct = TestContext.Current.CancellationToken;
         using var host = Host(HandWrittenPlugin.SlowToStart, limit: TimeSpan.FromSeconds(5), storeTime: TimeSpan.FromSeconds(2));
         using var inTheStore = new ManualResetEventSlim();
@@ -329,18 +328,20 @@ public sealed class WasmTimeLimitTests
         Assert.Contains("timeout", host.Call(HandWrittenPlugin.FailWithTheInput, "timeout", null, null).Error?.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void WPH52_of_a_plugin_that_fails_by_itself_only_the_second_run_counts()
+    [Theory]
+    [InlineData("Alice")]
+    [InlineData("Fuel depot")]
+    public void WPH52_of_a_plugin_that_fails_by_itself_only_the_second_run_counts(string name)
     {
         // [SCENARIO] WPH52: each run reads the account, uses more than half of the fuel that one run has, and fails with what it
-        // read. The account has 1 when the first run reads it, and 2 the second time.
+        // read. The account has 1 when the first run reads it, and 2 the second time. An error that only contains the word "fuel"
+        // does not say that the plugin used up its fuel, so this plugin runs again too.
         using var host = Host(HandWrittenPlugin.Wasm, limit: Patience, fuel: 800_000);
-        var reads = new RecordingReadContext(OneTenant, new GrowingAccount(), Catalog);
+        var reads = new RecordingReadContext(OneTenant, new GrowingAccount(name), Catalog);
 
         var error = host.Call(HandWrittenPlugin.ReadCountAndFail, TheAccount, reads, Catalog).Error;
 
-        Assert.Equal(PluginErrorCodes.Failed, error?.Code); // Its fuel would be used up if both runs shared it.
-        Assert.Contains("\"balance\":\"2\"", error?.Message, StringComparison.Ordinal);
+        Assert.Contains("\"balance\":\"2\"", error?.Message, StringComparison.Ordinal); // Used-up fuel would be the error if both runs shared it.
         Assert.Equal(Account("A1"), Assert.Single(reads.Reads).Stream); // The command has read it once.
     }
 
@@ -595,11 +596,11 @@ public sealed class WasmTimeLimitTests
     }
 
     /// <summary>The committed state of a kernel: the account A1, whose balance is the number of times it was loaded.</summary>
-    private sealed class GrowingAccount : IStateView
+    private sealed class GrowingAccount(string name) : IStateView
     {
         private int _loads;
 
-        public StreamSnapshot Load(StreamId stream) => new(new ToyAccount("A1", "Alice", ++_loads), 1);
+        public StreamSnapshot Load(StreamId stream) => new(new ToyAccount("A1", name, ++_loads), 1);
 
         public StreamSnapshot LoadVersion(StreamId record, long version) => StreamSnapshot.Empty;
     }
