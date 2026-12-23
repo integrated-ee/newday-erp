@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { formatDate } from '../format/date';
 import { addDecimals, compareDecimals, isCanonicalDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import {
@@ -259,16 +260,18 @@ function ProfitCard({ profit }: { profit: ProfitAndLossFigures }) {
 }
 
 function VatCard({ vat, currency }: { vat: VatFigures; currency: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const amount = useAmount();
   const reclaim = vat.payable.startsWith('-');
   const magnitude = reclaim ? vat.payable.slice(1) : vat.payable;
   return (
     <Card title={t('home.figures.vat')} link={vat.link}>
-      <p className="key-figure-line muted">{`${vat.returnCode} ${vat.periodStart} – ${vat.periodEnd}`}</p>
+      <p className="key-figure-line muted">
+        {vat.returnCode} <span className="nowrap">{formatDate(vat.periodStart, locale)}</span> – <span className="nowrap">{formatDate(vat.periodEnd, locale)}</span>
+      </p>
       <p className="key-figure-big numeric">{`${amount(magnitude)} ${currency}`}</p>
       <p className="key-figure-line">{t(reclaim ? 'home.figures.vat.toReclaim' : 'home.figures.vat.toPay')}</p>
-      {vat.dueDate && <p className="key-figure-line">{t('home.figures.vat.due', { date: vat.dueDate })}</p>}
+      {vat.dueDate && <p className="key-figure-line">{t('home.figures.vat.due', { date: formatDate(vat.dueDate, locale) })}</p>}
       {vat.overdue && (
         <p className="key-figure-line key-figure-attention" role="status">
           {t('home.figures.vat.overdue')}
