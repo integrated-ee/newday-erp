@@ -61,7 +61,11 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // members that are 0, null or empty here, because the demo reverses no output. Plan and ledger unchanged; with only these
         // members left out of the JSON, #910 gives the old value exactly.
         // Was accc07558d0d341b438436b0cfb818be9d03af754e0b1c3c3f1acf647baacec1.
-        State: "9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c");
+        // Re-pinned for #922 (whatever can be posted can be reversed): a line of a standard item on a stock receipt gains movedValue,
+        // here the 6 lines of the opening stock. Plan and ledger unchanged; with only that member left out of the JSON, the old value
+        // comes back exactly.
+        // Was 9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c.
+        State: "bae6ce1bf8fa9a262346b59b1e8fd8d41f9d8cb1986bea59c17d2be47ecea0bf");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

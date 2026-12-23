@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:0945536711894c8a",
+    "version": "sha256:2bc40bae614857e8",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -1621,6 +1621,89 @@
           },
           "403": {
             "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/approvals/{approvalId}": {
+      "get": {
+        "operationId": "get_approval",
+        "summary": "Read a request",
+        "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "approvalId",
+            "in": "path",
+            "required": true,
+            "description": "The request's id, as get_queue writes it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required): send X-Company-Id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in this company (approval.not-found).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5176,6 +5259,32 @@
             "x-labels": {
               "en": "Status"
             }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "approval",
+              "notice",
+              "problem"
+            ],
+            "default": "problem",
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "labels": {
+            "title": "Labels",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": null,
+            "x-labels": {
+              "en": "Labels"
+            }
           }
         },
         "required": [
@@ -5279,6 +5388,546 @@
           "name",
           "email",
           "onBehalfOf"
+        ],
+        "additionalProperties": false
+      },
+      "ApprovalResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "status": {
+            "title": "Status",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "x-labels": {
+              "en": "Status"
+            }
+          },
+          "labels": {
+            "title": "Labels",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Labels"
+            }
+          },
+          "openedAt": {
+            "title": "Opened at",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-labels": {
+              "en": "Opened at"
+            }
+          },
+          "requestedBy": {
+            "title": "Requested by",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Requested by"
+            }
+          },
+          "onBehalfOf": {
+            "title": "On behalf of",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "On behalf of"
+            }
+          },
+          "own": {
+            "title": "Own",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Own"
+            }
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "commandId": {
+                  "title": "Command id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Command id"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
+                "input": {
+                  "title": "Input",
+                  "x-labels": {
+                    "en": "Input"
+                  }
+                },
+                "withheld": {
+                  "title": "Withheld",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
+                  }
+                },
+                "redacted": {
+                  "title": "Redacted",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Redacted"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "commandId",
+                "labels",
+                "partnerModule",
+                "input",
+                "withheld",
+                "withheldReason",
+                "redacted"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Steps"
+            }
+          },
+          "followUps": {
+            "title": "Follow ups",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
+                "input": {
+                  "title": "Input",
+                  "x-labels": {
+                    "en": "Input"
+                  }
+                },
+                "withheld": {
+                  "title": "Withheld",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
+                  }
+                },
+                "redacted": {
+                  "title": "Redacted",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Redacted"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "labels",
+                "partnerModule",
+                "input",
+                "withheld",
+                "withheldReason",
+                "redacted"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Follow ups"
+            }
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "object",
+            "properties": {
+              "rule": {
+                "title": "Rule",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Rule"
+                }
+              },
+              "policyVersion": {
+                "title": "Policy version",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Policy version"
+                }
+              },
+              "consequenceClass": {
+                "title": "Consequence class",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Consequence class"
+                }
+              },
+              "followUp": {
+                "title": "Follow up",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "command": {
+                    "title": "Command",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Command"
+                    }
+                  },
+                  "commandId": {
+                    "title": "Command id",
+                    "type": "string",
+                    "format": "uuid",
+                    "x-labels": {
+                      "en": "Command id"
+                    }
+                  },
+                  "followUpOf": {
+                    "title": "Follow up of",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Follow up of"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "commandId",
+                  "followUpOf"
+                ],
+                "additionalProperties": false,
+                "x-labels": {
+                  "en": "Follow up"
+                }
+              }
+            },
+            "required": [
+              "rule",
+              "policyVersion",
+              "consequenceClass",
+              "followUp"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Policy"
+            }
+          },
+          "reason": {
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Reason"
+            }
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "title": "Kind",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "id": {
+                  "title": "Id",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Id"
+                  }
+                },
+                "label": {
+                  "title": "Label",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Label"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Sources"
+            }
+          },
+          "vouched": {
+            "title": "Vouched",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Vouched"
+            }
+          },
+          "decidedBy": {
+            "title": "Decided by",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "person",
+                  "agent",
+                  "plugin",
+                  "system"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Decided by"
+            }
+          },
+          "rejectionReason": {
+            "title": "Rejection reason",
+            "enum": [
+              "incorrect",
+              "duplicate",
+              "not-needed",
+              "suspicious",
+              "other",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Rejection reason"
+            }
+          },
+          "note": {
+            "title": "Note",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Note"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "labels",
+          "openedAt",
+          "requestedBy",
+          "onBehalfOf",
+          "own",
+          "steps",
+          "followUps",
+          "policy",
+          "reason",
+          "sources",
+          "vouched",
+          "decidedBy",
+          "rejectionReason",
+          "note"
         ],
         "additionalProperties": false
       },

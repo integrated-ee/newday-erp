@@ -62,7 +62,7 @@ public enum ReadTarget
 /// <param name="Type">Its JSON Schema type.</param>
 public sealed record ReadRouteParameter(string Name, string Description, string Type = "string");
 
-/// <summary>The eight generic read routes, in the table order of spec mcp-parity decision 3, then <c>search</c> (spec global-search).</summary>
+/// <summary>The seven generic read routes, in the table order of spec mcp-parity decision 3, then <c>search</c> (spec global-search) and <c>get_approval</c> (spec approval-review-card).</summary>
 public static class ReadRoutes
 {
     private const string ReadAccess = "The caller may not read the books of this company (auth.not-permitted).";
@@ -74,7 +74,7 @@ public static class ReadRoutes
     private const string Unavailable = "No kernel is configured on this server (read.not-available).";
     private const string Redacted = " Members listed in `redacted` hold text from outside the company and are hidden from agents.";
 
-    /// <summary>Every generic read route, in decision 3's table order, then <c>search</c>.</summary>
+    /// <summary>Every generic read route, in decision 3's table order, then <c>search</c> and <c>get_approval</c>.</summary>
     public static IReadOnlyList<ReadRoute> All { get; } =
     [
         new("GET", ReadPaths.Companies, "list_companies", "Companies",
@@ -163,6 +163,20 @@ public static class ReadRoutes
                 new(503, Unavailable),
             ],
         },
+        new("GET", ReadPaths.Approval, "get_approval", "Read a request",
+            "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. It shows what the asker was shown then; to see what approving it does now, `simulate` `approval.approve`. Only a person can do that, approve it or reject it. A command with `withheld` true has no input here, and `withheldReason` says why: `not-permitted`, it is about access or personal data and the reader has no right to that; `outside-text-unknown`, nothing says which of its fields hold text from outside, so only a person who opens the request sees them." + Redacted,
+            typeof(ApprovalReadInput), typeof(ApprovalResponse))
+        {
+            RestDescription = "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
+            Refusals =
+            [
+                new(400, CompanyRequired),
+                new(401, NotSignedIn),
+                new(403, ReadAccess),
+                new(404, "No such request in this company (approval.not-found)."),
+                new(503, Unavailable),
+            ],
+        },
     ];
 
     /// <summary>The route whose tool is <paramref name="toolName"/>, or null.</summary>
@@ -219,6 +233,11 @@ public sealed record LookupReadInput(
 /// <param name="Id">The principal's id.</param>
 public sealed record PrincipalReadInput(
     [Hint("en", "The principal id, as explain and history write actors.")] string Id);
+
+/// <summary>The input of <c>get_approval</c> (<c>GET /approvals/{approvalId}</c>).</summary>
+/// <param name="ApprovalId">The approval id.</param>
+public sealed record ApprovalReadInput(
+    [Hint("en", "The request's id, as get_queue writes it.")] string ApprovalId);
 
 /// <summary>The input of <c>get_history</c> (<c>GET /history/{category}/{key}</c>).</summary>
 /// <param name="Category">The record's stream category.</param>

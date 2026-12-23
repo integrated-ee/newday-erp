@@ -334,7 +334,7 @@ The channel's I/O is `ITaxFilingChannel`, registered as a service by the composi
 ## Workers and integrations
 
 `TaxFilingService` (hosted only with a database): subscriber `tax-returns.filing` over the event log, one instance at
-a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s), back-off interval × failures, at
+a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s, at most a day), back-off interval × failures, at
 most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant from the command's audit
 record and runs `TaxFilingWorker.HandleAsync`:
 

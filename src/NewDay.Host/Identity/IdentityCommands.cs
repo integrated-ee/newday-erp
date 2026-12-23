@@ -448,7 +448,7 @@ public static class IdentityReadNames
 /// <see cref="AcceptInvitation"/> at sign-in; everything else is an admin's command (scope <c>identity.admin</c>).
 /// <see cref="NewDayHost.CreateBuilder"/> installs it when the module list has none.
 /// </summary>
-public sealed class IdentityModule : IModule
+public sealed class IdentityModule : IHostModule
 {
     /// <summary>The module name.</summary>
     public const string ModuleName = "identity";

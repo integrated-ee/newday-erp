@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Inventory;
@@ -307,6 +308,7 @@ public sealed record StockOnHandState(string ItemNo, string LocationCode, string
 /// <param name="ToLine">A transfer's destination line, or a bin move's in-line.</param>
 /// <param name="BookQuantity">A count line's book quantity.</param>
 /// <param name="CountedQuantity">A count line's counted quantity.</param>
+/// <param name="MovedValue">A standard item's receipt line: the value that went into stock, where the event says it (<see cref="StockReceiptPostedLine.MovedValue"/>).</param>
 /// <remarks>A count line's <see cref="Quantity"/> and <see cref="Value"/> are the signed difference and its value.</remarks>
 public sealed record StockDocumentLine(
     string ItemNo,
@@ -324,7 +326,8 @@ public sealed record StockDocumentLine(
     long? ToVersion = null,
     int? ToLine = null,
     decimal? BookQuantity = null,
-    decimal? CountedQuantity = null);
+    decimal? CountedQuantity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? MovedValue = null);
 
 /// <summary>A stock document (stream <c>inventory.document</c>).</summary>
 /// <param name="No">The number.</param>
