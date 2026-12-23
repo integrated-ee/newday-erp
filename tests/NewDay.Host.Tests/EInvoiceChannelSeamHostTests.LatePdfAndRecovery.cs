@@ -11,7 +11,9 @@ namespace NewDay.Host.Tests;
 /// docs/specs/e-invoice-channel-seams.md, decisions 11a and 14a as changed on 23 Dec 2026 from the review of #971, on the real
 /// host: a send whose PDF is not there does not hold up the next one, and goes within seconds once its PDF is there (ES29a5);
 /// the send requests that lost their rows are looked for only once the log has delivered what it had (ES29w12), again each
-/// time the server gets the lease (ES29w13), and again a minute after a listing that failed (ES29w14). Written with the code.
+/// time the server gets the lease (ES29w13), and again a minute after a listing that failed (ES29w14); a listing that fails is
+/// logged once until it works again, also after a request could not be looked at (ES29w14a, the review of #1010). Written with
+/// the code.
 /// </summary>
 public sealed partial class EInvoiceChannelSeamHostTests
 {
@@ -150,6 +152,88 @@ public sealed partial class EInvoiceChannelSeamHostTests
         Assert.Single(channel.KeysOf("SI-1").Distinct());
         Assert.Empty(await RowsAsync(server));
     }
+
+    [Fact]
+    public async Task ES29w14a_a_listing_that_fails_after_a_request_could_not_be_looked_at_is_logged_once_until_it_works_again()
+    {
+        // [SCENARIO] ES29w14a (decision 11a, the review of #1010): SI-1 lost its row, and no row can be written, so the recovery
+        // cannot give SI-1 one (4921) and is unfinished. Then the waiting sends cannot be read either. That is logged too: once
+        // while it lasts, and once more when it fails again after the listing has worked in between.
+        const string NotListed = "EInvoicingWorker: E-invoicing: the send requests without a waiting row could not be looked for";
+        var logs = new EverythingLogged();
+        var server = await ServerAsync() with { Logs = logs };
+        var company = await CompanyAsync(server, Fake);
+        await InvoiceAsync(server, company, send: true);
+        var channel = new Operator(Fake);
+        await LoseRowAsync(server, channel);
+        var before = channel.Tried.Count;
+        await using var source = NpgsqlDataSource.Create(server.Database);
+        await RefuseRowsAsync(source);
+        int NotRecovered() => Lines(logs.Text, "EInvoicingWorker: E-invoicing: the pending send request in ", "could not be given one now");
+
+        await using var app = await StartedAsync(server, [channel], "--Database:MigrateOnStartup=false");
+        await UntilAsync(async () => NotRecovered() == 1 && await RowTriesAsync(source) > 0, "SI-1 given no row by the recovery", server);
+
+        await RenameAsync(source, "send_wait", "send_wait_away");
+        await UntilAsync(() => Task.FromResult(Occurrences(logs.Text, NotListed) == 1), "the failed listing in the log", server, tick: true);
+        await TickAsync(server, 120);
+
+        Assert.Equal(1, Occurrences(logs.Text, NotListed)); // looked for again for 20 minutes, not logged again
+
+        await RenameAsync(source, "send_wait_away", "send_wait");
+        var refused = await RowTriesAsync(source);
+        await UntilAsync(async () => await RowTriesAsync(source) > refused, "the waiting sends read again, and SI-1 looked at again", server, tick: true);
+        await RenameAsync(source, "send_wait", "send_wait_away");
+        await UntilAsync(() => Task.FromResult(Occurrences(logs.Text, NotListed) == 2), "the listing that failed again in the log", server, tick: true);
+
+        Assert.Equal(1, NotRecovered());
+        Assert.Equal(before, channel.Tried.Count);
+
+        await RenameAsync(source, "send_wait_away", "send_wait");
+        await AllowRowsAsync(source);
+        await UntilAsync(async () => await SentAsync(server, company, 1), "SI-1 sent once its row can be written", server, tick: true);
+        Assert.Equal(["SI-1"], channel.Tried.Skip(before));
+        Assert.Single(channel.KeysOf("SI-1").Distinct());
+        Assert.Empty(await RowsAsync(server));
+    }
+
+    /// <summary>
+    /// From now on no waiting row can be written: a trigger refuses each one, and counts it in a sequence, which a refusal does
+    /// not roll back (<see cref="RowTriesAsync"/>).
+    /// </summary>
+    private static async Task RefuseRowsAsync(NpgsqlDataSource source)
+    {
+        string[] statements =
+        [
+            "CREATE SEQUENCE public.test_send_wait_tries",
+            "CREATE FUNCTION public.test_refuse_send_wait() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ "
+                + "BEGIN PERFORM nextval('public.test_send_wait_tries'); RAISE EXCEPTION 'the test refuses to write this row'; END $$",
+            $"CREATE TRIGGER test_refuse_send_wait BEFORE INSERT ON {EInvoicePollLeaseSchema.SendWaitTable} FOR EACH ROW EXECUTE FUNCTION public.test_refuse_send_wait()",
+        ];
+        foreach (var statement in statements)
+        {
+            await using var refuse = source.CreateCommand(statement);
+            await refuse.ExecuteNonQueryAsync(Ct);
+        }
+    }
+
+    /// <summary>Waiting rows can be written again.</summary>
+    private static async Task AllowRowsAsync(NpgsqlDataSource source)
+    {
+        await using var allow = source.CreateCommand($"DROP TRIGGER test_refuse_send_wait ON {EInvoicePollLeaseSchema.SendWaitTable}");
+        await allow.ExecuteNonQueryAsync(Ct);
+    }
+
+    /// <summary>How many waiting rows were refused since <see cref="RefuseRowsAsync"/>.</summary>
+    private static async Task<long> RowTriesAsync(NpgsqlDataSource source)
+    {
+        await using var tries = source.CreateCommand("SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.test_send_wait_tries");
+        return (long)(await tries.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>The lines of the log that hold every one of <paramref name="parts"/>.</summary>
+    private static int Lines(string text, params string[] parts) =>
+        text.Split('\n').Count(line => parts.All(part => line.Contains(part, StringComparison.Ordinal)));
 
     /// <summary>
     /// Runs the server until SI-1, which the operator cannot take, waits for the channel in a row after a try; then the row is

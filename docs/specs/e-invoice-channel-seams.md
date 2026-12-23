@@ -260,7 +260,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - **Only two requests are left out until the next start,** each logged once: one whose stream has no send request, and
       one whose stream holds an event of a module that is not installed *(23 Dec, review of #971)*. **A request that cannot be
       looked at for any other reason,** also one nobody foresaw, is looked for again after 1, 2, 4 and 8 minutes and then every
-      15; its failure is logged the first time only *(23 Dec, review of #1010)*. The others get their rows.
+      15; its failure is logged the first time only *(23 Dec, review of #1010)*. The others get their rows. A listing that
+      fails, of the tenants or of one tenant's requests, is logged the first time since that listing last worked, also when
+      the search was unfinished already *(23 Dec, review of #1010)*.
     - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
       receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
@@ -553,8 +555,8 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29p1 | A send breaks 5 times in the channel with an unexpected error | Deliveries | Failed; the text says that the document may have arrived |
 | ES29p2 | The operator accepts SI-1, or refuses it, and storing that fails; from T + 1 min it cannot be reached, or its connector breaks each time | Rounds; a restart at T + 1 h and SI-1 delivered again 6 times; rounds up to T + 30 h; then the operator answers | Never given up; the deliveries call nobody and throw nothing. In the end `e-invoice.sent`, or `e-invoice.send-failed` with the operator's own code and text; one key; no row |
 | ES29q | A send, or a receiver check, that does not return, whether or not the connector heeds the cancellation; a time limit of *(#1010)* 3 s | The subscriber gets SI-1, and SI-2 a minute later | SI-1: `Waiting`, and the channel is paused; SI-2 goes on |
-| ES29q1 | A delivery status that does not come; a time limit of 200 ms | `RefreshStatusesAsync`; again after 2 minutes, when it comes | `EInvoiceChannelUnavailableException`, nothing recorded and the lease given back; then the status is recorded |
-| ES29q2 | Copy {A, B}; the list does not come, whether or not the connector heeds the cancellation; a time limit of 200 ms | Sync; again when it comes | `Failed` with `e-invoice.channel-unavailable`, the copy is {A, B}; then `Completed` |
+| ES29q1 | A delivery status that does not come; a time limit of *(#1010)* 3 s | `RefreshStatusesAsync`; again after 2 minutes, when it comes | `EInvoiceChannelUnavailableException`, nothing recorded and the lease given back; then the status is recorded |
+| ES29q2 | Copy {A, B}; the list does not come, whether or not the connector heeds the cancellation; a time limit of *(#1010)* 3 s | Sync; again when it comes | `Failed` with `e-invoice.channel-unavailable`, the copy is {A, B}; then `Completed` |
 | ES29r | A row whose event is not in the log; one whose event cannot be read because the log fails | Rounds up to T + 23 h 59 min; from T + 24 h | Both stay; the first is removed with one Error in the log, the second stays. Other rows go on |
 | ES29s | Rows whose next try is 30 minutes, 31 minutes and 2 days ahead | A round | The first is left alone; the other two are sent |
 | ES29s1 | SI-1 finds the channel unreachable at T; the clock is set back a day; the channel answers again | SI-2 is requested; a round a minute later | SI-2 waits without a call; then both are sent |
@@ -692,7 +694,8 @@ sent without the PDF.
   and one whose stream holds an event of a module that is not installed (ES29w11). Any other failure to look at a request,
   also one nobody foresaw, leaves the search unfinished; it is logged the first time (4921), not at each look after it, and
   the send loop looks again after 1, 2, 4 and 8 minutes and then every 15 (ES29w10). A listing that fails is logged the
-  same way (4922) and waits the same.
+  first time since it last worked (4922), per tenant, also when the search was unfinished already, and waits the same
+  (ES29w14a).
 - A request whose try may have reached the channel and that is found within the 24 hours gets a row whose 24 hours count
   from the request, not from now (ES29w1, ES29w1c). Else a request found after 23 hours could be tried until the 47th, when
   the channel need no longer know its key.
@@ -711,8 +714,9 @@ since it started, or has waiting rows of. Outside Development and Testing a data
 (#449); then only the last two count.
 
 Changed rows: ES29a, ES29f and ES29v9 (a row at the first delivery) and ES29w1 (3 hours, and the first failure at the time
-of the request). ES29q has a time limit of 3 s: with 200 ms, the call that does return could miss it on a loaded machine.
-The rows below were written with the code. ES29a5 and ES29w12 to ES29w14 are on the server and PostgreSQL, with a clock that stands still unless the test moves it.
+of the request). ES29q, ES29q1 and ES29q2 have a time limit of 3 s: with 200 ms, the call that does return could miss it on a
+loaded machine, or the limit could run out before the call that does not return had started.
+The rows below were written with the code. ES29a5 and ES29w12 to ES29w14a are on the server and PostgreSQL, with a clock that stands still unless the test moves it.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -732,84 +736,12 @@ The rows below were written with the code. ES29a5 and ES29w12 to ES29w14 are on 
 | ES29w12 | SI-1 lost its row; a transaction that began before SI-2's posting is still open | The server starts; rounds pass; the transaction ends | SI-1 is not offered until the log has delivered SI-2's posting; then it is sent once, under its key |
 | ES29w13 | The start gave SI-1, which had lost its row, a row; SI-1 loses it again | Rounds pass; the lease connection is cut | No round offers SI-1; once the same server has the lease again, it is sent once, under its key |
 | ES29w14 | SI-1 lost its row; the waiting sends cannot be read when the server starts | The server starts; then they can be read | The failure is logged once (4922) and nothing is offered; a minute later SI-1 is found and sent once, under its key |
+| ES29w14a | SI-1 lost its row, and no waiting row can be written: the search cannot give SI-1 one | The server runs; the waiting sends cannot be read for 20 minutes; they can for a while, then cannot again; then rows can be written | SI-1's failure is logged once (4921). The failed listing is logged once while it lasts and once more when it fails again (4922), though the search was unfinished already. SI-1 is sent once at the end, under its key, and no row is left |
 | ES7a | A request in `test` or `live` | Requested; then failed | `outbound-e-invoice` shows that environment both times |
 
 The property of 11a: under any mix of deliveries, lost rows, lost and kept answers, an unreachable channel, restarts and a
 channel in another environment, every pending request has a row once the send loop has started. Then each ends once, none
 went to the channel under two keys, and the buyer got none twice.
-
-### Erratum, 22 Dec 2026: every worker's lease (#906)
-
-*Decided by the orchestrator, 22 Dec 2026.* ES29l is about the e-invoicing worker. The other background workers took their
-lease once at the start and never learned that it was lost, so two servers could work at the same time. The rule is now the
-same for all of them. It stands here because the shared way (`SubscriberLease`) came with ES29l; no other spec is about all
-workers.
-
-**When the lease is lost** (its connection is cut by a network fault or a database failover), the worker:
-
-1. stops: it makes no further call to anybody outside and sends no further batch or command;
-2. takes the lease again when it can, by itself, also when there is no new work and no other server; then it goes on from its
-   stored position;
-3. does nothing twice and skips nothing. Command ids come from what triggered them, so a step that both servers try is
-   committed once.
-
-**When it asks.** With `SubscriberLease.EnsureHeldAsync`: in every round, also an empty one; and before each step, after the
-work for the step was read and before anything is done with it. A step is one call to the outside or one command. A question
-only at the start of a round is not enough: what was read then may belong to another server by now.
-
-**What is under way.** A call that was already made cannot be taken back. Its answer is recorded, although the lease is gone;
-the worker does not ask between the call and the record of its answer. If another server takes over before that record is
-committed, it may make the same call again. The at-least-once rule of each worker is for that case, as for a crash: an
-e-mail has the same Message-ID, and the tax authority is asked for the submission first. After a submission that fails, the
-worker asks the authority once whether it has the return all the same. That question belongs to the submission and goes out
-without asking for the lease: it changes nothing there, and only its answer tells what to record.
-
-**The limit.** The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the
-same step: a machine stands still between the answer and the step for longer than the minute after which PostgreSQL gives its
-lease away; or, after a failover, the former primary still answers its servers while the new one has given the lease to
-another. A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that
-the other side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
-
-| Worker (its lease) | A step, which needs the lease | Also under the lease |
-| --- | --- | --- |
-| `inventory.costing` | One `cost.adjust` | The cycle pass: each `cost.settle-cycle`. The pass over the pending items (#924): each `cost.adjust` |
-| `manufacturing.costing` | One `production.adjust-cost`, or another command of the worker | The period-end pass: each `production.settle-variances` |
-| `number-series.index` | One `number-series.index-prefixes` | The same for all companies at the start |
-| `documents.render` | One PDF from the renderer | — |
-| `documents.email` | One message to the mail server | The sweep of messages that were put off |
-| `bank.inbox` | One `bank-import.propose`, or a refusal recorded on the item | — |
-| `e-invoicing.inbox` | One `e-invoice.receive`, or a refusal recorded on the item | — |
-| `tax-returns.filing` | One submission to the tax authority | — |
-| `e-invoicing.send` | ES29l to ES29l3 | — |
-
-A new worker with a lease gets a row here and takes the lease with `SubscriberLease.RunWhileHeldAsync`.
-
-**One start-up step takes no lease and needs none:** the upgrade of seller details (`slice-4/seller-master-data.md`), which every
-server runs when it starts. Its command id comes from the tenant and the company (SM56), and the command is refused once the
-company has details. Two servers that start together save one version for each company (SM73).
-
-WL1 to WL9 are on PostgreSQL. "Each worker" is the first eight rows above. WL10 to WL16 were written with the code, and so were
-the case of one round in WL2 and the last two checks of WL9: WL10 and WL11 are about the steps inside one piece of work, on the
-in-memory kernel; the others are on PostgreSQL.
-
-| # | Given | When | Then |
-| --- | --- | --- | --- |
-| WL1 | Each worker, idle; its lease connection is cut and another holds the lease | Two units of work come; time passes; then the lease is free | No step while another holds the lease; then both are done, once each |
-| WL2 | Rendering, e-mail, tax filing; two units; the first call has no answer yet when the lease is cut and another holds it. The number series index, the two inbox workers and tax filing: both units are there before the worker looks, so one round brings both, and the first step is not recorded yet | The answer comes, or the first step is recorded; time passes; then the lease is free | The answer is recorded and no further step is taken; then the second unit is done. One step for each unit |
-| WL3 | Each worker; servers a and b; the lease is cut until b holds it | Four units come | All are done once, and a takes no step |
-| WL4 | One server; every lease is cut at once while there is no work | Time passes; then a unit comes for each worker | Every lease is held again, by a new session; every unit is done once |
-| WL5 | One healthy server without work | Five seconds pass; then a unit comes for each worker | The same session holds each lease all the time |
-| WL6 | The mail server put a message off; the lease is cut and another holds it | The message becomes due; then the lease is free | No call while another holds the lease; then the message is sent once |
-| WL7 | A cost cycle that can always be settled; the lease is cut and another holds it | Time passes; then the lease is free | At most the settlement under way ends; then the pass goes on |
-| WL8 | A server with every module | It has started | The session locks it holds are those of the nine workers above and no others |
-| WL9 | The product's code | It is scanned | Nobody calls `AcquireAsync`; only the register sync calls `TryAcquireAsync`; whoever calls `RunWhileHeldAsync` also calls `EnsureHeldAsync`; no other code takes a session lock, except the two start-up locks. A worker class that asks through `BeforeStep` gets it wherever it is made, except for the preview of a document, which records nothing. Whoever follows the event log calls `RunWhileHeldAsync` |
-| WL10 | Item costing and production costing: one event that makes three batches or more; a cycle pass and a period-end pass with two settlements each; a pass over the pending items of two locations | The worker does it; or the lease is lost at the first, second or third question, and the work comes again, to the same worker or to another | It asks before each batch and each settlement, after what it needs was read. A lost lease leaves the batches made before it and ends the work at once, also in a pass that goes on after an item or an order that fails. Then the rest is done once, with the batches of a worker that never lost its lease |
-| WL11 | Rendering, e-mail, the two inbox workers and tax filing: one unit; also one that ends in a recorded failure or refusal | The worker does it; or the lease is lost at the question, and the unit comes again | It asks once, after everything was read; tax filing asks again between the question to the authority and the submission. It never asks between a call, or a refused command, and the record of it. Without the lease nothing is called, sent or recorded, and no attempt is counted; then the unit is done once |
-| WL12 | Production costing as the server runs it; an order with a variance in November; another holds the lease | November ends in the company's time zone; time passes; then the lease is free | No `production.settle-variances` while another holds the lease; then one |
-| WL13 | Servers a and b; another holds the lease of `number-series.index`; a new company | Server b starts; time passes; then the lease is free | Neither server goes over the companies while another holds the lease; then the company's index is made once |
-| WL14 | A worker that follows the log under its lease; three events, of which the second fails twice and the last once; or no event at all, and the lock is lost | It runs | It is told of each failure with its number in a row, the event comes again, and none is left out. Without events it still ends when the lock is lost, and that is no failure |
-| WL15 | The work on an event fails on a bug just as the server stops, which ends the work as a lost lease does. Production costing: the event reaches three orders and the first fails. An inbox worker: the last attempt at an item has failed, and recording that fails | The next server starts | The event is not skipped, as it is after a bug at another time (MF346, IN95). It comes again: all three orders are costed, and the item gets its `inbox.hand-on-failed`. COST116 says the same for item costing |
-| WL16 | An inbox worker: the last attempt at an item has failed, and the database cannot record that at the moment: the connection is lost, a failover ends the session, conflicts do not end, or the lock table is full. Or it refuses the record each time | The database can again; or it never takes the record | The event is not skipped. It comes again, the attempts it had still count, and the item gets its `inbox.hand-on-failed`. A refusal that would come each time is logged instead, and the worker goes on to the next item, as before |
 
 ### 4. Receiving
 
