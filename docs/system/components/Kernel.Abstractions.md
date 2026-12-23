@@ -459,7 +459,8 @@ anyone but a person signed in now before the handler); the record state `Company
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
 `person-data.erase`, `person-data.export`; the answer to a waiting request to unarchive passes the gate without it, #885);
 `CompanyArchiveErrorCodes` (`company.archived`,
-`company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
+`company.unarchive-needs-person`, `company.archive-restore-not-supported`, `company.nobody-can-unarchive` and the warning
+`company.unarchive-depends-on-policy` (#994), with en/et texts and next steps). The
 static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
 inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler
 `ArchivedAsync` (every archived company of a tenant, paged), `IsArchivedAsync` and `LeaveArchivedOutAsync` (the one
