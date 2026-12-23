@@ -808,9 +808,11 @@ would refuse removing the rule again): the work runs as a job inside the environ
    brings the source's schema with it, and the live server image must be the one that fits it.
 2. **Back up and rehearse at the source**: `tools/backup-local.sh`, then `tools/restore-local.sh` on
    the result (`docs/runbooks/local-backup.md`). Nothing may write to the source after the backup.
-   **No e-invoice may be pending at that moment.** A request that was never tried does not say which
-   service it was meant for, so the server here would send it through its own connection, for example a
-   test invoice to a real buyer. Look while the source's server still runs, a minute after the last
+   **No e-invoice may be pending at that moment.** A send request says which environment it was asked
+   in, and here it fails rather than going through another one (#925). But a posting that is marked to
+   be sent automatically and not requested yet says none, so the server here would send it through its
+   own connection, for example a test invoice to a real buyer; and a request from before #925 is
+   recorded as failed. Look while the source's server still runs, a minute after the last
    posting: `SELECT count(*) FROM e_invoicing.send_wait` must give 0, and in every company the query
    `e-invoice.outbound-list` with the filter `status` = `requested` must give no rows. Neither shows a
    posted invoice that is marked to be sent and that the send loop has not come to. So see first that the

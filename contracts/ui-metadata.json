@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4f50f6c0b910264b",
+  "version": "sha256:82e0c90b69ac6f3c",
   "languages": [
     "en",
     "et"
@@ -70673,6 +70673,17 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
             }
           }
         },
@@ -142530,8 +142541,8 @@
       },
       "e-invoice.pdf-required": {
         "message": {
-          "en": "The channel needs a PDF with the electronic invoice.",
-          "et": "Kanal nõuab elektroonilise arvega koos PDF-i."
+          "en": "The electronic invoice is not sent without its PDF.",
+          "et": "Elektroonilist arvet ei saadeta ilma PDF-ita."
         }
       },
       "e-invoice.proposal-lines-invalid": {
@@ -150846,6 +150857,16 @@
           "en": "Zero-rated",
           "et": "Nullmääraga"
         }
+      }
+    },
+    "commands": {
+      "documents.set-company-logo": {
+        "en": "Set company logo",
+        "et": "Määra ettevõtte logo"
+      },
+      "documents.upload-logo": {
+        "en": "Upload company logo",
+        "et": "Laadi üles ettevõtte logo"
       }
     },
     "scopes": {

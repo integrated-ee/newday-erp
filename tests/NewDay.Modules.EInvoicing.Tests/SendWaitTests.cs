@@ -454,22 +454,18 @@ public sealed class SendWaitTests
     }
 
     [Fact]
-    public async Task ES29a_a_send_whose_pdf_never_comes_fails_after_thirty_deliveries_without_a_row()
+    public async Task ES29a_a_send_whose_pdf_does_not_come_gets_a_row_at_its_first_delivery()
     {
-        // [SCENARIO] ES29a
+        // [SCENARIO] ES29a as changed by #907 and by the review of #971: the row is due at once, and the log goes on. How it
+        // goes on is ES29v9 and ES29v10 in PdfRequiredTests.
         var rig = Requested(1, new EInvoiceWorkerOptions(AttachPdf: true));
         var request = Request(rig.Kernel);
 
-        for (var delivery = 1; delivery < 30; delivery++)
-        {
-            await Assert.ThrowsAsync<EInvoicePdfNotReadyException>(() => rig.DeliverAsync(request));
-        }
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(request)).Kind);
 
+        var row = Assert.Single(await rig.RowsAsync());
+        Assert.Equal((T, T, 1), (row.FirstFailureAt, row.NextAt, row.Failures));
         Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
-        Assert.Equal(EInvoiceOutcomeKind.Failed, (await rig.DeliverAsync(request)).Kind);
-
-        Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel));
-        Assert.Empty(await rig.RowsAsync());
         Assert.Empty(rig.Channel.Calls);
     }
 
@@ -668,10 +664,10 @@ public sealed class SendWaitTests
     // ---- What comes before the pause (ES29f–ES29h) --------------------------------------------------------------------------
 
     [Fact]
-    public async Task ES29f_during_the_pause_only_an_event_that_needs_a_call_waits()
+    public async Task ES29f_during_the_pause_only_an_event_that_needs_a_call_or_its_pdf_waits()
     {
         // [SCENARIO] ES29f: the channel was unreachable ten seconds ago. SI-1 is posted without auto-send, SI-2 is sent
-        // already, SI-3's PDF is not rendered, SI-4's is.
+        // already, SI-3's PDF is not rendered, SI-4's is. Changed by the review of #971: SI-3 waits for its PDF in a row.
         var rig = Requested(4, new EInvoiceWorkerOptions(AttachPdf: true));
         await rig.RenderAsync("SI-2", "SI-4");
         Assert.Equal(EInvoiceOutcomeKind.Sent, (await rig.DeliverAsync(Request(rig.Kernel, "SI-2"))).Kind);
@@ -681,12 +677,14 @@ public sealed class SendWaitTests
 
         Assert.Equal(EInvoiceOutcomeKind.Ignored, (await rig.DeliverAsync(Posting(rig.Kernel, "SI-1"))).Kind);
         Assert.Equal(EInvoiceOutcomeKind.AlreadyRecorded, (await rig.DeliverAsync(Request(rig.Kernel, "SI-2"))).Kind);
-        await Assert.ThrowsAsync<EInvoicePdfNotReadyException>(() => rig.DeliverAsync(Request(rig.Kernel, "SI-3")));
-        Assert.Empty(await rig.RowsAsync());
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(rig.Kernel, "SI-3"))).Kind);
+        Assert.Equal(Request(rig.Kernel, "SI-3").Stream, Assert.Single(await rig.RowsAsync()).Stream);
 
         Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(rig.Kernel, "SI-4"))).Kind);
 
-        Assert.Equal(Request(rig.Kernel, "SI-4").Stream, Assert.Single(await rig.RowsAsync()).Stream);
+        Assert.Equal(
+            [Request(rig.Kernel, "SI-3").Stream, Request(rig.Kernel, "SI-4").Stream],
+            (await rig.RowsAsync()).Select(r => r.Stream).OrderBy(s => s.Key, StringComparer.Ordinal));
         Assert.Equal(calls, rig.Channel.Calls.Count);
     }
 

@@ -105,8 +105,7 @@ internal static partial class EInvoiceCause
         or EInvoicePdfNotReadyException or EInvoiceNotRecordedException or EInvoiceAnswerNotRecordedException;
 
     /// <summary>At most the first <paramref name="length"/> characters, without half of a surrogate pair at the end.</summary>
-    private static string Cut(string text, int length) =>
-        text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
+    private static string Cut(string text, int length) => EInvoiceText.Cut(text, length);
 
     /// <summary>The first line with a visible character; control characters are spaces, and spaces are single.</summary>
     private static string FirstLine(string text)
