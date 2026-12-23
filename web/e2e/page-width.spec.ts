@@ -40,7 +40,7 @@ const APP_PAGES = [...(/APP_PAGES[^=]*=\s*Object\.freeze\(\{([^}]*)\}/.exec(sour
 const SIGN_IN = ['/signin', '/signin-callback', '/signout'];
 
 /** Addresses of the routes with a parameter, or of any address, that the app's own lists do not lead to. */
-const SAMPLES = ['/reports/aged/receivables', '/reports/aged/payables', '/no-such-page'];
+const SAMPLES = ['/reports/aged/receivables', '/reports/aged/payables', '/approvals/5a1e0000-0000-4000-8000-000000000001', '/no-such-page'];
 
 /** Whether `path` is an address of `route`; the last route, `*`, takes what no other does. */
 const isOf = (route: string, path: string) => new RegExp(`^${route.replace(/:[^/]+/g, '[^/]+')}$`).test(path.split('?')[0]!);
@@ -66,11 +66,14 @@ const sampleRow = (fields: Field[]) => Object.fromEntries(fields.map((f) => [f.n
 /** Pages with nothing but a notice, so their layout is not checked: a wrong address, and a report the mock lists without its figures. */
 const ONLY_NOTICE = ['/no-such-page', '/reports/run/PL'];
 
-/** Sales invoices: a record type the mock has none of at the start. */
+/** Sales invoices: a record type the mock has none of at the start. And one an agent asks for, the mock's first request: its card is in SAMPLES. */
 async function seed(page: Page) {
   await page.request.post('/api/__reset', { headers: { Authorization: API.Authorization } });
   const invoice = (n: number) => ({ commandId: `6f1d2c3b-0000-4000-8000-00000000093${n}`, customerId: 'cust-1', postingDate: '2026-11-05', currency: 'EUR', lines: [{ description: 'Consulting', quantity: 3, unitPrice: 100, productGroup: 'SERVICES', taxCategory: 'STANDARD' }] }); // prettier-ignore
   for (const n of [1, 2]) expect((await page.request.post('/api/commands/sales.post-invoice', { headers: API, data: invoice(n) })).ok()).toBe(true);
+  const rules = [{ code: 'agent-invoices', actorKind: 'agent', command: 'sales.post-invoice', level: 'approval-required' }];
+  expect((await page.request.post('/api/commands/policy.update', { headers: API, data: { commandId: '6f1d2c3b-0000-4000-8000-000000000116', rules } })).ok()).toBe(true);
+  expect((await page.request.post('/api/commands/sales.post-invoice', { headers: { ...API, Authorization: 'Bearer dev:intake' }, data: invoice(3) })).ok()).toBe(true);
 }
 
 /** Signs in with every list of the contract as a view, and rows and records for what the mock does not know. */

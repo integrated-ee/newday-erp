@@ -177,9 +177,9 @@ the answer for a record that does not exist, on REST and through the MCP read to
 - **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
   ordinary now is open as a record, also when an earlier version closes its history.
 - **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
-  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. An `identity.*` or
-  `person-data.*` command that a plugin adds as a follow-up is stored with the approval's follow-ups and counts like any
-  other.
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. A WebAssembly plugin sends no
+  command of these families as a follow-up (`ReservedCommands`, [Plugins](Plugins.md)). One that a module in the server's own
+  process adds, or that an approval stored earlier holds, counts like any other.
 
 ## Extension points
 

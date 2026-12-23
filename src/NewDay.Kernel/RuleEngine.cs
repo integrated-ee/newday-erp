@@ -100,7 +100,7 @@ internal static class RuleEngine
     /// True for the exceptions that pass through a provider step untouched (decision 11), the plan footprint abort included
     /// (docs/specs/slice-4/period-close.md decision 17).
     /// </summary>
-    private static bool PassesThrough(Exception e) =>
+    internal static bool PassesThrough(Exception e) =>
         e is StreamNotLoadedException or PlanFootprintExceededException or MissingProviderException or OperationCanceledException or RuleRefusedException;
 
     /// <summary>

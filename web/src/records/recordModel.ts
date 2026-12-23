@@ -287,8 +287,11 @@ export function rowRecord(entity: string, row: Record<string, unknown>, query?: 
   return id ? { entity, id } : undefined;
 }
 
+/** The address of a record's page. */
+export const recordPath = (entity: string, id: string): string => `/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`;
+
 /** The address of a row's record (spec list-usability LU56, LU64; operations-web OW17), or undefined when it has none. */
 export function recordHref(entity: string, row: Record<string, unknown>, query?: RowOpening): string | undefined {
   const target = rowRecord(entity, row, query);
-  return target ? `/records/${encodeURIComponent(target.entity)}/${encodeURIComponent(target.id)}` : undefined;
+  return target ? recordPath(target.entity, target.id) : undefined;
 }

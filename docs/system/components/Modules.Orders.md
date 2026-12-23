@@ -508,9 +508,11 @@ shipment line the same way (value at average cost, SNI account, dimensions). The
   `purchase.reverse-receipt`, shipment numbers → `sales.reverse-shipment`, `PRT` → `purchase.reverse-return-shipment`,
   `SRT` → `sales.reverse-return-receipt`),
   `FinanceSlots.AccountUses` (the setup's accounts) and declares `OrderSlots.Registered` (the Estonian pack asks it
-  before making the GOODS order setup).
+  before making the GOODS order setup). The receipt and shipment matches start from an earlier provider's errors: each
+  refuses its line, and the slot keeps it (#909, [Kernel](Kernel.md#extension-points)).
 - Fills `InventorySlots.PartyNames` (M5, above).
-- Declares `purchase.subcontract-link` (chained from null; Manufacturing's checks always run, M4 above).
+- Declares `purchase.subcontract-link` (chained from null; Manufacturing's checks always run, M4 above, and a later
+  provider keeps every error, #909).
 - Declares the decision rules `sales.price` and `purchase.price` (price rules, above). Planning registers the named
   provider `planning.sourcing-price` on `purchase.price`.
 - Contributors on Purchasing's and Sales' invoice, credit memo and credit memo reversal commands, and on

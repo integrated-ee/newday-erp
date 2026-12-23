@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { QueueItem } from '../api/client';
 import { isWaitingCompanyLogoClient, type CompanyLogoRead, type WaitingCompanyLogoClient } from '../api/companyLogo';
 import { useI18n } from '../i18n';
 
 // Spec docs/specs/invoice-logo-and-address.md CL45, CL46 (#920): the queue shows the picture of a company logo that waits for
-// approval under the item's title, so that the person who approves it has seen what they approve.
+// approval under the item's title, so that the person who approves it has seen what they approve. So does the approval card
+// (docs/specs/approval-review-card.md RV95, #116).
 
-/** The command whose waiting approval shows its picture in the queue. */
-const SET_COMPANY_LOGO = 'documents.set-company-logo';
+/** The command whose waiting approval shows its picture. */
+export const SET_COMPANY_LOGO = 'documents.set-company-logo';
 
 /** The route operation that lets a person upload a logo, and so approve one and see it (spec CL40, erratum E2). */
 const UPLOAD_LOGO = 'documents.upload-logo';
@@ -35,9 +36,9 @@ type Shown = { status: 'loading' } | { status: 'none' } | { status: 'picture'; p
 
 /**
  * The picture that a waiting approval would make the company's logo, in its own proportions and at most 180 × 80 CSS pixels;
- * a line when it cannot be shown; nothing when the approval was answered meanwhile (CL46).
+ * a line when it cannot be shown; nothing when the approval was answered meanwhile (CL46). `loading` stands there until it is read.
  */
-export function WaitingCompanyLogo({ client, approvalId, companyId }: { client: WaitingCompanyLogoClient; approvalId: string; companyId: string }) {
+export function WaitingCompanyLogo({ client, approvalId, companyId, loading = null }: { client: WaitingCompanyLogoClient; approvalId: string; companyId: string; loading?: ReactNode }) {
   const { t } = useI18n();
   const [shown, setShown] = useState<Shown>({ status: 'loading' });
 
@@ -59,7 +60,9 @@ export function WaitingCompanyLogo({ client, approvalId, companyId }: { client: 
       return <p className="queue-logo-note">{t('companyLogo.damaged')}</p>;
     case 'failed':
       return <p className="queue-logo-note">{t('home.waitingLogo.failed')}</p>;
-    default:
+    case 'loading':
+      return loading;
+    case 'none':
       return null;
   }
 }
