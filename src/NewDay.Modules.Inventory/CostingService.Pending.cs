@@ -69,9 +69,9 @@ internal sealed partial class CostingService
     private async Task<TenantId?> TenantOfAsync(PostgresKernel kernel, CompanyId company, CancellationToken cancellationToken)
     {
         if (await kernel.ReadStreamAsync(default, FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false) is [{ } created, ..]
-            && await kernel.FindAuditAsync(default, [created.CommandId], cancellationToken).ConfigureAwait(false) is [{ } audit, ..])
+            && await kernel.FindTenantAsync(created.CommandId, cancellationToken).ConfigureAwait(false) is { } tenant)
         {
-            return audit.Tenant;
+            return tenant;
         }
 
         LogNoTenant(logger, company.Value);

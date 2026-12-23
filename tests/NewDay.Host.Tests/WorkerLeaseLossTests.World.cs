@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NewDay.Contracts;
 using NewDay.Host.Identity;
 using NewDay.Host.Tests.Identity;
@@ -230,8 +231,8 @@ public sealed partial class WorkerLeaseLossTests
             }
         }
 
-        /// <summary>A server with every module and every worker, its name on its connections.</summary>
-        public async Task<Server> StartAsync(string name)
+        /// <summary>A server with every module and every worker, its name on its connections, and its log in <paramref name="logs"/>.</summary>
+        public async Task<Server> StartAsync(string name, ILoggerProvider? logs = null)
         {
             var fakes = new Fakes();
             var connection = new NpgsqlConnectionStringBuilder(_database) { ApplicationName = name }.ConnectionString;
@@ -258,6 +259,11 @@ public sealed partial class WorkerLeaseLossTests
             builder.Services.AddSingleton<IEmailTransport>(fakes);
             builder.Services.AddSingleton<ITaxFilingChannel>(fakes);
             builder.Services.AddSingleton<TimeProvider>(Clock);
+            if (logs is not null)
+            {
+                builder.Logging.AddProvider(logs);
+            }
+
             var app = builder.Build();
             app.MapNewDay();
             await app.StartAsync(Ct);

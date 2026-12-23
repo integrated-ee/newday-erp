@@ -561,7 +561,8 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
   of every tenant served whose record is absent or not indexed, and after each `company.created` (and each
   `number-series.defined` of a company not indexed yet) through the event subscriber `number-series.index`, as the
   system actor `number-series.index`. The command id derives from tenant, company and the record's version, so a
-  repeat is a duplicate.
+  repeat is a duplicate. A company whose index cannot be made holds up no other: the pass and the log go on without it
+  ([e-invoice-channel-seams](e-invoice-channel-seams.md), *an error that comes each time*, WL18 to WL20, #964).
 - **The check text** is literal: `{default}` is filled in with the request's default series and `{suffix}` stays as
   written, e.g. "The series must be the document's default series or a member of its family (SI.{suffix})."
 - **The request's dates** follow decision 23: `DocumentDate` is the document's own date as the handler resolves it
