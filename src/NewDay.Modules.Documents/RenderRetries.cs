@@ -46,7 +46,7 @@ public sealed class RenderRetries(int maxAttempts = RenderRetries.DefaultMaxAtte
     public bool IsTransient(Exception exception) => exception switch
     {
         PdfRendererUnavailableException unavailable => unavailable.IsConnectionFailure,
-        TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
         _ when SubscriberFailures.Passes(exception) => true,
         _ when exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsTransient(inner) => true,
         _ => isTransient?.Invoke(exception) ?? false,

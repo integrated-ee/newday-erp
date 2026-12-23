@@ -268,7 +268,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
 - **`ProductionCostingWorker`** (actor `manufacturing.costing`; hosted by `ProductionCostingService`, which
   `ManufacturingServer` registers through `IHostedModule` when the PostgreSQL kernel runs, the way the inventory
   costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
-  default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged; before every
+  default 100 ms, the kernel's explain service, a failure that passes and
+  any other of the database get 3 attempts (`SubscriberFailures.PassesOrIsOfTheDatabase`, [Host](Host.md)), others are skipped and logged at the first; before every
   command it asks through `BeforeStep` whether its server still has the lease, and when that is gone it stops, also between
   two orders, until it has the lease again, #906): on every order event and on `cost.applied` that
   notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice

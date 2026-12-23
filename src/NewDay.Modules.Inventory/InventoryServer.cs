@@ -254,7 +254,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             // A skipped item and location stays cost pending, so the close still shows it; the next pass, its next movement or
             // a period event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
-            if (IsTransient(e) && failures < TransientAttempts)
+            if (SubscriberFailures.Passes(e) && failures < TransientAttempts)
             {
                 throw;
             }
@@ -293,15 +293,6 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             }
         }
     }
-
-    /// <summary>A kernel conflict or a database error, also when wrapped or one of several: it may pass on the next delivery.</summary>
-    private static bool IsTransient(Exception exception) => exception switch
-    {
-        KernelConflictException or TransientResultException or NpgsqlException => true,
-        AggregateException several => several.InnerExceptions.Any(IsTransient),
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
-        _ => false,
-    };
 
     [LoggerMessage(EventId = 5305, Level = LogLevel.Error, Message = "Costing: {Item} at {Location} of company {Company} failed on {ContractName} at log position {Position} ({Attempts} attempt(s)); the event is skipped and the item stays cost pending until the next pass, its next movement or a period event")]
     private static partial void LogSkipped(ILogger logger, string item, string location, string company, string contractName, long position, int attempts, Exception exception);
