@@ -1,5 +1,6 @@
 using NewDay.Host;
 using NewDay.Kernel;
+using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using static NewDay.Modules.Finance.Tests.XlCompany;
 
