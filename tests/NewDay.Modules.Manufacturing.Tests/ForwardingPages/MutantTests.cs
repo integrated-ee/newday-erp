@@ -8,37 +8,17 @@ namespace NewDay.Modules.Manufacturing.Tests;
 public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelper output) : IClassFixture<ManufacturingPostgres>
 {
     [Theory]
-    [InlineData(0, "later issue")]
-    [InlineData(0, "by hand")]
-    [InlineData(0, "thousand orders")]
-    [InlineData(0, "old books")]
-    [InlineData(0, "returned")]
-    [InlineData(0, "same day")]
-    [InlineData(0, "same day, average")]
-    [InlineData(0, "returns reversed")]
-    [InlineData(0, "several lines")]
-    [InlineData(0, "cycle")]
-    [InlineData(0, "nothing left")]
+    [InlineData(0, "random days")]
+    [InlineData(100, "random days")]
+    [InlineData(1, "random days")]
+    [InlineData(2, "random days")]
+    [InlineData(7, "random days")]
+    [InlineData(8, "random days")]
+    [InlineData(10, "random days")]
+    [InlineData(14, "random days")]
     [InlineData(0, "notices by hand")]
-    [InlineData(1, "later issue")]
-    [InlineData(2, "by hand")]
-    [InlineData(3, "thousand orders")]
-    [InlineData(4, "later issue")]
-    [InlineData(5, "old books")]
-    [InlineData(6, "old books")]
-    [InlineData(7, "returned")]
-    [InlineData(8, "later issue")]
-    [InlineData(9, "returns reversed")]
-    [InlineData(10, "several lines")]
-    [InlineData(11, "cycle")]
-    [InlineData(12, "by hand")]
-    [InlineData(13, "nothing left")]
-    [InlineData(14, "notices by hand")]
-    [InlineData(15, "notices by hand")]
-    [InlineData(1, "property")]
-    [InlineData(7, "property")]
-    [InlineData(8, "property")]
-    [InlineData(10, "property")]
+    [InlineData(100, "notices by hand")]
+    [InlineData(115, "notices by hand")]
     public async Task Is_noticed(int mutant, string test)
     {
         CountingReads.Mutant = mutant;
@@ -60,10 +40,12 @@ public sealed class MutantTests(ManufacturingPostgres postgres, ITestOutputHelpe
                 "cycle" => few.The_settlement_of_a_new_member_waits_for_a_late_cost_that_is_shared_out(),
                 "nothing left" => few.A_batch_ends_also_where_nothing_left(),
                 "notices by hand" => few.Notices_given_by_hand_are_applied_while_a_late_cost_is_shared_out(),
+                "random days" => new SharedOutPropertyTests(output).Property_short_pages_and_costing_by_hand_give_every_line_the_same_cost(),
                 "property" => few.Property_short_pages_give_every_line_the_same_cost_as_long_ones(),
                 _ => throw new ArgumentOutOfRangeException(nameof(test)),
             });
             output.WriteLine($"{mutant} {test}: {failed?.GetType().Name} {failed?.Message}");
+            Assert.False(mutant is 100 or 115, failed?.Message);
             Assert.True(mutant == 0 ? failed is null : failed is not null, $"{(mutant == 0 ? "Without a mutant this fails" : $"Mutant {mutant} is not noticed by")}: {test}. {failed}");
         }
         finally

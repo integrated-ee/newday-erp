@@ -2043,7 +2043,7 @@ internal static class CostAdjustment
         /// <summary>From here on the batch passes late costs on. All that it passes on counts together, in takes and in names.</summary>
         private void StartPassingOn()
         {
-            if (_mostNames > 0 && CountingReads.Mutant != 15)
+            if (_mostNames > 0 && CountingReads.Mutant is not (15 or 115))
             {
                 return;
             }

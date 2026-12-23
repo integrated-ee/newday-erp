@@ -28,7 +28,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
     private static IModule[] Modules(int names = Names) => [.. TestModules().Select(m => m is InventoryModule ? new InventoryModule(new CostingOptions { PageBudget = names }) : m)];
 
     /// <summary>A company in memory with the short pages, on the M1 givens.</summary>
-    private static ManufacturingHarness Company(params IEnumerable<Command> goods)
+    internal static ManufacturingHarness Company(params IEnumerable<Command> goods)
     {
         var h = new ManufacturingHarness(ClockedKernel(Givens(), Modules()), ManufacturingTestData.Company);
         Post(h, goods);
@@ -146,6 +146,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
         // What a batch shares out and what it passes on of the notice count together.
         h.StartCosting();
         var names = h.Kernel.Log.Where(e => e.Event is CostApplied { LocationCode: Shop, Lines.Count: 0 }).Select(e => PageKit.AuditNames(h.Kernel, e.CommandId).Count).ToArray();
+        Assert.False(CountingReads.Mutant is 100 or 115, $"MEASURED names of SHOP's batches ({CountingReads.Mutant}): {string.Join(", ", names)}.");
         Assert.True(names.Max() <= 30, $"The names of the batches: {string.Join(", ", names)}.");
         Assert.Equal(Balances(JournalOf(NewHarness([.. goods, .. freights]))), Balances(JournalOf(h)));
         await AssertSettledAsync(h, (W, Plant), (W, Shop));
@@ -253,7 +254,7 @@ public sealed class ShortPagesTests(ManufacturingPostgres postgres, ITestOutputH
     private static IEnumerable<CostApplied> Batches(InMemoryKernel kernel) => kernel.Log.Select(e => e.Event).OfType<CostApplied>();
 
     /// <summary>What every line costs now, and what later costs gave its goods. A line that none changed has only its cost movement.</summary>
-    private static (string Line, decimal Cost, decimal Later)[] LineCosts(InMemoryKernel kernel)
+    internal static (string Line, decimal Cost, decimal Later)[] LineCosts(InMemoryKernel kernel)
     {
         var states = kernel.Streams().Values.Select(s => s.State).ToArray();
         var changed = states.OfType<CostLineState>().ToDictionary(l => (l.Stream, l.Version, l.Line));
