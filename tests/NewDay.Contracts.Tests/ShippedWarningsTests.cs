@@ -36,7 +36,7 @@ public sealed partial class ShippedWarningsTests
         "vat.first-period-hides-periods",
         "kernel.reason-required",
         "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
-        "company.posted-documents-keep-country", // parties section 9 (#1017): correcting a company's country
+        "company.sent-e-invoices-keep-country", // parties section 9 (#1017): correcting a company's country
         "e-invoice.buyer-country-missing", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
     ];
 
