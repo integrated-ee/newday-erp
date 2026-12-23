@@ -13,7 +13,7 @@ namespace NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 /// #1005: a late cost on a FIFO layer goes on to everything that took goods from it (its takes), 1,000 takes per batch
 /// (docs/specs/manufacturing.md, *Forwarding is paged*): however many layers the batch reaches and wherever the goods went. One
 /// command may touch 5,000 names. A batch that needs more is refused at every event, so the item is never costed again and its
-/// month does not close. The PostgreSQL half needs Docker.
+/// month does not close. A batch stops at half of them. The PostgreSQL half needs Docker.
 /// </summary>
 public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixture<ManufacturingPostgres>
 {
@@ -57,6 +57,10 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         await AssertSharesAsync(world, Plant, lines * Late(issues), lines * issues);
         Assert.Equal((lines * Late(issues), 0m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant)));
+
+        // A layer that waits for a later page keeps what it is told about the late cost (explain).
+        var sources = (await world.Log()).Select(e => e.Event).OfType<CostApplied>().SelectMany(a => a.Shares).Select(s => s.Source).Distinct();
+        Assert.EndsWith(" landed cost on GR-5", Assert.Single(sources));
         await AssertDoneAsync(world);
     }
 
@@ -109,8 +113,8 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Fact]
     public async Task Freight_on_a_receipt_that_one_order_took_piece_by_piece_reaches_the_order()
     {
-        // [SCENARIO] #1005. One order takes 3,000 on lines of 1. The item passes the freight on in three pages and sends the order a notice
-        // of 1,000 lines with each. The order gets the three together.
+        // [SCENARIO] #1005. One order takes 3,000 on lines of 1. The item passes the freight on in three pages, and the order hears of 1,000
+        // lines with each.
         await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
         var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
         await RunAsync(world, Release(order, Nov(3)));
@@ -132,8 +136,8 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [Fact]
     public async Task Freight_on_a_material_reaches_what_was_issued_of_every_order_that_used_it()
     {
-        // [SCENARIO] #1005. 100 orders made 30 each, and all of it is issued on lines of 1. Every order sends the item a notice of the same
-        // date, and the item applies them in one batch.
+        // [SCENARIO] #1005. 100 orders made 30 each, and all of it is issued on lines of 1. The item gets 100 notices of the same date, more
+        // than it can apply in one batch.
         await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
         for (var i = 0; i < 100; i++)
         {
@@ -169,7 +173,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     public async Task Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(CostingMethod method, bool issued)
     {
         // [SCENARIO] #1005. One order makes 3,000 and puts them out on lines of 1. The freight on its material changes the cost of every
-        // piece, and the order tells the item so with a line for each.
+        // piece, and the order tells the item so with a line for each. A notice has at most 500 of them, since it is applied in one batch.
         await using var world = await PiecesAsync(method, issued);
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
@@ -177,7 +181,77 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await RunAsync(world, Freight(1, 3000));
         await ServeAsync(world);
 
-        await AssertPiecesAsync(world, method, issued, expense);
+        Assert.Equal(Enumerable.Repeat(500, 6), ((InMemoryKernel)world.Kernel).Streams().Values.Select(s => s.State).OfType<CostNoticeState>().Where(n => n.Target == Target).Select(n => n.Lines.Count));
+        await AssertPiecesAsync(world, method, issued, expense, Late(3000));
+    }
+
+    [Theory]
+    [InlineData(CostingMethod.Fifo, false)]
+    [InlineData(CostingMethod.Fifo, true)]
+    [InlineData(CostingMethod.Average, false)]
+    [InlineData(CostingMethod.Average, true)]
+    public async Task A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod method, bool before)
+    {
+        // [SCENARIO] #1005. Six notices of one date wait for the item. Before #1005 the order sent one with all 3,000 lines, which the item
+        // could not apply, so the books may hold it to this day: it is applied 500 lines at a time. The service ends whenever a batch is
+        // stored, before it hears so, and a new one starts over with every event.
+        await using var world = await PiecesAsync(method, issued: true);
+        await ServeAsync(world);
+        var expense = await BalanceAsync(world, Adjustment);
+        var kernel = await SendFreightAsync(world, "F-1", before);
+
+        for (var stopped = true; stopped;)
+        {
+            stopped = false;
+            using var running = new CancellationTokenSource();
+            var service = new CostingWorker(new StoppingKernel(kernel, running), kernel, Ctx.Tenant);
+            try
+            {
+                foreach (var recorded in kernel.Log)
+                {
+                    await service.HandleAsync(recorded, running.Token);
+                }
+            }
+            catch (OperationCanceledException) when (running.IsCancellationRequested)
+            {
+                stopped = true;
+            }
+        }
+
+        (long, int?)[] steps = before
+            ? [(6, 500), (6, 1000), (6, 1500), (6, 2000), (6, 2500), (7, null)]
+            : [(1, null), (2, null), (3, null), (4, null), (5, null), (6, null)];
+        Assert.Equal(steps, kernel.RecordVersions.Where(v => v.Record == Inbox).TakeLast(6).Select(v => (CostInboxState)v.State).Select(i => (i.Applied, i.AppliedLines)));
+        await AssertPiecesAsync(world, method, issued: true, expense, Late(3000));
+    }
+
+    [Fact]
+    public async Task A_late_cost_that_comes_between_two_parts_of_an_old_notice_goes_behind_it()
+    {
+        // [SCENARIO] #1005. A person applies two parts of the old notice, with the command the period close suggests. Then a second freight
+        // comes. Its notices get the next numbers, the old one stays as it was sent, and the item goes on with its third part.
+        await using var world = await PiecesAsync(CostingMethod.Fifo, issued: true);
+        await ServeAsync(world);
+        var expense = await BalanceAsync(world, Adjustment);
+        var kernel = await SendFreightAsync(world, "F-1", before: true);
+        await RunAsync(world, new AdjustCost(Id(), Gadget, Plant, Sources: new CostNoticeRun(7, 7)));
+        await RunAsync(world, new AdjustCost(Id(), Gadget, Plant, Sources: new CostNoticeRun(7, 7)));
+
+        await SendFreightAsync(world, "F-2", before: false);
+        Assert.Equal(new CostInboxState(Target, 13, 6, Nov(10)) { AppliedLines = 1000 }, kernel.State<CostInboxState>(Inbox));
+        await ServeAsync(world);
+
+        Assert.Single(kernel.RecordVersions, v => v.Record == Notice(7));
+        await AssertPiecesAsync(world, CostingMethod.Fifo, issued: true, expense, 2 * Late(3000));
+    }
+
+    [Fact]
+    public void An_inbox_is_stored_as_before_unless_its_next_notice_is_applied_in_part()
+    {
+        // [SCENARIO] #1005. Every row written before reads back, and one without a part is written the same.
+        var inbox = new CostInboxState("stock:GADGET:PLANT", 7, 6, Nov(10));
+        Assert.Equal("""{"target":"stock:GADGET:PLANT","counter":7,"applied":6,"pendingMinDate":"2026-11-10"}""", KernelJson.Serialize(inbox));
+        Assert.Equal("""{"target":"stock:GADGET:PLANT","counter":7,"applied":6,"pendingMinDate":"2026-11-10","appliedLines":500}""", KernelJson.Serialize(inbox with { AppliedLines = 500 }));
     }
 
     [Theory]
@@ -186,7 +260,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     public async Task Freight_on_a_receipt_that_was_moved_on_many_lines_follows_the_goods(bool issued)
     {
         // [SCENARIO] #1005. 3,000 go from PLANT to SHOP on lines of 1, each a layer there, and stay or are issued on lines of 1. PLANT passes
-        // the freight on in three pages and sends SHOP a notice with each. SHOP gets the three together.
+        // the freight on in three pages, and SHOP hears of 1,000 lines with each.
         Command[] moved = [.. Enumerable.Repeat(0, 6).Select(_ => new PostStockTransfer(Id(), Nov(3), Plant, Shop, [.. Enumerable.Repeat(new StockTransferLine(Long, 1m), 500)]))];
         await using var world = await CompanyAsync(false, Received(1, 3000, [.. moved, .. issued ? Issued(Shop, 3000) : []]));
         await ServeAsync(world);
@@ -243,17 +317,68 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         return world;
     }
 
-    /// <summary>The 30.07 of freight went through the order to every piece, and on with those that were issued.</summary>
-    private static async Task AssertPiecesAsync(World world, CostingMethod method, bool issued, decimal expense)
+    /// <summary>GADGET's inbox at PLANT, and its notices.</summary>
+    private static string Target => InventoryM2Streams.StockTarget(Gadget, Plant);
+
+    private static StreamId Inbox => InventoryM2Streams.CostInbox(Company, Target);
+
+    private static StreamId Notice(long n) => InventoryM2Streams.CostNotice(Company, Target, n);
+
+    /// <summary>
+    /// A freight invoice goes through LONG and the order, and GADGET is not costed after it: six notices of 500 lines wait. With
+    /// <paramref name="before"/> it is one of 3,000 lines instead, as it was sent before #1005, and the six count as applied.
+    /// </summary>
+    private static async Task<InMemoryKernel> SendFreightAsync(World world, string invoice, bool before)
     {
-        await AssertSharesAsync(world, Plant, Late(3000), 1);
+        var kernel = (InMemoryKernel)world.Kernel;
+        await RunAsync(world, Freight(1, 3000, invoice));
+        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        var order = Assert.Single(kernel.Streams().Values.Select(s => s.State).OfType<ProductionCostState>()).OrderNo;
+        var sent = kernel.State<CostInboxState>(InventoryM2Streams.CostInbox(Company, InventoryM2Streams.ProductionTarget(order)))!.Counter;
+        await RunAsync(world, new AdjustProductionCost(Id(), order, Sources: new CostNoticeRun(sent, sent)));
+        if (before)
+        {
+            var parts = Enumerable.Range(1, 6).Select(n => kernel.State<CostNoticeState>(Notice(n))!).ToArray();
+            kernel.SeedRecord(Notice(7), parts[0] with { N = 7, Lines = [.. parts.SelectMany(n => n.Lines)] });
+            kernel.SeedRecord(Inbox, new CostInboxState(Target, 7, 6, Nov(10)));
+        }
+
+        return kernel;
+    }
+
+    /// <summary>Ends the work of a service once a batch is stored, before the service hears so. The same command once more changes nothing.</summary>
+    private sealed class StoppingKernel(InMemoryKernel kernel, CancellationTokenSource running) : IKernel
+    {
+        public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) => kernel.SimulateAsync(context, plan, cancellationToken);
+
+        public async Task<ExecutionResult> ExecuteAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default)
+        {
+            var result = await kernel.ExecuteAsync(context, plan, cancellationToken);
+            Assert.False(result.Duplicate, "The batch has the id of an earlier one.");
+            if (result.Committed)
+            {
+                var events = kernel.Log.Count;
+                Assert.True((await kernel.ExecuteAsync(context, plan, cancellationToken)).Duplicate);
+                Assert.Equal(events, kernel.Log.Count);
+                await running.CancelAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>The freight went through the order to every piece, and on with those that were issued.</summary>
+    private static async Task AssertPiecesAsync(World world, CostingMethod method, bool issued, decimal expense, decimal late)
+    {
+        await AssertSharesAsync(world, Plant, late, 1);
         if (method == CostingMethod.Fifo)
         {
-            await AssertSharesAsync(world, Plant, Late(3000), issued ? 3000 : 0, Gadget);
+            await AssertSharesAsync(world, Plant, late, issued ? 3000 : 0, Gadget);
         }
 
         Assert.Equal(
-            (issued ? Late(3000) : 0m, 0m, 0m, issued ? 0m : 6000m + Late(3000)),
+            (issued ? late : 0m, 0m, 0m, issued ? 0m : 6000m + late),
             (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await BalanceAsync(world, Wip), await BalanceAsync(world, FinishedGoods)));
         await AssertDoneAsync(world, Gadget);
     }
@@ -275,8 +400,8 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         [.. Enumerable.Repeat(0, pieces / 500).Select(_ => StockOut(Nov(day), location, [.. Enumerable.Repeat(ILine(item, 1m), 500)]))];
 
     /// <summary>One freight invoice of 10 Nov with a line for each line of GR-5.</summary>
-    private static PostPurchaseInvoice Freight(int lines, int pieces) => new(
-        Id(), V4, "F-1", Nov(10), Nov(10), [.. Enumerable.Range(1, lines).Select(l => new PurchaseLine("Freight", 1m, Late(pieces), Account: null).WithCharge("GR-5", l))]);
+    private static PostPurchaseInvoice Freight(int lines, int pieces, string invoice = "F-1") => new(
+        Id(), V4, invoice, Nov(10), Nov(10), [.. Enumerable.Range(1, lines).Select(l => new PurchaseLine("Freight", 1m, Late(pieces), Account: null).WithCharge("GR-5", l))]);
 
     private async Task<World> CompanyAsync(bool postgreSql, Command[] goods)
     {
@@ -311,25 +436,30 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
     /// <summary>
     /// Both costing services, started now: they read every event, also those of their own batches. None of the batches is refused, and
-    /// none passes a late cost on to more than 1,000 takes.
+    /// none passes a late cost on to more than 1,000 takes or, but for its entries and its event, touches more than 2,500 names for it.
     /// </summary>
     private static async Task ServeAsync(World world)
     {
         var (costing, production) = (new CostingWorker(world.Kernel, world.Reads, Ctx.Tenant), new ProductionCostingWorker(world.Kernel, world.Reads, Ctx.Tenant));
         var sent = new List<(string Of, CostBatchOutcome Outcome, string? Error)>();
         var delivered = 0;
-        for (var log = await world.Log(); delivered < log.Count; log = await world.Log())
+        for (var events = await world.Log(); delivered < events.Count; events = await world.Log())
         {
-            for (; delivered < log.Count; delivered++)
+            for (; delivered < events.Count; delivered++)
             {
-                sent.AddRange((await costing.HandleAsync(log[delivered], Ct)).Select(a => ($"{a.ItemNo} at {a.LocationCode}", a.Outcome, a.Error?.Code)));
-                sent.AddRange((await production.HandleAsync(log[delivered], Ct)).Select(a => (a.OrderNo, a.Outcome, a.Error?.Code)));
+                sent.AddRange((await costing.HandleAsync(events[delivered], Ct)).Select(a => ($"{a.ItemNo} at {a.LocationCode}", a.Outcome, a.Error?.Code)));
+                sent.AddRange((await production.HandleAsync(events[delivered], Ct)).Select(a => (a.OrderNo, a.Outcome, a.Error?.Code)));
             }
         }
 
         var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.Of}: {a.Error}").ToArray();
         Assert.True(refused.Length == 0, $"{refused.Length} of {sent.Count} batches are refused ({string.Join(", ", refused.Distinct())}).");
-        Assert.DoesNotContain((await world.Log()).Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
+        var log = await world.Log();
+        Assert.DoesNotContain(log.Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
+        if (world.Kernel is InMemoryKernel kernel)
+        {
+            Assert.InRange(log.Where(e => e.Event is CostApplied { Shares.Count: > 100 }).Select(e => PageKit.AuditNames(kernel, e.CommandId).Count).DefaultIfEmpty().Max(), 0, 2_520);
+        }
     }
 
     /// <summary>
