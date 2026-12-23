@@ -73,7 +73,7 @@
   - Wasm defaulter fills empty fields on a command before validation and handler run; cannot alter `CommandId` (an attempt refuses with `plugin.invalid-output`).
   - Two modules (in-process or Wasm) claiming the same `(command, field)` fail `ModuleCatalog.Build` with a clear conflict message (#34 + #35).
 - **WPH25 — Wasm contributor.**
-  - Wasm contributor emits additional events (or returns refusal errors) after the handler runs; cannot remove handler events; simulate and execute match.
+  - Wasm contributor adds events its own package declares (or returns refusal errors) after the handler runs; cannot remove handler events; simulate and execute match. What else it returns: WPH43.
 - **WPH26 — Wasm provider (exclusive, chained, and decision-rule provider).**
   - Wasm exclusive provider fills an exclusive `ProviderSlot`; a second provider fails `ModuleCatalog.Build`.
   - Wasm chained provider refines the previous value in registration order.
