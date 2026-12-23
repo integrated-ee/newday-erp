@@ -198,19 +198,43 @@ describe('what the product\'s own commands leave empty', () => {
   });
 
   // RVA50: there is no value yet that could be cleared.
+  const invoice = { commandId: '00000000-0000-4000-8000-0000000011c3', customerId: CUSTOMER, postingDate: '2026-12-22', draftId: null };
   it.each([
-    ['en', 'sales.post-credit-memo', { invoiceNo: 'SI-1', postingDate: '2026-12-22' }, 'Document date, Reason, Issued no., Lines'],
-    ['et', 'sales.post-credit-memo', { invoiceNo: 'SI-1', postingDate: '2026-12-22' }, 'Dokumendi kuupäev, Põhjus, Väljastatud nr, Read'],
+    ['en', 'sales.post-invoice', invoice, 'Document date, Supply date, Due date, Currency, Reference, Quote, Custom fields, Issued no., Draft, Draft version'],
+    ['et', 'sales.post-invoice', invoice, 'Dokumendi kuupäev, Tarne kuupäev, Maksetähtaeg, Valuuta, Viide, Pakkumine, Lisaväljad, Väljastatud nr, Mustand, Mustandi versioon'],
     ['en', 'location.create', { code: 'TLN', name: 'Tallinn', bins: null }, 'Bins'],
     ['en', 'payment.record-made', { vendorId: CUSTOMER, postingDate: '2026-12-22', bankAccount: 'BANK', amount: 5 }, 'Currency, Payment reference, Applies to, Bank statement entry, Amount in account currency'],
   ] as const)('only the names, of a command that makes something new (%s, %s)', async (locale, command, value, empty) => {
     expect((await page(value, contracts.command(command), locale)).lines).toEqual([`${NOTHING_TO_CLEAR[locale]}${empty}`]);
   });
 
+  it.each([
+    ['a draft', 'sales.post-invoice', { draftId: PERSON }],
+    ['the version of a draft', 'sales.post-invoice', { draftVersion: 3 }],
+    ['a quote', 'sales.post-invoice', { quoteId: PERSON }],
+    ['an order', 'purchase.post-receipt', { orderNo: 'PO-1' }],
+    ['the invoice it credits', 'sales.post-credit-memo', { invoiceNo: 'SI-1' }],
+    ['an e-invoice', 'purchase.post-invoice', { inboundEInvoiceId: PERSON }],
+    ['an id whose kind the contract does not say', 'payment.record-made', { bankEntryId: PERSON }],
+    ['something that the contract does not know', 'sales.post-invoice', { mergeInto: 'SI-1' }],
+  ])('and that a value may be cleared, when it names %s (%s)', async (_, command, value) => {
+    expect((await page(value, contracts.command(command))).lines).toEqual([expect.stringContaining(LEFT_EMPTY)]);
+  });
+
+  it('a value may be cleared by a command that the catalogue does not know, and by one that names a record with a status', () => {
+    expect(contracts.mayClear(contracts.command('sales.post-nothing'), {})).toBe(true);
+    const worked = new Set(realCatalog.records!.filter(({ statusField }) => statusField).map(({ entity }) => entity));
+    const naming = realCatalog.commands.flatMap(({ name, schema }) =>
+      Object.entries(schema!.properties!).flatMap(([member, { 'x-reference': entity, 'x-new-id': isNew }]) => (entity && worked.has(entity) && !isNew ? [[name, member] as const] : [])),
+    );
+    expect(naming).toContainEqual(['sales.post-invoice', 'draftId']);
+    expect(naming.filter(([name, member]) => !contracts.mayClear(contracts.command(name), { [member]: 'x' }))).toEqual([]);
+  });
+
   it('a command makes something new by its name or by the id it draws, but not when it can clear a value, expects a version, or is a module\'s', () => {
     const makesNew = (name: string) => contracts.command(name).makesNew;
-    for (const name of ['sales.post-invoice', 'journal.post', 'customer.create', 'sales.create-order', 'crm.log-interaction']) expect([name, makesNew(name)]).toEqual([name, true]);
-    for (const name of ['customer.update', 'company.set-details', 'sales.save-invoice-draft', 'vendor.record-bank-account-callback', 'posting.set-general-setup']) expect([name, makesNew(name)]).toEqual([name, false]);
+    for (const name of ['sales.post-invoice', 'journal.post', 'customer.create', 'sales.create-order', 'crm.log-interaction', 'payment.record-made']) expect([name, makesNew(name)]).toEqual([name, true]);
+    for (const name of ['customer.update', 'company.set-details', 'sales.save-invoice-draft', 'vendor.record-bank-account-callback', 'posting.set-general-setup', 'follow-up.record']) expect([name, makesNew(name)]).toEqual([name, false]);
 
     const canClear = ({ properties = {} }: ContractSchema): boolean => Object.values(properties).some((member) => member['x-null-clears'] || canClear(member) || canClear(member.items ?? {}));
     const clearing = realCatalog.commands.filter(({ schema }) => canClear(schema!) || Object.hasOwn(schema!.properties!, 'expectedVersion')).map(({ name }) => name);

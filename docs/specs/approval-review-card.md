@@ -644,10 +644,15 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   reader may read the record. What the asker calls it stands after the name when it says something that the name does not:
   the name is the system's, the other words are nobody's but the asker's. A record that cannot be read, and a source of any
   other kind, is shown by what the asker calls it, else by its id, as text.
-- **RVA50.** What a command of the product leaves empty is named under T61 when the command makes something new, as there is no
-  value yet that it could clear. It does when its name says that it creates, posts or records something (`customer.create`,
-  `sales.post-invoice`, `payment.record-made`) or when it draws the id of what it makes (`x-new-id`), and it does not expect a
-  version. All other commands and those of a partner module have T58.
+- **RVA50.** What a command of the product leaves empty is named under T61 when there is no value yet that it could clear: it
+  makes something new and names no record that is being worked on. It makes something new when its name says that it creates
+  or posts something (`customer.create`, `sales.post-invoice`), when it records a payment, or when it draws the id of what it
+  makes (`x-new-id`), and it does not expect a version. Any record that a field of the stored command names is one that is
+  being worked on, such as a draft, an order or a bank entry, but for those that a new record only names: customer, vendor,
+  contact, person, project, resource and its role, item, location, calendar, sales stage, bank account, currency, tax category,
+  account and posting group. So is a version, an id whose kind the contract does not say, and a field that the contract does
+  not know. What its lines name does not count: they are part of what is new. All other commands, those of a partner module and
+  those that the catalogue does not know have T58. An approver is told once too often rather than once too little.
 
 ## Known limits
 

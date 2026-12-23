@@ -215,7 +215,7 @@ export function CommandFields({ value, contract, leaveOut = () => false }: Comma
     .filter(([first]) => !(contract.own && first?.[0] === 'expectedVersion'))
     .map((way) => way.map(([name, schema]) => label({ name, schema, contract })).join(' · '));
   // A module names its fields itself, so the names are set apart from the sentence.
-  const [before = '', after = ''] = t(contract.makesNew ? 'card.leftEmptyNew' : 'card.leftEmpty').split('{fields}');
+  const [before = '', after = ''] = t(contracts.mayClear(contract, value) ? 'card.leftEmpty' : 'card.leftEmptyNew').split('{fields}');
   return (
     <>
       {(members.length > 0 || Object.keys(value).length === 0) && <Fields members={members} />}
