@@ -186,6 +186,9 @@ internal static class SalesViews
             { "field": "vatNumber" },
             { "field": "paymentTermsDays" },
             { "field": "balance" }
+          ],
+          "filters": [
+            { "field": "unknownCountry" }
           ]
         }
         """;

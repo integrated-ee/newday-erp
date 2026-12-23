@@ -1,6 +1,7 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 
 namespace NewDay.Localization.EU.Tests;
 
@@ -58,7 +59,7 @@ public sealed class TargetCalendarTests
 
     private static DateOnly D(int year, int month, int day) => new(year, month, day);
 
-    private static Scenario WithEu() => Scenario.For(new FinanceModule(), new EuLocalizationModule(), new CalendarProbeModule());
+    private static Scenario WithEu() => Scenario.For(new FinanceModule(), new MadeUpCountries(), new EuLocalizationModule(), new CalendarProbeModule());
 
     private static CreateCompany Company(string baseCurrency = "EUR") =>
         new(Guid.NewGuid(), TestContexts.Default.Company.Value, "Demo SA", "12345678", baseCurrency, "XX", D(2026, 1, 1));

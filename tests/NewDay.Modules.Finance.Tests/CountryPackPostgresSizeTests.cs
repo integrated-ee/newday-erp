@@ -20,7 +20,7 @@ public sealed class CountryPackPostgresSizeTests(CountryPackPostgres postgres) :
     private async Task<PostgresKernel> KernelAsync(int packSteps)
     {
         var kernel = await PostgresKernel.CreateAsync(
-            await postgres.CreateDatabaseAsync(), [new FinanceModule(), new TestPackModule(TestPacks.Accounts(packSteps))], new PostgresKernelOptions(), Ct);
+            await postgres.CreateDatabaseAsync(), [new FinanceModule(), new MadeUpCountries(), new TestPackModule(TestPacks.Accounts(packSteps))], new PostgresKernelOptions(), Ct);
         var company = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(NewCompany()), Ct);
         Assert.True(company.Committed, Json(company.Errors));
         return kernel;

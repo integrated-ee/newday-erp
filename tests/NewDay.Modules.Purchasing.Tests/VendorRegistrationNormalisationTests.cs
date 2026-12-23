@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using static NewDay.Modules.Purchasing.Tests.PurchaseTestData;
 
 namespace NewDay.Modules.Purchasing.Tests;
@@ -142,7 +143,7 @@ public sealed class ZzVendorRegistrationFormModule : IModule
         }
     }
 
-    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.RegistrationNumberForm, new Provider(this));
+    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.RegistrationNumberForm, new Provider(this)).AddCountryCodes(new MadeUpCountries.Adding("ZZ"));
 
     private sealed class Provider(ZzVendorRegistrationFormModule owner) : IChainedProvider<PartyRegistrationNumberRequest, string>
     {

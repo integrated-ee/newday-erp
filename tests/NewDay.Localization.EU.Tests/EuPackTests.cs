@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using NewDay.Server;
 
 namespace NewDay.Localization.EU.Tests;
@@ -23,7 +24,7 @@ public sealed class EuPackTests
     private static CreateCompany NewCompany(string baseCurrency = "EUR") =>
         new(Guid.NewGuid(), Company.Value, "Demo SA", "12345678", baseCurrency, "XX", new DateOnly(2026, 1, 1));
 
-    private static Scenario WithEu() => Scenario.For(new FinanceModule(), new EuLocalizationModule());
+    private static Scenario WithEu() => Scenario.For(new FinanceModule(), new MadeUpCountries(), new EuLocalizationModule());
 
     private static ApplyCountryPack ApplyEu() => new(Guid.NewGuid(), EuLocalizationModule.PackCode);
 

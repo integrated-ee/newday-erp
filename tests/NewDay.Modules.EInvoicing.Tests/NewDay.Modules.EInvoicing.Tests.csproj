@@ -18,4 +18,9 @@
     <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Made-up country codes for tests, as a country module may add its own (#903). -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\MadeUpCountries.cs" Link="Countries\MadeUpCountries.cs" />
+  </ItemGroup>
+
 </Project>
