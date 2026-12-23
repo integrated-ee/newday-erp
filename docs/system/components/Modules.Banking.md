@@ -452,7 +452,7 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
     hash. Any other refusal, or a different hash (a statement re-issued under its id,
     B128), stops that statement: later parts are not tried or listed, and the file's next statement goes on. A transient
     exception while running a part (`KernelConflictException` after the kernel's retries, `TransientResultException`,
-    `NpgsqlException`, also wrapped) is logged at Warning and listed as `bank-file.import-failed` on `statementId` ("may
+    `TimeoutException`, any `NpgsqlException`, also wrapped: `SubscriberFailures.PassesOrIsOfTheDatabase`, [Host](Host.md)) is logged at Warning and listed as `bank-file.import-failed` on `statementId` ("may
     not have been written"; upload the file again), and stops that statement (B127), or, when simulating, does not stop
     the next part. Any other exception is not caught: the request fails with a server error and the committed parts
     stay. The route checks `RequestAborted` before

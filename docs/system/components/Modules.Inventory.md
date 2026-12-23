@@ -730,8 +730,9 @@ derived ids and the version check still cost each movement once (COST120).
 
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
-transient failure (`KernelConflictException` or `NpgsqlException`, also wrapped) is delivered again after a backoff, at
-most 3 attempts; any other failure gets 1. Then the event is skipped and logged at Error (EventId 5305), once for every
+failure that passes (`SubscriberFailures.Passes`, [Host](Host.md): the database is away or too busy, a conflict, a time limit;
+also wrapped) is delivered again after a backoff, at most 3 attempts; any other failure gets 1, also a value that the database
+refuses (#1050). Then the event is skipped and logged at Error (EventId 5305), once for every
 item and location that failed on it, with the company, the event and its log position. Such an item stays cost pending, so the
 `cost.pending` blocker still shows it, and the next pass over the pending items, its next movement or a period event tries
 it again. That holds also for a dependant whose own re-read was left out because its last batch had left nothing (#786): the
@@ -741,7 +742,7 @@ notices, so the close stays blocked until then.
 One that fails does not hold the others (#927). A pass, a period event's list, a `cost.applied`'s own item and dependants,
 and the notices of a production event each give every item and location its turn; what failed is thrown at the end, one
 failure as its `CostingFailedException`, several as an `AggregateException` of these. The event is delivered again when any
-of them is transient, and the attempts sent are logged also when something failed. Only three things end the work at once: a
+of them passes, and the attempts sent are logged also when something failed. Only three things end the work at once: a
 server that stops, a lease that is lost (#906), and a database that cannot be reached. A command or a lock that timed out is
 that item's own failure, but the database's client calls it transient as it does a lost connection, so after such an error
 the worker asks the database with an empty read and goes on while it answers. What fails as the server stops or as the lease
