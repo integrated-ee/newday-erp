@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { AnnualReportRequestError, type AnnualReportPreview, type AnnualReportStatement } from '../api/annualReports';
 import { ApiError } from '../api/http';
@@ -119,6 +119,18 @@ export function failureOf(error: unknown): Failure {
   if (error instanceof AnnualReportRequestError) return error.status === 403 ? { kind: 'forbidden' } : { kind: 'refused', errors: error.errors };
   if (error instanceof ApiError && error.status === 403) return { kind: 'forbidden' };
   return { kind: 'failed' };
+}
+
+/** The tabs a person changes something in. */
+export type Work = 'mapping' | 'comparatives';
+export type OnUnsaved = (work: Work, unsaved: boolean) => void;
+
+/** Tells the page whether a tab has work that is not saved, so that it asks before that is lost (#988). `onUnsaved` is stable. */
+export function useUnsaved(work: Work, unsaved: boolean, onUnsaved: OnUnsaved) {
+  useEffect(() => {
+    onUnsaved(work, unsaved);
+    return () => onUnsaved(work, false);
+  }, [work, unsaved, onUnsaved]);
 }
 
 /** The person may not read annual reports. */

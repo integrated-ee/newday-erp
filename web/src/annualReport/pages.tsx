@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   annualReportFilePath,
   filedFiles,
@@ -16,14 +16,16 @@ import { companyToday, formatDate } from '../format/date';
 import { useI18n } from '../i18n';
 import { saveBlob } from '../records/DocumentSections';
 import { REPORTING_READ } from '../reports/common';
+import { LeaveDialog, LeaveGuard } from '../shell/LeaveGuard';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
-import { ConfirmDialog, FailureNotice, failureOf, ForbiddenNotice, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, ForbiddenNotice, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction, type OnUnsaved } from './common';
 import { MappingTab, type FocusedAccount } from './MappingTab';
 import { StatementsTab } from './StatementsTab';
 
@@ -78,6 +80,21 @@ interface PreviewRead {
 
 type Tab = 'statements' | 'mapping' | 'comparatives';
 
+interface Chosen {
+  definition?: string | undefined;
+  year?: string | undefined;
+}
+
+/** A list read again, with what it no longer has of the one before: the year and form shown stay, and so does the work on them. */
+function withEarlier(before: Loaded<AnnualReportList>, now: AnnualReportList): AnnualReportList {
+  if (before.status !== 'loaded') return now;
+  return {
+    ...now,
+    definitions: [...now.definitions, ...before.value.definitions.filter((d) => !now.definitions.some((n) => n.code === d.code))],
+    fiscalYears: [...now.fiscalYears, ...before.value.fiscalYears.filter((y) => !now.fiscalYears.some((n) => n.start === y.start))],
+  };
+}
+
 function Report({ client }: { client: AnnualReportsClient }) {
   const { t, locale } = useI18n();
   const { company } = useSession();
@@ -86,10 +103,25 @@ function Report({ client }: { client: AnnualReportsClient }) {
   const [list, setList] = useState<Loaded<AnnualReportList>>({ status: 'loading' });
   const [listReads, setListReads] = useState(0);
   const [reading, setReading] = useState({ list: true, report: true });
-  const [chosen, setChosen] = useState<{ definition?: string; year?: string }>({});
+  const [chosen, setChosen] = useState<Chosen>({});
   const [preview, setPreview] = useState<PreviewRead | null>(null);
   const [reads, setReads] = useState(0);
   const [tab, setTab] = useState<Tab>('statements');
+  const [unsaved, setUnsaved] = useState({ mapping: false, comparatives: false });
+  const onUnsaved = useCallback<OnUnsaved>((work, value) => setUnsaved((before) => (before[work] === value ? before : { ...before, [work]: value })), []);
+  const dirty = unsaved.mapping || unsaved.comparatives;
+  /** The report form or fiscal year chosen while something is unsaved: it waits for the person's answer. */
+  const [asked, setAsked] = useState<Chosen | null>(null);
+  const choose = (next: Chosen) => (dirty ? setAsked(next) : move(next));
+  const move = (next: Chosen) => {
+    setAsked(null);
+    setChosen((c) => ({ ...c, ...next }));
+  };
+  // Saved while the question was open: nothing would be lost, so it goes on, as the guard of links does.
+  useEffect(() => {
+    if (asked !== null && !dirty) move(asked);
+  }, [asked, dirty]);
+  const question = { title: t('annualReport.leave.title'), message: t('annualReport.leave.message'), area: '.page' };
 
   useEffect(() => {
     const abort = new AbortController();
@@ -100,7 +132,11 @@ function Report({ client }: { client: AnnualReportsClient }) {
     };
     setReading((r) => ({ ...r, list: true }));
     client.listAnnualReports(company.id, abort.signal).then(
-      (value) => put(() => ({ status: 'loaded', value })),
+      (value) => {
+        put((before) => ({ status: 'loaded', value: withEarlier(before, value) }));
+        // The year and form shown first are chosen: a list read again in another order does not move the page (#988).
+        if (!abort.signal.aborted) setChosen((c) => ({ definition: c.definition ?? value.definitions[0]?.code, year: c.year ?? byUse(value.fiscalYears)[0]?.start }));
+      },
       (error: unknown) => put((before) => failed(before, failureOf(error))),
     );
     return () => abort.abort();
@@ -164,6 +200,13 @@ function Report({ client }: { client: AnnualReportsClient }) {
   return (
     <div className="page">
       {heading}
+      <LeaveGuard dirty={dirty} {...question} />
+      <LeaveDialog
+        open={asked !== null}
+        onStay={() => setAsked(null)}
+        onLeave={() => asked !== null && move(asked)}
+        {...question}
+      />
       {list.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
       {failure !== undefined && (
         <FailureNotice
@@ -182,14 +225,14 @@ function Report({ client }: { client: AnnualReportsClient }) {
                 label={t('annualReport.definition')}
                 value={definition}
                 options={definitions.map((d) => ({ value: d.code, text: labelIn(d.labels, locale, d.code) }))}
-                onChange={(code) => setChosen((c) => ({ ...c, definition: code }))}
+                onChange={(code) => choose({ definition: code })}
               />
             )}
             <SelectField
               label={t('annualReport.fiscalYear')}
               value={year.start}
               options={years.map((y) => ({ value: y.start, text: `${periodText(y.start, y.end, locale)}${y.ended ? '' : ` (${t('annualReport.notEnded')})`}` }))}
-              onChange={(value) => setChosen((c) => ({ ...c, year: value }))}
+              onChange={(value) => choose({ year: value })}
             />
           </div>
           {shown.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
@@ -205,6 +248,7 @@ function Report({ client }: { client: AnnualReportsClient }) {
               tab={tab}
               onTab={setTab}
               onReread={() => setReads((n) => n + 1)}
+              onUnsaved={onUnsaved}
               onFiled={() => {
                 setListReads((n) => n + 1);
                 setReads((n) => n + 1);
@@ -261,6 +305,7 @@ function YearReport({
   tab,
   onTab,
   onReread,
+  onUnsaved,
   onFiled,
 }: {
   client: AnnualReportsClient;
@@ -276,6 +321,7 @@ function YearReport({
   tab: Tab;
   onTab: (tab: Tab) => void;
   onReread: () => void;
+  onUnsaved: OnUnsaved;
   onFiled: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -513,8 +559,8 @@ function YearReport({
               {filings.length > 0 && <Filings filings={filings} busy={busy} onDownload={(no) => void downloadFiled(no)} />}
             </>
           )}
-          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} booksPrior={booksPrior} focus={focusedAccount} onSaved={onReread} />}
-          {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} />}
+          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} booksPrior={booksPrior} focus={focusedAccount} onSaved={onReread} onUnsaved={onUnsaved} />}
+          {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} onUnsaved={onUnsaved} />}
         </div>
       ))}
 
@@ -582,7 +628,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
       <h2 id={titleId} className="section-title">
         {t('annualReport.filings')}
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -607,7 +653,7 @@ function Filings({ filings, busy, onDownload }: { filings: readonly AnnualReport
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

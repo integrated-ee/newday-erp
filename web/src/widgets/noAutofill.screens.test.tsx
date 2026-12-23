@@ -172,7 +172,7 @@ describe('U94: the report pages', () => {
   it('the G/L detail: From, To and Accounts', async () => {
     given();
     const { container } = renderReports(['/reports/gl-detail?from=2026-03-01&to=2026-04-30&accounts=1000..1999']);
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await screen.findByRole('heading', { name: '1000 Bank' });
     expectIgnored(container, 'G/L detail', 3);
   });
 

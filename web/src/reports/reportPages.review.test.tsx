@@ -60,7 +60,7 @@ describe('M2 the G/L detail CSV and printout are never silently partial', () => 
     const client = given();
     client.glDetail.mockResolvedValueOnce(page(GL_PAGE_1_JSON));
     renderReports([GL_URL]);
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await screen.findByRole('heading', { name: '1000 Bank' });
 
     expect(screen.getByText('Not every line is shown yet (1 so far). Show more adds the rest; Download CSV reads them first.')).toBeInTheDocument();
     // The printout says it without the screen's buttons.
@@ -73,7 +73,7 @@ describe('M2 the G/L detail CSV and printout are never silently partial', () => 
     const downloads = captureDownloads();
     try {
       const { user } = renderReports([GL_URL]);
-      await screen.findByRole('region', { name: '1000 Bank' });
+      await screen.findByRole('heading', { name: '1000 Bank' });
 
       await user.click(screen.getByRole('button', { name: 'Download CSV' }));
 
@@ -107,7 +107,7 @@ describe('M2 the G/L detail CSV and printout are never silently partial', () => 
     const downloads = captureDownloads();
     try {
       const { user } = renderReports([GL_URL]);
-      await screen.findByRole('region', { name: '1000 Bank' });
+      await screen.findByRole('heading', { name: '1000 Bank' });
 
       await user.click(screen.getByRole('button', { name: 'Download CSV' }));
 
@@ -126,7 +126,7 @@ describe('M2 the CSV cap and a new run', () => {
     const downloads = captureDownloads();
     try {
       const { user } = renderReports([GL_URL]);
-      await screen.findByRole('region', { name: '1000 Bank' });
+      await screen.findByRole('heading', { name: '1000 Bank' });
 
       await user.click(screen.getByRole('button', { name: 'Download CSV' }));
 
@@ -145,7 +145,7 @@ describe('M2 the CSV cap and a new run', () => {
     const downloads = captureDownloads();
     try {
       const { user } = renderReports([GL_URL]);
-      await screen.findByRole('region', { name: '1000 Bank' });
+      await screen.findByRole('heading', { name: '1000 Bank' });
 
       await user.click(screen.getByRole('button', { name: 'Download CSV' }));
       await waitFor(() => expect(client.glDetail).toHaveBeenCalledTimes(2));
@@ -172,7 +172,7 @@ describe('M2 the CSV cap and a new run', () => {
     const downloads = captureDownloads();
     try {
       const { user } = renderReports([GL_URL]);
-      await screen.findByRole('region', { name: '1000 Bank' });
+      await screen.findByRole('heading', { name: '1000 Bank' });
       const button = screen.getByRole('button', { name: 'Download CSV' });
 
       await user.click(button);
@@ -199,7 +199,7 @@ describe('M3 a late Show more answer never overwrites a newer run', () => {
       .mockReturnValueOnce(late.promise)
       .mockResolvedValueOnce(page(GL_MARCH_JSON));
     const { user } = renderReports([GL_URL]);
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await screen.findByRole('heading', { name: '1000 Bank' });
 
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-03-31' } });
@@ -211,7 +211,7 @@ describe('M3 a late Show more answer never overwrites a newer run', () => {
     await late.promise;
     await new Promise((r) => setTimeout(r, 0));
 
-    const bank = screen.getByRole('region', { name: '1000 Bank' });
+    const bank = screen.getByRole('heading', { name: '1000 Bank' }).closest('section')!;
     expect(within(bank).getByText('No entries in the period.')).toBeInTheDocument();
     expect(() => rowOf(bank, '2026-04-15')).toThrow();
     expect(client.glDetail.mock.calls[1]![2]).toBeInstanceOf(AbortSignal);
@@ -292,7 +292,7 @@ describe('minor 3 an empty date asks nothing', () => {
   it('the G/L detail and an aged report too', async () => {
     const client = given();
     const gl = renderReports([GL_URL]);
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await screen.findByRole('heading', { name: '1000 Bank' });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
     await gl.user.click(screen.getByRole('button', { name: 'Run' }));
     expect(await screen.findByText('Enter a valid date.')).toBeInTheDocument();

@@ -15,6 +15,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { ActorName } from '../records/ActorName';
 import { useSession } from '../shell/session';
 import { Tag } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WaitingCompanyLogo, waitingLogoClient, waitsWithLogo } from './WaitingCompanyLogo';
 
 const STATUS: Record<QueueItem['status'], MessageKey> = { waiting: 'home.status.waiting', snoozed: 'home.status.snoozed', notice: 'home.status.notice' };
@@ -76,7 +77,7 @@ export function Queue() {
       {items === null && !failed && <p className="muted">{t('app.loading')}</p>}
       {items !== null && items.length === 0 && <p className="empty">{t('home.empty')}</p>}
       {items !== null && items.length > 0 && (
-        <div className="grid-scroll">
+        <ScrollBox>
           <table className="grid">
             <caption className="visually-hidden">{t('home.title')}</caption>
             <thead>
@@ -107,7 +108,7 @@ export function Queue() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
     </div>
   );
