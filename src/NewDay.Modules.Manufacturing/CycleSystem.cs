@@ -640,8 +640,11 @@ internal sealed class CycleSystem
         }
 
         var now = costed.Actual;
+        var held = false;
         if (changed && reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, row.ItemNo, row.LocationCode, row.Version, lineNo)) is { } cost)
         {
+            held = true;
+
             // A row of before #911 has only what came later of an average item's outgoing line.
             now = cost.Later is null && costed.Takes.Count == 0 && line.Valuation != StockValuation.Follows ? costed.Actual + cost.Actual.Total : cost.Actual.Total;
         }
@@ -651,9 +654,11 @@ internal sealed class CycleSystem
             return new LineValue(now + settled, 0m);
         }
 
+        // A transfer's costed actual leaves its late part out; its cost-line row, which costing writes with it, has it.
         var late = costed.Late ?? 0m;
-        var passedOn = late != 0m && LeavesByTransfer(company, row, line, reads) ? late : 0m;
-        return new LineValue(now + passedOn + settled, now + passedOn - (costed.Actual - (late - passedOn)));
+        var passes = late != 0m && LeavesByTransfer(company, row, line, reads);
+        var value = passes && !held ? now + late : now;
+        return new LineValue(value + settled, value - (passes ? costed.Actual : costed.Actual - late));
     }
 
     /// <summary>True for a line whose cost a late cost can change after it was costed: goods that left, and goods of the same stream brought back.</summary>

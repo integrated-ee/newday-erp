@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <!-- What holds for every command only a person signed in now may run (#859), shared as source with NewDay.Kernel.Tests. -->
+    <!-- Made-up country codes for tests, as a country module may add its own (#903). -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\MadeUpCountries.cs" Link="Countries\MadeUpCountries.cs" />
     <Compile Include="..\NewDay.Kernel.Tests\PersonOnly\*.cs" LinkBase="PersonOnly" />
   </ItemGroup>
 </Project>

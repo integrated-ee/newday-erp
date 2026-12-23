@@ -240,12 +240,14 @@ internal static class FixedOverhead
             return null;
         }
 
+        // A row's key is company, rule and month. Each row read counts for the plan's limit, so only those that matter are read (#922).
         var rules = hours.Select(h => h.RuleCode).ToHashSet(StringComparer.Ordinal);
-        var keys = reads.Get<RecordKeys>(ProductionStreamsM2.FixedOverheadHoursDirectory(company))?.Keys ?? [];
+        var keys = (reads.Get<RecordKeys>(ProductionStreamsM2.FixedOverheadHoursDirectory(company))?.Keys ?? [])
+            .Where(k => k.Split(':') is [_, var rule, var month] && rules.Contains(rule) && string.CompareOrdinal(month, Text(revMonth)) > 0);
         foreach (var key in keys.Order(StringComparer.Ordinal))
         {
             var row = reads.Get<FixedOverheadHoursRow>(StreamId.For(ProductionStreamsM2.FixedOverheadHoursCategory, key));
-            if (row is null || row.Period <= revMonth || !rules.Contains(row.RuleCode))
+            if (row is null)
             {
                 continue;
             }

@@ -1104,6 +1104,23 @@ public sealed class PlanRunner
         return signedIn ? null : declaration.Refusal(name);
     }
 
+    /// <summary>
+    /// Whether the command approves or rejects an approval that waits in this company for exactly <c>company.unarchive</c>
+    /// (spec company-archive erratum #885): otherwise a company whose policy holds that command stays archived for good.
+    /// </summary>
+    private static bool AnswersUnarchiveRequest(RecordingReadContext reads, Command command)
+    {
+        Guid? approvalId = command switch
+        {
+            ApproveApproval approve => approve.ApprovalId,
+            RejectApproval reject => reject.ApprovalId,
+            _ => null,
+        };
+        return approvalId is { } id && reads.Use<ApprovalState, bool>(
+            Approvals.Stream(reads.Context.Company, id),
+            s => s is { Status: ApprovalStatus.Pending, Steps: [{ Command: var only }] } && only == ContractNameAttribute.Of(typeof(UnarchiveCompany)));
+    }
+
     private StepResult RunStep(
         CommandContext context, Command original, IStateView state, INumberSeriesView numbers, Dictionary<string, long> drawn, DateOnly today, bool recentSignIn, PlanFootprint footprint, Func<Command, TypedError?>? compare = null)
     {
@@ -1128,12 +1145,14 @@ public sealed class PlanRunner
         if (context.Company.Value != Guid.Empty
             && context.Actor.Kind != ActorKind.System
             && !AllowedInArchivedCompanyAttribute.IsOn(type)
-            && CompanyArchive.IsArchived(reads, context.Company))
+            && CompanyArchive.IsArchived(reads, context.Company)
+            && !AnswersUnarchiveRequest(reads, original))
         {
             // The archive gate (spec company-archive, Model and §2) beside the feature gate, before any hook, for every way
             // in: no command of a person, an agent or a plugin in an archived company. A context with no company (a
-            // tenant-level command), the exempt kernel commands and the system actor (decision 3) pass. The record is a
-            // value read, so a decision that passed it reruns when the company is archived before commit (CA19).
+            // tenant-level command), the exempt kernel commands, the system actor (decision 3) and the answer to a waiting
+            // request to unarchive (erratum #885) pass. The record is a value read, so a decision that passed it reruns when
+            // the company is archived before commit (CA19).
             return Refused(original, reads.Reads, CompanyArchive.ArchivedError(handler.ContractName));
         }
 

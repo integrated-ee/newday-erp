@@ -204,7 +204,7 @@ public sealed class SaClock(DateTimeOffset start) : TimeProvider
 /// The <c>company.member</c> provider of the test data over a member list the test can change (SA5: Mart leaves).
 /// Chained, so anyone not listed falls through to the previous answer (not a member).
 /// </summary>
-public sealed class TestMembers : IModule
+public sealed class TestMembers : IModule, IHostModule
 {
     public HashSet<string> Active { get; } = new(StringComparer.Ordinal) { SaKit.Anna, SaKit.Mart, SaKit.Juhan, SaKit.Eva, TestContexts.Default.Actor.Id };
 

@@ -144,10 +144,11 @@ the second run). With 12 rows it took 52 and 72, without the lists and the block
   has to look at them. The 5,000 names of a plan are enough for some 4,700 such items and locations, and for some 1,500 of
   those whose last costed movement is from before the last closed period, because their cost stream has to say how far they
   are costed. With more, `period.close` is refused `kernel.plan-too-large` until the worker has costed some of them.
-- *A large stock document has up to 256 names more*, the posted rows it writes. So the reversal of a transfer of about 474 to
-  499 different tracked items now passes the limit of 5,000 names, where before only one of 500 lines did, and so does a
-  transfer of 500 serial items with 750 serial numbers. That a reversal can need more names than its document was so before
-  ([#922](https://github.com/integrated-ee/newday-erp/issues/922)).
+- *A large stock document has up to 256 names more*, the posted rows it writes, and so has its reversal. That took the reversal
+  of a transfer of about 474 to 499 different tracked items past the limit of 5,000 names, where before only one of 500 lines
+  passed it, and also that of 500 serial items with 750 serial numbers.
+  [#922](https://github.com/integrated-ee/newday-erp/issues/922) ended this on the same day: a reversal never needs more names
+  than its posting, but for two cases ([inventory](../specs/inventory.md), "Reversal"), so what fits when it is posted goes back.
 - *Postings of different items can wait for each other* on a posted row, for the length of a commit (the table above has the
   odds, "Measured" the price). Stock documents did already, on their number series; a series of its own for each location ends
   that wait but not this one. A close writes all 264 rows of the first two lists, so it and a posting wait for each other, as

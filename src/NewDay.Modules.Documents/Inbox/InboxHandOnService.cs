@@ -44,6 +44,8 @@ public sealed partial class InboxHandOnService : BackgroundService
     private readonly string _kind;
     private readonly Actor _actor;
     private readonly string _target;
+    private readonly TimeSpan _poll;
+    private readonly TimeSpan _retryDelay;
     private readonly Func<IServiceProvider, PostgresKernel, TenantId, Func<CancellationToken, Task>, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _create;
     private readonly ConcurrentDictionary<TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _workers = new();
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
@@ -65,6 +67,8 @@ public sealed partial class InboxHandOnService : BackgroundService
         _kind = kind;
         _actor = actor;
         _target = target;
+        _poll = PassInterval.Of(services.GetService<IConfiguration>(), IntervalKey, TimeSpan.FromSeconds(2));
+        _retryDelay = PassInterval.Of(services.GetService<IConfiguration>(), RetryDelayKey, TimeSpan.FromSeconds(2));
         _create = create;
     }
 
@@ -129,9 +133,7 @@ public sealed partial class InboxHandOnService : BackgroundService
 
         var dataSource = _services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(_name);
-        var configuration = _services.GetService<IConfiguration>();
-        var interval = configuration?.GetValue<TimeSpan?>(IntervalKey) ?? TimeSpan.FromSeconds(2);
-        var retryDelay = configuration?.GetValue<TimeSpan?>(RetryDelayKey) ?? TimeSpan.FromSeconds(2);
+        var (interval, retryDelay) = (_poll, _retryDelay);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
             _name,

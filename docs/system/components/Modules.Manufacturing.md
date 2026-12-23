@@ -118,10 +118,11 @@ Standard cost (scope `standard-cost.manage`):
   refused `standard-cost.version-active`. The events are `standard-cost.rolled-up`, in Inventory's standard cost
   streams. Co-product BOMs are not rolled in M1.
 
-`item.update` gets a validator from this module (`ProductionGraph.CycleMethodGuard`): a cycle member cannot become FIFO
-or specific (`item.cycle-method` on `costingMethod`, arg `cycle`), and a standard item with graph edges cannot leave
-standard (`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard
-item in no BOM may change.
+`item.update` and `item.change-costing-method` get a validator from this module (`ProductionGraph.CycleMethodGuard`): a
+cycle member cannot become FIFO or specific (`item.cycle-method` on `costingMethod`, or on `to` for the change, args `item`,
+`cycle`; #979). With `item.update` a standard item with graph edges cannot leave standard either
+(`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard item in no
+BOM may change.
 
 `record.restore-version` is refused `manufacturing.restore-not-allowed` (field `record`, arg `category`) for graph rows,
 where-used rows, posting setups, work centers and overhead rules (`ManufacturingModule.RestoreGuard`): they are derived
@@ -327,6 +328,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
+  The interval is zero or from 100 ms to one day, and `ProductionCosting:PollInterval` is at most a day; with any other value
+  the server does not start (#951, [Host](Host.md), *How long the background services wait*).
   The pending orders are read through the `manufacturing.production-variance-pending-open` list index
   (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
@@ -371,7 +374,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   corrections whose returns are all 0 needs no settlement. `FixedOverheadSettled` records `AbsorptionAccount` so undos
   and returns always post against the originally credited account (#651), and `production.reverse-posting` refuses
   dating a reversal before a closed month that already settled returns for the same order and original month
-  (`production.reversal-before-closed-return-month`, #650). A re-settlement of the original month
+  (`production.reversal-before-closed-return-month`, #650). It looks only at months after the reversal's with hours of the
+  posting's own rules, and reads two rows of each (#922). A re-settlement of the original month
   that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
   month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
   corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual
@@ -594,13 +598,13 @@ average items (a standard item cuts every loop through it); its key is the lowes
   reads every value as the build before #788 did.
 - **A line's current value and late costs** (`CycleSystem.ValueOf`, #923, COST135). The current value of goods that left is what they
   took out of the pool: as costed, plus what late costs changed on the line since (`CostLineState`), plus the late part a transfer-out or a
-  transfer sent back passed on in a notice. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
+  transfer sent back passed on in a notice. Costing writes that part into the line's `CostLineState` too, so it is added only when that row was not read. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
   the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
   member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
   other line already. The re-take takes a reversed arrival at its own value plus its late part.
   *Goods sent back:* a transfer between member locations reversed in the same month enters no equation (role `SentBack` where the goods
   came from, `Cancelled` where they went). All four lines get the value the goods arrived with: if goods left the other location in between
-  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back at the value it left with, as an external arrival,
+  with a part of a late cost, that part goes back too, and neither location has a rest. One reversed in a later month comes back with its own cost and its late part, at most what is left of that there (of 2.00 on 20 of 30 pieces, 5 issued took 0.33: 41.67 of 42.00 come back), as an external arrival,
   not at `q × c` of the location it leaves; that location may have dropped out, and the value was then written off as a rest.
   *Books of before* (#995): an open month whose values come out differently is settled again. A closed month is not looked at, and
   its stored closing value starts the next one, so a difference to the account stays (COST137): compare `cost.cycle`'s closing value with the

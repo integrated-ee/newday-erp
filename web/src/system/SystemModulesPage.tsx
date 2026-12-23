@@ -16,6 +16,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { DecisionRules } from './DecisionRules';
 
 /*
@@ -231,7 +232,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
       )}
       {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
 
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption>{t('system.core')}</caption>
           <thead>
@@ -263,9 +264,9 @@ function SystemModulesView({ client }: { client: SystemClient }) {
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid">
           <caption>{t('system.modules')}</caption>
           <thead>
@@ -289,7 +290,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       {answer.company && (
         <section>
@@ -304,7 +305,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
           {answer.company.packs.length === 0 ? (
             <p className="empty">{t('system.noPack', { country: answer.company.country })}</p>
           ) : (
-            <div className="grid-scroll">
+            <ScrollBox>
               <table className="grid">
                 <caption>{t('system.packs')}</caption>
                 <thead>
@@ -336,7 +337,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollBox>
           )}
 
           {acknowledgeErrors.length > 0 && (
@@ -399,7 +400,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
             </section>
           )}
 
-          <div className="grid-scroll">
+          <ScrollBox>
             <table className="grid">
               <caption>{t('system.points')}</caption>
               <thead>
@@ -421,7 +422,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
 
           {/* An answer from before decision rules (#549) has none. */}
           {(answer.company.rules ?? []).length > 0 && <DecisionRules rules={answer.company.rules} onChanged={() => void load()} />}
