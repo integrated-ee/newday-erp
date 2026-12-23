@@ -927,7 +927,8 @@ Costing part B gives each movement a **base** actual cost, forward only, from th
 second channel, **revaluation R**, for cost that arrives later: an order attributing more to a unit, a landed-cost
 charge, or a revaluation passed on from another stream. Base values never change and keep every part B scenario as it
 is. R exists only in FIFO and specific streams and in production cost streams. Average streams never have R, and
-standard streams never do (their changes are variances or PPV).
+standard streams never do (their changes are variances or PPV). An average stream has a **late part** instead: a second pool for
+what notices bring, shared with the goods that leave in the order of the movements (`costing.md`, erratum of 22 Dec 2026, #923).
 
 **Specific costing** (Inventory). `costingMethod` `specific` needs lot or serial tracking
 (`item.specific-needs-tracking`). Each inbound line opens a layer per lot or serial, and an outbound line takes from
@@ -1188,6 +1189,9 @@ code; cycle orders by order no.
     outbound line of member stream t dated in the period: q × c_t;
   - a `fixed` outbound line whose source is a cycle output of this period: minus that output's term (the line and
     its source cancel, and neither enters the average);
+  - *(#923)* a transfer between member streams that is reversed in the period: none of its four lines enters an equation, and
+    the goods come back at the value they arrived with, late costs included. Reversed in a later period, the arrival is in K_s with
+    the goods' own cost and their late part, at most what is left of that at the location they leave;
   - a `returned` output of q from component j in order o: its cumulative share of V_oj ÷ q_oj, where q_oj is the
     order's cumulative consumed quantity of j and V_oj its value: the consumptions of earlier periods at their settled
     values, those of this period at q × c of the stream they came from;
@@ -2783,6 +2787,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   account (the account cost adjustment uses for a sold-out pool), inventory against adjustment, so the stream starts
   FIFO with no layer at 0. The event's stream entry carries it as `residue`; the reversal gives it back to the pool from
   the same account. `cost.pending` still blocks a stream with a movement, forwarding or notice not yet applied.
+  *Amended by #923 (decided by the decision lead, 22 Dec 2026):* a late cost no longer stays in a sold-out pool, so only books
+  written before #923 can hold such a residue (`costing.md`, COST108).
 - **E20 (fixed overhead reductions without a setup, review N4).** `production.fixed-overhead-settled` lists its
   `reductions` in ordinal order of the order number. An order without a posting setup posts no reduction, so the
   settlement keeps what it had recorded for that order: Sum(reductions) can then be less than the excess, and the
@@ -2791,7 +2797,8 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   scenario in M2: an `average` stream receives no cost notice under late-cost rule 1 (the costing method is per item, so
   a transfer's two streams share it, and average pools have no takes to forward), and a price difference at Q = 0 makes
   no movement (orders I5). The path is M3's rule 2, where an average receipt's virtual layer forwards its transfer-out
-  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`.
+  share to the destination's transfer-in; its scenario (MF279) comes with `inventory.set-late-cost-rule`. *Since #923 that path
+  leaves no residue either* (E30 as amended).
 
   | # | Given | When | Then |
   | --- | --- | --- | --- |
@@ -2839,19 +2846,21 @@ this spec; the orchestrator confirms or overrules them on #194:
   even when Q = 0, because the receipt's virtual layer needs the row to forward the takes' share (IAS 2.10: the cost of
   the units already sold or used). So a receipt whose units were all shipped sends the whole difference to COGS. Under
   rule 1 nothing changes.
-- **E30 (MF279, the method-change residue, E21).** Under rule 2 an average receipt's virtual layer forwards a
-  transfer-out's share to the destination stream as a notice. An average destination takes the notice into its **pool**
-  (a transfer-in is not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open
-  one), so when the destination has sold out, the share stays as the pool's value at quantity 0: E19's residue. MF279:
+- **E30 (MF279, a late cost for a sold-out average location; amended by #923, decided by the decision lead, 22 Dec 2026).** Under
+  rule 2 an average receipt's virtual layer forwards a transfer-out's share to the destination stream as a notice (a transfer-in is
+  not a receipt with a virtual layer of its own; only `price-difference` and `landed-cost` rows open one). **An average
+  destination counts the notice from the transfer-in it names, as if the goods had arrived with it**, and shares it with the goods
+  that left since (`costing.md`, erratum #923). This replaces "takes the notice into its pool", by which the share stayed as the
+  pool's value at quantity 0 when the destination had sold out. MF279:
   - Given: late-cost rule 2 from 1 Nov; GLUE (GOODS, average); 1 Dec PO from V1 GLUE 10 × 1.00 received at PLANT;
     2 Dec transfer GLUE 6 PLANT → SHOP; 3 Dec GLUE 6 shipped from SHOP to C1 (SHOP sold out, COGS 6.00);
   - When: 5 Dec PI from V1 matching the receipt line at 1.50 (D 5.00); the workers; 10 Dec `item.change-costing-method`
     GLUE to `fifo` (carrying); then `item.reverse-costing-method-change` on 10 Dec;
   - Then: provisional share round(5.00 × 4 / 10) = 2.00 into GLUE/PLANT (1500 +2.00, 4020 −2.00 V1); the worker: the
-    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00: 1500 +3.00 (GLUE/SHOP),
-    4020 −3.00 (V1), a notice to SHOP, whose pool holds 3.00 at quantity 0 (COGS stays 6.00); 4020 nets 0.00. The change:
-    PLANT opens one layer 4 / 6.00; SHOP's `method-change` restates the residue: 1500 −3.00 (GLUE/SHOP), 4000 +3.00,
-    the event's SHOP entry `residue` 3.00. The reversal: 1500 +3.00 (GLUE/SHOP), 4000 −3.00, GLUE `average` again.
+    receipt's virtual layer's take is the transfer-out of 6, share round(5.00 × 6 / 10) = 3.00, a notice to SHOP, where the
+    shipment took all 6: COGS 9.00 instead of 6.00 (4010 +3.00 C1), 4020 nets 0.00, GLUE/SHOP is 0 pieces and 0.00. The change: PLANT
+    opens one layer 4 / 6.00; no stream has a `residue`, and neither the change nor its reversal posts anything. With the invoice
+    at 0.50 (D −5.00) COGS is 3.00 and there is no residue either.
 - **E31 (pinned contract lists).** As E13: the pinned lists of INV100 and PV40 gain `inventory.set-late-cost-rule`
   (an inventory command, `[RequiresReason]`), and the purchase line schemas of P53 and SCM61 gain `chargeReceiptNo` and
   `chargeReceiptLineNo`.
@@ -2864,7 +2873,7 @@ this spec; the orchestrator confirms or overrules them on #194:
   shipment (the take); the invoice may appear too.
 - **E34 (provisional stock values).** `cost.adjust` and `production.adjust-cost` never write the stock stream (MF165),
   so an item/location's `stock` value stays provisional: MF124's "PB/PLANT 1.5 m³ at 594.00" is the 1530 balance and the
-  layers (the stock stream keeps 540.00), and MF279's SHOP residue 3.00 is SHOP's pool (`CostState.PoolValue`) and its
+  layers (the stock stream keeps 540.00). An average location's value is likewise its pool, base and late part together, and its
   1500 balance, not the stock stream's value.
 - **E35 (elements of a share).** "Total first, then split by element" (MF95, MF120) splits each output line's total
   over the elements; an element's sum over the lines may differ from that element's pool by a cent per line, while

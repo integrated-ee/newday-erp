@@ -7,6 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 // here; one with a parameter fails the test until it has a sample address in SAMPLES. The lists and records the mock has no
 // data for are made up from the contract. A table wider than the screen scrolls in its own box. The failure lists every page
 // that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only a notice.
+// #955: a table's box that scrolls can be scrolled with the keyboard, also in a browser that does not make such a box a Tab
+// stop by itself (Safari; Chromium, used here, does): it has a control inside, or is a Tab stop with a role and a name.
 
 const WIDTH = 320;
 
@@ -180,11 +182,16 @@ async function open(page: Page, path: string): Promise<boolean> {
   }, path);
   const complete = await settled(page);
   // The fields behind "More fields" count too.
-  await page.evaluate(() => document.querySelectorAll('main details').forEach((d) => d.setAttribute('open', '')));
+  await page.evaluate(async () => {
+    const more = document.querySelectorAll('main details:not([open])');
+    more.forEach((d) => d.setAttribute('open', ''));
+    // The boxes shown now measure themselves in the next frame.
+    if (more.length > 0) await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   return complete;
 }
 
-/** What is wrong with the page at this width: how wide it is, and controls that are outside the screen, cut or too small. */
+/** What is wrong with the page at this width: how wide it is, controls that are outside the screen, cut or too small, and boxes the keyboard cannot scroll. */
 async function problems(page: Page): Promise<string[]> {
   return page.evaluate((width) => {
     const found: string[] = [];
@@ -203,6 +210,16 @@ async function problems(page: Page): Promise<string[]> {
       const text = e.matches('input:not([type=checkbox], [type=radio], [type=file]), select, textarea');
       if (text && box.width < 72) found.push(`${name} is only ${Math.round(box.width)} px wide`);
     }
+    for (const box of document.querySelectorAll<HTMLElement>('main :is(.grid-scroll, .table-scroll)')) {
+      if (box.getBoundingClientRect().width === 0) continue;
+      const style = getComputedStyle(box);
+      const moves = (/auto|scroll/.test(style.overflowX) && box.scrollWidth > box.clientWidth) || (/auto|scroll/.test(style.overflowY) && box.scrollHeight > box.clientHeight);
+      const control = [...box.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')].some((e) => e.tabIndex >= 0 && !e.matches(':disabled, [type=hidden]'));
+      const name = box.getAttribute('aria-label') ?? document.getElementById(box.getAttribute('aria-labelledby') ?? '')?.textContent;
+      const text = `the box of "${box.querySelector('th')?.textContent}"`;
+      if (moves && !control && (box.getAttribute('tabindex') !== '0' || box.getAttribute('role') !== 'region' || !name?.trim())) found.push(`${text} scrolls but is no Tab stop with a role and a name`);
+      if ((!moves || control) && box.hasAttribute('tabindex')) found.push(`${text} is a Tab stop without need`);
+    }
     return found;
   }, WIDTH);
 }
@@ -215,6 +232,8 @@ async function onlyNotice(page: Page): Promise<string | null> {
     return main.querySelector('.notice-danger, .notice-warning, [role=alert]')?.textContent ?? null;
   });
 }
+
+const REGION = 'main :is(.grid-scroll, .table-scroll)[role=region]';
 
 /** How many tabs of the browser share the pages. */
 const TABS = 4;
@@ -229,6 +248,8 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   const notOpened: string[] = [];
   const onlyNotices = new Map<string, string>();
   const opened = new Set<string>();
+  /** Pages with a box that is scrolled with the keyboard by itself. */
+  const regions = new Set<string>();
   /** One record of each type, found in the lists. */
   const records = new Map<string, string>();
 
@@ -237,6 +258,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     checked.add(what);
     const notice = await onlyNotice(page);
     if (notice !== null) onlyNotices.set(what, notice);
+    if (opened.has(what) && (await page.locator(REGION).evaluateAll((all) => all.some((e) => e.scrollWidth > e.clientWidth)))) regions.add(what);
     // Two pages the mock has no data for show what is made up above.
     if (what === '/crm/follow-ups') await expect(page.locator('main table .group-row')).toHaveCount(1);
     if (what === '/setup/company-logo') await expect(page.locator('main .company-logo-picture')).toHaveCount(1);
@@ -308,6 +330,18 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   expect.soft(notOpened, 'pages that show nothing, or are not complete').toEqual([]);
   expect.soft([...onlyNotices.keys()].sort(), `pages that show only a notice:\n${[...onlyNotices].map((n) => n.join(': ')).join('\n')}\n`).toEqual(ONLY_NOTICE);
   expect(tooWide.sort(), `${tooWide.length} of ${checked.size} pages:\n${tooWide.join('\n')}\n`).toEqual([]);
+
+  // #955 on one of them: Tab gets to the box, and an arrow key scrolls it.
+  const [path] = [...regions].sort();
+  expect(path, 'a page whose table scrolls and has no control').toBeDefined();
+  const page = pages[0]!;
+  await page.bringToFront();
+  await open(page, path!);
+  const scrolled = () => page.evaluate((region) => (document.activeElement?.matches(region) ? document.activeElement.scrollLeft : -1), REGION);
+  for (let i = 0; i < 200 && (await scrolled()) < 0; i++) await page.keyboard.press('Tab');
+  expect(await scrolled(), `${path}: Tab gets to the box`).toBe(0);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(scrolled, `${path}: the arrow key scrolls the box`).toBeGreaterThan(0);
 });
 
 test(`#935 the shop floor's touch buttons stay 44 px high on a ${WIDTH} px screen`, async ({ page }) => {

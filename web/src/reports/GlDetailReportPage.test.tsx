@@ -24,6 +24,9 @@ function given() {
   return client;
 }
 
+/** The part of the page about one account, by its heading. */
+const findAccount = async (heading: { name: string }) => (await screen.findByRole('heading', { level: 2, ...heading })).closest('section')!;
+
 const URL_1000S = '/reports/gl-detail?from=2026-03-01&to=2026-04-30&accounts=1000..1999';
 
 describe('RN30 the G/L detail', () => {
@@ -31,7 +34,7 @@ describe('RN30 the G/L detail', () => {
     const client = given();
     renderReports([URL_1000S]);
 
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await findAccount({ name: '1000 Bank' });
 
     expect(screen.getByRole('heading', { level: 1, name: 'G/L detail' })).toBeInTheDocument();
     expect(client.glDetail).toHaveBeenCalledTimes(1);
@@ -48,7 +51,7 @@ describe('RN30 the G/L detail', () => {
     given();
     renderReports([URL_1000S]);
 
-    const bank = await screen.findByRole('region', { name: '1000 Bank' });
+    const bank = await findAccount({ name: '1000 Bank' });
 
     expect(within(bank).getByRole('link', { name: '1000 Bank' })).toHaveAttribute('href', '/records/account/1000');
     expect(within(bank).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Document', 'Description', 'Debit', 'Credit', 'Balance']);
@@ -60,18 +63,18 @@ describe('RN30 the G/L detail', () => {
     expect(total).toContain('800.00');
     expect(cellTexts(rowOf(bank, 'Closing balance'))).toContain('2,940.00');
 
-    const receivables = screen.getByRole('region', { name: '1200 Receivables' });
+    const receivables = await findAccount({ name: '1200 Receivables' });
     const invoice = cellTexts(rowOf(receivables, '2026-03-10'));
     expect([invoice[0], invoice[2], invoice[3], invoice[4]]).toEqual(['INV-1', '1,240.00', '', '1,240.00']);
     expect(within(rowOf(receivables, '2026-03-10')).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', '/records/customer/C');
-    expect(screen.getAllByRole('region').map((r) => within(r).getAllByRole('heading')[0]!.textContent)).toEqual(['1000 Bank', '1200 Receivables']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['1000 Bank', '1200 Receivables']);
   });
 
   it('in Estonian', async () => {
     given();
     renderReports([URL_1000S], 'et');
 
-    const bank = await screen.findByRole('region', { name: '1000 Bank' });
+    const bank = await findAccount({ name: '1000 Bank' });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Pearaamatu kanded' })).toBeInTheDocument();
     expect(screen.getByLabelText('Kontod')).toHaveValue('1000..1999');
@@ -80,7 +83,7 @@ describe('RN30 the G/L detail', () => {
     expect(cellTexts(rowOf(bank, 'Algsaldo'))).toContain('2 500,00');
     expect(cellTexts(rowOf(bank, 'Lõppsaldo'))).toContain('2 940,00');
     expect(rowOf(bank, 'Kokku')).toBeTruthy();
-    expect(within(rowOf(screen.getByRole('region', { name: '1200 Receivables' }), '10.03.2026')).getByRole('link', { name: 'Klient' })).toBeInTheDocument();
+    expect(within(rowOf(await findAccount({ name: '1200 Receivables' }), '10.03.2026')).getByRole('link', { name: 'Klient' })).toBeInTheDocument();
   });
 });
 
@@ -89,16 +92,16 @@ describe('RN31 Show more continues the same accounts', () => {
     const client = given();
     client.glDetail.mockResolvedValueOnce(adaptGlDetailPage(parseJsonExact(GL_PAGE_1_JSON))).mockResolvedValueOnce(adaptGlDetailPage(parseJsonExact(GL_PAGE_2_JSON)));
     const { user } = renderReports([URL_1000S]);
-    const first = await screen.findByRole('region', { name: '1000 Bank' });
+    const first = await findAccount({ name: '1000 Bank' });
     expect(() => rowOf(first, '2026-04-15')).toThrow();
 
     await user.click(screen.getByRole('button', { name: 'Show more' }));
 
     await waitFor(() => expect(client.glDetail).toHaveBeenCalledTimes(2));
     expect(client.glDetail.mock.calls[1]![0]).toEqual({ from: '2026-03-01', to: '2026-04-30', accounts: '1000..1999', limit: 200, after: 'cursor-1' });
-    await screen.findByRole('region', { name: '1200 Receivables' });
-    expect(screen.getAllByRole('region', { name: '1000 Bank' })).toHaveLength(1);
-    const bank = screen.getByRole('region', { name: '1000 Bank' });
+    await findAccount({ name: '1200 Receivables' });
+    expect(screen.getAllByRole('heading', { name: '1000 Bank' })).toHaveLength(1);
+    const bank = await findAccount({ name: '1000 Bank' });
     expect(cellTexts(rowOf(bank, '2026-04-02'))).toContain('3,740.00');
     expect(cellTexts(rowOf(bank, '2026-04-15'))).toContain('2,940.00');
     expect(within(bank).getAllByText('Opening balance')).toHaveLength(1);
@@ -113,7 +116,7 @@ describe('RN31 Show more continues the same accounts', () => {
   it('a last page has no Show more', async () => {
     given();
     renderReports([URL_1000S]);
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await findAccount({ name: '1000 Bank' });
 
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   });
@@ -125,7 +128,7 @@ describe('RN32 accounts without lines, and nothing at all', () => {
     client.glDetail.mockResolvedValue(adaptGlDetailPage(parseJsonExact(GL_MARCH_JSON)));
     renderReports(['/reports/gl-detail?from=2026-03-01&to=2026-03-31']);
 
-    const bank = await screen.findByRole('region', { name: '1000 Bank' });
+    const bank = await findAccount({ name: '1000 Bank' });
 
     expect(within(bank).getByText('No entries in the period.')).toBeInTheDocument();
     expect(cellTexts(rowOf(bank, 'Opening balance'))).toContain('2,500.00');
@@ -139,7 +142,7 @@ describe('RN32 accounts without lines, and nothing at all', () => {
     const { unmount } = renderReports(['/reports/gl-detail?from=2026-03-01&to=2026-03-31']);
 
     expect(await screen.findByText('No accounts with entries or balances in the period.')).toBeInTheDocument();
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
     unmount();
 
     renderReports(['/reports/gl-detail?from=2026-03-01&to=2026-03-31'], 'et');
@@ -151,7 +154,7 @@ describe('RN33 a line amount explains the journal line', () => {
   it('opens the record explain panel on that line', async () => {
     const client = given();
     const { user } = renderReports([URL_1000S]);
-    const bank = await screen.findByRole('region', { name: '1000 Bank' });
+    const bank = await findAccount({ name: '1000 Bank' });
 
     await user.click(within(rowOf(bank, '2026-04-15')).getByRole('button', { name: /800\.00/ }));
 
@@ -169,7 +172,7 @@ describe('RN16 the G/L detail defaults to the current month', () => {
     const client = given();
     renderReports(['/reports/gl-detail']);
 
-    await screen.findByRole('region', { name: '1000 Bank' });
+    await findAccount({ name: '1000 Bank' });
 
     expect(client.glDetail.mock.calls[0]![0]).toEqual({ from: '2026-04-01', to: '2026-04-30', limit: 200 });
   });
