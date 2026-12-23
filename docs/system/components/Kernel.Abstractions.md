@@ -135,7 +135,8 @@ first later day a period (open, or soft-closed allowing the command) accepts it,
 
 Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSeriesErrorCodes`, `RecordErrorCodes`,
 `ScheduleErrorCodes`, `FeatureErrorCodes`, `PolicyErrorCodes`, `ApprovalErrorCodes`, `NoticeErrorCodes`,
-`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`), `AccessErrorCodes` (`auth.unauthenticated`,
+`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`; `personal-data.provider-failed` also comes from
+`IPersonalDataExport.FindSubjectsAsync` as a `QueryRefusedException`, #969), `AccessErrorCodes` (`auth.unauthenticated`,
 `auth.missing-scope`, `auth.not-permitted`, `auth.no-membership`, `auth.unknown-command`, `auth.company-required`,
 `auth.internal-command`).
 
@@ -406,7 +407,9 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   `kernel.rule-reads-exceeded`, each with en/et text and a suggested `rule-binding.set`.
 - **Exceptions.** `RuleRefusedException` carries a rule's `TypedError`; `StreamNotLoadedException` (now shared, public)
   says a read-side view has not loaded a stream yet. Both pass through every provider step untouched, as do
-  `MissingProviderException` and `OperationCanceledException`.
+  `MissingProviderException` and `OperationCanceledException`. `PlatformFaults.Is` names what the plugin host, the rule
+  engine, a policy's figures and the search for a person let through because it is not the hook's fault: these signals, a database error or timeout and a
+  lost key (#1026). A pattern that takes too long to match (`RegexMatchTimeoutException`) is not among them.
 - **Read side.** `ReadScope.Rules` (`IReadSideRules`) opens an `IRuleSession` for the slots a read-side computation
   asks: `IsBuiltIn`, `BoundProvider` (the provider the binding loaded at open names; null for none or `built-in`; #549),
   `NeedsDiscovery`, `BeginPass`, `Provide`, `LoadPendingAsync` and `Reads`. Null means the built-in
