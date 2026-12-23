@@ -163,7 +163,10 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     the lists: `?limit=` (default 100, at most 500) and `?after=` from the `X-Next-After` header, which the last page
     leaves out and lists the caller's company's pending approvals
     (`status` `waiting`) and open notices (`status` `notice`), newest first: `id`, `title` (the first proposed
-    command's label, "+ n more"), `command` (its contract name), `actor` (kind and id), `createdAt`. Scopes:
+    command's label, "+ n more"), `command` (its contract name), `actor` (kind and id), `createdAt`. Since #116 each item
+    also has `kind` (`approval`, `notice`, or `problem` for something that did not run) and `labels` (the title in each
+    language, null for a problem), and `GET /approvals/{approvalId}` reads one approval
+    ([approval-review-card](../approval-review-card.md)). Scopes:
     `policy.update` needs `setup.admin`; `approval.approve`, `approval.reject` and `notice.dismiss` need the new scope
     `approval.decide`, which every person role gets.
 14. **Scheduled plans that need approval** (review, 2 Dec). An occurrence whose plan the policy sends to approval is
@@ -457,9 +460,10 @@ is REST and MCP, as a command and in a plan.
 ## Not in this increment
 
 - The ladder editor UI, promotion evidence ("197 of 200 approved unchanged"), demotion suggestions, the activity feed.
-- Audit sampling (3% of auto-run work back to the queue), bulk approve of routine items, approver metrics.
-- `require-approval(role)` routing to a named role and approver counts (Finance × 2); edit-then-approve; ask the
-  agent; delegate; snooze.
+- Audit sampling (3% of auto-run work back to the queue), approver metrics.
+- `require-approval(role)` routing to a named role and approver counts (Finance × 2); ask the agent; delegate; snooze.
+- Bulk approve of routine items and edit-then-approve: increments F, G and H of
+  [approval-review-card](../approval-review-card.md) (#116).
 - A conservative default for new agents (a company opts in with `(agent, *, suggest-only)`); agent registration,
   per-agent amount caps, rate limits and the kill switch.
 - `policy.update` by a second admin where one exists (threat model); the cel-spec conformance suite in CI.

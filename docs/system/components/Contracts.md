@@ -13,7 +13,8 @@
 [ui-permissions](../../specs/ui-permissions.md), [slice-4/ui-hints](../../specs/slice-4/ui-hints.md),
 [slice-4/custom-fields](../../specs/slice-4/custom-fields.md) (CF48–CF53), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md) (FF26–FF31),
 [paged-read-models](../../specs/paged-read-models.md), [filter-pickers](../../specs/filter-pickers.md),
-[sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (*Contracts*: a custom-values member of a record view).
+[sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (*Contracts*: a custom-values member of a record view),
+[approval-review-card](../../specs/approval-review-card.md) (A1: one request, and what the queue says of its items).
 **ADRs:** [0002 contract surfaces](../../adr/0002-contract-surfaces.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0008 read surface](../../adr/0008-slice1-read-surface.md), [0016 UI texts](../../adr/0016-ui-texts-as-code-attributes.md),
 [0026 list usability](../../adr/0026-list-usability-on-every-list.md), [0028 provenance envelope](../../adr/0028-provenance-envelope-and-activity-log.md).
@@ -93,8 +94,8 @@ The component declares no commands; it carries every module's. Generation (`Cont
    standard base64, at most 10 MiB decoded, `McpUploads`); the description says so and asks for a reason when the form
    has one.
 8. `ReadTools` (`Generation/ReadTools.cs`, mcp-parity decision 3) makes one MCP read tool per generic read route of
-   `ReadRoutes.All` (`list_companies`, `get_queue`, `query`, `get_record`, `lookup`, `get_principal`, `get_history`, `search`) and
-   the fixed tool `describe_read`, listed after the declared endpoint tools. A route's input record (`QueueReadInput`,
+   `ReadRoutes.All` (`list_companies`, `get_queue`, `query`, `get_record`, `lookup`, `get_principal`, `get_history`, `search`,
+   `get_approval`) and the fixed tool `describe_read`, listed after the declared endpoint tools. A route's input record (`QueueReadInput`,
    `QueryReadInput`, ...) is its tool's input schema (provider-safe, `additionalProperties: false`, `[Range]` as
    `minimum`/`maximum`, required = not nullable); `query`, `get_record` and `lookup` carry a `name`/`entity` enum of the
    caller's queries, records or lookups, left out when empty. The OpenAPI read paths are generated from the same
@@ -161,7 +162,8 @@ public `GET /openapi/v1.json`:
 | `GET /contracts` | the caller's UI metadata (tenant features, company custom fields, scopes applied); `limits.planMaxSteps` is the running kernel's plan limit (`IPlanLimits`; the generated metadata carries the default) |
 | `GET /contracts/openapi.json` | the caller's company's OpenAPI (with custom fields) |
 | `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
-| `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`); designed views |
+| `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`), each with its `kind` ([below](#one-request-and-what-the-queue-says-of-its-items-116)); designed views |
+| `GET /approvals/{approvalId}` | one request that waits, or waited, for a person, also a `ReadRoute` ([below](#one-request-and-what-the-queue-says-of-its-items-116)) |
 | `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
 | `GET /search?q=&types=&limit=` | the global search over the record types the caller may search, also a `ReadRoute` ([below](#global-search-122)) |
 | `GET /principals/{id}`, `GET /me/commands` | who a principal is; the commands and route operations the caller may run in a company |
@@ -276,8 +278,10 @@ Testing):
 `IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
 `CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
 one record: every state of a history, the view of `GET /records/...`, a state or an event a command answers with, or one step
-of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two
-exactly as a record that does not exist. The last two let everything through unless a policy says otherwise.
+of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The history and record routes answer a
+refusal of the last two exactly as a record that does not exist. A request names the command and withholds its input
+([below](#one-request-and-what-the-queue-says-of-its-items-116)). The last two let everything through unless a policy says
+otherwise.
 
 **What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
 `CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
@@ -314,8 +318,8 @@ read tool and needs no entry.
 ## Workers and integrations
 
 None. The web app consumes the output: `web/scripts/generate-contracts.mjs` turns `contracts/openapi.json` into
-`web/src/api/generated/openapi.ts`, and `tools/system-docs.py` turns `contracts/ui-metadata.json` into
-[reference](../reference/README.md).
+`web/src/api/generated/openapi.ts` (the module routes) and `reads.ts` (the generic reads it names), and
+`tools/system-docs.py` turns `contracts/ui-metadata.json` into [reference](../reference/README.md).
 
 ## Invariants
 
@@ -359,8 +363,11 @@ outside. Everyone else is a redacted reader:
 
 - `ReadRedaction` is the one generic redaction: `Paths(type)` walks a type's JSON properties (records, lists as `name[]`,
   not dictionaries) for `[UntrustedText]` members, cached per type; `Apply` nulls them, and redacts a stored command
-  (`[PersonalDataCommand]`) by its own command type from the catalog, or nulls it whole when the type is unknown.
-  Applying twice changes nothing more.
+  (`[PersonalDataCommand]`: an approval's `input`; `[StoredArguments]`: the `arguments` of a schedule's step, also inside
+  an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, so its
+  members are found in any casing, as the kernel reads them; the paths keep the contract's names. It is nulled whole when
+  the type is unknown or it does not read as its type. `ApplyStored` is that rule for one command by itself (null: show
+  nothing of it). Applying twice changes nothing more.
 - `ContractEndpoints.ReadJson` writes a module's JSON answer (today the bank statement upload): a person gets today's
   bytes; a redacted reader gets the nulled answer and the hidden paths in a `redacted` member (object answers) or the
   `X-Redacted-Fields` header (lists). `GET /records/...` sends both. The other module routes (documents status and
@@ -369,7 +376,8 @@ outside. Everyone else is a redacted reader:
   `RecordResponse.Redacted`, `EventOutcome.Redacted`, `RecordOutcome.Redacted` and `RecordChangeOutcome.Redacted` are
   new optional members, absent when empty; `RecordResponse.Streams` lists all streams of a multi-stream record (e.g. BOM
   alternatives, #528) and is absent for single-stream records. Command results (`CommandResult.From(..., redact)`) and record history (`ExplainWire.From(...,
-  redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`) by their own command
+  redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`, a schedule's
+  `steps[].arguments`) by their own command
   type; a history field change at, under or above an untrusted path (a list such as `statements`, written whole) keeps
   its name with null values. An error marked as quoting an outside file is also hidden in command results.
 - `Caller.Surface` is `Unknown` until a surface stamps it, and only a person on `Rest` sees untrusted text (fail closed). Explain free text is only for a reader that sees untrusted text.
@@ -456,6 +464,47 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X
 - **Redaction.** `ScheduleRunError.Message` and `.Suggestion`, `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` are
   `[UntrustedText]`, so the generic redaction nulls them for redacted readers on the record, the run list and the run
   stream's history (`get_history`); the stored errors stay. The host registers the source ([Host](Host.md)).
+
+## One request, and what the queue says of its items (#116)
+
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 and its errata RVA1–RVA10.
+`Surface/ReadEndpoints.Approvals.cs`, `Surface/RequestTitles.cs`, the records in `Wire.cs`.
+
+- **`GET /approvals/{approvalId}`** and its MCP tool `get_approval` are the ninth entry of `ReadRoutes.All`. The answer
+  (`ApprovalResponse`) is one approval of the caller's company, pending or answered: who asked and for whom, the stored
+  commands (`steps[]`) and what the asker was shown to run along (`followUps[]`, null when it was not recorded), the
+  policy decision that held it, the reason and sources, and who answered it and how. It never holds the asker's token
+  scopes or the stored policy facts. What approving it does now is not in it: that is a simulation of
+  `approval.approve`. The read takes the approval's state and its row in the queue from `IStateStore` and writes nothing.
+- **Who may read it:** whoever may read the company's books (`IReadAccessPolicy.CheckRead`), as for the queue. An unknown
+  id, one that is not a UUID and another company's request get the same 404 `approval.not-found` (field `approvalId`).
+- **`own`** is true when the caller is the actor that asked or the person it acted for: the two the kernel refuses as
+  approvers (`approval.self-approval`).
+- **`openedAt`** is the time in the request's queue row, which stays after the answer, so the queue and the request show
+  the same time. A request without such a row has null.
+- **Inputs** are shown as stored, with these exceptions. A command about access or personal data, and one that carries such
+  a command (a schedule's steps), is withheld (`input` null, `withheld` true) from a reader without the right to it. Which
+  commands those are is the read policy's to say: `IReadAccessPolicy.CheckContents` is asked about each command by itself,
+  so the rule is the one that decides who reads the request's history (identity I61), and the other commands stay
+  readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
+  paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
+  is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
+  is no longer installed), and one that does not read as its type, is withheld from a redacted reader whole.
+  `withheldReason` says which it is: `not-permitted` (it wins when both apply) or `outside-text-unknown`; the tool's
+  description explains both. A `not-permitted` command has no `commandId` either. Its request still tells every person the
+  reason, the sources and a rejection's note, as the activity log does.
+- **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
+  module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
+  kernel stores it in (`PartnerCommand`, told by its `contractName`, so also for a module that is gone); whatever else is
+  stored is shown as it is. Its label and the names of its fields are the module's own.
+- **Sources** have the ids of `SourceIds.Shown`, for persons too.
+- **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
+  `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An
+  approval and a notice have `labels`, their title in English and Estonian, and `title` is the English one; a problem has
+  null.
+- **Titles** come from `RequestTitles`, for the queue and the request alike: the label of the first command, then
+  "+ n more" / "+ veel n". A partner command's labels come from its manifest. A command without a label in a language has
+  its contract name there.
 
 ## Global search (#122)
 
