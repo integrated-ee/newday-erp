@@ -71,19 +71,35 @@ public sealed class OldRunErrorsTests(OldRunErrorsHost given) : IClassFixture<Ol
     }
 
     [Fact]
-    public async Task I61_the_schedule_withholds_the_text_of_its_last_run_and_keeps_the_codes()
+    public async Task I61_the_run_list_withholds_the_text_of_such_an_error_without_a_field()
     {
-        // [SCENARIO] #958: an error about a person's data.
-        var path = OldRunErrorsHost.RecordOf(OldRunErrorsHost.Person);
+        // [SCENARIO] #958: an error about the whole command, "{code}: {message}".
+        var path = OldRunErrorsHost.RunsOf(OldRunErrorsHost.Whole);
+
+        Assert.Equal(["identity.already-member: Mari Maasikas is a member already."], Column(await given.OkAsync(path, given.Admin), "errors"));
+        Assert.Equal([null], Column(await given.OkAsync(path, given.Accountant), "errors"));
+        Assert.Equal([null], Column(await given.OkAsync(path, given.AdminWithoutScope), "errors"));
+    }
+
+    [Theory]
+    [InlineData(OldRunErrorsHost.Person)]
+    [InlineData(OldRunErrorsHost.Whole)]
+    [InlineData(OldRunErrorsHost.Named)]
+    public async Task I61_the_schedule_withholds_the_text_of_its_last_run_and_keeps_the_codes(string code)
+    {
+        // [SCENARIO] #958: an error about a person's data, one without a field, and one of a member with a name of its own: the codes
+        // the schedule gives beside the text decide.
+        var errors = OldRunErrorsHost.Old[code][^1];
+        var path = OldRunErrorsHost.RecordOf(code);
         var shown = Obj((await given.OkAsync(path, given.Admin))["values"]);
-        Assert.Equal(OldRunErrorsHost.Text(OldRunErrorsHost.Blocked, OldRunErrorsHost.AboutPerson), Str(shown["lastErrors"]));
+        Assert.Equal(OldRunErrorsHost.Text(errors), Str(shown["lastErrors"]));
 
         foreach (var token in new[] { given.Accountant, given.AdminWithoutScope })
         {
             var hidden = Obj((await given.OkAsync(path, token))["values"]);
 
             Assert.Null(hidden["lastErrors"]);
-            Assert.Equal([ByCodes(OldRunErrorsHost.Blocked), ByCodes(OldRunErrorsHost.AboutPerson)], Errors(hidden["lastStoredErrors"]));
+            Assert.Equal(errors.Select(ByCodes), Errors(hidden["lastStoredErrors"]));
             shown["lastErrors"] = null;
             Assert.Equal(shown.ToJsonString(), hidden.ToJsonString());
         }
@@ -118,8 +134,8 @@ public sealed class OldRunErrorsTests(OldRunErrorsHost given) : IClassFixture<Ol
 
         Assert.Equal(stored, await given.StoredAsync());
 
-        // Two events, two rows, and the state of the schedule whose last run it is.
-        Assert.Equal(5, stored.Count(s => s.Contains(OldRunErrorsHost.Name, StringComparison.Ordinal)));
+        // Four events and four rows, and the state of the three schedules whose last run it is.
+        Assert.Equal(11, stored.Count(s => s.Contains(OldRunErrorsHost.Name, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -152,6 +168,12 @@ public sealed class OldRunErrorsHost : IAsyncLifetime
     /// <summary>An old run with an ordinary error and one about a person's data.</summary>
     public const string Person = "person";
 
+    /// <summary>An old run with an error about access that names no field.</summary>
+    public const string Whole = "whole";
+
+    /// <summary>An old run with an error about access whose field has a name in brackets.</summary>
+    public const string Named = "named";
+
     /// <summary>An old run with an ordinary error.</summary>
     public const string Ordinary = "ordinary";
 
@@ -160,14 +182,23 @@ public sealed class OldRunErrorsHost : IAsyncLifetime
 
     public const string Name = "Mari Maasikas";
 
-    internal static readonly TypedError AboutAccess = new(
-        "identity.already-member", $"{Name} is a member already.", "steps[0].arguments.email", "one-membership", new SuggestedCommand("identity.assign-role", $"Give {Name} the role instead."));
+    internal static readonly TypedError AboutAccess = AccessAt("steps[0].arguments.email");
 
     internal static readonly TypedError AboutPerson = new(
         "personal-data.open-balance", $"{Name} has an open balance; erase it later.", "steps[1].arguments.subjects", "no-open-balance", new SuggestedCommand("person-data.erase", $"Settle what {Name} owes first."));
 
     internal static readonly TypedError Blocked = new(
         "customer.blocked", "Customer Kask AS is blocked: no new invoices.", "steps[1].arguments.customerId", "customer-not-blocked", new SuggestedCommand("customer.update", "Unblock Kask AS if it may buy again."));
+
+    /// <summary>The errors of the runs stored before #741, by schedule, one run a day.</summary>
+    internal static readonly IReadOnlyDictionary<string, TypedError[][]> Old = new Dictionary<string, TypedError[][]>(StringComparer.Ordinal)
+    {
+        [Access] = [[AboutAccess, Blocked], [Blocked]],
+        [Person] = [[Blocked, AboutPerson]],
+        [Whole] = [[AccessAt(null)]],
+        [Named] = [[AccessAt("steps[0].arguments['e-mail (work)']")]],
+        [Ordinary] = [[Blocked]],
+    };
 
     private static readonly DateTimeOffset First = new(2026, 11, 11, 4, 0, 0, TimeSpan.Zero);
 
@@ -185,6 +216,9 @@ public sealed class OldRunErrorsHost : IAsyncLifetime
 
     private static CompanyId Company => new(Demo);
 
+    private static TypedError AccessAt(string? field) =>
+        new("identity.already-member", $"{Name} is a member already.", field, "one-membership", new SuggestedCommand("identity.assign-role", $"Give {Name} the role instead."));
+
     public static string HistoryOf(string code) => $"/history/{Schedules.RunCategory}/{Schedules.Runs(Company, code).Key}";
 
     public static string RunsOf(string code) => $"/queries/{ScheduleReadNames.RunList}?schedule={code}";
@@ -192,7 +226,8 @@ public sealed class OldRunErrorsHost : IAsyncLifetime
     public static string RecordOf(string code) => $"/records/{ScheduleReadNames.Schedule}/{code}";
 
     /// <summary>The errors as the kernel before #741 joined them.</summary>
-    internal static string Text(params TypedError[] errors) => string.Join("; ", errors.Select(e => $"{e.Code} ({e.Field}): {e.Message}"));
+    internal static string Text(params TypedError[] errors) =>
+        string.Join("; ", errors.Select(e => e.Field is null ? $"{e.Code}: {e.Message}" : $"{e.Code} ({e.Field}): {e.Message}"));
 
     public async Task<(HttpStatusCode Status, string Body)> GetAsync(string path, string token)
     {
@@ -232,16 +267,21 @@ public sealed class OldRunErrorsHost : IAsyncLifetime
         await using (var kernel = await PostgresKernel.CreateAsync(_database, modules, cancellationToken: CancellationToken.None))
         {
             await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
-            await RunsAsync(kernel, Access, [AboutAccess, Blocked], [Blocked]);
-            await RunsAsync(kernel, Person, [Blocked, AboutPerson]);
-            await RunsAsync(kernel, Ordinary, [Blocked]);
+            foreach (var (code, runs) in Old)
+            {
+                await RunsAsync(kernel, code, runs);
+            }
+
             await RunsAsync(kernel, Since, [AboutAccess]);
         }
 
-        await AsBeforeAsync(Access, First, [AboutAccess, Blocked]);
-        await AsBeforeAsync(Access, First.AddDays(1), [Blocked]);
-        await AsBeforeAsync(Person, First, [Blocked, AboutPerson]);
-        await AsBeforeAsync(Ordinary, First, [Blocked]);
+        foreach (var (code, runs) in Old)
+        {
+            foreach (var (day, errors) in runs.Index())
+            {
+                await AsBeforeAsync(code, First.AddDays(day), errors);
+            }
+        }
 
         _host = await IdentityTestHost.StartOnDatabaseAsync(_database, modules: modules);
         Accountant = (await _host.SignInWebAsync(DevTenant.Accountant, AccountantScopes)).RequireAccessToken();
