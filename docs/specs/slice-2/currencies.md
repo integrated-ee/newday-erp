@@ -740,7 +740,7 @@ due.
 - **Everything else that is not the command's JSON** is refused `schedule.invalid-arguments`, with the member as field. The rule
   is the one REST and MCP give for a member only the server fills (`server-filled`) and for a number with more decimals than its
   member takes (`scale`), and `arguments-read-as-command` otherwise, as before. For a name in another casing the refusal gives
-  the name it must have, unless that is there too.
+  the name it must have, unless that is there too or only the server fills it.
 - **A step saved before this erratum is held to the same.** One that does not read so is refused when it is due, like any refused
   occurrence (§8.4), until the schedule is saved with arguments that do. A run stores no message (8.1), so the args of both
   errors name the command and the member, or the members it misses, and the work queue's item says which schedule did not run and

@@ -20,15 +20,13 @@ public static class ServerFilledMembers
             .Where(IsServerFilled)
             .Select(p => new ServerFilledMember(p.Name, p.AssociatedParameter is { } parameter ? parameter.HasDefaultValue : !p.IsRequired))]);
 
-    /// <summary>The first server-filled member <paramref name="input"/> names, even as null or in another casing; or null.</summary>
+    /// <summary>The first server-filled member <paramref name="input"/> names (even as null), or null.</summary>
     /// <param name="commandType">The command type.</param>
     /// <param name="input">The command's JSON.</param>
     /// <param name="allowed">Members that may be named; none when left out.</param>
     public static string? NamedIn(Type commandType, JsonElement input, IReadOnlySet<string>? allowed = null) =>
         input.ValueKind == JsonValueKind.Object
-            ? Of(commandType)
-                .Where(m => allowed?.Contains(m.JsonName) != true)
-                .FirstOrDefault(m => input.EnumerateObject().Any(p => string.Equals(p.Name, m.JsonName, StringComparison.OrdinalIgnoreCase)))?.JsonName
+            ? Of(commandType).FirstOrDefault(m => allowed?.Contains(m.JsonName) != true && input.TryGetProperty(m.JsonName, out _))?.JsonName
             : null;
 
     /// <summary>Whether the server fills <paramref name="property"/>.</summary>

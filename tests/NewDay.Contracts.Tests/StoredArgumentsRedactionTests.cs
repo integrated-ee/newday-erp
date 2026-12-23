@@ -328,7 +328,7 @@ public sealed class StoredArgumentsRedactionTests
                 (ScheduleErrorCodes.InvalidArguments, "steps[1].arguments.LETTERNO", "LETTERNO", "letterNo"),
                 (ScheduleErrorCodes.InvalidArguments, "steps[2].arguments.Text", "Text", null), // "text" is there too.
             ],
-            refused.Errors.Select(e => (e.Code, e.Field, e.Args?["member"], e.Args?["expected"])));
+            refused.Errors.Select(e => (e.Code, e.Field, e.Args?.GetValueOrDefault("member"), e.Args?.GetValueOrDefault("expected"))));
     }
 
     [Fact]

@@ -201,10 +201,9 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
         }
         catch (JsonException e)
         {
-            // An unknown member that the contract knows is written in another casing. With the right one beside it, it is one too many.
+            // An unknown member that the command does have is written in another casing.
             var member = CommandInputChecks.MemberOf(e);
-            return CommandInputChecks.IsUnknownMember(e) && CommandInputChecks.NameOf(commandType, member!) is { } expected
-                && TypedJson.Walk(commandType, arguments, KernelJson.InputOptions).Count(v => string.Equals(v.Path, member, StringComparison.OrdinalIgnoreCase)) == 1
+            return CommandInputChecks.IsUnknownMember(e) && CommandInputChecks.NameOf(commandType, member!) is { } expected && IsFree(member!)
                 ? Invalid($"'{member}' of '{name}' must be written '{expected}': a member's name matches exactly.", member, expected: expected)
                 : Invalid($"The arguments do not read as the command: {e.Message}", member);
         }
@@ -212,6 +211,11 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
         {
             return Invalid($"The arguments do not read as the command: {e.Message}");
         }
+
+        // Whether the right name can be written instead: it is not there too, and it is not one that only the server fills.
+        bool IsFree(string member) =>
+            !ServerFilledMembers.Of(commandType).Any(m => string.Equals(m.JsonName, member, StringComparison.OrdinalIgnoreCase))
+            && TypedJson.Walk(commandType, arguments, KernelJson.InputOptions).Count(v => string.Equals(v.Path, member, StringComparison.OrdinalIgnoreCase)) == 1;
 
         // A name that is not the contract's is in the field alone: a run stores the args.
         (Command?, TypedError?) Invalid(string message, string? member = null, string rule = "arguments-read-as-command", string? expected = null) =>

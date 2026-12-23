@@ -39,7 +39,6 @@ public sealed class ScheduleStepReadingTests
     {
         { Take, """{"name":"A","keyHash":"x"}""", "keyHash", "server-filled", Unfit + ": keyHash." },
         { Take, """{"name":"A","keyHash":null}""", "keyHash", "server-filled", Unfit + ": keyHash." },
-        { Take, """{"name":"A","KeyHash":"x"}""", "keyHash", "server-filled", Unfit + ": keyHash." },
         { Take, """{"name":"A","fee":1.005}""", "fee", "scale", Unfit + ": fee." },
         { Take, """{"name":"A","fee":1e-3}""", "fee", "scale", Unfit + ": fee." },
         { Take, """{"name":"A","lines":[{"amount":1},{"amount":1.005}]}""", "lines[1].amount", "scale", Unfit + ": lines[1].amount." },
@@ -50,6 +49,7 @@ public sealed class ScheduleStepReadingTests
         { Take, """{"name":"A","note":"n","note":"m"}""", "note", Unread, Unfit + ": note." },
         { Take, """{"name":"A","Note":"n"}""", "Note", Unread, Unfit + ": Note must be written note." },
         { Take, """{"name":"A","note":"n","Note":"m"}""", "Note", Unread, Unfit + ": Note." },
+        { Take, """{"name":"A","KeyHash":"x"}""", "KeyHash", Unread, Unfit + ": KeyHash." },
         { Take, """{"name":"A","lines":[{"AMOUNT":1}]}""", "lines[0].AMOUNT", Unread, Unfit + ": lines[0].AMOUNT must be written amount." },
         { Take, """{"name":"A","other":1}""", "other", Unread, Unfit + "." },
         { Take, """{"name":"A","it's":1}""", "['it's']", Unread, Unfit + "." },

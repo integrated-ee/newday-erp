@@ -89,7 +89,7 @@ what lives where.
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **`ServerFilledMembers` and `CommandInputChecks`:** the `[ServerFilled]` members of a command type and the first one a JSON
-  input names, in any casing; the decimals a number really has as it is written, the numbers with more than their member takes, and what is
+  input names; the decimals a number really has as it is written, the numbers with more than their member takes, and what is
   wrong with a partner command's value. Whoever reads a command that comes from outside asks them: the API's `CommandReader`,
   the plugin host (#854) and a schedule (below), so all refuse the same. `KernelJson.InputOptions` are the JSON settings a
   command from outside is read with, and `TypedJson` walks JSON along the type it is read as.
