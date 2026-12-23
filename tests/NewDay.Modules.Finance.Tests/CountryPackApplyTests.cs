@@ -21,7 +21,7 @@ public sealed class CountryPackApplyTests
     /// <summary>A kernel with the same modules after only the givens of <see cref="TestData.WithCompany"/>: the baseline a refused plan must leave unchanged.</summary>
     private static InMemoryKernel GivensOnly(params IModule[] more)
     {
-        var kernel = new InMemoryKernel([new FinanceModule(), .. more]);
+        var kernel = new InMemoryKernel([new FinanceModule(), new MadeUpCountries(), .. more]);
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany())).Succeeded);
         Assert.NotEmpty(kernel.Log);
         return kernel;

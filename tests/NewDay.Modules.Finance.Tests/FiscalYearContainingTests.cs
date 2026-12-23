@@ -15,7 +15,7 @@ public sealed class FiscalYearContainingTests
 {
     private static InMemoryKernel Kernel(DateOnly firstYearStart, params DateOnly[] moreYears)
     {
-        var kernel = new InMemoryKernel(new FinanceModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries());
         var created = kernel.Execute(TestContexts.Default, CommandPlan.Of(new CreateCompany(Id(), Company.Value, "Demo Ltd", "12345678", "EUR", Country, firstYearStart)));
         Assert.True(created.Committed, KernelJson.Canonical(created.Errors));
         foreach (var start in moreYears)

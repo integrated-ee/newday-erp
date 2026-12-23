@@ -10,6 +10,7 @@ import { EventLabelsContext, RuleProvidersContext, ServerTextContext } from '../
 import { usePrincipal } from '../records/principals';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
+import { AskFirstContext, useAskFirst } from './LeaveGuard';
 import { paletteEntries } from './paletteItems';
 import { listViewForEntity, navigationSections, navPath, type NavSection } from './navigation';
 import { CommandInfoContext, type CommandInfo } from '../widgets/commandInfo';
@@ -226,6 +227,13 @@ export function AppFrame() {
   const { t, locale, setLocale } = useI18n();
   const { user } = useAuth();
   const { catalog, views, companies, company, switchCompany, commandLabel, userScopes, permitted, archiveMove, dismissArchiveMove } = useSession();
+  // The switch takes the page down: with unsaved work on it, the page asks first (#1009).
+  const [askPlace, askFirst] = useAskFirst();
+  // The company the app is in, chosen again, keeps the page and only reads a failed command list again (ui-permissions U81).
+  const chooseCompany = useCallback(
+    (id: string) => (id === company.id ? switchCompany(id) : askFirst(() => switchCompany(id))),
+    [company.id, askFirst, switchCompany],
+  );
   // The switcher's list split by `archived` (spec company-archive CA49, CA50), each part in the session's order (by name).
   const activeCompanies = useMemo(() => companies.filter((c) => !isArchived(c)), [companies]);
   const archivedCompanies = useMemo(() => companies.filter(isArchived), [companies]);
@@ -293,7 +301,7 @@ export function AppFrame() {
         label: both('palette.switchTo', { name: c.name }),
         keywords: { et: [c.name], en: [c.name] },
         detail: c.registrationNumber,
-        run: () => switchCompany(c.id),
+        run: () => chooseCompany(c.id),
       });
     }
     list.push(
@@ -302,7 +310,7 @@ export function AppFrame() {
       { id: 'setting:sign-out', kind: 'setting', label: both('auth.signOut'), run: () => navigate('/signout') },
     );
     return list;
-  }, [views, catalog.commands, catalog.lookups, userScopes, permitted, companies, navigate, switchCompany, setLocale]);
+  }, [views, catalog.commands, catalog.lookups, userScopes, permitted, companies, navigate, chooseCompany, setLocale]);
 
   return (
     <ServerTextContext.Provider value={catalog.messages ?? null}>
@@ -325,7 +333,7 @@ export function AppFrame() {
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
               <DropdownMenu.Label className="menu-label">{t('shell.switchCompany')}</DropdownMenu.Label>
-              <DropdownMenu.RadioGroup value={company.id} onValueChange={switchCompany}>
+              <DropdownMenu.RadioGroup value={company.id} onValueChange={chooseCompany}>
                 {activeCompanies.map(companyItem)}
               </DropdownMenu.RadioGroup>
               {/* The archived companies below the active ones, in a group that folds open (company-archive CA49, CA50): a
@@ -347,7 +355,7 @@ export function AppFrame() {
                     </span>
                     <span>{t('shell.archivedCompanies', { count: archivedCompanies.length })}</span>
                   </DropdownMenu.Item>
-                  <DropdownMenu.RadioGroup id={archivedGroupId} value={company.id} onValueChange={switchCompany} hidden={!archivedOpen}>
+                  <DropdownMenu.RadioGroup id={archivedGroupId} value={company.id} onValueChange={chooseCompany} hidden={!archivedOpen}>
                     {archivedOpen && archivedCompanies.map(companyItem)}
                   </DropdownMenu.RadioGroup>
                 </>
@@ -424,7 +432,9 @@ export function AppFrame() {
           {isArchived(company) && <ArchivedBanner mayUnarchive={commandInfo.isAvailable(UNARCHIVE)} />}
           {/* Remount pages on company switch so nothing from the previous company stays on screen. */}
           <ErrorBoundary key={`page-${company.id}-${location.pathname}`} fallback={<p className="notice notice-danger" role="alert">{t('app.renderFailed')}</p>}>
-            <Outlet key={company.id} />
+            <AskFirstContext.Provider value={askPlace}>
+              <Outlet key={company.id} />
+            </AskFirstContext.Provider>
           </ErrorBoundary>
         </main>
       </div>

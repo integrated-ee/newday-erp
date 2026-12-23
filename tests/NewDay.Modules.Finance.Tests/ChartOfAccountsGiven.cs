@@ -72,7 +72,7 @@ public static class ChartOfAccountsGiven
     /// <summary>The company with the chart, and another company with account 0500 (never listed in ours).</summary>
     public static InMemoryKernel NewKernel()
     {
-        var kernel = new InMemoryKernel(new FinanceModule(), new TestJournalModule());
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries(), new TestJournalModule());
         Given(kernel, NewCompany());
         Given(kernel, ChartCommands());
         Given(kernel, Other, new CreateCompany(Id(), OtherCompany, "Other Ltd", "87654321", "EUR", Country, new DateOnly(2026, 1, 1)));

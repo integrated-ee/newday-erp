@@ -32,6 +32,9 @@ public sealed class PendingPassTests(ITestOutputHelper output)
             [(Main, typeof(InvalidOperationException)), (Shop, typeof(AwayError))],
             FailuresOf(thrown).Select(f => (f.LocationCode, f.InnerException!.GetType())));
         Assert.Equal((Main, 2), (Assert.Single(kernel.Asked).LocationCode, reads.CallsWhileAway));
+
+        // The log of a server with many companies says whose stock it is.
+        Assert.Equal($"Costing {F} at {Main} of company {Company.Value} failed: injected", FailuresOf(thrown)[0].Message);
     }
 
     [Theory]

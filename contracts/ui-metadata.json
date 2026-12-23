@@ -1,5 +1,5 @@
 {
-  "version": "sha256:7d9d9561cbf2b570",
+  "version": "sha256:4f50f6c0b910264b",
   "languages": [
     "en",
     "et"
@@ -990,6 +990,28 @@
               "suspicious",
               "other"
             ],
+            "x-options": {
+              "incorrect": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              },
+              "duplicate": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              },
+              "not-needed": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              },
+              "suspicious": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              },
+              "other": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            },
             "x-labels": {
               "en": "Reason",
               "et": "Põhjus"
@@ -1057,11 +1079,41 @@
           "hints": {},
           "scale": null,
           "options": [
-            "incorrect",
-            "duplicate",
-            "not-needed",
-            "suspicious",
-            "other"
+            {
+              "value": "incorrect",
+              "label": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              }
+            },
+            {
+              "value": "duplicate",
+              "label": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              }
+            },
+            {
+              "value": "not-needed",
+              "label": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              }
+            },
+            {
+              "value": "suspicious",
+              "label": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              }
+            },
+            {
+              "value": "other",
+              "label": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            }
           ]
         },
         {
@@ -98508,6 +98560,17 @@
                   "x-labels": {
                     "en": "Line"
                   }
+                },
+                "movedValue": {
+                  "title": "Moved value",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Moved value"
+                  }
                 }
               },
               "required": [
@@ -103921,9 +103984,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -105555,9 +105638,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -140805,8 +140908,12 @@
       },
       "company.country-invalid": {
         "message": {
-          "en": "The country must be two uppercase letters.",
-          "et": "Riigikood peab koosnema kahest suurtähest."
+          "en": "The country must be a two-letter code of ISO 3166, in uppercase.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega."
+        },
+        "nextStep": {
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "company.currency-invalid": {
@@ -141819,12 +141926,12 @@
       },
       "customer.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "customer.invalid-email": {
@@ -149733,12 +149840,12 @@
       },
       "vendor.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "vendor.invalid-email": {

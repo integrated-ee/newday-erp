@@ -24,6 +24,7 @@ import {
   type LookupOption,
 } from '../widgets';
 import { FieldShell } from '../widgets/FieldShell';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { columnHeader } from '../widgets/Grid';
 import { WarningList, warningFieldLabel } from '../widgets/WarningList';
@@ -346,7 +347,8 @@ export function FormRenderer({
     if (request === null || !form) return;
     pendingFocus.current = null;
     const scope = request === 'first' ? form : form.querySelector(`tr[data-lines="${request.lines}"][data-index="${request.index}"]`);
-    scope?.querySelector<HTMLElement>(EDITABLE)?.focus();
+    if (scope) scope.querySelector<HTMLElement>(EDITABLE)?.focus();
+    else if (request !== 'first') document.getElementById(domId(command.name, `${request.lines}-add-line`))?.focus();
   });
 
   /** Drops any pending or running simulate so its result cannot land on a later state. */
@@ -909,7 +911,8 @@ export function FormRenderer({
     // Row paths shift after a removal: the removed line's input problems go, later lines' move up one.
     invalidInputs.current = new Set([...invalidInputs.current].flatMap((path) => shiftLinePath(path, name, index)));
     onCommit();
-    return next.length;
+    // The cursor goes to the line that takes its place, or the last one, or Add line when none is left (F27).
+    pendingFocus.current = { lines: name, index: Math.max(0, Math.min(index, next.length - 1)) };
   };
 
   /**
@@ -926,8 +929,7 @@ export function FormRenderer({
     if (!row || !name || !field || !Number.isInteger(index)) return false;
     if (event.key === 'Delete' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      const left = removeLine(name, index);
-      if (left > 0) pendingFocus.current = { lines: name, index: Math.min(index, left - 1) };
+      removeLine(name, index);
       return true;
     }
     if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
@@ -1379,128 +1381,131 @@ export function FormRenderer({
 
     return (
       <div className="lines-editor" role="group" aria-label={label}>
-        <table id={gridId} className="grid lines-grid">
-          <caption className="visually-hidden">{label}</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="lines-index">
-                #
-              </th>
-              {children.map((child) => {
-                const kind = child.type === 'money' ? 'money' : child.type === 'integer' || child.type === 'decimal' ? 'number' : 'text';
-                if (child.name === amount) {
-                  return [t('form.debit'), t('form.credit')].map((side) => (
-                    <th key={`${child.name}-${side}`} scope="col" data-align="right">
-                      {columnHeader({ key: child.name, label: side, kind, currency: currencyFor(child) })}
-                    </th>
-                  ));
-                }
-                return (
-                  <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
-                    {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
-                    {/* Required on every line, or (a conditional rule, #468) on any line shown now. */}
-                    {(cellRequired(child) || rows.some((line) => cellRequired(child, line))) && (
-                      <span className="field-required" aria-hidden="true">
-                        {' '}
-                        *
-                      </span>
-                    )}
-                  </th>
-                );
-              })}
-              {amounts && (
-                <th scope="col" data-align="right" className="lines-amount">
-                  {/* No "(EUR)" here: the unit price header already names the currency once (FormRenderer.realContracts test). */}
-                  {t('form.amount')}
-                </th>
-              )}
-              <th scope="col">
-                <span className="visually-hidden">{t('form.remove')}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
+        {/* On a phone the table scrolls in this box (#935). */}
+        <ScrollBox className="table-scroll">
+          <table id={gridId} className="grid lines-grid">
+            <caption className="visually-hidden">{label}</caption>
+            <thead>
               <tr>
-                <td colSpan={children.length + (amounts ? 3 : 2) + (amount ? 1 : 0)} className="grid-empty">
-                  {t('form.noLines')}
-                </td>
-              </tr>
-            )}
-            {rows.map((row, index) => (
-              <tr key={String(row[ROW_KEY] ?? index)} data-lines={field.name} data-index={index}>
-                <td className="lines-index">{index + 1}</td>
+                <th scope="col" className="lines-index">
+                  #
+                </th>
                 {children.map((child) => {
+                  const kind = child.type === 'money' ? 'money' : child.type === 'integer' || child.type === 'decimal' ? 'number' : 'text';
                   if (child.name === amount) {
-                    const path = `${field.name}[${index}].${child.name}`;
-                    const cells = debitCreditOf(row, amount);
-                    // The server's error on the amount shows on the filled cell, Debit when both are empty (GJU39); a row
-                    // with both is invalid on its Debit cell (GJU36).
-                    const onCredit = cells.credit !== '' && cells.debit === '';
-                    const server = errorMap.byPath[path] ?? [];
-                    const both: TypedError[] = hasBoth(row, amount) ? [{ code: 'client.debit-and-credit', message: t('form.debitAndCredit'), field: path }] : [];
-                    const cell = { ...child, required: false };
-                    const n = { n: index + 1 };
-                    return [
-                      <td key={`${child.name}-debit`}>
-                        {renderField(cell, widgetFor(child), `${t('form.debit')}, ${t('form.line', n)}`, path, cells.debit, (v) => setDebitCredit(index, 'debit', v), {
-                          line: row,
-                          errors: [...both, ...(onCredit ? [] : server)],
-                        })}
-                      </td>,
-                      <td key={`${child.name}-credit`}>
-                        {renderField(cell, widgetFor(child), `${t('form.credit')}, ${t('form.line', n)}`, `${path}#credit`, cells.credit, (v) => setDebitCredit(index, 'credit', v), {
-                          line: row,
-                          errors: onCredit ? server : [],
-                        })}
-                      </td>,
-                    ];
+                    return [t('form.debit'), t('form.credit')].map((side) => (
+                      <th key={`${child.name}-${side}`} scope="col" data-align="right">
+                        {columnHeader({ key: child.name, label: side, kind, currency: currencyFor(child) })}
+                      </th>
+                    ));
                   }
                   return (
-                  <td key={child.name} data-field={child.name} className={widgetFor(child) === 'text' && child.type === 'text' ? 'lines-cell-wide' : undefined}>
-                    {renderField(
-                      child,
-                      // Line fields use the same catalog rules as top-level fields.
-                      child.type === 'lines' ? 'text' : widgetFor(child),
-                      `${text(child.label)}, ${t('form.line', { n: index + 1 })}`,
-                      `${field.name}[${index}].${child.name}`,
-                      row[child.name],
-                      (value) => setLineField(field.name, index, child.name, value),
-                      { line: row, placeholder: defaults.get(child.name)?.[index] ? t('form.defaultValue', { value: defaults.get(child.name)![index]! }) : undefined },
-                    )}
-                    {child.name === 'unitPrice' && rulePrices?.[index] && (
-                      <div className="line-simulated">
-                        <span className="numeric">{rulePrices[index]!.price}</span>
-                        {rulePrices[index]!.rule && <PriceRuleMarker rule={rulePrices[index]!.rule} />}
-                      </div>
-                    )}
-                  </td>
+                    <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
+                      {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
+                      {/* Required on every line, or (a conditional rule, #468) on any line shown now. */}
+                      {(cellRequired(child) || rows.some((line) => cellRequired(child, line))) && (
+                        <span className="field-required" aria-hidden="true">
+                          {' '}
+                          *
+                        </span>
+                      )}
+                    </th>
                   );
                 })}
                 {amounts && (
-                  <td className="lines-amount numeric">
-                    {amounts[index] ?? ''}
-                  </td>
+                  <th scope="col" data-align="right" className="lines-amount">
+                    {/* No "(EUR)" here: the unit price header already names the currency once (FormRenderer.realContracts test). */}
+                    {t('form.amount')}
+                  </th>
                 )}
-                <td>
-                  {/* Out of the Tab order: Tab goes from cell to cell; Ctrl+Delete removes the line (F27). */}
-                  <button
-                    type="button"
-                    className="button button-small button-quiet"
-                    tabIndex={-1}
-                    aria-label={t('form.removeLine', { n: index + 1 })}
-                    title={`${t('form.removeLine', { n: index + 1 })} (Ctrl+Delete)`}
-                    aria-keyshortcuts="Control+Delete"
-                    onClick={() => removeLine(field.name, index)}
-                  >
-                    {/* An icon keeps the lines table narrow enough to sit beside the Simulation panel (#222). */}
-                    <IconTrash size={16} stroke={1.75} aria-hidden="true" />
-                  </button>
-                </td>
+                <th scope="col">
+                  <span className="visually-hidden">{t('form.remove')}</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={children.length + (amounts ? 3 : 2) + (amount ? 1 : 0)} className="grid-empty">
+                    {t('form.noLines')}
+                  </td>
+                </tr>
+              )}
+              {rows.map((row, index) => (
+                <tr key={String(row[ROW_KEY] ?? index)} data-lines={field.name} data-index={index}>
+                  <td className="lines-index">{index + 1}</td>
+                  {children.map((child) => {
+                    if (child.name === amount) {
+                      const path = `${field.name}[${index}].${child.name}`;
+                      const cells = debitCreditOf(row, amount);
+                      // The server's error on the amount shows on the filled cell, Debit when both are empty (GJU39); a row
+                      // with both is invalid on its Debit cell (GJU36).
+                      const onCredit = cells.credit !== '' && cells.debit === '';
+                      const server = errorMap.byPath[path] ?? [];
+                      const both: TypedError[] = hasBoth(row, amount) ? [{ code: 'client.debit-and-credit', message: t('form.debitAndCredit'), field: path }] : [];
+                      const cell = { ...child, required: false };
+                      const n = { n: index + 1 };
+                      return [
+                        <td key={`${child.name}-debit`}>
+                          {renderField(cell, widgetFor(child), `${t('form.debit')}, ${t('form.line', n)}`, path, cells.debit, (v) => setDebitCredit(index, 'debit', v), {
+                            line: row,
+                            errors: [...both, ...(onCredit ? [] : server)],
+                          })}
+                        </td>,
+                        <td key={`${child.name}-credit`}>
+                          {renderField(cell, widgetFor(child), `${t('form.credit')}, ${t('form.line', n)}`, `${path}#credit`, cells.credit, (v) => setDebitCredit(index, 'credit', v), {
+                            line: row,
+                            errors: onCredit ? server : [],
+                          })}
+                        </td>,
+                      ];
+                    }
+                    return (
+                    <td key={child.name} data-field={child.name} className={widgetFor(child) === 'text' && child.type === 'text' ? 'lines-cell-wide' : undefined}>
+                      {renderField(
+                        child,
+                        // Line fields use the same catalog rules as top-level fields.
+                        child.type === 'lines' ? 'text' : widgetFor(child),
+                        `${text(child.label)}, ${t('form.line', { n: index + 1 })}`,
+                        `${field.name}[${index}].${child.name}`,
+                        row[child.name],
+                        (value) => setLineField(field.name, index, child.name, value),
+                        { line: row, placeholder: defaults.get(child.name)?.[index] ? t('form.defaultValue', { value: defaults.get(child.name)![index]! }) : undefined },
+                      )}
+                      {child.name === 'unitPrice' && rulePrices?.[index] && (
+                        <div className="line-simulated">
+                          <span className="numeric">{rulePrices[index]!.price}</span>
+                          {rulePrices[index]!.rule && <PriceRuleMarker rule={rulePrices[index]!.rule} />}
+                        </div>
+                      )}
+                    </td>
+                    );
+                  })}
+                  {amounts && (
+                    <td className="lines-amount numeric">
+                      {amounts[index] ?? ''}
+                    </td>
+                  )}
+                  <td>
+                    {/* Out of the Tab order: Tab goes from cell to cell; Ctrl+Delete removes the line (F27). */}
+                    <button
+                      type="button"
+                      className="button button-small button-quiet"
+                      tabIndex={-1}
+                      aria-label={t('form.removeLine', { n: index + 1 })}
+                      title={`${t('form.removeLine', { n: index + 1 })} (Ctrl+Delete)`}
+                      aria-keyshortcuts="Control+Delete"
+                      onClick={() => removeLine(field.name, index)}
+                    >
+                      {/* An icon keeps the lines table narrow enough to sit beside the Simulation panel (#222). */}
+                      <IconTrash size={16} stroke={1.75} aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollBox>
         <div className="lines-actions">
           <button id={addLineId} type="button" className="button button-small" onClick={() => addLine(field.name, field)}>
             <IconPlus size={14} stroke={1.75} aria-hidden="true" />
@@ -2096,9 +2101,9 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
   const label = text(list.label);
   const cell = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : typeof value === 'boolean' ? String(value) : '—');
   return (
-    <section className="preview-list" aria-label={label}>
+    <section className="preview-list">
       <h3 className="preview-subtitle">{label}</h3>
-      <div className="grid-scroll">
+      <ScrollBox label={label}>
         <table className="grid">
           <thead>
             <tr>
@@ -2119,7 +2124,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }
