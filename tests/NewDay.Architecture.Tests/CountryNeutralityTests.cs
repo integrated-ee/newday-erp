@@ -104,6 +104,28 @@ public sealed class CountryNeutralityTests
         Assert.Empty(violations);
     }
 
+    /// <summary>
+    /// The one file of the core that holds country codes: the list of all countries. It is data, not a rule: no code in it is
+    /// treated specially (docs/adr/0065-country-codes-are-data.md, #903). Any other exception needs a decision of its own.
+    /// </summary>
+    private const string AllCountries = "src/NewDay.Modules.Finance/country-codes.txt";
+
+    [Fact]
+    public void Core_text_data_mentions_no_country_except_the_list_of_all_countries()
+    {
+        var files = Repo.NeutralSourceProjects
+            .Select(p => Path.GetDirectoryName(p)!)
+            .SelectMany(folder => Directory.GetFiles(folder, "*.txt", SearchOption.AllDirectories)
+                .Where(f => !Path.GetRelativePath(folder, f).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj")))
+            .Where(f => File.ReadLines(f).Any(line => CountryTerms.FindIn(line).Any()))
+            .Select(f => Path.GetRelativePath(Repo.Root, f).Replace(Path.DirectorySeparatorChar, '/'))
+            .ToArray();
+
+        Assert.Equal([AllCountries], files);
+        // Codes alone, in one form: nothing in the file says anything about a country but its code.
+        Assert.All(File.ReadLines(Path.Combine(Repo.Root, AllCountries)).Where(l => l[0] != '#'), l => Assert.Matches("^[A-Z]{2}( = [A-Z]{2})?$", l));
+    }
+
     [Fact]
     public void Core_type_and_member_names_mention_no_country()
     {

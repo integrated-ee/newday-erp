@@ -8,6 +8,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { addressValue, DateField, emptyFields, FailureNotice, focusFirstEmptyDate, failureOf, GL_PAGE_SIZE, PartyLink, readOptions, ReadOptionsNote, ReportActions, useCompanyDates, useLineExplain, useReportRequest, type Failure } from './common';
 import { csvFileName, downloadCsv, glDetailCsv } from './csv';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
@@ -255,15 +256,14 @@ function GlDetailForm({ from, to, accounts, onRun }: { from: string; to: string;
 
 function AccountRegion({ account, onLine }: { account: GlDetailAccount; onLine: (target: { kind: 'line'; sequence: string; line: number }, title: string) => void }) {
   const { t, locale } = useI18n();
-  const headingId = useId();
   const label = account.name ? `${account.account} ${account.name}` : account.account;
   const amount = (value: string) => formatAmount(value, locale, 2);
   return (
-    <section className="report-account" aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title">
+    <section className="report-account">
+      <h2 className="section-title">
         <Link to={`/records/account/${encodeURIComponent(account.account)}`}>{label}</Link>
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox label={label}>
         <table className="grid report-table">
           <thead>
             <tr>
@@ -340,7 +340,7 @@ function AccountRegion({ account, onLine }: { account: GlDetailAccount; onLine: 
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

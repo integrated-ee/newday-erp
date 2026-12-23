@@ -6,8 +6,9 @@ import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
-import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, type Failure } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, useUnsaved, type Failure, type OnUnsaved } from './common';
 
 /*
  * The mapping of the accounts to the report's lines (spec docs/specs/annual-report.md AR63): every account with its line,
@@ -54,6 +55,7 @@ export function MappingTab({
   booksPrior,
   focus,
   onSaved,
+  onUnsaved,
 }: {
   client: AnnualReportsClient;
   preview: AnnualReportPreview;
@@ -61,6 +63,7 @@ export function MappingTab({
   booksPrior: AnnualReportFiscalYear | null;
   focus: FocusedAccount | null;
   onSaved: () => void;
+  onUnsaved: OnUnsaved;
 }) {
   const { t, locale } = useI18n();
   const { client: commands, company, permitted } = useSession();
@@ -84,6 +87,8 @@ export function MappingTab({
   // mapping has been read (#959).
   const blocked = reading || loadFailure !== null;
   const blockedBy = loadFailure !== null ? staleId : undefined;
+  // What waits for approval is not lost.
+  useUnsaved('mapping', !saved && waiting === null && Object.keys(changes).length > 0, onUnsaved);
   // The same changes saved again while they wait for approval (or after no answer) are the same command (#812).
   const mappingIds = useBoundIds(oneId);
   const pickers = useRef(new Map<string, HTMLSelectElement>());
@@ -120,6 +125,12 @@ export function MappingTab({
     );
     return () => abort.abort();
   }, [client, company.id, definition, start, reads]);
+
+  // Choices the server does not have after a save (another change came between) are unsaved again.
+  const unsavedLeft = saved && !blocked && Object.keys(changes).length > 0;
+  useEffect(() => {
+    if (unsavedLeft) setSaved(false);
+  }, [unsavedLeft]);
 
   // An error's button leads to its account (AR60): once per click, and the filter must not hide the row.
   const focused = useRef(0);
@@ -203,6 +214,7 @@ export function MappingTab({
         return;
       }
       setSaved(true);
+      setReading(true);
       setReads((n) => n + 1);
       onSaved();
     } catch {
@@ -246,7 +258,7 @@ export function MappingTab({
           </button>
         )}
       </div>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid annual-report-mapping" aria-label={t('annualReport.tab.mapping')}>
           <thead>
             <tr>
@@ -313,7 +325,7 @@ export function MappingTab({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       <ConfirmDialog
         open={pending !== null}
@@ -343,7 +355,7 @@ export function MappingTab({
             {pending.saves.length === 0 ? (
               <p>{t('annualReport.mapping.noRows')}</p>
             ) : (
-              <div className="grid-scroll">
+              <ScrollBox label={t('annualReport.mapping.saves')}>
                 <table className="grid">
                   <thead>
                     <tr>
@@ -360,7 +372,7 @@ export function MappingTab({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollBox>
             )}
           </>
         )}

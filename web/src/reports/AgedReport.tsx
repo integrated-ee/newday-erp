@@ -9,6 +9,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { bucketCaption } from './captions';
 import { addressValue, DateField, FailureNotice, focusFirstEmptyDate, failureOf, isZero, ReportActions, useCompanyDates, useReportRequest, type Failure } from './common';
 import { agedCsv, csvFileName, downloadCsv } from './csv';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
@@ -166,7 +167,7 @@ function AgedResult({ report, titleId }: { report: AgedReportData; titleId: stri
   return (
     <>
       {report.parties.length === 0 && <p className="empty">{t('reports.noItems')}</p>}
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid report-table" aria-labelledby={titleId}>
           <thead>
             <tr>
@@ -248,7 +249,7 @@ function AgedResult({ report, titleId }: { report: AgedReportData; titleId: stri
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       <h2 id={reconciliationId} className="section-title">
         {t('reports.reconciliation')}
@@ -260,7 +261,7 @@ function AgedResult({ report, titleId }: { report: AgedReportData; titleId: stri
             {t('reports.differs', { account: c.account, amount: amount(c.difference) })}
           </p>
         ))}
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid report-table" aria-labelledby={reconciliationId}>
           <thead>
             <tr>
@@ -289,7 +290,7 @@ function AgedResult({ report, titleId }: { report: AgedReportData; titleId: stri
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </>
   );
 }
