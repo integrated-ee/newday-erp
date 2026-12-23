@@ -26,7 +26,7 @@ public static class ManufacturingServer
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/>; default
+    /// Configuration key of the period-end variance pass's interval (a <see cref="TimeSpan"/> from 100 ms to one day; default
     /// <see cref="DefaultPeriodEndPassInterval"/>; zero: no pass at all, also not at startup). docs/specs/manufacturing.md,
     /// "Amendment: month-end settlement and the WIP row", A1 (#597).
     /// </summary>
@@ -56,6 +56,7 @@ public static class ManufacturingServer
 /// <see cref="ManufacturingServer.PeriodEndPassIntervalKey"/>: for every tenant it serves and every company with a
 /// <c>production-variance-pending</c> entry, <see cref="ProductionCostingWorker.SettleEndedPeriodsAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, List{ProductionCostBatchAttempt}, CancellationToken)"/>
 /// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
+/// When the lease is lost, both stop before their next command and start again once it is held again (#906).
 /// </summary>
 internal sealed partial class ProductionCostingService(IServiceProvider services, ILogger<ProductionCostingService> logger) : BackgroundService
 {
@@ -65,10 +66,17 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
     /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
+    /// <summary>The waits between the polls and between the period-end passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), ManufacturingServer.PollIntervalKey, ManufacturingServer.DefaultPollInterval);
+    private readonly TimeSpan _periodEndPass = PassInterval.OrOff(services.GetService<IConfiguration>(), ManufacturingServer.PeriodEndPassIntervalKey, ManufacturingServer.DefaultPeriodEndPassInterval);
+
     private readonly ConcurrentDictionary<TenantId, ProductionCostingWorker> _workers = new();
 
     /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
+
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -77,50 +85,46 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             return;
         }
 
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var catalog = services.GetRequiredService<ModuleCatalog>();
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PollIntervalKey) ?? ManufacturingServer.DefaultPollInterval;
-        var periodEndPass = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PeriodEndPassIntervalKey) ?? ManufacturingServer.DefaultPeriodEndPassInterval;
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var periodEnd = periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, periodEndPass, stoppingToken) : Task.CompletedTask;
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        var interval = _poll;
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            async (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, explain, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-            }
+                _lease = lease;
 
-            await periodEnd.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                // Both have ended before the lease is taken again.
+                await Task.WhenAll(
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, explain, recorded, ct), interval, Failed, held),
+                    _periodEndPass > TimeSpan.Zero ? PeriodEndLoopAsync(kernel, explain, _periodEndPass, held) : Task.CompletedTask).ConfigureAwait(false);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(logger, failures, e);
+            return Backoff(interval, failures);
         }
     }
 
-    /// <summary>The period-end pass at once, then every <paramref name="every"/>, until stopping; a failed pass is logged and the next tick tries again.</summary>
-    private async Task PeriodEndLoopAsync(PostgresKernel kernel, IExplainService explain, TimeSpan every, CancellationToken stoppingToken)
+    /// <summary>Throws, and stops both loops, when another instance may be costing by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The production costing worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
+
+    private ProductionCostingWorker WorkerOf(PostgresKernel kernel, IExplainService explain, TenantId tenant) =>
+        _workers.GetOrAdd(tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain, BeforeStep = EnsureLeaseAsync });
+
+    /// <summary>
+    /// The period-end pass at once, then every <paramref name="every"/>, until the lease is lost or the server stops; a failed
+    /// pass is logged and the next tick tries again.
+    /// </summary>
+    private async Task PeriodEndLoopAsync(PostgresKernel kernel, IExplainService explain, TimeSpan every, CancellationToken held)
     {
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
         try
@@ -131,19 +135,19 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             {
                 try
                 {
-                    await PeriodEndPassAsync(kernel, explain, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
+                    await PeriodEndPassAsync(kernel, explain, time.GetUtcNow(), held).ConfigureAwait(false);
                 }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception e) when (!held.IsCancellationRequested)
                 {
                     // A background service that lets an exception out stops the host; the settlements' ids are derived.
                     LogPeriodEndFailed(logger, e);
                 }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+            while (await timer.WaitForNextTickAsync(held).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (held.IsCancellationRequested)
         {
-            // Stopping.
+            // The lease is lost, or the server stops.
         }
     }
 
@@ -159,7 +163,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
         foreach (var tenant in tenants)
         {
-            var worker = _workers.GetOrAdd(tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain });
+            var worker = WorkerOf(kernel, explain, tenant);
             var attempts = new List<ProductionCostBatchAttempt>();
             try
             {
@@ -236,7 +240,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             return;
         }
 
-        var worker = _workers.GetOrAdd(audit[0].Tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain });
+        var worker = WorkerOf(kernel, explain, audit[0].Tenant);
         var attempts = new List<ProductionCostBatchAttempt>();
         try
         {
@@ -245,6 +249,10 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            // An order that failed just as the server stops or the lease is lost ended the work at once, so others had no turn.
+            // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
+            cancellationToken.ThrowIfCancellationRequested();
+
             // A poison event must not hold the subscriber: a transient failure is delivered again up to TransientAttempts
             // times, any other failure is skipped at once. The order stays pending; its next event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);

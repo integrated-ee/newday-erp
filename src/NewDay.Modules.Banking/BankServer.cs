@@ -103,8 +103,8 @@ public static partial class BankServer
         // Statements that come to the inbox become pending imports a person confirms (spec inbox-hand-on §2).
         if (context.HasDatabase && context.Modules.Any(m => m.Name == InboxModule.ModuleName))
         {
-            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.BankStatement, BankInboxWorker.Actor, BankInboxWorker.ProposeCommand, (sp, kernel, tenant) =>
-                new BankInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledBankFormats>().StatementFormats, tenant).HandleAsync);
+            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.BankStatement, BankInboxWorker.Actor, BankInboxWorker.ProposeCommand, (sp, kernel, tenant, beforeStep) =>
+                new BankInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledBankFormats>().StatementFormats, tenant) { BeforeStep = beforeStep }.HandleAsync);
         }
     }
 

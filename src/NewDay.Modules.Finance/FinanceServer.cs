@@ -17,7 +17,7 @@ namespace NewDay.Modules.Finance;
 public static partial class FinanceServer
 {
     /// <summary>
-    /// Configuration key of the pack update worker's interval (a <see cref="TimeSpan"/>; default
+    /// Configuration key of the pack update worker's interval (a <see cref="TimeSpan"/> from 100 ms to one day; default
     /// <see cref="DefaultCheckInterval"/>). <see cref="TimeSpan.Zero"/> turns the worker off entirely, the startup run too.
     /// </summary>
     public const string CheckIntervalKey = "CountryPacks:CheckInterval";
@@ -42,29 +42,20 @@ public static partial class FinanceServer
 
     /// <summary>
     /// The configured interval; the default when unset, negative or not a <see cref="TimeSpan"/> (such a value is logged,
-    /// and the worker still runs).
+    /// and the worker still runs). One that is too long or too short keeps the server from starting (<see cref="PassInterval"/>).
     /// </summary>
     /// <param name="configuration">The configuration, or null.</param>
-    /// <param name="logger">Logs a value that is not a valid interval; null logs nothing.</param>
-    internal static TimeSpan CheckInterval(IConfiguration? configuration, ILogger? logger = null)
+    /// <param name="logger">Logs a value that is negative or no time.</param>
+    internal static TimeSpan CheckInterval(IConfiguration? configuration, ILogger logger)
     {
-        var text = configuration?[CheckIntervalKey];
-        if (string.IsNullOrWhiteSpace(text))
+        if (configuration?[CheckIntervalKey] is { } text && !string.IsNullOrWhiteSpace(text)
+            && (!TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var interval) || interval < TimeSpan.Zero))
         {
+            LogInvalidInterval(logger, CheckIntervalKey, text, DefaultCheckInterval);
             return DefaultCheckInterval;
         }
 
-        if (TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var interval) && interval >= TimeSpan.Zero)
-        {
-            return interval;
-        }
-
-        if (logger is not null)
-        {
-            LogInvalidInterval(logger, CheckIntervalKey, text, DefaultCheckInterval);
-        }
-
-        return DefaultCheckInterval;
+        return PassInterval.OrOff(configuration, CheckIntervalKey, DefaultCheckInterval);
     }
 
     [LoggerMessage(EventId = 2613, Level = LogLevel.Warning, Message = "{Key} is '{Value}', which is not a non-negative time span; using {Default}")]
@@ -83,11 +74,11 @@ internal sealed partial class PackUpdateService(IServiceProvider services, PackU
     private const int StartupAttempts = 5;
 
     private readonly TimeProvider _time = time;
+    private readonly TimeSpan _every = FinanceServer.CheckInterval(services.GetService<IConfiguration>(), logger);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var interval = FinanceServer.CheckInterval(services.GetService<IConfiguration>(), logger);
-        if (interval == TimeSpan.Zero
+        if (_every == TimeSpan.Zero
             || services.GetService<IKernel>() is not { } kernel
             || (services.GetService<IStateStore>() ?? kernel as IStateStore) is not { } states
             || services.GetService<TenancyGuard>() is not { } tenancy)
@@ -119,7 +110,7 @@ internal sealed partial class PackUpdateService(IServiceProvider services, PackU
                 }
             }
 
-            using var timer = new PeriodicTimer(interval, _time);
+            using var timer = new PeriodicTimer(_every, _time);
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
                 try

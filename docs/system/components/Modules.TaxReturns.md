@@ -334,7 +334,7 @@ The channel's I/O is `ITaxFilingChannel`, registered as a service by the composi
 ## Workers and integrations
 
 `TaxFilingService` (hosted only with a database): subscriber `tax-returns.filing` over the event log, one instance at
-a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s), back-off interval × failures, at
+a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s, at most a day), back-off interval × failures, at
 most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant from the command's audit
 record and runs `TaxFilingWorker.HandleAsync`:
 
@@ -345,6 +345,11 @@ record and runs `TaxFilingWorker.HandleAsync`:
    delivery `NotReceived` → `Failed`, problem `channel-error`; otherwise defer.
 5. Record with `vat.record-filing-result` as actor `tax-returns.filing` (system) and a command id derived from the
    event's stream and version, so a retried record is a duplicate.
+
+It asks through `TaxFilingWorker.BeforeStep` whether its server still has the lease: before step 2, and again before the
+submission in step 4, because the authority can take its time with step 3. Not after that: what the authority answered, also
+to the second `FindAsync` of step 4, is recorded, although the lease was lost meanwhile. Without the lease nothing is
+submitted and the filing stays `Pending` for whoever has the lease next (#906, [Host](Host.md), *Subscriber leases*).
 
 Deferring throws `TaxFilingDeferredException` (reason `QueryFailed`, `InProgress`, `UnknownDelivery`): nothing is
 submitted or recorded, the filing stays pending, the event is delivered again. The worker keeps nothing in memory

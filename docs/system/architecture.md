@@ -133,9 +133,11 @@ flowchart TD
    `EventSubscriber`, which delivers events below the high-water mark (`pg_snapshot_xmin`) in (transaction id,
    position) order and keeps a cursor in `subscriber_position`. Because the kernel takes every lock before its first
    write, that order is commit order for any two commands that touch a common stream, series or setting. Shipped
-   subscribers: `documents.render`, the email sender, `e-invoicing.send`, `e-invoicing.inbox`, `tax-returns.filing`
-   and the inbox hand-on services; each holds a `SubscriberLease` (advisory lock) so one replica delivers. The lock ends
-   with its database connection; so far only `e-invoicing.send` notices that and stops (#906). Other
+   subscribers: `inventory.costing`, `manufacturing.costing`, `number-series.index`, `documents.render`, `documents.email`,
+   `bank.inbox`, `e-invoicing.inbox`, `e-invoicing.send` and `tax-returns.filing`; each holds a `SubscriberLease` (advisory
+   lock) so one replica delivers. The lock ends with its database connection, so each asks in every round and before every
+   step whether it still has it; when it is gone the worker stops, and takes it again by itself (#906,
+   [Host](components/Host.md)). Other
    workers run on timers: `ScheduleWorker` (every `Scheduler:TickSeconds`, default 60 s) runs due schedules as their
    principals through the normal `IKernel`; `PersonalDataMaintenanceWorker` (every 24 h by default). Asynchronous read
    models are caught up on read (`CatchUpReadModelStore`), not by a background projector.
@@ -209,7 +211,7 @@ with `reads.Provide(slot, request)`. The module pages list who fills each. Decla
 
 | Module | Slots |
 |---|---|
-| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member`, `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
+| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member` (only the host fills it, #945), `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | finance | `account.uses`, `finance.tax-rate`, `finance.tax-point`, `finance.tax-reporting-date`, `finance.party-vat-treatment`, `finance.party-registration-number`, `finance.party-numbers`, `finance.public-holidays`, `finance.exchange-rate-calendar`, `finance.company-bank-account`, `finance.setup-pack`, `finance.due-date` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | ledger | `ledger.pack-setup`, `ledger.registered` |
 | payments | `payments.pack-setup`, `payments.party`, `payments.reference-schemes` |
@@ -378,7 +380,7 @@ resource) or a generic read route (`ReadRoutes.All`, mapped with `MapRead`: `que
 `describe_read`), and the OpenAPI paths of those routes come from the same declarations. The three files
 are checked in under `contracts/` (`openapi.json`, `mcp-tools.json`, `ui-metadata.json`) and
 `ContractDriftTests.The_checked_in_distribution_contracts_match_the_generated_ones` fails when they differ;
-`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` from
+`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` and `reads.ts` from
 `contracts/openapi.json` (`npm run contracts:generate`, checked with `--check`). The [reference](reference/README.md) is
 generated from `ui-metadata.json` by `tools/system-docs.py`. Details: [Contracts](components/Contracts.md).
 

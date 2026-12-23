@@ -30,7 +30,7 @@ namespace NewDay.Modules.EInvoicing;
 /// </summary>
 public static class EInvoicingServer
 {
-    /// <summary>Configuration key of the time between polls of the channels (a <see cref="TimeSpan"/>; default 10 minutes, open question 19).</summary>
+    /// <summary>Configuration key of the time between polls of the channels (a <see cref="TimeSpan"/>; default 10 minutes, open question 19; at most a day).</summary>
     public const string PollIntervalKey = "EInvoicing:PollInterval";
 
     /// <summary>Configuration key of the subscriber's wait between empty polls of the event log (default 2 s).</summary>
@@ -140,8 +140,8 @@ public static class EInvoicingServer
         // E-invoices that come to the inbox (mail, upload) are handed on to e-invoice.receive (spec inbox-hand-on §1).
         if (modules.Any(m => m.Name == InboxModule.ModuleName))
         {
-            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.EInvoice, EInvoiceInboxWorker.Actor, EInvoiceInboxWorker.ReceiveCommand, (sp, kernel, tenant) =>
-                new EInvoiceInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledEInvoiceProviders>().Providers, tenant).HandleAsync);
+            InboxHandOnService.Add(services, InboxSubscriberName, InboundKinds.EInvoice, EInvoiceInboxWorker.Actor, EInvoiceInboxWorker.ReceiveCommand, (sp, kernel, tenant, beforeStep) =>
+                new EInvoiceInboxWorker(kernel, kernel, sp.GetRequiredService<ContentStore>(), sp.GetRequiredService<InstalledEInvoiceProviders>().Providers, tenant) { BeforeStep = beforeStep }.HandleAsync);
         }
     }
 
@@ -165,8 +165,8 @@ public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, b
 /// <summary>
 /// The hosted e-invoicing worker. Before anything starts it checks the channels and the settings. One instance sends at a
 /// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
-/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and every round whether it still
-/// has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
+/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and in every round, also when
+/// there is nothing to send, whether it still has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
 /// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30
 /// while the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
 /// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
@@ -185,6 +185,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     /// <summary>The time from the end of one round through the waiting sends to the next one (spec e-invoice-channel-seams, decision 11).</summary>
     private static readonly TimeSpan RoundInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>The wait between empty polls of the event log.</summary>
+    private readonly TimeSpan _follow = PassInterval.Of(services.GetService<IConfiguration>(), EInvoicingServer.SubscriberIntervalKey, TimeSpan.FromSeconds(2));
+
+    /// <summary>The time between polls of the channels, never under the limit.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), EInvoicingServer.PollIntervalKey, TimeSpan.FromMinutes(10), atLeast: EInvoiceInboundWorker.MinimumPollInterval);
 
     private readonly ConcurrentDictionary<TenantId, (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound, EInvoiceDeliveries Deliveries)> _workers = new();
 
@@ -250,7 +256,8 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     {
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var subscriber = kernel.Subscriber(SubscriberName);
+        var interval = _follow;
         return SubscriberLease.RunWhileHeldAsync(
             dataSource,
             SubscriberName,
@@ -259,7 +266,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             {
                 _lease = lease;
                 await Task.WhenAll(
-                    SubscribeAsync(kernel, interval, held),
+                    FollowAsync(kernel, subscriber, interval, held),
                     GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, held)).ConfigureAwait(false);
             },
             failure => LogLeaseMissing(logger, failure is null ? "the connection that held it was cut" : EInvoiceCause.ForLog(failure)),
@@ -270,16 +277,37 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
         (_lease ?? throw new InvalidOperationException("The e-invoicing worker sends only under its lease.")).EnsureHeldAsync(cancellationToken);
 
-    private async Task SubscribeAsync(PostgresKernel kernel, TimeSpan interval, CancellationToken stoppingToken)
+    /// <summary>
+    /// The same between two sends. Asked while the other loop calls the channel, a lost lease would cancel that call, and its
+    /// answer would not be recorded.
+    /// </summary>
+    private async Task EnsureLeaseInTurnAsync(CancellationToken cancellationToken)
     {
-        var subscriber = kernel.Subscriber(SubscriberName);
+        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureLeaseAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    /// <summary>
+    /// Delivers the events of the log until the lease is lost or the server stops. It asks for the lease in every round, also
+    /// when there is nothing to send, but between two sends: hence not <see cref="SubscriberLease.FollowAsync"/>.
+    /// </summary>
+    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, CancellationToken held)
+    {
         var failures = 0;
         var handling = false;
-        while (!stoppingToken.IsCancellationRequested)
+        while (!held.IsCancellationRequested)
         {
             try
             {
-                await subscriber.RunAsync(
+                await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
+                var delivered = await subscriber.PollAsync(
                     async (recorded, ct) =>
                     {
                         handling = true;
@@ -287,10 +315,13 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                         handling = false;
                         failures = 0;
                     },
-                    interval,
-                    stoppingToken).ConfigureAwait(false);
+                    cancellationToken: held).ConfigureAwait(false);
+                if (delivered == 0)
+                {
+                    await Task.Delay(interval, held).ConfigureAwait(false);
+                }
             }
-            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception e) when (!held.IsCancellationRequested)
             {
                 // A background service that lets an exception out stops the host: log, back off, deliver the event again. What
                 // the kernel itself says when the log cannot be read ("run the migration first") is ours and is logged in full;
@@ -298,7 +329,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 failures++;
                 LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
                 handling = false;
-                await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
+                await Task.Delay(RenderRetries.Backoff(interval, failures), held).ConfigureAwait(false);
             }
         }
     }
@@ -350,31 +381,21 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// A round through the waiting sends at the start and then a minute after the last one ended. The minute is the server's
     /// clock's (<see cref="TimeProvider"/>), which is looked at every second; a clock that was set back does not stop the rounds.
     /// </summary>
-    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, CancellationToken stoppingToken)
+    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, CancellationToken held)
     {
         var clock = ClockOf(services);
         var look = interval < TimeSpan.FromSeconds(1) ? interval : TimeSpan.FromSeconds(1);
         DateTimeOffset? last = null;
-        while (!stoppingToken.IsCancellationRequested)
+        while (!held.IsCancellationRequested)
         {
             if (last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
             {
-                // Between two events of the log, so that a call under way ends and its answer is recorded before the loops stop.
-                await _turn.WaitAsync(stoppingToken).ConfigureAwait(false);
-                try
-                {
-                    await EnsureLeaseAsync(stoppingToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    _turn.Release();
-                }
-
-                await RoundAsync(kernel, waiting, stoppingToken).ConfigureAwait(false);
+                await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
+                await RoundAsync(kernel, waiting, held).ConfigureAwait(false);
                 last = clock.GetUtcNow();
             }
 
-            await Task.Delay(look, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(look, held).ConfigureAwait(false);
         }
     }
 
@@ -412,7 +433,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     private async Task PollLoopAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(PollInterval());
+        using var timer = new PeriodicTimer(_poll);
         try
         {
             do
@@ -538,7 +559,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             var options = new EInvoiceWorkerOptions(
                 AttachPdf: installed.Documents && services.GetService<IPdfRenderer>() is not null,
                 Time: clock,
-                StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(PollInterval()),
+                StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(_poll),
                 Logger: logger);
             var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
             var outbound = new EInvoiceOutboundWorker(
@@ -553,13 +574,6 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         });
 
     private static TimeProvider ClockOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
-
-    /// <summary>The time between polls: <see cref="EInvoicingServer.PollIntervalKey"/>, never under the limit.</summary>
-    private TimeSpan PollInterval()
-    {
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.PollIntervalKey) ?? TimeSpan.FromMinutes(10);
-        return interval < EInvoiceInboundWorker.MinimumPollInterval ? EInvoiceInboundWorker.MinimumPollInterval : interval;
-    }
 
     // No method but LogFailed takes an exception, and that one never what a channel threw.
     [LoggerMessage(EventId = 4901, Level = LogLevel.Information, Message = "E-invoicing: {Kind} {DocumentType} {DocumentNo}")]

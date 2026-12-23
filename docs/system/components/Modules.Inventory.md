@@ -47,7 +47,7 @@ rows of cost pending](../../adr/0064-cost-pending-close-rows.md).
 | `inventory.posting-setup/{company}:{group}` | `InventoryPostingSetupState` (record) | `Decision.Save` |
 | `inventory.stock/{company}:{item}:{location}` | `StockState`: buckets (zero ones dropped, sorted by bin then lot), quantity, value, latest date, version | `InventoryFolds.Stock`; a negative bucket throws (a bug guard) |
 | `inventory.cost/{company}:{item}:{location}` | `CostState`: position and its date, pool quantity and value (average), open `CostLayer`s oldest first (FIFO), adjustment total | `CostFolds.Cost` over `cost.applied`: takes leave their layers, a FIFO `revalue` share is added to its layer, opened layers are appended, other lines move the pool |
-| `inventory.document/{company}:{no}` | `StockDocumentState`: kind, date, location (and `ToLocationCode` of a transfer), opening, lines (with `ToBin`, `ToVersion`/`ToLine` of the paired line, and a count's `BookQuantity`/`CountedQuantity`), a count's `CountDate`, `CountedBy`, `ApprovedBy`, `Reason`, and `ReversedOn` | `InventoryFolds.Document` |
+| `inventory.document/{company}:{no}` | `StockDocumentState`: kind, date, location (and `ToLocationCode` of a transfer), opening, lines (with `ToBin`, `ToVersion`/`ToLine` of the paired line, a count's `BookQuantity`/`CountedQuantity`, and `MovedValue` of a standard item's receipt line), a count's `CountDate`, `CountedBy`, `ApprovedBy`, `Reason`, and `ReversedOn` | `InventoryFolds.Document` |
 
 Synchronous rows (written in the posting's own commit):
 
@@ -131,10 +131,11 @@ keys' dates and document numbers carry the kernel's fixed-format marks ([Kernel.
   at most what is left of its value (valuation `fixed`), the difference going to the adjustment account; an issue
   line puts the stock back at its original value (`follows`). A transfer comes back from the destination at most at
   what is left there (`fixed`, paired with the transfer-in) and arrives at the source at that value (`follows`, paired
-  with the destination's reversal line); a bin move moves back; a count's surplus leaves `fixed` (the cap difference to
-  the adjustment account) and its shortage comes back `follows`; a count with no differences reverses with no
-  movement. Insufficient stock and serial refusals of a reversal go on `documentNo`. Each line's `Paired` names the
-  reversed line. Draws no number.
+  with the destination's reversal line); a bin move moves back, with no entry and so without reading a posting setup; a
+  count's surplus leaves `fixed` (the cap difference to the adjustment account) and its shortage comes back `follows`; a
+  count with no differences reverses with no movement. Insufficient stock and serial refusals of a reversal go on
+  `documentNo`. Each line's `Paired` names the reversed line. Draws no number. It touches no more names than the posting
+  did, but for two cases (see *Invariants*).
 
 Common refusals: `stock.no-lines`, `stock.too-many-lines`, `location.not-found`/`blocked`, `item.not-found`/`blocked`,
 `stock.quantity-invalid`, `inventory.setup-missing` (suggests `inventory.set-posting-setup`), `stock.bin-not-used`,
@@ -191,7 +192,8 @@ postings of the same item and location serialise.
   the caller books it (the purchase price variance account with the vendor for a purchase, the adjustment account
   otherwise). A receipt line of a standard item may leave the unit cost out; a count line of one names none
   (`count.unit-cost-standard`), and only a surplus takes a unit cost at all (`count.unit-cost-not-used`). A reversal
-  gives back the original line's moved value and difference exactly. Costing confirms a standard line and adjusts
+  gives back the original line's moved value and difference exactly. The line of `stock.receipt-posted` keeps the moved value
+  (`MovedValue`, #922). A line posted before it did has none, and the receipt's movement row is read for it. Costing confirms a standard line and adjusts
   nothing: a standard item has no cost layers (no FIFO or average layer is opened or taken), and a price difference
   never moves into its stock (`StockPostings.Revalue` skips a standard item; Orders posts it as a purchase price
   variance).
@@ -383,7 +385,8 @@ postings of the same item and location serialise.
     same commit cuts reservations, the counted lots first, then no lot, then any other, each newest first by creation
     sequence (`StockReservations.Cuts`).
 - **Costing method change** (spec manufacturing.md section 7, I-M6, MF67–MF69; `CostingMethodChange.cs`).
-  `item.change-costing-method` supports only `average` → `fifo` (else `item.method-change-not-supported`). It needs
+  `item.change-costing-method` supports only `average` → `fifo` (else `item.method-change-not-supported`).
+  [Manufacturing](Modules.Manufacturing.md) refuses it for a member of a production cycle (`item.cycle-method` on `to`). It needs
   every stream of the item (from the stock directory, also one at zero stock) settled, else `cost.pending` (field
   `itemNo`, args `item`, `location`): no movement after the cost position and no forwarding or inbox notice left
   (review M5, MF272); and no stream moved after the date. A sold-out stream whose pool still holds a value (a late cost
@@ -473,7 +476,8 @@ lot-trace read model, errata E66–E72; code `LotTrace.cs`, `LotTraceReads.cs`).
   ±1) to a target: the production order (the line's cost object `production-order`) for consumption and output, the
   document otherwise (E68). Kinds: in = purchase receipt, stock receipt, opening receipt, count surplus, sales return,
   output; out = shipment, purchase return, issue, count shortage, consumption. Transfers, bin moves and subcontract
-  receipts make no edge (E69). A consumption or output line without a lot or serial makes an untracked edge to the
+  receipts make no edge (E69), and the reversal of a transfer or bin move, known by having no offset account, asks for none
+  (#922). A consumption or output line without a lot or serial makes an untracked edge to the
   order, so genealogy stays at order level. A reversal (same document number, opposite sign) adds to the edge it
   undoes and never creates one; quantity is summed, first date is the earliest and last date the latest, so a
   reversed edge (quantity 0) has the reversal as its last date (E72). The party (customer, vendor) is kept.
@@ -538,10 +542,10 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
   position unchanged, `PoolRevaluation` and `Revaluation` = the pool's change, pending forwarding kept), so Manufacturing
   never builds Inventory's event by hand. `cost.cycle-history-too-long` (E79) is one of `CycleErrors`.
-- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass at startup and every
-  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds see *The pass over the pending
-  items*), next to its event loop: for each tenant the
-  `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
+- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass next to its event loop,
+  when it gets the lease and then every `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds
+  see *The pass over the pending items*): for each tenant the `TenancyGuard` serves and each tenant it has seen, it finds
+  the companies with a `inventory.cost-cycle-order` index row
   (one read per company, so a restart forgets none) and calls the pass with `TimeProvider`'s now. Outcomes are logged
   (5306 settled or duplicate, 5307 refused, e.g. singular or negative, which leaves the close blocked; 5308 a failed
   pass, retried on the next tick). Test: `CycleSettlementHostTests` (Host.Tests).
@@ -614,7 +618,9 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 
 **Posting API for other modules (#139, spec orders I1–I5).** `StockPostings` lets a module that owns its own document
 post stock in its own command, with the same checks and folds as a stock document: `Inbound` (receipt lines with
-party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines) and
+party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines; for the
+difference of a standard item's line the caller gives what the line moved as `ReversedStockLine.MovedValue`, otherwise its
+movement row is read; a caller that needs no difference says so and nothing is read, #922) and
 `Revalue` (value-only lines of quantity 0, kind `price-difference` / line kind `revalue`, naming the inbound line they
 revalue; each share is round(D × min(Q, q) / q, 2), where Q is what the call's earlier requests left of the stream's
 units on hand, never below −value; an optional `Limit` caps it at the magnitude and sign of the share it undoes; dated
@@ -653,6 +659,11 @@ implements `ICostDependants` (a `production.cost-applied` that sent notices to o
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
 
+**One server costs (#906).** Before every command, once what it needs was read, the worker asks through
+`CostingWorker.BeforeStep` whether its server still has the lease; the service sets it. When the lease is gone, the event
+loop and both passes stop, and all three start again under the next lease ([Host](Host.md), *Subscriber leases*). That is
+no failed attempt. The event that was not finished comes again, and its batches go on where they stopped.
+
 **Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
 nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
 cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker its close rows and the directory,
@@ -675,9 +686,10 @@ alone leave an item behind when its event has passed: after a failure, or when a
 (`CostCloseBlockers.Pending`), on whatever date, with the same loop, batches and ids as after an event; the amounts do not
 depend on which of the two costed an item. `CostingService` runs it while it holds the lease, at the start and then every
 `Costing:PendingPassInterval` (default 15 minutes; zero: no pass at all, also not at the start), beside its event loop and
-with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day. They are read
-when the host makes the service, and with any other value the server does not start; the failure names the setting (a number
-alone counts days, so `60` is 60 days). The lease is given back when the event loop and both passes have ended.
+with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day, and
+`Costing:PollInterval` is at most a day. They are read when the host makes the service, and with any other value the server
+does not start; the failure names the setting (a number alone counts days, so `60` is 60 days). The lease is given back when
+the event loop and both passes have ended.
 
 The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
 none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
@@ -685,9 +697,9 @@ none), archived ones too; each one's tenant is that of the command that created 
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
 another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed
 (5311) and every item that failed, with its location and company (5309); when the pass itself fails, for example because
-the database is away, that is event 5310. A failed pass is not repeated before the next one. Two servers may both run a
-pass for a time, because one that lost its lease does not notice yet (#906): the derived ids and the version check still
-cost each movement once (COST120).
+the database is away, that is event 5310. A failed pass is not repeated before the next one. A server that has lost its
+lease ends its pass before the next batch (#906). A batch that was under way can meet the same one of the next server: the
+derived ids and the version check still cost each movement once (COST120).
 
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
@@ -702,11 +714,11 @@ notices, so the close stays blocked until then.
 One that fails does not hold the others (#927). A pass, a period event's list, a `cost.applied`'s own item and dependants,
 and the notices of a production event each give every item and location its turn; what failed is thrown at the end, one
 failure as its `CostingFailedException`, several as an `AggregateException` of these. The event is delivered again when any
-of them is transient, and the attempts sent are logged also when something failed. Only two things end the work at once: a
-server that stops, and a database that cannot be reached. A command or a lock that timed out is that item's own failure, but
-the database's client calls it transient as it does a lost connection, so after such an error the worker asks the database
-with an empty read and goes on while it answers. What fails as the server stops is no attempt: the event counts as not
-delivered, and the next server gets it again.
+of them is transient, and the attempts sent are logged also when something failed. Only three things end the work at once: a
+server that stops, a lease that is lost (#906), and a database that cannot be reached. A command or a lock that timed out is
+that item's own failure, but the database's client calls it transient as it does a lost connection, so after such an error
+the worker asks the database with an empty read and goes on while it answers. What fails as the server stops or as the lease
+is lost is no attempt: the event counts as not delivered, and the next server gets it again.
 
 A pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
 (`InvalidOperationException`), handled as such a failure.
@@ -725,6 +737,14 @@ send has the same ids, so the second is a duplicate or stale and the loop goes o
 - A transfer or bin move changes no company total of quantity or value; a transfer's in-line equals its out-line; a
   bin move leaves every stream's value unchanged; a count's difference posts exactly its value against the adjustment
   account; reversing any document restores the quantities (A2 property tests).
+- Everything that can be posted can be reversed: the reversal of a document that moves goods or production touches at most as
+  many names as its posting, so it fits under the same plan limit ([inventory](../../specs/inventory.md), *Reversal*, #922).
+  `ReversalFitsTests` and `ReversalFitsPostgresTests` hold it for every kind of document, tracking and costing method, and fail
+  for a new `StockMovementKind` that has no row there. Two reversals need more (`ReversalReadsTests`). One that posts a
+  difference its posting did not have (a changed standard, or stock that no longer holds the value) reads the name of each
+  adjustment account it goes to; without a difference the name is not read (`JournalLines.Offset`). One of time with fixed
+  overhead hours reads two rows of each later month with hours of the same rule. A plugin or decision rule that reads more at a
+  reversal is outside it.
 - An inventory account allows no direct posting and cannot be turned back (INV32, `account.in-use`).
 - Costing (part B): once the worker has caught up, inventory balance per stock reference = provisional value +
   adjustment total = the cost stream's pool or layers; running it twice changes nothing; replaying the cost events
@@ -741,7 +761,8 @@ send has the same ids, so the second is a duplicate or stale and the loop goes o
 - Costing (part C): every layer's R left = R − round(R × taken / in); inventory per stock reference = Σ (base left +
   R left); the values do not depend on when the workers run (MF84, MF76, MF114; `M2PropertyTests`).
 
-The scenarios are INV1–INV104 of parts A1 and A2 in `tests/NewDay.Modules.Inventory.Tests` (A2 under `A2/`) and
+The scenarios are INV1–INV104 of parts A1 and A2 in `tests/NewDay.Modules.Inventory.Tests` (A2 under `A2/`),
+INV110–INV117 (#922) in `tests/NewDay.Modules.Manufacturing.Tests/ReversalFits`, where orders and production are at hand, and
 COST1–COST74 of part B (under `B/`). The host scenarios, COST75 (the hosted worker posts `CA-1` with nobody sending
 `cost.adjust`) and M1 (a throwing `cost.adjust` is logged and skipped), are in `tests/NewDay.Host.Tests/CostingHostTests.cs`.
 COST110–COST120 (pending items are tried again; `B/PendingRetry*Tests.cs`, with `B/PendingPass*Tests.cs` for the pass beside
@@ -773,6 +794,11 @@ pass runs again on its next tick.
   slower with them (ADR 0064 has the figures). The `cost.pending` list still walks the directory.
 - Costs pending after a period do not block its close, but the close reads the date of one movement of each such item and
   location. With more than some 4,700 of them it is refused `kernel.plan-too-large` until the worker has costed some.
+- A document posted before #922 (22 Dec 2026) can still be too large to reverse: a receipt of standard items close to the
+  limit, or any document from before the limit came (16 Dec 2026). So can a document close to the limit in the two cases named
+  under *Invariants*. `stock.reverse` is then refused `kernel.plan-too-large` and
+  writes nothing. The operator raises `Kernel:MaxPlanFootprint` for that one reversal, to 7,800 at most, and sets it back. The
+  goods of a transfer can also go back with two ordinary transfers.
 - The bin pickers of a transfer line filter by the form's `locationCode`, which a transfer does not have; they are not
   yet bound to `fromLocationCode`/`toLocationCode`.
 - The list filters have no picker lookups yet (the filter-pickers contract pins which lists have them).

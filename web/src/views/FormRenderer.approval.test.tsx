@@ -170,7 +170,7 @@ describe('#812 the generic form (currency.create)', () => {
 
     await createUsd(user, 'Loo valuuta', /^Kood/, /^Nimi/);
 
-    expect((await screen.findAllByText(/Ootab (kinnitamist|heakskiitu)/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Ootab kinnitamist/)).length).toBeGreaterThan(0);
     expect(approvalLinks().length).toBeGreaterThan(0);
     expect(screen.queryByText('Tehtud')).not.toBeInTheDocument();
     expect(screen.queryByText(/Waiting for approval/), 'no English on the Estonian screen').not.toBeInTheDocument();

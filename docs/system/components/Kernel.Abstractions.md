@@ -123,7 +123,7 @@ The project declares, but does not handle, the kernel's built-in commands and ev
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
-| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
 | Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
 
@@ -207,7 +207,8 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   ledger, one per line) can page through `PageAsync` with its query-bound cursor.
 - `IReadModelRows<TRow>`, `IReadModelStore`, `ReadModelStatus`.
 - `JournalLineQuery`, `JournalReadBatch`, `PeriodBalanceQuery` and their rows (the balance projection reads).
-- `IExplainService`, `IRecordHistory`, `ExplainRequest` with targets `BalanceTarget` (also `BalanceTarget.Stock`: an
+- `IExplainService`, `IRecordHistory` (`HistoryRequest.IncludeFreeText`: the commands' reasons, and the reason and source labels
+  an approval keeps of its plan), `ExplainRequest` with targets `BalanceTarget` (also `BalanceTarget.Stock`: an
   account's lines of one stock reference; `BalanceTarget.CostObject`: the lines of one cost object, ADR 0039; `BalanceTarget.CommandId`: the entries
   one command posted, erratum E86), `EntryTarget`,
   `JournalLineTarget`, `DocumentTarget`, the `Explanation` model, `ILineExplainer`. `LineExplainContext.DescribeSlot`
@@ -282,7 +283,9 @@ versions of the contributing module's own records that the kernel saves and chec
 `person-data.retention`), `CompanyTime` (`company.time-zone`, `company.default-time-zone`), and `KernelSlots.CompanyMember`
 (`company.member`, chained from null, #140 A2): `CompanyMemberRequest(company, personId)` → `CompanyMembership(personId,
 status)` with `MembershipStatus` `Active` or `Revoked`, answered by the host's identity module (a test registers a fixed
-list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
+list, in a module marked `IHostModule`). `HostSlots` (`HostSlots.cs`, [inventory](../../specs/inventory.md) erratum #945) is the
+closed list of slots only the host fills, `company.member` today: `IHostModule` marks a module as the host's, which is a
+statement about trusted in-process code and not a protection against hostile .NET code. `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
 person-id fields (inventory counts' `countedBy`).
 
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
@@ -436,7 +439,10 @@ empty value gives false). Used by the kernel's personal-data checks and by the c
 Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/0042-untrusted-text-for-persons-only.md). `[UntrustedText(source)]` marks a member whose text came from outside (a file, an e-mail, a bank
 statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
 (`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
-every text member of a read type to carry one of them. `ReadScope.SeesUntrustedText` and
+every text member of a read type to carry one of them. `[StoredArguments(commandMember)]` marks a JSON member that holds the
+fields of the command named by that sibling (`ScheduledStep.Arguments`): a redacted reader gets them by that command's own
+markers, or not at all. It says nothing about personal data, unlike `[PersonalDataCommand]`, which does the same for a
+whole stored command (`ProposedStep.Input`) and also tells what to seal. `ReadScope.SeesUntrustedText` and
 `QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
 true, and `QueryRequest.Visible(v)` returns null otherwise. `RecordAction.PersonOnly` marks an action a redacted reader
 does not get. `TypedError.QuotesOutside` (set by `UntrustedErrors.QuotesOutsideText()`, not part of equality or the
@@ -451,7 +457,8 @@ wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` s
 `[RequiresSignedInPerson(CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "person-required")]` (#859: the kernel refuses
 anyone but a person signed in now before the handler); the record state `CompanyArchiveState(Archived)`;
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
-`person-data.erase`, `person-data.export`); `CompanyArchiveErrorCodes` (`company.archived`,
+`person-data.erase`, `person-data.export`; the answer to a waiting request to unarchive passes the gate without it, #885);
+`CompanyArchiveErrorCodes` (`company.archived`,
 `company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
 static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
 inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler

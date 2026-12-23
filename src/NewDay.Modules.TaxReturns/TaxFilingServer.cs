@@ -36,14 +36,20 @@ public static class TaxFilingServer
 /// <summary>
 /// Delivers committed events to <see cref="TaxFilingWorker"/> of the tenant whose command committed them (from its audit
 /// record), one instance at a time (a lease), at least once: the worker submits nothing for a filing that already has
-/// an answer, and its result command id is derived from the event, so a redelivery changes nothing.
+/// an answer, and its result command id is derived from the event, so a redelivery changes nothing. When the lease is lost, it
+/// submits nothing more until it holds the lease again (#906).
 /// </summary>
 internal sealed partial class TaxFilingService(IServiceProvider services, ILogger<TaxFilingService> logger) : BackgroundService
 {
     /// <summary>The subscriber's name: its position in the event log is kept under it.</summary>
     public const string SubscriberName = "tax-returns.filing";
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), TaxFilingHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, TaxFilingWorker> _workers = new();
+
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -53,57 +59,49 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         }
 
         var channels = services.GetServices<ITaxFilingChannel>().ToArray();
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(TaxFilingHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        var interval = _poll;
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, channels, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (TaxFilingDeferredException e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // Deferred by design (spec durable-filing-answer): the filing stays pending and is delivered again.
-                    failures++;
-                    var s = e.Submission;
-                    LogDeferred(
-                        logger,
-                        s?.Tenant.ToString() ?? "?",
-                        s?.Company.Value.ToString("D", CultureInfo.InvariantCulture) ?? "?",
-                        s?.ReturnCode ?? "?",
-                        s?.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "?",
-                        s?.FilingNo ?? 0,
-                        e.Reason,
-                        failures);
-                    await Task.Delay(TaxFilingHosting.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(TaxFilingHosting.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                _lease = lease;
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, channels, recorded, ct), interval, Failed, held);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            if (e is TaxFilingDeferredException deferred)
+            {
+                // Deferred by design (spec durable-filing-answer): the filing stays pending and is delivered again.
+                var s = deferred.Submission;
+                LogDeferred(
+                    logger,
+                    s?.Tenant.ToString() ?? "?",
+                    s?.Company.Value.ToString("D", CultureInfo.InvariantCulture) ?? "?",
+                    s?.ReturnCode ?? "?",
+                    s?.PeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "?",
+                    s?.FilingNo ?? 0,
+                    deferred.Reason,
+                    failures);
+            }
+            else
+            {
+                LogFailed(logger, failures, e);
+            }
+
+            return TaxFilingHosting.Backoff(interval, failures);
         }
     }
+
+    /// <summary>Throws when another instance may be submitting by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The tax filing worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
 
     private async Task HandleAsync(PostgresKernel kernel, IReadOnlyList<ITaxFilingChannel> channels, RecordedEvent recorded, CancellationToken cancellationToken)
     {
@@ -120,7 +118,7 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         }
 
         var tenant = audit[0].Tenant;
-        var worker = _workers.GetOrAdd(tenant, t => new TaxFilingWorker(kernel, kernel, channels, t));
+        var worker = _workers.GetOrAdd(tenant, t => new TaxFilingWorker(kernel, kernel, channels, t) { BeforeStep = EnsureLeaseAsync });
         var outcome = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
         if (outcome is { } recordedOutcome)
         {
