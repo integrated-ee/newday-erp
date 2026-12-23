@@ -423,8 +423,8 @@ public static class InventoryErrors
     /// </summary>
     [Text("en", "A late cost of {item} at {location} was passed on first. Movement {version} is not costed yet.")]
     [Text("et", "Enne jagati edasi kauba {item} hilinenud kulu laos {location}. Liikumine {version} on veel arvestamata.")]
-    [NextStep("en", "Send the same cost.adjust again, or one with only item {item} and location {location}.")]
-    [NextStep("et", "Saada sama kulu korrigeerimine uuesti või ainult kauba {item} ja laoga {location}.")]
+    [NextStep("en", "Send a new cost.adjust with the same versions, or with only item {item} and location {location}.")]
+    [NextStep("et", "Saada uus kulu korrigeerimine samade versioonidega või ainult kauba {item} ja laoga {location}.")]
     public const string CostLateCostFirst = "cost.late-cost-first";
 
     /// <summary>The batch's range names a stock movement that does not exist, or ends before it starts (args <c>item</c>, <c>location</c>, <c>version</c>).</summary>
