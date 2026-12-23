@@ -188,6 +188,33 @@ public sealed class ApprovalContentsTests
         Assert.DoesNotContain("tarnija", body.ToJsonString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RVA10_the_history_of_a_request_shows_the_same_ids_over_rest_and_mcp(bool freeText)
+    {
+        // [SCENARIO] RVA10 in the history (#977): in the states and in the changed fields, of every change, with and without free text.
+        var (host, kernel) = await StartAsync();
+        await using var running = host;
+        var id = GivenRequest(kernel, [Stored(new Deposit(Guid.NewGuid(), "A-1", 1m))], rejected: RejectionReason.Suspicious);
+        var record = Approvals.Stream(FakeCallerContext.Company, id);
+
+        host.Reader = CallerOf(Peeter);
+        var toPerson = await host.GetAsync($"/history/{record.Category}/{Uri.EscapeDataString(record.Key!)}?includeFreeText={(freeText ? "true" : "false")}");
+        host.Reader = CallerOf(Agent, Mari);
+        var toAgent = await host.CallAsync("get_history", new JsonObject { ["category"] = record.Category, ["key"] = record.Key });
+
+        Assert.All(new[] { toPerson, toAgent }, history =>
+        {
+            Assert.DoesNotContain("tarnija", history.ToJsonString(), StringComparison.Ordinal);
+            Assert.All(Arr(history["changes"]).Select(c => Obj(Obj(c)["after"])), after =>
+                Assert.Equal([EmailId, "file-1"], Arr(Obj(after["provenance"])["sources"]).Select(s => Str(Obj(s)["id"]))));
+        });
+        Assert.Contains(EmailId, Obj(Arr(toPerson["changes"])[0])["fields"]!.ToJsonString(), StringComparison.Ordinal); // an agent's fields hold no sources
+        Assert.Equal(freeText, toPerson.ToJsonString().Contains("SECRET-LABEL", StringComparison.Ordinal));
+        Assert.DoesNotContain("SECRET-LABEL", toAgent.ToJsonString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task RVA4_every_person_sees_the_reason_the_sources_and_the_note_of_a_request_whose_command_is_withheld()
     {
