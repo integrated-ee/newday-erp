@@ -179,7 +179,7 @@ public sealed class WasmPluginHost : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(function);
         ArgumentNullException.ThrowIfNull(inputJson);
 
-        var request = new CallRequest(function, inputJson, reads, catalog, determinism ?? WasmCallDeterminism.Default, cancellationToken ?? CancellationToken.None);
+        var request = new CallRequest(function, Encoding.UTF8.GetBytes(inputJson), reads, catalog, determinism ?? WasmCallDeterminism.Default, cancellationToken ?? CancellationToken.None);
         var started = Stopwatch.GetTimestamp();
         _gate.EnterReadLock();
         try
@@ -208,7 +208,7 @@ public sealed class WasmPluginHost : IDisposable
         try
         {
             plugin = _compiled.Instantiate();
-            var bytes = plugin.CallWithHostContext(request.Function, Encoding.UTF8.GetBytes(request.InputJson), context, time.Stop);
+            var bytes = plugin.CallWithHostContext(request.Function, request.Input, context, time.Stop);
             output = Encoding.UTF8.GetString(bytes);
         }
         catch (ExtismException ex)
@@ -713,7 +713,7 @@ public sealed class WasmPluginHost : IDisposable
     /// <summary>What a caller asked for. A call that runs again gets the same.</summary>
     private sealed record CallRequest(
         string Function,
-        string InputJson,
+        byte[] Input,
         IReadContext? Reads,
         ICatalogTypeLookup? Catalog,
         WasmCallDeterminism Determinism,
