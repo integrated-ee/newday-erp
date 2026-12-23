@@ -39,7 +39,7 @@ public sealed record EInvoice(
     EInvoiceKind Kind,
     string Number,
     DateOnly IssueDate,
-    DateOnly? DueDate,
+    [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
     DateOnly? TaxPointDate,
     string Currency,
     string? TaxCurrency,
@@ -61,7 +61,7 @@ public sealed record EInvoice(
 /// <param name="Address">The postal address (BG-5 / BG-8), or null.</param>
 /// <param name="ElectronicAddress">The electronic address (BT-34 / BT-49), or null.</param>
 public sealed record EInvoiceParty(
-    [UntrustedText("an e-invoice: as the document states it")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] string Name,
+    [Label("en", "Name"), Label("et", "Nimi")] [UntrustedText("an e-invoice: as the document states it")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] string Name,
     [AgentVisible("a registration number: a typed code that matching uses")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] string? RegistrationNumber,
     [AgentVisible("a VAT number: a typed code that matching uses")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] string? VatNumber,
     [UntrustedText("an e-invoice: as the document states it")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] EInvoiceAddress? Address,
@@ -96,7 +96,7 @@ public sealed record EInvoicePaymentAccount(string Iban, string? Bic, [Untrusted
 /// <summary>A VAT category code (UNCL5305: S, Z, E, AE, K, G, O) and rate in percent.</summary>
 /// <param name="Code">The category code (BT-151 on a line, BT-118 in the breakdown).</param>
 /// <param name="Rate">The rate in percent (BT-152 / BT-119); 0 for every code but S.</param>
-public sealed record EInvoiceVatCategory(string Code, decimal Rate);
+public sealed record EInvoiceVatCategory(string Code, [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal Rate);
 
 /// <summary>An invoice line (BG-25).</summary>
 /// <param name="Id">The line identifier (BT-126), e.g. <c>1</c>.</param>
@@ -130,7 +130,7 @@ public sealed record EInvoiceLine(
 /// <param name="ExemptionReason">The exemption reason text (BT-120), or null.</param>
 public sealed record EInvoiceVatBreakdown(
     string CategoryCode,
-    decimal Rate,
+    [Label("en", "Tax rate (%)"), Label("et", "Maksumäär (%)")] decimal Rate,
     decimal TaxableAmount,
     decimal TaxAmount,
     string? ExemptionReasonCode,

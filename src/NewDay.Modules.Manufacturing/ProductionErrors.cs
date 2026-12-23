@@ -54,9 +54,9 @@ public static class ProductionErrors
 
     /// <summary>A cycle output has neither a settled unit cost of its stream nor a provisional unit cost (field <c>lines[i]</c>, args <c>item</c>; M3b).</summary>
     [Text("en", "{item} is part of a production cycle and has no settled or provisional unit cost to enter stock at.")]
-    [Text("et", "Kaup {item} kuulub tootmistsüklisse ja tal ei ole arveldatud ega esialgset ühikukulu, millega lattu tulla.")]
+    [Text("et", "Kaup {item} kuulub tootmistsüklisse ja tal ei ole arveldatud ega esialgset ühiku omahinda, millega lattu tulla.")]
     [NextStep("en", "Give the BOM version or output a provisionalUnitCost (bom.save-version).")]
-    [NextStep("et", "Anna koosluse versioonile või väljundile esialgne ühikukulu (bom.save-version).")]
+    [NextStep("et", "Anna koosluse versioonile või väljundile ühiku esialgne omahind (bom.save-version).")]
     public const string ProvisionalCostMissing = "production.provisional-cost-missing";
 
     /// <summary>A co-product order's quantity is changed through its batches (erratum E39).</summary>

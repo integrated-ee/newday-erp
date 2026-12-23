@@ -122,12 +122,20 @@ public sealed record ApplyCountryPackAdditions(
 /// <param name="Held">The keys of the steps that wait for a person; empty when the pack is now fully at <paramref name="Version"/>.</param>
 [ContractName("countrypack.additions-applied")]
 [Label("en", "Country pack additions applied"), Label("et", "Riigipaketi lisandused rakendatud")]
-public sealed record CountryPackAdditionsApplied(string PackCode, int Version, string? Country, int FromVersion, IReadOnlyList<PackStepCount> Added, IReadOnlyList<string> Held) : Event;
+public sealed record CountryPackAdditionsApplied(
+    [Label("en", "Pack"), Label("et", "Pakett")] string PackCode,
+    [Label("en", "Version"), Label("et", "Versioon")] int Version,
+    [Label("en", "Country"), Label("et", "Riik")] string? Country,
+    [Label("en", "Previous version"), Label("et", "Eelmine versioon")] int FromVersion,
+    [Label("en", "Added"), Label("et", "Lisatud")] IReadOnlyList<PackStepCount> Added,
+    [Label("en", "Steps waiting for a person's decision"), Label("et", "Inimese otsust ootavad sammud")] IReadOnlyList<string> Held) : Event;
 
 /// <summary>How many steps of one command a run adds, e.g. <c>account.create</c> × 9; in the order of first appearance in the pack.</summary>
 /// <param name="Command">The command's contract name.</param>
 /// <param name="Count">How many.</param>
-public sealed record PackStepCount(string Command, int Count);
+public sealed record PackStepCount(
+    [Label("en", "Command"), Label("et", "Käsk")] string Command,
+    [Label("en", "Count"), Label("et", "Arv")] int Count);
 
 /// <summary>
 /// Records that the worker could not apply a version's additions; it does not try that version again
@@ -151,7 +159,10 @@ public sealed record RecordCountryPackAdditionsRefusal(
 /// <param name="Reasons">Why.</param>
 [ContractName("countrypack.additions-refused")]
 [Label("en", "Country pack additions refused"), Label("et", "Riigipaketi lisandused tagasi lükatud")]
-public sealed record CountryPackAdditionsRefused(string PackCode, int Version, IReadOnlyList<PackRefusalReason> Reasons) : Event;
+public sealed record CountryPackAdditionsRefused(
+    [Label("en", "Pack"), Label("et", "Pakett")] string PackCode,
+    [Label("en", "Version"), Label("et", "Versioon")] int Version,
+    [Label("en", "Reasons"), Label("et", "Põhjused")] IReadOnlyList<PackRefusalReason> Reasons) : Event;
 
 /// <summary>
 /// A typed error of the refused run (code, field, rule and the key of the step that was refused), or the code
@@ -183,7 +194,9 @@ public sealed record AcknowledgeCountryPackUpdate(
 /// <param name="Version">The version of the update.</param>
 [ContractName("countrypack.update-acknowledged")]
 [Label("en", "Country pack update marked as read"), Label("et", "Riigipaketi uuendus loetuks märgitud")]
-public sealed record CountryPackUpdateAcknowledged(string PackCode, int Version) : Event;
+public sealed record CountryPackUpdateAcknowledged(
+    [Label("en", "Pack"), Label("et", "Pakett")] string PackCode,
+    [Label("en", "Version"), Label("et", "Versioon")] int Version) : Event;
 
 /// <summary>
 /// The automatic updates of a pack since an admin last read the notice, merged (docs/specs/auto-pack-updates.md

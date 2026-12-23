@@ -368,7 +368,8 @@ describe('HK90 Estonian', () => {
     expect(card(panel, 'Kasum').textContent).toContain('-300,00');
     expect(card(panel, 'Kasum').textContent).toContain('Eelmine aasta 1 000,00');
     expect(card(panel, 'Käibemaks').textContent).toContain('tasuda');
-    expect(card(panel, 'Käibemaks').textContent).toContain('Tähtaeg 2026-12-20');
+    expect(card(panel, 'Käibemaks').textContent).toContain('KMD 01.11.2026 – 30.11.2026');
+    expect(card(panel, 'Käibemaks').textContent).toContain('Tähtaeg 20.12.2026');
     expect(within(card(panel, 'Sind ootab')).getByRole('link', { name: /Sobitamata pangakanded\s*2/ })).toBeInTheDocument();
   });
 });

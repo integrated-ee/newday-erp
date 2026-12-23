@@ -589,6 +589,7 @@ public interface IPersonalDataExport
     /// <param name="company">The company the export or erasure will run in.</param>
     /// <param name="text">An e-mail, phone, name or personal ID code.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="QueryRefusedException">A module cannot say what it knows: <see cref="PersonalDataErrorCodes.ProviderFailed"/> (PD110).</exception>
     Task<IReadOnlyList<PersonalDataSubject>> FindSubjectsAsync(TenantId tenant, CompanyId company, string text, CancellationToken cancellationToken = default);
 }
 
@@ -744,6 +745,16 @@ public static class PersonalDataErrorCodes
     [NextStep("en", "Wait until the day after the retention period ends; the daily maintenance shreds the key then.")]
     [NextStep("et", "Oota säilitustähtajale järgneva päevani; igapäevane hooldus hävitab võtme siis.")]
     public const string NotDue = "personal-data.not-due";
+
+    /// <summary>
+    /// A module could not say what it knows about a person, so finding, erasing or exporting is refused as a whole. Rule
+    /// <c>provider-answers</c>; args <c>slot</c>, <c>provider</c>. Holds nothing of the person.
+    /// </summary>
+    [Text("en", "The module {provider} could not say what it knows about a person, so nothing was found, exported or erased.")]
+    [Text("et", "Moodul {provider} ei saanud öelda, mida ta isiku kohta teab, seega midagi ei leitud, eksporditud ega kustutatud.")]
+    [NextStep("en", "Update the module or have it repaired, or uninstall the extension, then try again.")]
+    [NextStep("et", "Uuenda moodulit, lase see parandada või eemalda laiendus ja proovi siis uuesti.")]
+    public const string ProviderFailed = "personal-data.provider-failed";
 }
 
 /// <summary>

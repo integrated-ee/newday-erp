@@ -34,8 +34,8 @@ public sealed record VendorPostingGroupRow(
     [Hidden] string Id,
     [Label("en", "Code"), Label("et", "Kood"), Searchable, Sortable(SortOrder.Ascending)] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus"), Searchable] string Description,
-    [Label("en", "Payables account"), Label("et", "Võlgade konto")] string? PayablesAccount,
-    [Label("en", "Payables account name"), Label("et", "Võlgade konto nimi")] string? PayablesAccountName);
+    [Label("en", "Payables account"), Label("et", "Hankijate võlgade konto")] string? PayablesAccount,
+    [Label("en", "Payables account name"), Label("et", "Hankijate võlgade konto nimi")] string? PayablesAccountName);
 
 /// <summary>A product posting group as its list and record show it.</summary>
 /// <param name="Id">The code (the record id).</param>
@@ -80,7 +80,7 @@ public sealed record ResourcePostingGroupRow(
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record GeneralPostingSetupRow(
     [Hidden] string Id,
-    [Label("en", "Business posting group"), Label("et", "Äri konteerimisgrupp"), Searchable, Sortable(SortOrder.Ascending), Filter] string BusinessGroup,
+    [Label("en", "Business posting group"), Label("et", "Äripartneri konteerimisgrupp"), Searchable, Sortable(SortOrder.Ascending), Filter] string BusinessGroup,
     [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp"), Searchable, Sortable, Filter] string ProductGroup,
     [Label("en", "Sales account"), Label("et", "Müügikonto")] string? SalesAccount,
     [Label("en", "Sales account name"), Label("et", "Müügikonto nimi")] string? SalesAccountName,

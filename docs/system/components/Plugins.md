@@ -16,10 +16,10 @@
   creates a **fresh instance per call** (disposed in `finally`), guaranteeing zero state leakage and deterministic
   instruction fuel counts across runs and replays. Enforces `PluginLimits` (fuel, memory pages, wall-clock timeout,
   cancellation) and catches all host-function exceptions so no managed exception ever crosses the native FFI boundary.
-  Pass-through kernel exceptions (`StreamNotLoadedException`, `OperationCanceledException`, and since #318
-  `PlanFootprintExceededException`, so a plugin's read past the plan footprint limit gives the kernel's
-  `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
-  after leaving native FFI.
+  Faults of the platform (`PlatformFaults`: `StreamNotLoadedException`, `OperationCanceledException`, a database error or
+  timeout, a lost key (#1026), and since #318 `PlanFootprintExceededException`, so a plugin's read past the plan footprint
+  limit gives the kernel's `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
+  after leaving native FFI; once one is kept, later reads of the same call are answered as not found without asking the store.
 - **Host functions (`extism:host/user`):**
   - `get_context` — tenant, company, actor and correlation id; never exposes `Provenance` (design rule 7).
   - `read_stream` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.
@@ -42,7 +42,7 @@
   (`extensions.unknown-import`) and missing hook exports (`extensions.missing-export`). A `Provider` or `RuleProvider` hook on a slot
   only the host fills (`HostSlots`, `company.member`) is refused with `extensions.invalid-manifest`, rule `slot-host-only`
   ([inventory](../../specs/inventory.md) erratum #945), so it holds offline, at install and when the server mounts a package.
-- **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
+- **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IPartnerModule`, supporting
   enforcing and advisory validators, defaulters, contributors, exclusive/chained providers, named decision-rule providers
   (ADR 0041) and sync reactors.
 - **A sync reactor's follow-ups (`PluginCommandReader.Read`, #854):** each is read as a command from outside, before any of
@@ -51,7 +51,7 @@
   `internal-command`; `command-offered`, a command the server offers to nobody outside (`ICatalogTypeLookup.IsOffered`);
   `server-filled`, a member only the server fills; `schema`, what is not in the command's schema: an unknown, repeated or
   differently cased member, a missing or null one, an enum's number; `scale`, more decimals than the member takes, wherever it
-  is in the command (`TypedJson` walks the JSON along the type). The command needs an id of its own (`command-id-required`,
+  is in the command (the kernel's `TypedJson` walks the JSON along the type). The command needs an id of its own (`command-id-required`,
   `client-ids-not-version-8`). `PluginJson.CommandOptions` are the options; a decimal may still be a string. A partner
   command names only the fields its manifest declares, each once, and its values are checked by what the API's reader checks
   them with (`CommandInputChecks`: `required`, `schema`, `scale`); a number sent as text is stored as the number. An
@@ -61,9 +61,15 @@
   `Fields` claim (rule `defaulter-field-claimed`), none the server fills (`server-filled`) and never the id; what it writes is
   read as strictly as a follow-up. An `Optional` member left out reaches the plugin left out and stays so (`PluginJson` writes
   such members as the kernel does).
+- **A contributor's events (`WasmPluginModule.RunContributor`, #1012):** each is one the package's manifest declares
+  (`partner-owns-event`) and goes to the package's own `{moduleId}.log` (`partner-owns-category`), under the key
+  `{companyId}:<key>` of the command's company (`partner-company-isolation`). It is stored with the schema version the manifest
+  declares. Any other refuses the command with `plugin.invalid-output` (args `plugin`, `function`, `event`). It may also return
+  errors, which refuse the command; journal entries and records in an answer are ignored. The package is an `IPartnerModule`, so
+  the kernel asks the first two rules again of everything it writes.
 - **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
   `approval.`, `notice.`, `policy.`, `identity.`, `person-data.`, `schedule.`, `extensions.`, `rule-binding.`, `feature.`,
-  `release-ring.` and `schema.`, nor `company.archive` and `company.unarchive`, and none has an id of these families.
+  `release-ring.` and `schema.`, nor `company.archive`, `company.unarchive` and `company.set-country`, and none has an id of these families.
   `ExtensionPackageVerifier` checks the manifest (`extensions.defaulter-not-allowed`), so it holds offline, at install and when
   the server mounts a package. `PluginCommandsTests` sorts every family of commands of the shipped server and lists the commands
   of these (and of `company.`) one by one; a new family or command fails until someone decides about it.

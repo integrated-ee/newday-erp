@@ -476,7 +476,7 @@ rows and records; new ones:
 | `notCreditedQuantity` / `notCreditedValue` / `creditedQuantity` | Not credited / Not credited value / Credited | Kreediteerimata / Kreediteerimata väärtus / Kreediteeritud |
 | `purchasePriceVarianceAccount` / `standardRevaluationAccount` | Purchase price variance / Standard revaluation | Ostuhinna hälve / Standardkulu ümberhindlus |
 | `currentVersion` / `currentValidFrom` / `versions` / `hasDraft` | Current version / Valid from / Versions / Has draft | Kehtiv versioon / Kehtib alates / Versioone / Mustand olemas |
-| `labourRate` / `machineRate` / work center `vendorName` | Labour rate / Machine rate / Subcontractor | Tööjõu määr / Masinatöö määr / Alltöövõtja |
+| `labourRate` / `machineRate` / work center `vendorName` | Labour rate / Machine rate / Subcontractor | Tööjõu tunnihind / Masinatöö tunnihind / Alltöövõtja |
 | `scopeItemNo` / `scopeProductGroup` / `absorptionAccount` | Item / Product posting group / Absorption account | Kaup / Toote konteerimisgrupp / Kapitaliseerimise konto |
 | `effectiveDate` | Effective date | Kehtivuse kuupäev |
 | `activeVersion` / `activeFrom` / `activeTotal` | Active version / Active from / Active standard | Aktiivne versioon / Aktiivne alates / Aktiivne standard |

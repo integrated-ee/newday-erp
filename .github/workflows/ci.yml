@@ -152,8 +152,9 @@ jobs:
     needs: select
     if: needs.select.outputs.count != '0'
     runs-on: ubuntu-latest
-    # The longest, NewDay.Host.Tests, took 13 minutes on 22 Dec 2026 (build included).
-    timeout-minutes: 30
+    # The longest, NewDay.Host.Tests, took 13 minutes on 22 Dec 2026 (build included). The rest is room for a hang that comes
+    # late: it is named only after 10 silent minutes (#980).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -204,6 +205,8 @@ jobs:
           dotnet build "$PROJECT" -c Release -warnaserror
 
       # Without Docker the PostgreSQL tests fail; only NEWDAY_SKIP_POSTGRES_TESTS skips them, so it must not be set here.
+      # When no test starts or ends for 10 minutes, dotnet test stops the run and names the tests that had begun (#980).
+      # That is far more than the longest silence of a healthy run: 88 seconds, in NewDay.DemoData.Tests.
       - name: Test
         id: test
         run: |
@@ -211,13 +214,15 @@ jobs:
             echo "::error::NEWDAY_SKIP_POSTGRES_TESTS is set: the PostgreSQL tests would be skipped"
             exit 1
           fi
-          dotnet test "$PROJECT" -c Release --no-build --logger trx --results-directory TestResults ${FILTER:+--filter "$FILTER"}
+          dotnet test "$PROJECT" -c Release --no-build --logger trx --results-directory TestResults \
+            --blame-hang-timeout 10m --blame-hang-dump-type none ${FILTER:+--filter "$FILTER"}
 
       # From the result file: how many tests ran, were skipped and failed, in the log, in the job summary and in
       # TestResults/summary.txt (tools/remote-test.sh reads it). Fails when no test ran (#455), a test failed, the run
       # was aborted, dotnet test failed, or a PostgreSQL test was skipped (a run here never skips them). The result
       # file's own skipped counter is always 0 and xUnit drops the $XunitDynamicSkip$ marker from a skip's message, so
-      # skips are counted from the results and recognised by PostgresFixture's message.
+      # skips are counted from the results and recognised by PostgresFixture's message. A run that stopped before its
+      # end leaves a sequence file, which says which tests had begun and not ended.
       - name: Results
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: python3 {0}
@@ -254,9 +259,11 @@ jobs:
                   if outcome == "Failed":
                       brief = " / ".join([l.strip() for l in message.splitlines() if l.strip()][:3]) or "(no message)"
                       failed.append(f"{result.get('testName')}: {brief[:400]}{'...' if len(brief) > 400 else ''}")
+          running = sorted({test.get("DisplayName") for path in glob.glob("TestResults/**/Sequence_*.xml", recursive=True)
+                            for test in ET.parse(path).iter("Test") if test.get("Completed") == "False"})
           if not files:
               problems.append("dotnet test wrote no result file")
-          elif counts["executed"] == 0:
+          elif counts["executed"] == 0 and not running:
               problems.append("no test ran" + (" (the filter selects none in this project)" if os.environ.get("FILTER") else ""))
           if counts["failed"]:
               problems.append(f"{counts['failed']} failed")
@@ -268,7 +275,8 @@ jobs:
           result = "failed" if problems else "passed"
           head = (f"result={result} project={os.environ['NAME']} ran={counts['executed']} passed={counts['passed']} "
                   f"failed={counts['failed']} skipped={counts['skipped']}")
-          lines = [head] + [f"problem: {p}" for p in problems] + [f"failed: {f}" for f in failed[:50]]
+          lines = ([head] + [f"problem: {p}" for p in problems] + [f"still running when the run stopped: {r}" for r in running]
+                   + [f"failed: {f}" for f in failed[:50]])
           if len(failed) > 50:
               lines.append(f"failed: ... and {len(failed) - 50} more (in the result file)")
           os.makedirs("TestResults", exist_ok=True)

@@ -223,7 +223,7 @@ internal static class ProjectViews
           "command": "project.invoice-time-and-expenses",
           "preview": "journal-lines",
           "totals": [
-            { "label": { "et": "Neto", "en": "Net" }, "event": "sales.invoice-posted", "field": "net" },
+            { "label": { "et": "Netosumma", "en": "Net" }, "event": "sales.invoice-posted", "field": "net" },
             { "label": { "et": "Käibemaks", "en": "VAT" }, "event": "sales.invoice-posted", "field": "tax" },
             { "label": { "et": "Kokku", "en": "Total" }, "event": "sales.invoice-posted", "field": "total" }
           ]

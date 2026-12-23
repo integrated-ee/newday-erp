@@ -243,7 +243,7 @@ public sealed record SalesQuoteView(
     [Label("en", "Contact"), Label("et", "Kontakt"), Reference(CrmReadNames.Contact)] RecordRef? Contact,
     [Label("en", "Opportunity"), Label("et", "Müügivõimalus"), Reference(CrmReadNames.Opportunity)] RecordRef? Opportunity,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<QuoteLineView> Lines,
-    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("currency")] decimal Net,
     [Label("en", "VAT"), Label("et", "Käibemaks"), Money("currency")] decimal Tax,
     [Label("en", "Total"), Label("et", "Kokku"), Money("currency"), Importance(FieldImportance.Primary)] decimal Total,
     [Label("en", "Answered on"), Label("et", "Vastuse kuupäev")] DateOnly? AnsweredOn,

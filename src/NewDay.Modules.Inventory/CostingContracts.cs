@@ -37,7 +37,11 @@ public sealed record AdjustCost(
 /// <param name="LayerLine">The line of that movement, from 1.</param>
 /// <param name="Quantity">The quantity taken; 0 for a <c>revalue</c> line's share added to the layer.</param>
 /// <param name="Value">The value taken (a <c>revalue</c> line: the value added, signed).</param>
-public sealed record CostTake(long LayerVersion, int LayerLine, decimal Quantity, decimal Value);
+public sealed record CostTake(
+    [Label("en", "Movement version of the cost layer"), Label("et", "Kulukihi liikumise versioon")] long LayerVersion,
+    [Label("en", "Line of the cost layer"), Label("et", "Kulukihi rida")] int LayerLine,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Value"), Label("et", "Väärtus")] decimal Value);
 
 /// <summary>A FIFO cost layer: one inbound movement line's quantity and value, and what is left of them.</summary>
 /// <param name="Version">The stock version of the movement that opened it.</param>
@@ -48,16 +52,27 @@ public sealed record CostTake(long LayerVersion, int LayerLine, decimal Quantity
 /// <param name="ValueIn">The base value in: the line's actual cost without the later costs its goods brought back, which are the layer's R (<see cref="CostAppliedLine.Share"/>, #911).</param>
 /// <param name="QuantityLeft">The quantity left.</param>
 /// <param name="ValueLeft">The base value left.</param>
-public sealed record CostLayer(long Version, int Line, DateOnly Date, string DocumentNo, decimal QuantityIn, decimal ValueIn, decimal QuantityLeft, decimal ValueLeft)
+public sealed record CostLayer(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
+    [Label("en", "Quantity in"), Label("et", "Kogus sisse")] decimal QuantityIn,
+    [Label("en", "Value in"), Label("et", "Väärtus sisse")] decimal ValueIn,
+    [Label("en", "Quantity left"), Label("et", "Kogus alles")] decimal QuantityLeft,
+    [Label("en", "Value left"), Label("et", "Väärtus alles")] decimal ValueLeft)
 {
     /// <summary>Part C: the layer's revaluation R left on the open layer.</summary>
+    [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles")]
     public decimal RevaluationLeft { get; init; }
 }
 
 /// <summary>An item and location: a stock stream, and its cost stream.</summary>
 /// <param name="ItemNo">The item.</param>
 /// <param name="LocationCode">The location.</param>
-public sealed record StockStreamRef(string ItemNo, string LocationCode);
+public sealed record StockStreamRef(
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode);
 
 /// <summary>The cost of one movement line.</summary>
 /// <param name="Version">The stock version of the movement.</param>
@@ -74,22 +89,23 @@ public sealed record StockStreamRef(string ItemNo, string LocationCode);
 /// share, a <c>fixed</c> line reversing such a line gives it back (docs/specs/orders.md I7, OR155).
 /// </param>
 public sealed record CostAppliedLine(
-    long Version,
-    int Line,
-    StockValuation Kind,
-    decimal Quantity,
-    decimal Provisional,
-    decimal Actual,
-    decimal Adjustment,
-    IReadOnlyList<CostTake> Takes,
-    string? DocumentNo = null,
-    CostFollowed? Follow = null)
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Basis of the value"), Label("et", "Väärtuse alus")] StockValuation Kind,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Provisional cost"), Label("et", "Esialgne kulu")] decimal Provisional,
+    [Label("en", "Actual cost"), Label("et", "Tegelik kulu")] decimal Actual,
+    [Label("en", "Cost adjustment"), Label("et", "Kulu korrigeerimine")] decimal Adjustment,
+    [Label("en", "Cost layers used"), Label("et", "Kasutatud kulukihid")] IReadOnlyList<CostTake> Takes,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo = null,
+    [Label("en", "Returned"), Label("et", "Tagastatud")] CostFollowed? Follow = null)
 {
     /// <summary>
     /// A same-stream <c>follows</c> line: the part of <see cref="Actual"/> that later costs had given its goods while they were
     /// out (#911); on FIFO and specific the opened layer's revaluation, not in its value. Null for every other line, and for a
     /// line costed before #911, whose actual cost is all in its layer's value.
     /// </summary>
+    [Label("en", "Later costs"), Label("et", "Hilisemad kulud")]
     public decimal? Share { get; init; }
 
     /// <summary>
@@ -98,14 +114,17 @@ public sealed record CostAppliedLine(
     /// which passes it on in a notice. A later notice changes it on the line's <see cref="CostLineState"/>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Late cost in the line"), Label("et", "Hilinenud kulu reas")]
     public decimal? Late { get; init; }
 
     /// <summary>An average item's line: the location's late part after it, as it was costed; null is 0. On a change to FIFO, what went into the layer.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Late cost in the average cost"), Label("et", "Hilinenud kulu keskmises kulus")]
     public decimal? PoolLate { get; init; }
 
     /// <summary>An average item's line: the quantity on hand after it. A notice that names an earlier line starts from it. Null on lines costed before #923.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Quantity on hand after the line"), Label("et", "Laoseis pärast rida")]
     public decimal? OnHand { get; init; }
 }
 
@@ -118,13 +137,18 @@ public sealed record CostAppliedLine(
 /// <param name="Line">The followed line, from 1.</param>
 /// <param name="Quantity">The quantity followed (in a delta: signed).</param>
 /// <param name="Actual">The actual cost followed (in a delta: signed).</param>
-public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual)
+public sealed record CostFollowed(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Actual cost"), Label("et", "Tegelik kulu")] decimal Actual)
 {
     /// <summary>
     /// What was followed of the later costs a pool forwarded to the line (in a delta: signed); <see cref="Actual"/> is then base
     /// cost only. Null when followed before #911: no later cost came back, and <see cref="Actual"/> holds a part of the
     /// share the line had when it was costed.
     /// </summary>
+    [Label("en", "Later costs"), Label("et", "Hilisemad kulud")]
     public decimal? Share { get; init; }
 }
 
@@ -147,51 +171,68 @@ public sealed record CostFollowed(long Version, int Line, decimal Quantity, deci
 [Label("en", "Cost applied")]
 [Label("et", "Kulu arvestatud")]
 public sealed record CostApplied(
-    string ItemNo,
-    string LocationCode,
-    long FromVersion,
-    long ToVersion,
-    DateOnly MovementDate,
-    DateOnly? EntryDate,
-    string? DocumentNo,
-    IReadOnlyList<CostAppliedLine> Lines,
-    IReadOnlyList<CostLayer> LayersOpened,
+    [Label("en", "Item"), Label("et", "Kaup")] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu")] string LocationCode,
+    [Label("en", "From version"), Label("et", "Alates versioonist")] long FromVersion,
+    [Label("en", "To version"), Label("et", "Kuni versioonini")] long ToVersion,
+    [Label("en", "Movement date"), Label("et", "Liikumise kuupäev")] DateOnly MovementDate,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? EntryDate,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<CostAppliedLine> Lines,
+    [Label("en", "Cost layers added"), Label("et", "Lisandunud kulukihid")] IReadOnlyList<CostLayer> LayersOpened,
     IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants
 {
     /// <summary>The cost inboxes (<c>production:{order}</c> or <c>stock:{item}:{location}</c>) this batch sent a notice to.</summary>
     public IReadOnlyList<string> Notified { get; init; } = [];
 
     /// <summary>A notice run's first notice, or null for a movement batch (costing part C).</summary>
+    [Label("en", "From notice"), Label("et", "Alates teatest")]
     public long? FromNotice { get; init; }
 
     /// <summary>A notice run's last notice, or null.</summary>
+    [Label("en", "To notice"), Label("et", "Kuni teateni")]
     public long? ToNotice { get; init; }
 
     /// <summary>
     /// Part C's change to the value on hand: the revaluations the notices brought (their source already posted them to
     /// this stream's inventory) less the shares forwarded out to takes and plus those forwarded to followers' layers.
     /// </summary>
+    [Label("en", "Revaluation"), Label("et", "Ümberhindlus")]
     public decimal Revaluation { get; init; }
 
     /// <summary>An average stream's part of <see cref="Revaluation"/>: it goes into the pool (average streams keep no R).</summary>
+    [Label("en", "Revaluation of the average cost"), Label("et", "Keskmise kulu ümberhindlus")]
     public decimal PoolRevaluation { get; init; }
 
     /// <summary>An average stream's late part after the batch (<see cref="CostState.PoolLate"/>); null when the batch did not change it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Late cost in the average cost"), Label("et", "Hilinenud kulu keskmises kulus")]
     public decimal? PoolLate { get; init; }
 
     /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), and an average stream's passes (500 lines per batch), after this one.</summary>
+    [Label("en", "Costs still to forward"), Label("et", "Edasikantavad kulud")]
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
 
     /// <summary>An average stream: the last movement with a costed line that this batch changed, or null (<see cref="CostState.ChangedTo"/>).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Last movement changed"), Label("et", "Viimane muudetud liikumine")]
     public long? ChangedTo { get; init; }
 
     /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
 
+    /// <summary>
+    /// What a price difference under late-cost rule 1 added to the base of open layers outside a movement line (quantity 0), or null:
+    /// the difference is for goods received before a change of the costing method, and the batch that costed its line had not read all of
+    /// what left before the change (#932).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Price difference added to cost layers"), Label("et", "Kulukihtidele lisatud hinnavahe")]
+    public IReadOnlyList<CostTake>? LayerValues { get; init; }
+
     /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
+    [Label("en", "Forwarded revaluation"), Label("et", "Edasikantud ümberhindlus")]
     public IReadOnlyList<CostForwardedShare> Shares { get; init; } = [];
 }
 
@@ -204,28 +245,51 @@ public sealed record CostApplied(
 /// <param name="TakeDate">The take's posting date, or null.</param>
 /// <param name="Amount">The change of the share forwarded.</param>
 /// <param name="Source">The notice's note on what revalued the layer (e.g. the order and its shared pool), or null.</param>
-public sealed record CostForwardedShare(long LayerVersion, int LayerLine, string? LayerDocumentNo, StockLineRef Take, string? TakeDocumentNo, DateOnly? TakeDate, decimal Amount, string? Source);
+public sealed record CostForwardedShare(
+    [Label("en", "Movement version of the cost layer"), Label("et", "Kulukihi liikumise versioon")] long LayerVersion,
+    [Label("en", "Line of the cost layer"), Label("et", "Kulukihi rida")] int LayerLine,
+    [Label("en", "Document of the cost layer"), Label("et", "Kulukihi dokument")] string? LayerDocumentNo,
+    [Label("en", "Line that used the layer"), Label("et", "Kihti kasutanud rida")] StockLineRef Take,
+    [Label("en", "Document that used the layer"), Label("et", "Kihti kasutanud dokument")] string? TakeDocumentNo,
+    [Label("en", "Date the layer was used"), Label("et", "Kihi kasutamise kuupäev")] DateOnly? TakeDate,
+    [Label("en", "Forwarded revaluation"), Label("et", "Edasikantud ümberhindlus")] decimal Amount,
+    [Label("en", "Source"), Label("et", "Allikas")] string? Source);
 
 /// <summary>
 /// A layer whose revaluation is still being forwarded to its takes, page by page; on an average stream the line from which the late
-/// part of the costed movements is still to be worked out again (#923).
+/// part of the costed movements is still to be worked out again (#923), or a late cost on a receipt there that is still being shared
+/// out (<see cref="Sharing"/>, #943).
 /// </summary>
-/// <param name="Version">The layer's stock version; on an average stream the next line's.</param>
-/// <param name="Line">The layer's line; on an average stream the next line.</param>
-/// <param name="Date">The date its forwarding started (the notice's date); a share is dated max(this, the take's date).</param>
-public sealed record CostForwarding(long Version, int Line, DateOnly Date)
+/// <param name="Version">The layer's stock version; on an average stream the next line's, or the late cost's.</param>
+/// <param name="Line">The layer's line; on an average stream the next line, or the late cost's.</param>
+/// <param name="Date">The date its forwarding started (the notice's or the late cost's date); a share is dated max(this, the take's date).</param>
+public sealed record CostForwarding(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date)
 {
-    /// <summary>An average stream: the line the notice named, for explain; null for a layer.</summary>
+    /// <summary>A pass over lines that were costed on average: the line whose late cost it shares, for explain; null for a layer.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Line with the late cost"), Label("et", "Hilinenud kuluga rida")]
     public StockLineRef? Origin { get; init; }
 
     /// <summary>What brought the late cost (the notice's note, or the document), for explain, or null.</summary>
     [AgentVisible(TrustReasons.CompanyText)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Note"), Label("et", "Märkus")]
     public string? Note { get; init; }
+
+    /// <summary>
+    /// A FIFO stream that was average: the late cost of <see cref="Origin"/>, from before the change, goes to the oldest takings after it
+    /// (#932), and <see cref="Version"/> is the next movement to read. Null for a layer and for a late part.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Late cost from before the method change"), Label("et", "Hilinenud kulu enne meetodi muutmist")]
+    public CostEarlierGoods? Earlier { get; init; }
 
     /// <summary>An average stream: the quantity on hand before the next line, once it is known (#923).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Quantity on hand before the next line"), Label("et", "Laoseis enne järgmist rida")]
     public decimal? OnHand { get; init; }
 
     /// <summary>
@@ -233,7 +297,70 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
     /// late part is worked out again only after it.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Search for the quantity on hand"), Label("et", "Laoseisu otsing")]
     public CostQuantitySearch? Search { get; init; }
+
+    /// <summary>
+    /// An average stream: the entry is a late cost on goods received there, and this is how far it is shared out over what left after
+    /// them. No later movement is costed before that is done (#943).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Sharing out of the late cost"), Label("et", "Hilinenud kulu jaotamine")]
+    public CostSharing? Sharing { get; init; }
+}
+
+/// <summary>How far the sharing of a late cost for goods of before a change of the costing method has come (#932).</summary>
+/// <param name="Before">The late cost of the goods that is shared already.</param>
+/// <param name="After">The late cost of the goods to be shared; the difference is new.</param>
+public sealed record CostEarlierGoods(
+    [Label("en", "Late cost shared already"), Label("et", "Juba jaotatud hilinenud kulu")] decimal Before,
+    [Label("en", "Late cost to share"), Label("et", "Jaotatav hilinenud kulu")] decimal After)
+{
+    /// <summary>The revalue line of a late cost on a receipt at this location; null when a notice brought it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Line with the late cost"), Label("et", "Hilinenud kuluga rida")]
+    public StockLineRef? Charge { get; init; }
+
+    /// <summary>
+    /// How many of the units can have left before the change: all of them, or with the opening value <c>fifo</c> those it did not count.
+    /// Null while the movements are still read back from the change to the goods.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Units that can have left before the change"), Label("et", "Kogus, mis võis enne muutmist välja minna")]
+    public decimal? Units { get; init; }
+
+    /// <summary>While they are read back: the units that came in after the goods, so far; what came back is no arrival.</summary>
+    [Label("en", "Quantity that came in later"), Label("et", "Hiljem saabunud kogus")]
+    public decimal Arrived { get; init; }
+
+    /// <summary>While they are read back: the units taken out after the goods and still out at the change, so far.</summary>
+    [Label("en", "Quantity taken out later"), Label("et", "Hiljem välja läinud kogus")]
+    public decimal Taken { get; init; }
+
+    /// <summary>
+    /// While the movements before the goods are read back, for goods that came earlier and left first: what was on hand before the last one
+    /// read, counted without what came back later. Null before and after that.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Quantity on hand"), Label("et", "Laoseis")]
+    public decimal? OnHand { get; init; }
+
+    /// <summary>Then: the earlier goods less the takings, from the last movement read up to the goods.</summary>
+    [Label("en", "Balance of earlier goods"), Label("et", "Varasema kauba jääk")]
+    public decimal Balance { get; init; }
+
+    /// <summary>The units of the next takings that are of earlier goods: the most <see cref="Balance"/> was, less those passed.</summary>
+    [Label("en", "Earlier goods still to leave first"), Label("et", "Enne välja minev varasem kaup")]
+    public decimal Ahead { get; init; }
+
+    /// <summary>How many units the takings read so far had of the goods.</summary>
+    [Label("en", "Quantity shared so far"), Label("et", "Seni jaotatud kogus")]
+    public decimal Given { get; init; }
+
+    /// <summary>The location's goods that are not these, at the movement to go on with (#1069). Null when they are not counted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Other goods at the location"), Label("et", "Muu kaup asukohas")]
+    public CostOtherGoods? Others { get; init; }
 }
 
 /// <summary>
@@ -242,7 +369,65 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
 /// <param name="Version">The stock version to go on with.</param>
 /// <param name="Line">The line to go on with.</param>
 /// <param name="Quantity">The sum of the signed quantities of the lines passed.</param>
-public sealed record CostQuantitySearch(long Version, int Line, decimal Quantity);
+public sealed record CostQuantitySearch(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Quantity of the lines passed"), Label("et", "Läbitud ridade kogus")] decimal Quantity);
+
+/// <summary>How far a late cost on a receipt of an average item is shared out: first over the goods that left, then over those that customers returned.</summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">Of the quantity received, what has its share.</param>
+public sealed record CostSharing(
+    [Label("en", "Movement version"), Label("et", "Liikumise versioon")] long Version,
+    [Label("en", "Line"), Label("et", "Rida")] int Line,
+    [Label("en", "Quantity that has its share"), Label("et", "Oma osa saanud kogus")] decimal Quantity)
+{
+    /// <summary>The first movement with goods that a customer returned, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "First return by a customer"), Label("et", "Esimene kliendi tagastus")]
+    public long? ReturnedFrom { get; init; }
+
+    /// <summary>True once everything that left has its share and the returned goods get theirs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [Label("en", "Returned goods get their share"), Label("et", "Tagastatud kaup saab oma osa")]
+    public bool Returned { get; init; }
+
+    /// <summary>
+    /// Books of before #911: the next movement to look through for one that undid a line and is not listed with it. The sharing waits
+    /// for that (<see cref="CostState.BackListedFrom"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Search for undone lines"), Label("et", "Tühistatud ridade otsing")]
+    public long? Listing { get; init; }
+
+    /// <summary>
+    /// The location's goods that are not the receipt's, at the line to go on with. Null once everything that left has its share, and in
+    /// a sharing begun before #1069, which ends without counting them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "The location's other goods"), Label("et", "Lao muu kaup")]
+    public CostOtherGoods? Others { get; init; }
+}
+
+/// <summary>
+/// The goods at a location that are not a receipt's, counted in the order of the bookings after it. What a reversed transfer or customer's
+/// return takes beyond them are goods of the receipt (#1069).
+/// </summary>
+/// <param name="Since">What came since the receipt, less what such reversals took of it.</param>
+public sealed record CostOtherGoods(
+    [Label("en", "Change since the receipt"), Label("et", "Muutus pärast vastuvõttu")] decimal Since)
+{
+    /// <summary>What is left of the goods that were there before the receipt. Null until a reversal takes more than <see cref="Since"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "On hand before the receipt"), Label("et", "Laos enne vastuvõttu")]
+    public decimal? Before { get; init; }
+
+    /// <summary>The search for <see cref="Before"/> is not done: lines costed before #923 do not record the quantity on hand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Search for the quantity on hand"), Label("et", "Laokoguse otsing")]
+    public CostQuantitySearch? Search { get; init; }
+}
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants
@@ -289,7 +474,7 @@ public sealed record CostState(
     /// An average stream: every movement from this stock version on that brought goods back, or took returned goods out again, is
     /// listed with the line it undoes (<see cref="CostLineState.Followers"/>). It is the first version costed since #911, so 1 when all
     /// were; a late cost that had to look through the older movements lists what it finds and moves it down (#911). Null when no
-    /// movement was costed since #911.
+    /// movement was costed since #911. A stream that became FIFO keeps it for the movements before the change (#932).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
@@ -381,7 +566,7 @@ public sealed record CostLayerRow(
     [Label("en", "Value in"), Label("et", "Väärtus sisse"), Money] decimal ValueIn,
     [Label("en", "Quantity left"), Label("et", "Kogus alles"), Scale(6)] decimal QuantityLeft,
     [Label("en", "Value left"), Label("et", "Väärtus alles"), Money] decimal ValueLeft,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Unit cost"), Label("et", "Ühiku omahind"), Scale(6)] decimal? UnitCost,
     [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles"), Money] decimal? LaterCostsLeft = null);
 
 /// <summary>An item and location with cost pending: its first pending movement.</summary>

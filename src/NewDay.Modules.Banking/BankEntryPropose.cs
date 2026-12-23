@@ -29,7 +29,7 @@ public sealed record ProposeBankEntryMatch(
     [Label("en", "Proposal kind"), Label("et", "Ettepaneku liik")] BankProposalKind Kind,
     [Label("en", "Party"), Label("et", "Osapool")] Guid? PartyId = null,
     [Label("en", "Payment no."), Label("et", "Makse nr")] string? PaymentNo = null,
-    [Label("en", "Applications"), Label("et", "Rakendused")] IReadOnlyList<PaymentApplication>? Applications = null,
+    [Label("en", "Applications"), Label("et", "Seotud dokumendid")] IReadOnlyList<PaymentApplication>? Applications = null,
     [Label("en", "Source system"), Label("et", "Lähtesüsteem"), RequiredInContract] string Source = "",
     [Label("en", "External reference"), Label("et", "Väline viide")] string? ExternalRef = null) : Command(CommandId);
 

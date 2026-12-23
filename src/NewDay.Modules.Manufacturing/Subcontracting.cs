@@ -29,17 +29,17 @@ namespace NewDay.Modules.Manufacturing;
 [ContractName("production.subcontract-received")]
 [Label("et", "Allhanketöö vastu võetud")]
 public sealed record ProductionSubcontractReceived(
-    string OrderNo,
-    int OperationNo,
-    string ReceiptNo,
-    int ReceiptLineNo,
-    string PurchaseOrderNo,
-    Guid VendorId,
-    DateOnly PostingDate,
-    decimal Quantity,
-    decimal Value,
-    ProductionUnit? ForUnit,
-    long MovementVersion) : Event;
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Receipt no."), Label("et", "Vastuvõtu nr")] string ReceiptNo,
+    [Label("en", "Receipt line no."), Label("et", "Vastuvõtu rea nr")] int ReceiptLineNo,
+    [Label("en", "Purchase order"), Label("et", "Ostutellimus")] string PurchaseOrderNo,
+    [Label("en", "Subcontractor"), Label("et", "Alltöövõtja")] Guid VendorId,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Value"), Label("et", "Väärtus")] decimal Value,
+    [Label("en", "For unit"), Label("et", "Ühikule")] ProductionUnit? ForUnit,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event;
 
 /// <summary>
 /// A subcontract receipt line's reversal (<c>purchase.reverse-receipt</c>) took its cost line back out of the order
@@ -56,16 +56,17 @@ public sealed record ProductionSubcontractReceived(
 [ContractName("production.subcontract-receipt-reversed")]
 [Label("et", "Allhanketöö vastuvõtt tühistatud")]
 public sealed record ProductionSubcontractReceiptReversed(
-    string OrderNo,
-    int OperationNo,
-    string ReceiptNo,
-    int ReceiptLineNo,
-    DateOnly PostingDate,
-    decimal Quantity,
-    decimal Value,
-    long MovementVersion) : Event
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Receipt no."), Label("et", "Vastuvõtu nr")] string ReceiptNo,
+    [Label("en", "Receipt line no."), Label("et", "Vastuvõtu rea nr")] int ReceiptLineNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Quantity"), Label("et", "Kogus")] decimal Quantity,
+    [Label("en", "Value"), Label("et", "Väärtus")] decimal Value,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event
 {
     /// <summary>The unit the receipt's cost went to, or null for the shared pool (so the order's posted pools fold back).</summary>
+    [Label("en", "For unit"), Label("et", "Ühikule")]
     public ProductionUnit? ForUnit { get; init; }
 }
 
@@ -86,15 +87,15 @@ public sealed record ProductionSubcontractReceiptReversed(
 [ContractName("production.subcontract-invoiced")]
 [Label("et", "Allhanketöö hinnavahe")]
 public sealed record ProductionSubcontractInvoiced(
-    string OrderNo,
-    int OperationNo,
-    string ReceiptNo,
-    int ReceiptLineNo,
-    string DocumentNo,
-    DateOnly PostingDate,
-    decimal Difference,
-    ProductionUnit? ForUnit,
-    long MovementVersion) : Event;
+    [Label("en", "Production order"), Label("et", "Tootmistellimus")] string OrderNo,
+    [Label("en", "Operation"), Label("et", "Operatsioon")] int OperationNo,
+    [Label("en", "Receipt no."), Label("et", "Vastuvõtu nr")] string ReceiptNo,
+    [Label("en", "Receipt line no."), Label("et", "Vastuvõtu rea nr")] int ReceiptLineNo,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly PostingDate,
+    [Label("en", "Difference"), Label("et", "Vahe")] decimal Difference,
+    [Label("en", "For unit"), Label("et", "Ühikule")] ProductionUnit? ForUnit,
+    [Label("en", "Production movement version"), Label("et", "Tootmisliikumise versioon")] long MovementVersion) : Event;
 
 /// <summary>
 /// A row of <c>production.subcontract-proposals</c> (MF148, erratum E49): a subcontract operation of a released order

@@ -22,7 +22,7 @@ internal static partial class DemoVerifier
     /// <summary>The scenario company's country: a VAT number with another member state's prefix is an EU customer.</summary>
     private const string HomeCountry = "EE";
 
-    public static async Task<DemoVerifyReport> VerifyAsync(DemoRun run, DemoTarget target, CancellationToken cancellationToken)
+    public static async Task<DemoVerifyReport> VerifyAsync(DemoRun run, DemoTarget target, Action<IReadOnlyList<string>>? onReplayRead, CancellationToken cancellationToken)
     {
         DemoSnapshot snapshot;
         switch (target)
@@ -31,7 +31,7 @@ internal static partial class DemoVerifier
                 snapshot = DemoSnapshot.Of(memory, run);
                 break;
             case LocalTarget local when local.Prepared:
-                snapshot = await DemoSnapshot.OfAsync(local, run, cancellationToken).ConfigureAwait(false);
+                snapshot = await DemoSnapshot.OfAsync(local, run, onReplayRead, cancellationToken).ConfigureAwait(false);
                 break;
             default:
                 return new DemoVerifyReport([new DemoCheckResult("target", false, ["This target cannot be verified in process; verify on memory or local."])]);

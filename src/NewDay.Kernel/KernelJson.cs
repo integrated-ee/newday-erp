@@ -21,6 +21,13 @@ public static class KernelJson
     /// </summary>
     public static JsonSerializerOptions CanonicalOptions { get; } = CreateOptions(canonical: true);
 
+    /// <summary>
+    /// <see cref="Options"/> made strict for what a caller writes: a number is a JSON number (<c>"100"</c> is refused), a member's name
+    /// matches exactly and is written once, and an enum is given by its name. Every surface reads and writes with them
+    /// (<c>ContractJson</c>), and a schedule reads its steps with them.
+    /// </summary>
+    public static JsonSerializerOptions InputOptions { get; } = CreateInputOptions();
+
     /// <summary>Serializes any value with <see cref="Options"/>.</summary>
     /// <param name="value">The value.</param>
     public static string Serialize(object? value) =>
@@ -56,6 +63,23 @@ public static class KernelJson
         options.Converters.Add(new StreamIdConverter());
         options.Converters.Add(new ContractConverter<Command>());
         options.Converters.Add(new ContractConverter<Event>());
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private static JsonSerializerOptions CreateInputOptions()
+    {
+        var options = new JsonSerializerOptions(Options)
+        {
+            NumberHandling = JsonNumberHandling.Strict,
+            AllowDuplicateProperties = false,
+
+            // The web defaults match member names case-insensitively; a schema names them exactly.
+            PropertyNameCaseInsensitive = false,
+        };
+
+        // Earlier converters win: enums are kebab-case names only, never their integer values.
+        options.Converters.Insert(0, new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false));
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
     }

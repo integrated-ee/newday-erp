@@ -89,14 +89,17 @@ what lives where.
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **`ServerFilledMembers` and `CommandInputChecks`:** the `[ServerFilled]` members of a command type and the first one a JSON
-  input names; the decimals a number really has as it is written, and what is wrong with a partner command's value. Whoever
-  reads a command that comes from outside asks them: the API's `CommandReader` and the plugin host (#854), so both refuse
-  the same. `ModuleCatalog.IsOffered(name)` says whether a caller from outside can send a command at all: a module's or
+  input names; the decimals a number really has as it is written, the numbers with more than their member takes, and what is
+  wrong with a partner command's value. Whoever reads a command that comes from outside asks them: the API's `CommandReader`,
+  the plugin host (#854) and a schedule (below), so all refuse the same. `KernelJson.InputOptions` are the JSON settings a
+  command from outside is read with, and `TypedJson` walks JSON along the type it is read as.
+  `ModuleCatalog.IsOffered(name)` says whether a caller from outside can send a command at all: a module's or
   partner module's, or one of the kernel's that a module offers with `Surface<T>`, and not an internal one.
 - **Partner modules (`ModuleCatalog.Partner.cs`, #552):** partner modules register manifest-driven records, commands and
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
   command cannot write to core categories or another partner's categories (`kernel.reserved-stream`), while cross-plugin
-  hooks can target partner commands and events by contract name.
+  hooks can target partner commands and events by contract name. It asks the same (`partner-owns-category`,
+  `partner-owns-event`) of whatever an `IPartnerModule` writes, also of one that registers none of these (#1012).
 - **UI extensions (`ModuleCatalog.UiExtensions.cs`, #553):** `IModuleBuilder.ExtendRecord(entity, RecordExtension)` and
   `IModuleBuilder.ExtendView(ViewExtension)` merge record sections, field ordering, hidden fields, grid columns/filters/
   listActions and form sections during catalog build, validating against duplicate IDs and protecting header fields.
@@ -181,7 +184,14 @@ PostgreSQL) without loading past states.
 **Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
 `ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A
 schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos), the steps to run, the saver as
-principal and the saver's token scopes.
+principal and the saver's token scopes. A step's arguments are read as strictly as REST and MCP read a command, when the
+schedule is saved and when the step is due (`ScheduleHandlers.Decode`, X93, #1042): else `schedule.invalid-arguments` with the member
+as field and the rule `server-filled`, `scale` or `arguments-read-as-command`. A member the command requires must be given,
+one that may be null as null, unless an `IScheduledInput` fills it in (`schedule.step-invalid`, X8). What the input fills may be
+given, also a member only the server fills, since the input writes over it (Contracts C60); the input gets the command without
+such a member. At a run without a registered input its members are held to the same rules as the others. The args of both errors
+name the command and the member (`member` and, for another casing, `expected`; `members`), so the item of a refused occurrence
+says what to correct. They hold only names of the contract (`CommandInputChecks.NameOf`).
 The schedule's record (`ScheduleView`) has each step's arguments as JSON text, marked `[StoredArguments]`, so a reader that
 does not see text from outside gets them by the rules of the step's command (#960); `schedule.list` has only the commands' names.
 An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
@@ -309,7 +319,9 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 (`CustomFieldRules.CheckValues`) before validators run.
 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
-else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
+else `personal-data.erasure-log-missing`; other refusals `personal-data.*`; a module that cannot say what it knows about a person refuses both, and
+`FindSubjectsAsync`, with `personal-data.provider-failed`, which names it and holds nothing of the person:
+`PersonalDataSubjectFactsReader`, #969; a `PlatformFaults` exception passes through as it is), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
 keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
 they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
@@ -797,7 +809,9 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
   binding read, the built-in rule (the slot's initial value), the ordinary refinements, the bound provider (when the
   binding names one other than `built-in`; an uninstalled one is `kernel.rule-provider-missing`), then the statutory
-  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). Any other
+  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). A fault of the platform
+  (`PlatformFaults`: a database error or timeout, a lost key, a cancellation, #1044) leaves the step as it leaves a handler,
+  so a conflict runs the plan again and the caller may retry. Any other
   exception from a step (its prefetch or provider), or a null answer, becomes `kernel.rule-provider-failed`, without
   the exception's text; a check that throws counts as an invalid result. The exception is recorded on the current trace
   (`Activity.Current?.AddException`, RB43), never in the refusal. `PlanRunner` turns a
@@ -909,7 +923,8 @@ Spec: [policy-order-totals](../../specs/policy-order-totals.md); reference: [pol
   step; the derivation's reads join the step's read set. A derivation that throws refuses the step
   `kernel.policy-facts-failed` (rule `policy-facts-derivable`, args `command`, `facts`; the exception goes to the
   trace, `Activity.Current?.AddException`, never into the refusal); a `RuleRefusedException` or
-  `MissingProviderException` refuses with the rule's error. Follow-ups are derived like submitted commands, from the
+  `MissingProviderException` refuses with the rule's error, and a fault of the platform (`PlatformFaults`, #1049) leaves
+  the kernel as from a handler. Follow-ups are derived like submitted commands, from the
   decided follow-up (decision 9).
 - **Judging.** A rule that names `derived` is not a candidate for a step whose command declares facts but has none
   (refused, refused by its sync reactor, or not reached; facts are set on the lineage only once the step ran). On a

@@ -82,7 +82,7 @@ public sealed class LateCostBackOldBooksTests(ManufacturingPostgres postgres) : 
     {
         var (costing, production) = (new CostingWorker(kernel, kernel, Ctx.Tenant), new ProductionCostingWorker(kernel, kernel, Ctx.Tenant));
         var delivered = 0;
-        for (var log = await kernel.ReadLogAsync(Ct); delivered < log.Count; log = await kernel.ReadLogAsync(Ct))
+        for (var (log, round) = (await kernel.ReadLogAsync(Ct), 1); delivered < log.Count; (log, round) = (await kernel.ReadLogAsync(Ct), NextRound(round)))
         {
             for (; delivered < log.Count; delivered++)
             {

@@ -91,11 +91,11 @@ public readonly record struct Money
 /// <param name="Global4">Value of global dimension 4, or null.</param>
 /// <param name="DimensionSetId">Id of the full dimension set; 0 means no further dimensions.</param>
 public sealed record Dimensions(
-    string? Global1 = null,
-    string? Global2 = null,
-    string? Global3 = null,
-    string? Global4 = null,
-    long DimensionSetId = 0)
+    [Label("en", "Global dimension 1"), Label("et", "Globaalne dimensioon 1")] string? Global1 = null,
+    [Label("en", "Global dimension 2"), Label("et", "Globaalne dimensioon 2")] string? Global2 = null,
+    [Label("en", "Global dimension 3"), Label("et", "Globaalne dimensioon 3")] string? Global3 = null,
+    [Label("en", "Global dimension 4"), Label("et", "Globaalne dimensioon 4")] string? Global4 = null,
+    [Label("en", "Dimension set"), Label("et", "Dimensioonide kombinatsioon")] long DimensionSetId = 0)
 {
     /// <summary>No dimensions.</summary>
     public static readonly Dimensions None = new();
@@ -147,7 +147,9 @@ public sealed record JournalLine(
 /// <summary>A journal line's generic cost object (docs/specs/manufacturing.md decision 15): a kind and an id.</summary>
 /// <param name="Kind">The kind, e.g. <see cref="CostObjectKinds.ProductionOrder"/>.</param>
 /// <param name="Id">The id within the kind, e.g. the production order number.</param>
-public sealed record CostObjectRef(string Kind, string Id)
+public sealed record CostObjectRef(
+    [Label("en", "Kind"), Label("et", "Liik")] string Kind,
+    [Label("en", "Id"), Label("et", "Tunnus")] string Id)
 {
     /// <inheritdoc />
     public override string ToString() => $"{Kind}:{Id}";
@@ -192,6 +194,7 @@ public sealed partial record PartyRef
     }
 
     /// <summary>The kind, e.g. <c>customer</c>.</summary>
+    [Label("en", "Kind"), Label("et", "Liik")]
     public string Kind
     {
         get => _kind;
@@ -201,6 +204,7 @@ public sealed partial record PartyRef
     }
 
     /// <summary>The partner's id or number.</summary>
+    [Label("en", "Id"), Label("et", "Tunnus")]
     public string Id
     {
         get => _id;

@@ -67,27 +67,27 @@ export interface components {
                         /** Dimensions */
                         dimensions: {
                             /**
-                             * Global 1
+                             * Global dimension 1
                              * @default null
                              */
                             global1?: string | null;
                             /**
-                             * Global 2
+                             * Global dimension 2
                              * @default null
                              */
                             global2?: string | null;
                             /**
-                             * Global 3
+                             * Global dimension 3
                              * @default null
                              */
                             global3?: string | null;
                             /**
-                             * Global 4
+                             * Global dimension 4
                              * @default null
                              */
                             global4?: string | null;
                             /**
-                             * Dimension set id
+                             * Dimension set
                              * @default 0
                              */
                             dimensionSetId?: number;

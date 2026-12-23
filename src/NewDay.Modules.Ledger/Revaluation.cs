@@ -66,7 +66,7 @@ public sealed record RevaluedItem(
     string Currency,
     decimal Remaining,
     decimal RemainingAccounting,
-    decimal Rate,
+    [Label("en", "Rate"), Label("et", "Kurss")] decimal Rate,
     decimal Revalued,
     decimal Difference);
 

@@ -44,8 +44,8 @@ public sealed record WorkCenterListRow(
     [Label("en", "Name"), Label("et", "Nimetus"), Searchable] string Name,
     [Label("en", "Kind"), Label("et", "Liik"), Filter, Option("internal", "en", "Internal"), Option("internal", "et", "Sisemine"), Option("subcontract", "en", "Subcontract"), Option("subcontract", "et", "Allhange")] WorkCenterKind Kind,
     [Label("en", "Subcontractor"), Label("et", "Alltöövõtja")] string? VendorName,
-    [Label("en", "Labour rate"), Label("et", "Tööjõu määr"), Scale(6)] decimal? LabourRate,
-    [Label("en", "Machine rate"), Label("et", "Masinatöö määr"), Scale(6)] decimal? MachineRate,
+    [Label("en", "Labour rate"), Label("et", "Tööjõu tunnihind"), Scale(6)] decimal? LabourRate,
+    [Label("en", "Machine rate"), Label("et", "Masinatöö tunnihind"), Scale(6)] decimal? MachineRate,
     [Label("en", "Blocked"), Label("et", "Blokeeritud"), Filter] bool Blocked);
 
 /// <summary>One overhead rule of the overhead rule list, as its version valid today (else its earliest).</summary>

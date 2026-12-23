@@ -84,7 +84,7 @@ public sealed record InboundEInvoiceView(
     [Label("en", "Invoice date"), Label("et", "Arve kuupäev"), Importance(FieldImportance.Primary)] DateOnly? IssueDate,
     [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
     [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
-    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal? Net,
+    [Label("en", "Net"), Label("et", "Netosumma"), Money("currency")] decimal? Net,
     [Label("en", "VAT"), Label("et", "Käibemaks"), Money("currency")] decimal? Tax,
     [Label("en", "Total"), Label("et", "Kokku"), Money("currency"), Importance(FieldImportance.Primary)] decimal? Total,
     [Label("en", "Vendor"), Label("et", "Hankija"), Reference(PurchaseReadNames.Vendor), Hidden] Guid? VendorId,

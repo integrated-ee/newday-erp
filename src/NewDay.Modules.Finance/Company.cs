@@ -40,10 +40,10 @@ public sealed record CreateCompany(
     [Label("en", "Company"), Label("et", "Ettevõte"), NewId] Guid CompanyId,
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
     [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNo,
-    [Label("en", "Base currency"), Label("et", "Arvestusvaluuta")] string BaseCurrency,
+    [Label("en", "Base currency"), Label("et", "Põhivaluuta")] string BaseCurrency,
     [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] string Country,
     [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
-    [Label("en", "Base currency decimals"), Label("et", "Arvestusvaluuta komakohad")] int BaseCurrencyDecimals = 2,
+    [Label("en", "Base currency decimals"), Label("et", "Põhivaluuta komakohad")] int BaseCurrencyDecimals = 2,
     [Label("en", "Time zone"), Label("et", "Ajavöönd")] string? TimeZone = null) : Command(CommandId), ICreatesCompany;
 
 /// <summary>
@@ -63,6 +63,27 @@ public sealed record CreateCompany(
 public sealed record SetCompanyTimeZone(
     Guid CommandId,
     [Label("en", "Time zone"), Label("et", "Ajavöönd")] string TimeZone,
+    [Label("en", "Expected version"), Label("et", "Oodatav versioon")] long? ExpectedVersion = null) : Command(CommandId);
+
+/// <summary>
+/// Corrects the country of the context's company (spec parties section 9, #1017): a new version of the company, shown in its
+/// History. Refused once something was made for the country: a country pack applied, a tax return or an annual report filed.
+/// The country it already has saves nothing; the time zone and posted documents stay as they are. Only a person corrects it,
+/// as with <c>company.set-details</c>: it is part of the seller's address on e-invoices.
+/// </summary>
+/// <param name="CommandId">The idempotency key.</param>
+/// <param name="Country">ISO 3166-1 alpha-2 country code; required.</param>
+/// <param name="ExpectedVersion">The company version the change was made against, or null to skip the check.</param>
+[ContractName("company.set-country")]
+[ConsequenceClass(ConsequenceClass.Address)]
+[RequiresReason]
+[Keywords("en", "wrong country")]
+[Keywords("et", "vale riik")]
+[Label("en", "Correct company country")]
+[Label("et", "Paranda ettevõtte riik")]
+public sealed record SetCompanyCountry(
+    Guid CommandId,
+    [Label("en", "Country"), Label("et", "Riik"), Hint("en", "Two-letter ISO 3166 country code."), Hint("et", "Kahetäheline ISO 3166 riigikood."), Reference(FinanceReadNames.Country)] string Country,
     [Label("en", "Expected version"), Label("et", "Oodatav versioon")] long? ExpectedVersion = null) : Command(CommandId);
 
 /// <summary>
@@ -96,14 +117,14 @@ public sealed record OpenFiscalYear(
 [Label("et", "Ettevõte loodud")]
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record CompanyCreated(
-    Guid CompanyId,
-    string Name,
-    string? RegistrationNo,
-    string BaseCurrency,
-    int BaseCurrencyDecimals,
-    string Country,
-    DateOnly FiscalYearStart,
-    string? TimeZone = null) : Event;
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Name"), Label("et", "Nimi")] string Name,
+    [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNo,
+    [Label("en", "Base currency"), Label("et", "Põhivaluuta")] string BaseCurrency,
+    [Label("en", "Base currency decimals"), Label("et", "Põhivaluuta komakohad")] int BaseCurrencyDecimals,
+    [Label("en", "Country"), Label("et", "Riik")] string Country,
+    [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
+    [Label("en", "Time zone"), Label("et", "Ajavöönd")] string? TimeZone = null) : Event;
 
 /// <summary>The company's time zone was set (spec company-time-zone Z7).</summary>
 /// <param name="CompanyId">The company.</param>
@@ -111,7 +132,21 @@ public sealed record CompanyCreated(
 /// <param name="PreviousTimeZone">The zone before, or null when the company had none.</param>
 [ContractName("company.time-zone-changed")]
 [Label("et", "Ettevõtte ajavöönd muudetud")]
-public sealed record CompanyTimeZoneChanged(Guid CompanyId, string TimeZone, string? PreviousTimeZone) : Event;
+public sealed record CompanyTimeZoneChanged(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Time zone"), Label("et", "Ajavöönd")] string TimeZone,
+    [Label("en", "Previous time zone"), Label("et", "Eelmine ajavöönd")] string? PreviousTimeZone) : Event;
+
+/// <summary>The company's country was corrected (spec parties P70).</summary>
+/// <param name="CompanyId">The company.</param>
+/// <param name="Country">The new ISO 3166-1 alpha-2 country code.</param>
+/// <param name="PreviousCountry">The country before.</param>
+[ContractName("company.country-changed")]
+[Label("et", "Ettevõtte riik muudetud")]
+public sealed record CompanyCountryChanged(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Country"), Label("et", "Riik")] string Country,
+    [Label("en", "Previous country"), Label("et", "Eelmine riik")] string PreviousCountry) : Event;
 
 /// <summary>
 /// A fiscal year was opened. A same-transaction reactor follows it with one kernel
@@ -122,7 +157,10 @@ public sealed record CompanyTimeZoneChanged(Guid CompanyId, string TimeZone, str
 /// <param name="End">Last day of the fiscal year.</param>
 [ContractName("company.fiscal-year-opened")]
 [Label("et", "Majandusaasta avatud")]
-public sealed record FiscalYearOpened(Guid CompanyId, DateOnly Start, DateOnly End) : Event;
+public sealed record FiscalYearOpened(
+    [Label("en", "Company"), Label("et", "Ettevõte")] Guid CompanyId,
+    [Label("en", "Start date"), Label("et", "Alguskuupäev")] DateOnly Start,
+    [Label("en", "End date"), Label("et", "Lõppkuupäev")] DateOnly End) : Event;
 
 /// <summary>The state of a company.</summary>
 /// <param name="CompanyId">The company's id.</param>

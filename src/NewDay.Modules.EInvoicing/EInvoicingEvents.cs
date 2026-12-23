@@ -29,7 +29,7 @@ public sealed record EInvoiceSendRequested(
     [AgentVisible(TrustReasons.CompanyText)] string? Reason,
     EInvoice Invoice,
     string? TimeZone = null,
-    string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>The channel accepted an attempt.</summary>
 /// <param name="DocumentType">The document type.</param>
@@ -53,7 +53,7 @@ public sealed record EInvoiceSent(
     [AgentVisible(TrustReasons.CompanyText)] string FileName,
     string MessageId,
     bool AlreadySent,
-    string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>An attempt failed for good.</summary>
 /// <param name="DocumentType">The document type.</param>
@@ -121,7 +121,11 @@ public sealed record EInvoiceDeliveryStatusRecorded(string DocumentType, string 
 [ContractName("e-invoice.delivery-unconfirmed")]
 [Label("en", "E-invoice delivery not confirmed")]
 [Label("et", "Elektroonilise arve kohaletoimetamine kinnitamata")]
-public sealed record EInvoiceDeliveryUnconfirmed(string DocumentType, string DocumentNo, int Attempt, int Days) : Event;
+public sealed record EInvoiceDeliveryUnconfirmed(
+    [Label("en", "Document type"), Label("et", "Dokumendi liik")] string DocumentType,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
+    [Label("en", "Attempt"), Label("et", "Katse")] int Attempt,
+    [Label("en", "Days"), Label("et", "Päevi")] int Days) : Event;
 
 /// <summary>An e-invoice was received (stream <see cref="EInvoicingStreams.Inbound"/>).</summary>
 /// <param name="InboundId">Its id.</param>

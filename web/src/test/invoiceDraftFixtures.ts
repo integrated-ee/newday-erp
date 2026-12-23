@@ -68,7 +68,7 @@ const draftRecord: Raw = {
     recordField('supplyDate', 'date', 'Supply date', 'Tarne kuupäev'),
     recordField('dueDate', 'date', 'Due date', 'Maksetähtaeg'),
     recordField('currency', 'text', 'Currency', 'Valuuta'),
-    recordField('netCurrency', 'text', 'Net currency', 'Neto valuuta', hidden),
+    recordField('netCurrency', 'text', 'Net currency', 'Netosumma valuuta', hidden),
     recordField('reference', 'text', 'Reference', 'Viide'),
     recordField('quoteId', 'text', 'Quote', 'Pakkumine'),
     recordField('issuedNo', 'text', 'Issued no.', 'Väljastatud nr'),
@@ -87,7 +87,7 @@ const draftRecord: Raw = {
         recordField('amount', 'money', 'Amount', 'Summa', { currencyField: 'netCurrency' }),
       ],
     }),
-    recordField('net', 'money', 'Net', 'Neto', { currencyField: 'netCurrency' }),
+    recordField('net', 'money', 'Net', 'Netosumma', { currencyField: 'netCurrency' }),
     recordField('invoiceNo', 'reference', 'Invoice', 'Arve', { reference: { entity: 'sales-invoice' } }),
   ],
   actions: [
@@ -124,7 +124,7 @@ const draftQuery: Raw = {
     recordField('customerName', 'text', 'Customer', 'Klient'),
     recordField('savedOn', 'date', 'Saved on', 'Salvestatud'),
     recordField('currency', 'text', 'Currency', 'Valuuta'),
-    recordField('net', 'money', 'Net', 'Neto', { currencyField: 'currency' }),
+    recordField('net', 'money', 'Net', 'Netosumma', { currencyField: 'currency' }),
   ],
 };
 

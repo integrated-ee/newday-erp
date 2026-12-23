@@ -24,6 +24,12 @@ public sealed record PartnerCommand(Guid CommandId, string ContractName, JsonEle
 public sealed record PartnerEvent(string EventType, int SchemaVersion, JsonElement Payload) : Event;
 
 /// <summary>
+/// A module whose code is a partner's and not ours: a WebAssembly package. The kernel lets it write only events and records it declares
+/// itself, into its own categories, also when it declares none (spec <c>docs/specs/wasm-plugin-host.md</c>, WPH44).
+/// </summary>
+public interface IPartnerModule : IModule;
+
+/// <summary>
 /// Versioned state of a partner-defined record category (#552). Stored in the kernel's normal record store with its
 /// <see cref="SchemaVersion"/> so older versions upcast deterministically through declared migrations on read.
 /// </summary>

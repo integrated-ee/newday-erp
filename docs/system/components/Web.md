@@ -49,7 +49,8 @@
   case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
-  `company.archive` or `company.unarchive`, sent by the person or carried out by their approval (#116), the session reads
+  `company.set-country`, `company.archive` or `company.unarchive`, sent by the person or carried out by their approval
+  (#116), the session reads
   `/companies` again (`refreshingCompanies`; `foundCommitted` when the card finds the request approved and no answer said
   so: it was lost, or another person approved). After `company.archive` of the company the app is in, it moves to the
   first active company by name, remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the
@@ -410,13 +411,23 @@ button is an icon too, with its text kept as its accessible name, so the bar fit
 stays the last one, so new styles go above it) keeps the layout grids
 as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
 table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
-the two, by a `ScrollBox`. In a lines table the option list of a picker is placed against the lines editor, outside the box that scrolls, so it
-is as wide as the screen and never cut off. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+the two, by a `ScrollBox`. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
 shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
 every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
 languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
 or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
 and records the mock has no data for are made up from the contract.
+**Lines wider than their place (#1072).** A form's lines table keeps the least widths of its cells
+([form-usability](../../specs/form-usability.md) section 8). Where it does not fit beside the Simulation panel, the panel goes
+below the form first; then the table scrolls in its `.table-scroll` box; and a form whose lines need more than the usual
+`--content-max-width` takes it where the window has it. For this the table's least width has to reach `.form-layout`, so
+`.form-main`, `.form` and `.lines-editor` are flex columns and the columns of `.form-grid` are in percent: a grid counts a part
+that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
+`.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
+(`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
+the window changes. The list of any other picker stays in the window the same way. On a phone a cell is as wide as its input
+too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in
+both languages.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
@@ -869,14 +880,22 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   automatically*, or, when it runs because the request approves another one, that it comes from another request (RVA36).
 - Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
   the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
-  nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
-  only; in Estonian they take the label of a command field of the same name that says the same in English (RVA27, RVA40).
+  nothing here, and what the catalogue does not know keeps its contract name. A member of an event that has an English label
+  only is called in Estonian what the commands call a field of its name that says the same in English, if they have one
+  word for it; otherwise it keeps its English label (`borrowed`, RVA27, RVA40).
+- A source that names a kind of record with a page stands there by the record's name with a link to it, read like every
+  other id on the card. What the asker calls it follows when it says something else; it stands alone when the reader cannot
+  read the record (RVA49).
 - Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
   contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
   fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
   when it may be null and has no such mark. Only an empty `expectedVersion` of the product's own commands is not named:
-  it is no value of the record. A table of lines has a column for each of its members, and *(empty)* in a cell without a
-  value (RVA39).
+  it is no value of the record. The line warns that a value that is there now may be cleared (`mayClear` in `labels.ts`,
+  RVA50), but for a command of the product that makes something new, by its name or the id it draws, and names no record that
+  is being worked on, such as a draft or an order. An invitation keeps the warning, since it takes the place of the one that
+  waits for the same e-mail (`REPLACES`). Whatever the contract does not say counts as such a record, so a new
+  command or a new kind of record has the warning until `ONLY_NAMED` says otherwise. A table of lines has a column for each
+  of its members, and *(empty)* in a cell without a value (RVA39).
 - A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile

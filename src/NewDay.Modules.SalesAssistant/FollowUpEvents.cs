@@ -24,7 +24,7 @@ public sealed record FollowUpOpened(
     Guid KeyId,
     FollowUpTarget Target,
     FollowUpKind Kind,
-    Guid? SubjectId,
+    [Label("en", "Quote or opportunity"), Label("et", "Pakkumine või müügivõimalus")] Guid? SubjectId,
     string? SubjectKey,
     string? OwnerId,
     DateOnly OpenedOn,

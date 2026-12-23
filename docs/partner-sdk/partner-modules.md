@@ -24,6 +24,6 @@ Declare sequential `migrations` (`1 → 2`, `2 → 3`, …) on each record using
 ## Security invariants
 
 - Cross-company writes are refused (`partner-company-isolation`).
-- Writes to core categories or another partner's categories are refused (`kernel.reserved-stream`).
+- Writes to core categories or another partner's categories are refused (`kernel.reserved-stream`; an event a contributor adds with `plugin.invalid-output` and the same rule).
 - `record.restore-version` is refused on partner records (`partner-record-not-restorable`) so record state machines are only changed through partner commands.
 - Partner commands participate fully in policy rules (`policy.update`), approvals, notices, `requiresReason`, audit trail and canonical idempotency.

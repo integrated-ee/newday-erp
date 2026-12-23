@@ -621,7 +621,7 @@ Over random G-BANK-like states, with:
 | `bank.entry-proposal` description | The match proposed for an imported bank entry. Built-in: for money in, the structured reference, then a valid reference in the remittance text; for money out, the end-to-end id, then the vendor's IBAN. | Imporditud pangakandele pakutav sobitus. Sisseehitatud reegel: laekumisel viitenumber, seejärel selgituses olev kehtiv viide; väljamaksel maksetunnus (end-to-end id), seejärel hankija IBAN. |
 | `bank-entry.propose` | Propose match | Tee sobitamise ettepanek |
 | `bank.entry-proposed` | Match proposed | Sobitamise ettepanek tehtud |
-| fields `kind`, `partyId`, `paymentNo`, `applications`, `source`, `externalRef` | Proposal kind, Party, Payment no., Applications, Source system, External reference | Ettepaneku liik, Osapool, Makse nr, Rakendused, Lähtesüsteem, Väline viide |
+| fields `kind`, `partyId`, `paymentNo`, `applications`, `source`, `externalRef` | Proposal kind, Party, Payment no., Applications, Source system, External reference | Ettepaneku liik, Osapool, Makse nr, Seotud dokumendid, Lähtesüsteem, Väline viide |
 | `proposedBy` | Proposed by | Pakkuja |
 | built-in / external | Built-in rule / External: {source} | Sisseehitatud reegel / Väline: {source} |
 | `proposedByActor` | Saved by | Salvestaja |
