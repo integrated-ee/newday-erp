@@ -1,5 +1,5 @@
 import { IconChevronDown } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n } from '../i18n';
 import { FieldShell } from './FieldShell';
 import { foldTyped, nameWithCode } from './foldTyped';
@@ -27,6 +27,25 @@ export function matchTyped(text: string, options: readonly LookupOption[]): Look
   return prefixed.length > 1 ? 'ambiguous' : null;
 }
 
+/** The least space between an open list and the window's edge, in pixels. */
+const EDGE = 8;
+
+/**
+ * Puts an open list at the left edge of its field, or as far left of it as it needs to stay in the window (#218). It is
+ * measured, because in a lines table the styles cannot place it: there the list stands outside the box that scrolls (#1072).
+ * When the field is scrolled out of that box to the left, the list stays at the edge of the box.
+ */
+function placeList(field: HTMLElement | null, list: HTMLElement | null) {
+  if (!field || !list) return;
+  const at = field.getBoundingClientRect();
+  const from = Math.max(at.left, field.closest('.table-scroll')?.getBoundingClientRect().left ?? 0);
+  list.style.minWidth = `${at.width}px`;
+  list.style.marginLeft = '0';
+  const { left, width } = list.getBoundingClientRect();
+  const most = document.documentElement.clientWidth - EDGE - width;
+  list.style.marginLeft = `${Math.max(EDGE, Math.min(from, most)) - left}px`;
+}
+
 type Problem = { kind: 'none' | 'ambiguous'; text: string };
 /** What leaving or Enter did with the typed text. */
 type Resolution = 'picked' | 'unmatched' | 'pending' | 'nothing';
@@ -46,6 +65,7 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   const [problem, setProblem] = useState<Problem | null>(null);
   const request = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // Refs, not state: keyboard and blur handlers run before React re-renders.
   const typed = useRef<string | null>(null);
   const answered = useRef<{ query: string; options: LookupOption[] } | null>(null);
@@ -55,6 +75,20 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
   valueRef.current = value;
   const listId = `${id}-listbox`;
   const activeRef = useRef<HTMLLIElement>(null);
+
+  // An open list goes along with its picker: after every render, since an answer of the simulation may move the columns, and
+  // when the page or the box around the lines scrolls, or the window changes.
+  useLayoutEffect(() => placeList(inputRef.current, listRef.current));
+  useEffect(() => {
+    if (!open) return;
+    const place = () => placeList(inputRef.current, listRef.current);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
 
   // A long list scrolls: the option the arrow keys are on stays in view (#1014).
   useEffect(() => {
@@ -290,7 +324,7 @@ export function LookupWidget({ id, label, value, onChange, search, blocked, sear
             </button>
           )}
           {open && (
-            <ul id={listId} role="listbox" className="lookup-list" aria-label={label}>
+            <ul ref={listRef} id={listId} role="listbox" className="lookup-list" aria-label={label}>
               {blocked !== undefined && <li className="lookup-status">{blocked}</li>}
               {blocked === undefined && loading && options.length === 0 && <li className="lookup-status">{t('widget.searching')}</li>}
               {blocked === undefined && !loading && options.length === 0 && <li className="lookup-status">{t('widget.noOptions')}</li>}

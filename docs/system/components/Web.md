@@ -411,13 +411,23 @@ button is an icon too, with its text kept as its accessible name, so the bar fit
 stays the last one, so new styles go above it) keeps the layout grids
 as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
 table has no frame (a form's lines, the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
-the two, by a `ScrollBox`. In a lines table the option list of a picker is placed against the lines editor, outside the box that scrolls, so it
-is as wide as the screen and never cut off. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+the two, by a `ScrollBox`. Long button texts wrap, and rows of buttons and tabs go on on the next line; the
 shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
 every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
 languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
 or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
 and records the mock has no data for are made up from the contract.
+**Lines wider than their place (#1072).** A form's lines table keeps the least widths of its cells
+([form-usability](../../specs/form-usability.md) section 8). Where it does not fit beside the Simulation panel, the panel goes
+below the form first; then the table scrolls in its `.table-scroll` box; and a form whose lines need more than the usual
+`--content-max-width` takes it where the window has it. For this the table's least width has to reach `.form-layout`, so
+`.form-main`, `.form` and `.lines-editor` are flex columns and the columns of `.form-grid` are in percent: a grid counts a part
+that may shrink, and one that spans several `1fr` columns, as nothing. The option list of a picker in a line stands against
+`.lines-editor`, outside the box that scrolls, which would cut it off; `LookupWidget` puts it at its picker by measuring
+(`placeList`), again after every drawing (an answer of the simulation may move the columns) and whenever something scrolls or
+the window changes. The list of any other picker stays in the window the same way. On a phone a cell is as wide as its input
+too, so none lies over the next one. `e2e/wide-lines.spec.ts` opens every form with lines at 320 px and from 768 to 1920 px in
+both languages.
 **A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
 in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
 scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label

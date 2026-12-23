@@ -93,6 +93,7 @@
   --preview-max-width: 420px;
   --lines-text-min-width: 104px; /* a text input in a lines table; a description wraps and grows instead (#222, #239) */
   --lines-amount-min-width: 8ch; /* a number or amount input in a lines table (#222, #239) */
+  --lines-date-min-width: calc(10ch + 2 * var(--space-2) + 2 * var(--border-width)); /* a date input in a lines table: a whole date (#1072) */
   --lookup-max-height: 240px;
   --lookup-max-width: 420px; /* an option list grows to its content up to this */
   --lookup-min-width-in-lines: 104px; /* fits a selected code such as STANDARD; the list itself grows */
