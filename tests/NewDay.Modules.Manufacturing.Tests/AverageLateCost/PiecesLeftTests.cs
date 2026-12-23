@@ -7,6 +7,7 @@ using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostK
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.PiecesLeftKit;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
 using static NewDay.Modules.Manufacturing.Tests.M3Data;
+using static NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost.MethodChangeKit;
 using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 
 namespace NewDay.Modules.Manufacturing.Tests.AverageLateCost;
@@ -213,6 +214,33 @@ public sealed class PiecesLeftTests
         Assert.Equal((0m, 1.00m), await PoolAsync(h.Kernel, W, Shop));
         Assert.Equal((10m, 77.00m), await PoolAsync(h.Kernel, W, Plant));
         Assert.Empty(await All<CostPendingRow>(h.Kernel, InventoryReadNames.CostPending));
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task COST150_after_a_change_to_fifo_a_late_cost_is_shared_as_without_it(string name)
+    {
+        // [SCENARIO] COST150: the cases with the late cost last, and WIDGET is changed to FIFO before it. The same with books of before #923, where
+        // the quantity on hand is looked for up to the change.
+        foreach (var old in new[] { false, true })
+        {
+            var x = PiecesLeftKit.Of(name, first: false, oneDay: false);
+            var h = NewHarness(x.Givens);
+            var before = JournalOf(h).ToArray();
+            Post(h, x.Bookings[..^1]);
+            if (old)
+            {
+                Forget(h.Kernel, Plant);
+                Forget(h.Kernel, Shop);
+            }
+
+            h.Run(ToFifo(Dec(10)));
+            h.Run(x.Bookings[^1]);
+
+            Assert.Equal(x.Result, AmountsOf(before, [.. JournalOf(h)]));
+            Assert.Empty(await All<CostPendingRow>(h.Kernel, InventoryReadNames.CostPending));
+            EveryEntryBalances(h.Kernel);
+        }
     }
 
     /// <summary>Someone costs WIDGET until nothing waits, SHOP first; each time what is simulated is what is done.</summary>
