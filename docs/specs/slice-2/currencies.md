@@ -40,7 +40,7 @@ in-process caller with no token, such as a seed or a test) stores none, and its 
 ceiling; the principal's roles still apply at every run.
 
 **Arguments name every required member.** A step's arguments must give each member the command requires
-(no default, not nullable) except `commandId` and the members its scheduled input fills (`currency.import-rates`:
+(no default; 8.11) except `commandId` and the members its scheduled input fills (`currency.import-rates`:
 the rate date, base currency, rates and quotation; declared with the command's module, so a schedule saved
 inside the kernel, e.g. by a pack, is checked the same way). Missing members are refused at save
 (`schedule.step-invalid`, field `steps[i].arguments`), not at 17:00 on a Friday.
@@ -725,3 +725,23 @@ To a person without the right to the commands about access and personal data ([i
 stored before #741 shows an error about these (code `identity.*` or `personal-data.*`) as its stored error (decision 1), and the
 run list and the schedule's `lastErrors` leave out a text that holds one. Every other error, and every run stored since, reads as
 decisions 2, 3 and 13 say, and no stored byte changes.
+
+### 8.11 Erratum, 23 Dec 2026 (#1042)
+
+**A schedule's step is read as strictly as a command over REST and MCP** (§1), when the schedule is saved and when the step is
+due.
+
+- **A member the command requires is given**, also one that may be null: it is then given as null. The refusal is the one of X8
+  (`schedule.step-invalid`). A member that the step's scheduled input fills may still be missing.
+- **Everything else that is not the command's JSON** is refused `schedule.invalid-arguments`, with the member as field. The rule
+  is the one REST and MCP give for a member only the server fills (`server-filled`) and for a number with more decimals than its
+  member takes (`scale`), and `arguments-read-as-command` otherwise, as before. For a name in another casing the refusal gives
+  the name it must have.
+- **A step saved before this erratum is held to the same.** One that does not read so is refused when it is due, like any refused
+  occurrence (§8.4), until the schedule is saved with arguments that do. A run stores no message (8.1), so the args of both
+  errors name the command and the member, or the members it misses, and the work queue's item says which schedule did not run and
+  what to correct in it. A member the command does not have is named by the field alone.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| X93 | A command with an amount, an enum, lines and a member the server fills, and one with a required member that may be null; arguments that REST and MCP refuse as their input, and arguments that they take | `schedule.create` and `schedule.update`, simulated and executed · a tick over a schedule that holds such arguments already, and then the work queue | Refused as above and nothing saved · the run is recorded Refused with the same error, and the command does not run; the queue's item names the schedule, the command and the member. Arguments that REST and MCP take are saved, and the step runs as the command they would read |

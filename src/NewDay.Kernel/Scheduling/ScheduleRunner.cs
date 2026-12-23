@@ -436,7 +436,7 @@ public sealed class ScheduleRunner
                 return await RefusedAsync(new TypedError(ScheduleErrorCodes.UnknownCommand, $"No installed module has a command named '{step.Command}'.", field + ".command", "command-exists")).ConfigureAwait(false);
             }
 
-            var (decoded, error) = ScheduleHandlers.Decode(type, step.Arguments, field + ".arguments");
+            var (decoded, error) = ScheduleHandlers.Decode(_catalog, type, step.Arguments, field + ".arguments");
             if (decoded is null)
             {
                 return await RefusedAsync(error!).ConfigureAwait(false);

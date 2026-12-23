@@ -51,7 +51,7 @@
   `internal-command`; `command-offered`, a command the server offers to nobody outside (`ICatalogTypeLookup.IsOffered`);
   `server-filled`, a member only the server fills; `schema`, what is not in the command's schema: an unknown, repeated or
   differently cased member, a missing or null one, an enum's number; `scale`, more decimals than the member takes, wherever it
-  is in the command (`TypedJson` walks the JSON along the type). The command needs an id of its own (`command-id-required`,
+  is in the command (the kernel's `TypedJson` walks the JSON along the type). The command needs an id of its own (`command-id-required`,
   `client-ids-not-version-8`). `PluginJson.CommandOptions` are the options; a decimal may still be a string. A partner
   command names only the fields its manifest declares, each once, and its values are checked by what the API's reader checks
   them with (`CommandInputChecks`: `required`, `schema`, `scale`); a number sent as text is stored as the number. An

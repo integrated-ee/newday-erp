@@ -374,9 +374,16 @@ public static class ScheduleErrorCodes
     [Text("et", "Samm viitab käsule, mida ei saa ajastada.")]
     public const string CommandNotSchedulable = "schedule.command-not-schedulable";
 
-    /// <summary>A step's arguments do not read as its command (unknown member, wrong type, not an object, or a <c>commandId</c>).</summary>
-    [Text("en", "The arguments of a step do not fit its command.")]
-    [Text("et", "Sammu argumendid ei sobi selle käsuga.")]
+    /// <summary>
+    /// A step's arguments do not read as its command, by the rules of a command over REST and MCP (spec currencies 8.11): not an object, a
+    /// member the command does not have, one in another casing or given twice, a value of another kind, a number with more decimals than
+    /// its member takes (rule <c>scale</c>), a member only the server fills (rule <c>server-filled</c>), or a <c>commandId</c>. The args
+    /// name the command, the member and, for another casing, the name it must have (<c>expected</c>).
+    /// </summary>
+    [Text("en", "The arguments of a step do not fit its command[ {command:command}][: {member}][ must be written {expected}].")]
+    [Text("et", "Sammu argumendid ei sobi selle käsuga[ {command:command}][: {member}][ tuleb kirjutada kujul {expected}].")]
+    [NextStep("en", "Correct the arguments of the step and save the schedule again.")]
+    [NextStep("et", "Paranda sammu argumendid ja salvesta ajakava uuesti.")]
     public const string InvalidArguments = "schedule.invalid-arguments";
 
     /// <summary>The cron expression is not a valid 5-field expression.</summary>
@@ -408,9 +415,11 @@ public static class ScheduleErrorCodes
     [NextStep("et", "Salvesta ajakava uuesti kasutajana, kellel on sammude jaoks vajalikud õigused.")]
     public const string ScopeNotGranted = "schedule.scope-not-granted";
 
-    /// <summary>A step's arguments miss a member the command requires and no scheduled input fills.</summary>
-    [Text("en", "A step is missing a value its command requires.")]
-    [Text("et", "Sammul puudub väärtus, mida selle käsk nõuab.")]
+    /// <summary>A step's arguments miss a member the command requires and no scheduled input fills. The args name the command and the members.</summary>
+    [Text("en", "A step is missing a value its command requires[: {command:command} needs {members}].")]
+    [Text("et", "Sammul puudub väärtus, mida selle käsk nõuab[: {command:command} vajab {members}].")]
+    [NextStep("en", "Add the missing values to the step and save the schedule again.")]
+    [NextStep("et", "Lisa sammule puuduvad väärtused ja salvesta ajakava uuesti.")]
     public const string StepInvalid = "schedule.step-invalid";
 
     /// <summary>A Succeeded run was recorded for a paused schedule: a run that started before the pause aborts.</summary>

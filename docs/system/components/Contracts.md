@@ -332,7 +332,7 @@ None. The web app consumes the output: `web/scripts/generate-contracts.mjs` turn
 |---|---|
 | Checked-in contracts equal the generated ones for the shipped distribution | `tests/NewDay.Contracts.Tests/ContractDriftTests.The_checked_in_distribution_contracts_match_the_generated_ones` (regenerate with `NEWDAY_UPDATE_CONTRACTS=1`) |
 | Generation is deterministic | `ContractDriftTests.Rendering_is_deterministic_across_independent_generations` |
-| What the schema says and what the reader accepts cannot drift | one `ContractJson.Options` for export and reading |
+| What the schema says and what the reader accepts cannot drift | one `ContractJson.Options` for export and reading; they are the kernel's `KernelJson.InputOptions`, which a schedule reads its steps with too (`ScheduleStepReadingTests`) |
 | REST and MCP apply the same checks | one `CommandGateway` |
 | Simulate and execute differ only in the kernel call | `CommandGateway.RunAsync` |
 
@@ -369,8 +369,9 @@ outside. Everyone else is a redacted reader:
 - `ReadRedaction` is the one generic redaction: `Paths(type)` walks a type's JSON properties (records, lists as `name[]`,
   not dictionaries) for `[UntrustedText]` members, cached per type; `Apply` nulls them, and redacts a stored command
   (`[PersonalDataCommand]`: an approval's `input`; `[StoredArguments]`: the `arguments` of a schedule's step, also inside
-  an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, so its
-  members are found in any casing, as the kernel reads them; the paths keep the contract's names. It is nulled whole when
+  an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, and a
+  schedule's step saved before #1042 may have them in any casing, so its members are found in any casing; the paths keep the
+  contract's names. It is nulled whole when
   the type is unknown or it does not read as its type. `ApplyStored` is that rule for one command by itself (null: show
   nothing of it). A text member with the marker holds that JSON as text (the `arguments` of a step in a schedule's record,
   #960): it is read, redacted by the same rule and written back as text, or left to the letter when there is nothing to

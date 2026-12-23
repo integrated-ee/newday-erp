@@ -320,7 +320,7 @@ public sealed partial class WasmPluginModule : IPartnerModule, IDisposable
 
             // An answer that lacks what it must have is refused here, naming the plugin, before a module trips over it (period-close PC106).
             var result = JsonSerializer.SerializeToElement(resultNode);
-            if (TypedJson.Walk(slotInfo.ResultType, result).Any(v => v.InList && v.Value.ValueKind == JsonValueKind.Null && !v.Type.IsValueType))
+            if (TypedJson.HasNullItem(slotInfo.ResultType, result, PluginJson.Options))
             {
                 throw new HookRefusedException(InvalidOutput(hook.Function, "Provider result has a null item in a list."));
             }
