@@ -958,12 +958,24 @@ The batch records R's new value and, for each layer it did not finish, the curso
 sends the next page as its own `cost.adjust` batch (derived id from the version of the item's cost stream). Each page's
 shares are cumulative from T, so pages never change each other's cents, and a layer is pending (for `cost.pending`) until
 its cursor reaches the last take. The pass over an average item's lines (`costing.md`, erratum #923), at most 500 lines a
-batch, stops at the same number of names. Not covered yet (#943): an average item **at the location where it was received**.
-There one batch shares the late cost out over every line since the receipt, so about 1,000 lines are still too many.
+batch, stops at the same number of names.
 A `cost.adjust` given by hand, with versions or sources, may come between two pages: what waits goes on waiting, and
 the next `cost.adjust` without them passes it on (#976). When the batch brings the same layer another late cost, the
 pages start again at the first take, and the takes still left get what they have not had yet, dated no earlier than
 either late cost.
+
+**A late cost of an average item where it was received** (*Late price differences*, rule 2) is shared out within the same
+limits: 1,000 takes or 2,500 names a batch. *(#943, decided by the orchestrator, 23 Dec 2026. One batch did it all: when 1,000
+orders had used the receipt before its freight came, it was refused `kernel.plan-too-large` for good.)* What is left to share
+waits with the item's cost, which is pending until then. Two rules come with it:
+- **The item's later movements at that location wait** until the late cost is shared out. Otherwise the cents would depend on the
+  order: a movement takes its part of the pool, and how much is in the pool depends on how much of the late cost has gone out of
+  it. FIFO and specific items do not wait, because a take's share depends only on R and T, and neither does the late part of
+  an average pool (`costing.md`, erratum #923). A `cost.adjust` with versions given in the meantime goes on with the late cost,
+  costs none of its movements, and says so in the warning `cost.late-cost-first`.
+- **Books of before #911** do not list a reversed transfer or return with the line it undid. When the sharing reaches a line that
+  may have been undone, the movements since the receipt are first looked through for what undid them, in as many batches as that
+  takes. Then the sharing goes on. So no line gets a share before it is known whether its goods came back.
 
 **A revaluation of a layer** changes R by Δ. The takes then get the cumulative share
 `share_j = round(R × T_j / in) − round(R × T_{j−1} / in)`, and the layer keeps R − round(R × T_n / in). A take's actual
@@ -1129,7 +1141,8 @@ Under rule 2:
   share to the takes (WIP and the orders' outputs, COGS, issues), and the layer keeps the rest.
 - **Average:** the receipt line acts as a **virtual layer** of its quantity q_r, whose takes are the stream's
   outbound lines after the receipt, oldest first, until q_r is used up (BC's average-cost adjustment applies late costs
-  to the entries after the receipt in the same way). The share of the takes is forwarded as above; the rest goes into
+  to the entries after the receipt in the same way). The share of the takes is forwarded as above, in several batches when there
+  are many (*Forwarding is paged*, #943); the rest goes into
   the pool. The posting's provisional on-hand share (I5) is corrected by the worker to that rest.
 - **Standard:** unchanged: the difference goes to PPV, with the vendor.
 - So late vendor price differences and charges reach WIP, the outputs of every stage and COGS, as Villem asked.
@@ -1190,7 +1203,8 @@ code; cycle orders by order no.
   fallback (`useFixedValues: true`) does not check this precondition: it settles on the earlier period's current
   closing values, and settling that period later makes this one stale through the start values in its fingerprint
   (MF262); a member stream or cycle order with unprocessed movement rows or notices
-  dated on or before the period's end (`cost.cycle-pending`, args the stream, suggestion `cost.adjust` or
+  dated on or before the period's end, or a member stream in which a late cost is passed on only in part, whatever its date
+  (#943) (`cost.cycle-pending`, args the stream, suggestion `cost.adjust` or
   `production.adjust-cost`); the same inputs as the current settlement with no page left (`cost.cycle-up-to-date`,
   nothing written).
 
@@ -2497,7 +2511,8 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
 47. **Take rows and paged forwarding**: each take is a `cost-take` row; forwarding pages 1,000 takes per batch with a
     cursor, one notice per target stream; a `production-pending` index and per-item graph rows. *Reason: review
     M13; bounded writes at any history size.* Amended by #1005: 1,000 takes over all the layers of a batch, a stop at 2,500
-    names, and at most 500 lines in a notice to an item (*Forwarding is paged*, *Cost notices*).
+    names, and at most 500 lines in a notice to an item (*Forwarding is paged*, *Cost notices*). Since #943 the same limits
+    hold for an average item's late cost where it was received, and its later movements wait for it.
 48. **[Villem] Abnormal loss (IAS 2.16)**: consumption and hours above the allowance (BOM scrap and
     `abnormalTolerancePercent`) go to `abnormalLossAccount`, never to the units. *Reason: IAS 2.16 and RTJ 4.*
 49. **[Villem] The accounting policy section and `docs/policies/inventory-costing-policy.md`** state which IAS 2 / RTJ
@@ -4010,6 +4025,10 @@ This amends `costing.md`, "The batch", "The loop" and COST34:
   500 lines of notices. A production order's notice run (`production.adjust-cost`, `CostNotices.Unapplied`) stays at 1,000
   (*Known limits*).
 - Documents have at most 500 lines, so a movement is still never split; a 500-line document is a batch of its own.
+- Since #943 a batch also ends before a movement for which there may be too few names left: 11 for each of its lines, and 600 for
+  the rest of the batch. A line with one layer needs at most 11: when it reverses the return of a FIFO item, and return and
+  shipment are documents of their own. 455 of these on one day used to be refused `kernel.plan-too-large` for good. *Known
+  limit (#1020):* a line that takes from many layers needs two names for each of them, which the batch does not count.
 
 A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
 boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost

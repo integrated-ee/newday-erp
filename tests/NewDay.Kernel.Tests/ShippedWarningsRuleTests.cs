@@ -212,6 +212,7 @@ public sealed class ShippedWarningsRuleTests
                 "company.sent-e-invoices-keep-country(previousCountry:Code)", // parties section 9, #1017
                 "company.unarchive-depends-on-policy(policyRule:Code)", // company-archive, #994
                 "contract.period-not-billed(contract:Code,periodStart:Date,error:Code)", // contracts §9 (#304): a refused contract left out of a scheduled run
+                "cost.late-cost-first(item:Code,location:Code,version:Number)", // manufacturing "Forwarding is paged" (#943): movements given by hand wait
                 "count.approver-is-counter(person:Principal)",
                 "customer.duplicate-registration-number(number:Number,customerId:Id)",
                 "customer.duplicate-vat-number(number:Number,customerId:Id)",
