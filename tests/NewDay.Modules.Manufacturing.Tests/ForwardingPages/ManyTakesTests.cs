@@ -472,6 +472,49 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertDoneAsync(world);
     }
 
+    [Theory]
+    [InlineData(CostingMethod.Fifo)]
+    [InlineData(CostingMethod.Specific)]
+    public async Task Six_issues_of_one_day_that_take_500_layers_each_are_costed(CostingMethod method)
+    {
+        // [SCENARIO] #1020. No late cost here. 3,000 pieces came on lines of their own, so each is a layer; with lots each receipt is one lot. Six issues of 500 are
+        // booked on one day before the costing service gets to them. A layer that goods leave needs two names, so one batch of all six would need over 6,000.
+        string? Lot(int receipt) => method == CostingMethod.Specific ? $"L-{receipt}" : null;
+        await using var world = await CompanyAsync(
+            false,
+            [
+                Item(Long, "Many layers", "PCS", Goods, method, method == CostingMethod.Specific ? ItemTracking.Lot : ItemTracking.None),
+                .. Enumerable.Range(1, 6).Select(n => StockIn(Nov(2), Plant, [.. Enumerable.Repeat(RLine(Long, 1m, 2.00m, Lot(n)), 500)])),
+                .. Enumerable.Range(1, 6).Select(n => StockOut(Nov(5), Plant, ILine(Long, 500m, Lot(n)))),
+            ]);
+        await ServeAsync(world);
+
+        // Four fit in one batch.
+        Assert.Equal([4, 2], (await world.Log()).Select(e => e.Event).OfType<CostApplied>().Where(a => a.Lines.Any(l => l.Quantity == -500m)).Select(a => a.Lines.Count));
+        Assert.Equal(0m, await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task A_lot_is_issued_on_a_day_with_499_receipts_while_3100_older_ones_are_open()
+    {
+        // [SCENARIO] #1020. A line that names a lot looks at every receipt with goods left. The 499 receipts of that day need about 2,000 names in the batch, and the
+        // issue after them one for each of the 3,100 older ones. By itself it fits.
+        const string Lot = "L-1";
+        await using var world = await CompanyAsync(
+            false,
+            [
+                Item(Long, "Many receipts", "PCS", Goods, CostingMethod.Specific, ItemTracking.Lot),
+                .. Enumerable.Repeat(0, 3100).Select(_ => StockIn(Nov(2), Plant, RLine(Long, 1m, 2.00m, Lot))),
+                .. Enumerable.Repeat(0, 499).Select(_ => StockIn(Nov(5), Plant, RLine(Long, 1m, 2.00m, Lot))),
+                StockOut(Nov(5), Plant, ILine(Long, 1m, Lot)),
+            ]);
+        await ServeAsync(world);
+
+        Assert.Equal(3598 * 2.00m, await OnHandAsync(world, Plant));
+        await AssertDoneAsync(world);
+    }
+
     /// <summary>STORE's inbox, and its notices.</summary>
     private static string Target => InventoryM2Streams.StockTarget(Long, Store);
 
