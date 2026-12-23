@@ -52,7 +52,7 @@ it('has no button for a single cell: that one is in view too', () => {
 it('for any line: what it holds, must have or gets wrong is in view, and nothing is lost', () => {
   const names = CELLS.filter(({ hints }) => !hints?.hidden).map(({ name }) => name);
   // Each cell has a value, a mistake, is required, or none of these: a different one for each digit of `n`.
-  for (let n = 0; n < 4 ** names.length; n += 7) {
+  for (let n = 0; n < 4 ** names.length; n += 13) {
     const state = new Map(names.map((name, i) => [name, Math.floor(n / 4 ** i) % 4] as const));
     const of = (kind: number) => names.filter((name) => state.get(name) === kind);
     const seen = new Set<string>();

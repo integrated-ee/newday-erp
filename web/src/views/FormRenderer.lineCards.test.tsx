@@ -78,7 +78,7 @@ it('F33, F44: a card has the first cells by their names, each with its line for 
 it('F33 in Estonian', async () => {
   await given('sales.post-invoice', { ...header, lines: [{}] }, { locale: 'et' });
   const line = screen.getByRole('group', { name: 'Rida 1' });
-  expect(names(line)).toEqual(['Kirjeldus*', 'Kogus*', 'Ühikuhind*EUR', 'Toote konteerimisrühm*', 'Maksukategooria']);
+  expect(names(line)).toEqual(['Kirjeldus*', 'Kogus*', 'Ühikuhind*EUR', 'Toote konteerimisgrupp*', 'Maksukategooria']);
   expect(within(line).getByRole('button', { name: 'Rohkem reavälju, Rida 1' })).toBeInTheDocument();
 });
 
