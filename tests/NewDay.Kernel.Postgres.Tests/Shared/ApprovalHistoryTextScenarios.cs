@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using static NewDay.Kernel.Postgres.Tests.KernelTestExtensions;
 using static NewDay.Kernel.Postgres.Tests.PolicyKit;
 
@@ -13,7 +15,12 @@ public abstract class ApprovalHistoryTextScenarios(IKernelFactory factory, Polic
 
     private const string Label = "A letter from the customer";
 
-    private static readonly SourceReference Letter = new("email", "msg-1", "sha256:9f86d081", Label);
+    private const string StoredId = "msg-1";
+
+    private static readonly SourceReference Letter = new("email", StoredId, "sha256:9f86d081", Label);
+
+    /// <summary>The letter as every read shows it: an e-mail's id recorded before ids were hashed is given as its hash (spec agent-redaction decision 8, #977).</summary>
+    private static readonly SourceReference Shown = Letter with { Id = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(StoredId))) };
 
     /// <summary>An approval that was asked for with a reason and a labelled source, and then rejected.</summary>
     private async Task<(IKernelUnderTest Kernel, StreamId Approval)> RejectedAsync()
@@ -40,13 +47,14 @@ public abstract class ApprovalHistoryTextScenarios(IKernelFactory factory, Polic
 
         Assert.DoesNotContain(Why, Canon.Json(history), StringComparison.Ordinal);
         Assert.DoesNotContain(Label, Canon.Json(history), StringComparison.Ordinal);
+        Assert.DoesNotContain(StoredId, Canon.Json(history), StringComparison.Ordinal);
         Assert.Equal(2, history.Changes.Count);
         foreach (var state in history.Changes.SelectMany(c => new[] { c.Before, c.After }).OfType<ApprovalState>())
         {
             var kept = state.Provenance ?? throw new InvalidOperationException("The provenance itself stays.");
             Assert.Null(kept.Reason);
             Assert.True(kept.Vouched);
-            Assert.Equal(Letter with { Label = null }, Assert.Single(kept.Sources));
+            Assert.Equal(Shown with { Label = null }, Assert.Single(kept.Sources));
         }
 
         var asked = history.Changes[0];
@@ -67,10 +75,11 @@ public abstract class ApprovalHistoryTextScenarios(IKernelFactory factory, Polic
 
         var history = await kernel.RecordHistoryAsync(approval, includeFreeText: true);
 
+        Assert.DoesNotContain(StoredId, Canon.Json(history), StringComparison.Ordinal);
         foreach (var state in history.Changes.SelectMany(c => new[] { c.Before, c.After }).OfType<ApprovalState>())
         {
             Assert.Equal((Why, true), (state.Provenance?.Reason, state.Provenance?.Vouched));
-            Assert.Equal(Letter, Assert.Single(state.Provenance!.Sources));
+            Assert.Equal(Shown, Assert.Single(state.Provenance!.Sources));
         }
 
         Assert.Equal(Why, Assert.Single(history.Changes[0].Fields, f => f.Field == "provenance.reason").After);
