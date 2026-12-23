@@ -10,10 +10,11 @@ using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 namespace NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 
 /// <summary>
-/// #1005: a late cost on a FIFO layer goes on to everything that took goods from it (its takes), 1,000 takes per batch
-/// (docs/specs/manufacturing.md, *Forwarding is paged*): however many layers the batch reaches and wherever the goods went. One
-/// command may touch 5,000 names. A batch that needs more is refused at every event, so the item is never costed again and its
-/// month does not close. A batch stops at half of them. The PostgreSQL half needs Docker.
+/// #1005: a late cost on a FIFO layer goes on to everything that took goods from it (its takes), 1,000 takes per batch, and on an
+/// average item to the lines booked after it, 500 per batch (docs/specs/manufacturing.md, *Forwarding is paged*): however many layers
+/// the batch reaches and wherever the goods went. One command may touch 5,000 names. A batch that needs more is refused at every
+/// event, so the item is never costed again and its month does not close. A batch stops at half of them. The PostgreSQL half needs
+/// Docker.
 /// </summary>
 public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixture<ManufacturingPostgres>
 {
@@ -21,9 +22,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private const string Gadget = "GADGET";
 
     /// <summary>GADGET (FIFO, actual cost) is made of 1 LONG.</summary>
-    private static Command[] MadeOfLong => GadgetOf(CostingMethod.Fifo);
-
-    private static Command[] GadgetOf(CostingMethod method) => [Item(Gadget, "Gadget", "PCS", Products, method), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)];
+    private static Command[] MadeOfLong => [Item(Gadget, "Gadget", "PCS", Products, CostingMethod.Fifo), Bom(Gadget, V1Code, Nov(1), Line(Long, 1m)), Certify(Gadget, V1Code)];
 
     private static readonly CommandContext Ctx = TestContexts.Default;
 
@@ -87,11 +86,14 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertDoneAsync(world);
     }
 
-    [Fact]
-    public async Task Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order()
+    [Theory]
+    [InlineData(CostingMethod.Fifo)]
+    [InlineData(CostingMethod.Average)]
+    public async Task Freight_on_a_receipt_that_a_thousand_orders_used_reaches_every_order(CostingMethod method)
     {
-        // [SCENARIO] #1005. A small part: each order takes 1 of the receipt with a document of its own, and gets a notice of its own.
-        await using var world = await CompanyAsync(false, Received(1, 1000, MadeOfLong));
+        // [SCENARIO] #1005. A small part: each order takes 1 of the receipt with a document of its own, and gets a notice of its own. An
+        // average item's batch would go over 500 of those documents and touch 5 names for each.
+        await using var world = await CompanyAsync(false, Received(1, 1000, MadeOfLong, method));
         for (var i = 0; i < 1000; i++)
         {
             var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 1m, Nov(3))));
@@ -103,7 +105,11 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await RunAsync(world, Freight(1, 1000));
         await ServeAsync(world);
 
-        await AssertSharesAsync(world, Plant, Late(1000), 1000);
+        if (method == CostingMethod.Fifo)
+        {
+            await AssertSharesAsync(world, Plant, Late(1000), 1000);
+        }
+
         Assert.Equal((2000m + Late(1000), 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
         var orders = (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().ToArray();
         Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged)));
@@ -167,22 +173,41 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     }
 
     [Theory]
-    [InlineData(CostingMethod.Fifo, false)]
-    [InlineData(CostingMethod.Fifo, true)]
-    [InlineData(CostingMethod.Average, true)]
-    public async Task Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(CostingMethod method, bool issued)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Freight_on_the_material_of_3000_single_pieces_reaches_each_of_them(bool issued)
     {
-        // [SCENARIO] #1005. One order makes 3,000 and puts them out on lines of 1. The freight on its material changes the cost of every
-        // piece, and the order tells the item so with a line for each. A notice has at most 500 of them, since it is applied in one batch.
-        await using var world = await PiecesAsync(method, issued);
+        // [SCENARIO] #1005. One order makes 3,000 and puts them out on lines of 1. They are still there, or issued on lines of 1. The freight on
+        // the material changes the cost of every piece, and the order tells the item so with a line for each. A notice has at most 500 of
+        // them, since it is applied in one batch.
+        await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
+        var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
+        await RunAsync(world, Release(order, Nov(3)));
+        await RunAsync(world, Consume(order, Nov(4), Comp(1, 3000m)));
+        for (var i = 0; i < 6; i++)
+        {
+            await RunAsync(world, OutputLines(order, Nov(4), [.. Enumerable.Repeat(new ProductionOutputLine(1m), 500)]));
+        }
+
+        foreach (var issue in issued ? Issued(Plant, 3000, item: Gadget) : [])
+        {
+            await RunAsync(world, issue);
+        }
+
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
 
         await RunAsync(world, Freight(1, 3000));
         await ServeAsync(world);
 
-        Assert.Equal(Enumerable.Repeat(500, 6), ((InMemoryKernel)world.Kernel).Streams().Values.Select(s => s.State).OfType<CostNoticeState>().Where(n => n.Target == Target).Select(n => n.Lines.Count));
-        await AssertPiecesAsync(world, method, issued, expense, Late(3000));
+        await AssertSharesAsync(world, Plant, Late(3000), 1);
+        await AssertSharesAsync(world, Plant, Late(3000), issued ? 3000 : 0, Gadget);
+        Assert.Equal(
+            (issued ? Late(3000) : 0m, 0m, 0m, issued ? 0m : 6000m + Late(3000)),
+            (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await BalanceAsync(world, Wip), await BalanceAsync(world, FinishedGoods)));
+        var notices = (await world.Streams()).Values.Select(s => s.State).OfType<CostNoticeState>().Where(n => n.Target == InventoryM2Streams.StockTarget(Gadget, Plant));
+        Assert.Equal(Enumerable.Repeat(500, 6), notices.Select(n => n.Lines.Count));
+        await AssertDoneAsync(world, Gadget);
     }
 
     [Theory]
@@ -192,10 +217,10 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     [InlineData(CostingMethod.Average, true)]
     public async Task A_service_that_stops_after_every_batch_applies_each_of_3000_lines_once(CostingMethod method, bool before)
     {
-        // [SCENARIO] #1005. Six notices of one date wait for the item. Before #1005 the order sent one with all 3,000 lines, which the item
-        // could not apply, so the books may hold it to this day: it is applied 500 lines at a time. The service ends whenever a batch is
-        // stored, before it hears so, and a new one starts over with every event.
-        await using var world = await PiecesAsync(method, issued: true);
+        // [SCENARIO] #1005. SHOP got 3,000 and issued them on lines of 1. Six notices of one date tell it of the freight. Before #1005 a notice
+        // could have all 3,000 lines. SHOP could not apply that one, so the books may still hold it: it is applied 500 lines at a time. The
+        // service ends whenever a batch is stored, before it hears so, and a new one starts over with every event.
+        await using var world = await CompanyAsync(false, Received(1, 3000, [.. Moved, .. Issued(Shop, 3000)], method));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
         var kernel = await SendFreightAsync(world, "F-1", before);
@@ -222,36 +247,37 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
             ? [(6, 500), (6, 1000), (6, 1500), (6, 2000), (6, 2500), (7, null)]
             : [(1, null), (2, null), (3, null), (4, null), (5, null), (6, null)];
         Assert.Equal(steps, kernel.RecordVersions.Where(v => v.Record == Inbox).TakeLast(6).Select(v => (CostInboxState)v.State).Select(i => (i.Applied, i.AppliedLines)));
-        await AssertPiecesAsync(world, method, issued: true, expense, Late(3000));
+        await ServeAsync(world);
+        await AssertPassedOnAsync(world, method, expense, Late(3000));
     }
 
     [Fact]
     public async Task A_late_cost_that_comes_between_two_parts_of_an_old_notice_goes_behind_it()
     {
         // [SCENARIO] #1005. A person applies two parts of the old notice, with the command the period close suggests. Then a second freight
-        // comes. Its notices get the next numbers, the old one stays as it was sent, and the item goes on with its third part.
-        await using var world = await PiecesAsync(CostingMethod.Fifo, issued: true);
+        // comes. Its notices get the next numbers, the old one stays as it was sent, and SHOP goes on with its third part.
+        await using var world = await CompanyAsync(false, Received(1, 3000, [.. Moved, .. Issued(Shop, 3000)]));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
         var kernel = await SendFreightAsync(world, "F-1", before: true);
-        await RunAsync(world, new AdjustCost(Id(), Gadget, Plant, Sources: new CostNoticeRun(7, 7)));
-        await RunAsync(world, new AdjustCost(Id(), Gadget, Plant, Sources: new CostNoticeRun(7, 7)));
+        await RunAsync(world, new AdjustCost(Id(), Long, Shop, Sources: new CostNoticeRun(7, 7)));
+        await RunAsync(world, new AdjustCost(Id(), Long, Shop, Sources: new CostNoticeRun(7, 7)));
 
         await SendFreightAsync(world, "F-2", before: false);
         Assert.Equal(new CostInboxState(Target, 13, 6, Nov(10)) { AppliedLines = 1000 }, kernel.State<CostInboxState>(Inbox));
         await ServeAsync(world);
 
         Assert.Single(kernel.RecordVersions, v => v.Record == Notice(7));
-        await AssertPiecesAsync(world, CostingMethod.Fifo, issued: true, expense, 2 * Late(3000));
+        await AssertPassedOnAsync(world, CostingMethod.Fifo, expense, 2 * Late(3000));
     }
 
     [Fact]
     public void An_inbox_is_stored_as_before_unless_its_next_notice_is_applied_in_part()
     {
         // [SCENARIO] #1005. Every row written before reads back, and one without a part is written the same.
-        var inbox = new CostInboxState("stock:GADGET:PLANT", 7, 6, Nov(10));
-        Assert.Equal("""{"target":"stock:GADGET:PLANT","counter":7,"applied":6,"pendingMinDate":"2026-11-10"}""", KernelJson.Serialize(inbox));
-        Assert.Equal("""{"target":"stock:GADGET:PLANT","counter":7,"applied":6,"pendingMinDate":"2026-11-10","appliedLines":500}""", KernelJson.Serialize(inbox with { AppliedLines = 500 }));
+        var inbox = new CostInboxState("stock:LONG:SHOP", 7, 6, Nov(10));
+        Assert.Equal("""{"target":"stock:LONG:SHOP","counter":7,"applied":6,"pendingMinDate":"2026-11-10"}""", KernelJson.Serialize(inbox));
+        Assert.Equal("""{"target":"stock:LONG:SHOP","counter":7,"applied":6,"pendingMinDate":"2026-11-10","appliedLines":500}""", KernelJson.Serialize(inbox with { AppliedLines = 500 }));
     }
 
     [Theory]
@@ -261,8 +287,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     {
         // [SCENARIO] #1005. 3,000 go from PLANT to SHOP on lines of 1, each a layer there, and stay or are issued on lines of 1. PLANT passes
         // the freight on in three pages, and SHOP hears of 1,000 lines with each.
-        Command[] moved = [.. Enumerable.Repeat(0, 6).Select(_ => new PostStockTransfer(Id(), Nov(3), Plant, Shop, [.. Enumerable.Repeat(new StockTransferLine(Long, 1m), 500)]))];
-        await using var world = await CompanyAsync(false, Received(1, 3000, [.. moved, .. issued ? Issued(Shop, 3000) : []]));
+        await using var world = await CompanyAsync(false, Received(1, 3000, [.. Moved, .. issued ? Issued(Shop, 3000) : []]));
         await ServeAsync(world);
         var expense = await BalanceAsync(world, Adjustment);
 
@@ -297,50 +322,34 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertDoneAsync(world);
     }
 
-    /// <summary>An order that made 3,000 GADGET of 3,000 LONG and put them out on lines of 1. They are still there, or issued on lines of 1.</summary>
-    private async Task<World> PiecesAsync(CostingMethod method, bool issued)
-    {
-        var world = await CompanyAsync(false, Received(1, 3000, GadgetOf(method)));
-        var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
-        await RunAsync(world, Release(order, Nov(3)));
-        await RunAsync(world, Consume(order, Nov(4), Comp(1, 3000m)));
-        for (var i = 0; i < 6; i++)
-        {
-            await RunAsync(world, OutputLines(order, Nov(4), [.. Enumerable.Repeat(new ProductionOutputLine(1m), 500)]));
-        }
-
-        foreach (var issue in issued ? Issued(Plant, 3000, item: Gadget) : [])
-        {
-            await RunAsync(world, issue);
-        }
-
-        return world;
-    }
-
-    /// <summary>GADGET's inbox at PLANT, and its notices.</summary>
-    private static string Target => InventoryM2Streams.StockTarget(Gadget, Plant);
+    /// <summary>SHOP's inbox, and its notices.</summary>
+    private static string Target => InventoryM2Streams.StockTarget(Long, Shop);
 
     private static StreamId Inbox => InventoryM2Streams.CostInbox(Company, Target);
 
     private static StreamId Notice(long n) => InventoryM2Streams.CostNotice(Company, Target, n);
 
     /// <summary>
-    /// A freight invoice goes through LONG and the order, and GADGET is not costed after it: six notices of 500 lines wait. With
-    /// <paramref name="before"/> it is one of 3,000 lines instead, as it was sent before #1005, and the six count as applied.
+    /// A freight invoice for GR-5, passed on at PLANT and not at SHOP yet: six notices of 500 lines wait there. With
+    /// <paramref name="before"/> it is one of 3,000 lines instead, as it could be before #1005, and the six count as applied.
     /// </summary>
     private static async Task<InMemoryKernel> SendFreightAsync(World world, string invoice, bool before)
     {
         var kernel = (InMemoryKernel)world.Kernel;
         await RunAsync(world, Freight(1, 3000, invoice));
-        await RunAsync(world, new AdjustCost(Id(), Long, Plant));
-        var order = Assert.Single(kernel.Streams().Values.Select(s => s.State).OfType<ProductionCostState>()).OrderNo;
-        var sent = kernel.State<CostInboxState>(InventoryM2Streams.CostInbox(Company, InventoryM2Streams.ProductionTarget(order)))!.Counter;
-        await RunAsync(world, new AdjustProductionCost(Id(), order, Sources: new CostNoticeRun(sent, sent)));
+        do
+        {
+            await RunAsync(world, new AdjustCost(Id(), Long, Plant));
+        }
+        while (kernel.State<CostState>(InventoryStreams.Cost(Company, Long, Plant))!.Forwarding.Count > 0);
+
+        var last = kernel.State<CostInboxState>(Inbox)!.Counter;
+        var sent = Enumerable.Range(0, 6).Select(i => kernel.State<CostNoticeState>(Notice(last - 5 + i))!).ToArray();
+        Assert.Equal(Enumerable.Repeat((Nov(10), 500), 6), sent.Select(n => (n.Date, n.Lines.Count)));
         if (before)
         {
-            var parts = Enumerable.Range(1, 6).Select(n => kernel.State<CostNoticeState>(Notice(n))!).ToArray();
-            kernel.SeedRecord(Notice(7), parts[0] with { N = 7, Lines = [.. parts.SelectMany(n => n.Lines)] });
-            kernel.SeedRecord(Inbox, new CostInboxState(Target, 7, 6, Nov(10)));
+            kernel.SeedRecord(Notice(last + 1), sent[0] with { N = last + 1, Lines = [.. sent.SelectMany(n => n.Lines)] });
+            kernel.SeedRecord(Inbox, new CostInboxState(Target, last + 1, last, Nov(10)));
         }
 
         return kernel;
@@ -368,32 +377,33 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         }
     }
 
-    /// <summary>The freight went through the order to every piece, and on with those that were issued.</summary>
-    private static async Task AssertPiecesAsync(World world, CostingMethod method, bool issued, decimal expense, decimal late)
+    /// <summary>The freight followed the 3,000 pieces from PLANT to SHOP, and on with their issue.</summary>
+    private static async Task AssertPassedOnAsync(World world, CostingMethod method, decimal expense, decimal late)
     {
-        await AssertSharesAsync(world, Plant, late, 1);
         if (method == CostingMethod.Fifo)
         {
-            await AssertSharesAsync(world, Plant, late, issued ? 3000 : 0, Gadget);
+            await AssertSharesAsync(world, Plant, late, 3000);
+            await AssertSharesAsync(world, Shop, late, 3000);
         }
 
-        Assert.Equal(
-            (issued ? late : 0m, 0m, 0m, issued ? 0m : 6000m + late),
-            (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await BalanceAsync(world, Wip), await BalanceAsync(world, FinishedGoods)));
-        await AssertDoneAsync(world, Gadget);
+        Assert.Equal((late, 0m, 0m), (await BalanceAsync(world, Adjustment) - expense, await OnHandAsync(world, Plant), await OnHandAsync(world, Shop)));
+        await AssertDoneAsync(world);
     }
 
     /// <summary>What a layer of <paramref name="pieces"/> gets: 0.01 for each, and 0.07 more, which only some of them get.</summary>
     private static decimal Late(int pieces) => (pieces * 0.01m) + 0.07m;
 
-    /// <summary>LONG (FIFO, late-cost rule 2) at 2.00: GR-5 brings <paramref name="lines"/> lines of <paramref name="pieces"/> to PLANT.</summary>
-    private static Command[] Received(int lines, int pieces, Command[] then) =>
+    /// <summary>LONG (late-cost rule 2) at 2.00: GR-5 brings <paramref name="lines"/> lines of <paramref name="pieces"/> to PLANT.</summary>
+    private static Command[] Received(int lines, int pieces, Command[] then, CostingMethod method = CostingMethod.Fifo) =>
     [
-        CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many takes", "PCS", Goods, CostingMethod.Fifo),
+        CreateV4(), LateCostRule(2, Nov(1)), Item(Long, "Many takes", "PCS", Goods, method),
         Po(V1, Nov(2), Plant, [.. Enumerable.Repeat(PoLine(Long, pieces, 2.00m), lines)]), IssuePo("PO-4"),
         Receive("PO-4", Nov(2), [.. Enumerable.Range(1, lines).Select(l => RcLine(l, pieces))]),
         .. then,
     ];
+
+    /// <summary>3,000 go from PLANT to SHOP on 3 Nov, on lines of 1.</summary>
+    private static Command[] Moved => [.. Enumerable.Repeat(0, 6).Select(_ => new PostStockTransfer(Id(), Nov(3), Plant, Shop, [.. Enumerable.Repeat(new StockTransferLine(Long, 1m), 500)]))];
 
     /// <summary>Issues of 500 lines of 1.</summary>
     private static Command[] Issued(string location, int pieces, int day = 5, string item = Long) =>

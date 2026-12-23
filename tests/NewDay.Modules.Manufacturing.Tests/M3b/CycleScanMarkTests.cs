@@ -234,7 +234,8 @@ public sealed class CycleScanMarkTests
 
         var settled = h.Kernel.Simulate(TestContexts.Default, CommandPlan.Of(Settle(Solvent, Dec26)));
 
-        Assert.Equal(begun ? [(CycleErrors.Pending, "cost.adjust")] : [], settled.Errors.Select(e => (e.Code, e.Suggestion?.Command)));
+        (string, string?)[] refused = begun ? [(CycleErrors.Pending, "cost.adjust")] : [];
+        Assert.Equal(refused, settled.Errors.Select(e => (e.Code, e.Suggestion?.Command)));
     }
 
     [Fact]
