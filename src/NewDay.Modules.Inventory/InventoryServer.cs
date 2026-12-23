@@ -253,7 +253,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             // A skipped item and location stays cost pending, so the close still shows it; the next pass, its next movement or
             // a period event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
-            if (SubscriberFailures.Passes(e) && failures < TransientAttempts)
+            if (SubscriberFailures.PassesOrIsOfTheDatabase(e) && failures < TransientAttempts)
             {
                 throw;
             }

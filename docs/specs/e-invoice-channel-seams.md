@@ -689,8 +689,7 @@ that it was not done.
 | `documents.email` | Waited for | The message waits by itself, at most 15 minutes between two tries, and the others go on. After 5 attempts `email.failed` with `email.send-failed`. A message that the mail server took is never failed (E58): its record is tried until it is stored. While two records are missing, nothing new is sent (below) | A person, on the document; the worker, for a message that was taken |
 | `bank.inbox`, `e-invoicing.inbox` | Counts as an attempt; waited for when the attempts are over and that cannot be recorded (WL16) | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
 | `e-invoicing.send` | Counts as an attempt | 5 attempts, then `e-invoice.send-failed`, or `e-invoice.auto-send-refused` for a document that is sent by itself | A person, on the document |
-| `inventory.costing` | 3 attempts, then an error in the log | An error in the log at the first attempt | The next pass over the pending items (#924). The close shows them as pending |
-| `manufacturing.costing` | 3 attempts, then an error in the log | The same for an error of the database, since no pass finds the order again; at the first attempt for any other | The order's next event. The close shows it as pending |
+| `inventory.costing`, `manufacturing.costing` | 3 attempts, then an error in the log | The same for an error of the database; at the first attempt for any other | The next pass over the pending items (#924); the order's next event. The close shows both as pending |
 | `tax-returns.filing` | Waited for | **Waited for too.** A return that is left out would never be filed, and nobody would know | #444 is to give it another way |
 
 **When the failure itself cannot be recorded** on a document, rendering and e-invoice sending do wait: the event comes again and
@@ -712,7 +711,7 @@ cannot store that character, so with it in an answer somebody outside could caus
 
 **The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
 other error of the database, is listed as failed after those that are in the books (bank.md, B127), so that nobody has to guess
-which ones are. `SubscriberFailures.PassesOrIsOfTheDatabase` is the check of the upload and of `manufacturing.costing`.
+which ones are. `SubscriberFailures.PassesOrIsOfTheDatabase` is the check of the upload and of the two costing workers.
 
 WL17, WL21, WL23, WL30, WL34 and WL35 are on the in-memory kernel or on none, WL18 to WL20, WL24 to WL27 and WL31 to WL33 on
 PostgreSQL, WL22 on both.
@@ -732,7 +731,7 @@ PostgreSQL, WL22 on both.
 | WL27 | A message fails each time for a reason of its own | It is tried until it is given up, or, once the mail server took it, until it is recorded | The log has an error with the failure for the first attempt and when the attempts have run out, and a warning without the stack for each other one |
 | WL30 | A time limit that ran out, plain and inside another; the time limit of a text pattern; several failures together | It is asked whether they pass | Yes; no; yes when any of them does, whichever comes first |
 | WL31 | A new company; its number series index runs into a time limit, more often than an event has attempts | It goes through | The index is made; nothing was skipped |
-| WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets a text pattern that takes too long, or a value that the database refuses | The costing worker gets the event | The third delivery costs the second item; the event is skipped at its first attempt, and the item waits for the next pass |
+| WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets, each time, a value that the database refuses, or a text pattern that takes too long | The costing worker gets the event | The third delivery costs the second item; the event is skipped after 3 attempts, after 1, and the item waits for the next pass |
 | WL33 | An event that settles overhead; one order runs into a time limit each time, or the database refuses a value; or a text pattern takes too long | The production costing worker gets the event | It is skipped after 3 attempts; after 1 |
 | WL34 | A file with statement A in three parts and statement B; the third part of A runs into a time limit, or the database refuses it | It is uploaded; it is uploaded again | Parts 1 and 2 and B are listed as imported, part 3 as `bank-file.import-failed`; then part 3 is imported and nothing is there twice. A text pattern that takes too long fails the request as any bug does |
 | WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern | It is asked whether they wait for it | Yes; no |

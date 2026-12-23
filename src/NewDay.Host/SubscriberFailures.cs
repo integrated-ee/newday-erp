@@ -32,8 +32,9 @@ public static class SubscriberFailures
     }
 
     /// <summary>
-    /// <see cref="Passes"/>, or any other error of the database: for work that is not found again when it is left out, or whose
-    /// earlier part a person must be told of (#1050). The caller limits the attempts, since such an error may come each time.
+    /// <see cref="Passes"/>, or any other error of the database: for costing, which gives such an error a few
+    /// attempts too, and for work whose earlier part a person must be told of (#1050). The caller limits the attempts, since such an
+    /// error may come each time.
     /// </summary>
     /// <param name="failure">What the work failed with.</param>
     public static bool PassesOrIsOfTheDatabase(Exception failure)

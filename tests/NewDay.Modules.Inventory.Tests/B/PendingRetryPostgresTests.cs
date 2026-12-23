@@ -128,11 +128,11 @@ public sealed class PendingRetryPostgresTests(InventoryPostgres postgres) : ICla
     }
 
     [Theory]
-    [InlineData("a pattern that takes too long")]
-    [InlineData("a value that the database refuses")]
-    public async Task WL32_an_event_that_would_fail_each_time_is_skipped_at_its_first_attempt(string trouble)
+    [InlineData("a pattern that takes too long", 1)]
+    [InlineData("a value that the database refuses", 3)]
+    public async Task WL32_an_event_that_fails_each_time_is_skipped_after_its_attempts(string trouble, int attempts)
     {
-        // [SCENARIO] WL32: the item stays pending for the next pass, and the log says that there was one attempt.
+        // [SCENARIO] WL32: the item stays pending for the next pass, and the log says how many attempts there were.
         var database = await LeftBehindAsync();
         await using var server = await Server.StartAsync(database, Off, c => c.LocationCode != Main ? null : trouble switch
         {
@@ -143,7 +143,7 @@ public sealed class PendingRetryPostgresTests(InventoryPostgres postgres) : ICla
         await OkAsync(server.Kernel, new SoftClosePeriod(Id(), Nov(1), ["cost.adjust"]));
 
         await server.UntilAsync(() => Task.FromResult(server.Trouble.Any(t => t.Contains(" 5305 ", StringComparison.Ordinal))), "No event was skipped");
-        Assert.All(server.Trouble.Where(t => t.Contains(" 5305 ", StringComparison.Ordinal)), t => Assert.Contains("(1 attempt(s))", t, StringComparison.Ordinal));
+        Assert.All(server.Trouble.Where(t => t.Contains(" 5305 ", StringComparison.Ordinal)), t => Assert.Contains($"({attempts} attempt(s))", t, StringComparison.Ordinal));
         Assert.Equal(0L, await server.PositionAsync(F, Main));
     }
 

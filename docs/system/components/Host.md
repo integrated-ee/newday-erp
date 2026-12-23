@@ -498,9 +498,8 @@ The log is one for all tenants and comes in order, so an event that comes again 
 
 Any other failure, such as a value that the database refuses, may come each time. A worker then gives the event a number of
 attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
-rendering, e-mail, the inbox workers and inventory costing ask this method. `PassesOrIsOfTheDatabase` is also true for any other
-error of the database: production costing asks it, since no pass finds a skipped order again, and so does the upload of a bank
-statement, which must list the parts that are in the books. Costing and e-invoice sending leave an event after a few attempts
+rendering, e-mail and the inbox workers ask this method. `PassesOrIsOfTheDatabase` is also true for any other error of the
+database: both costing workers ask it, and so does the upload of a bank statement, which must list the parts that are in the books. Costing and e-invoice sending leave an event after a few attempts
 whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
 #444 is to give it another way. The spec has the table.
 
