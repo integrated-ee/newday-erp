@@ -73,8 +73,7 @@ function useRows({ before, now, changes }: Changed, commandId: string): Row[] {
   const texts = useContext(ServerTextContext);
   const entrySchema = useEntrySchema();
   const detailsOf = useLineDetails();
-  const [madeBefore, madeNow] = [madeBy(before.steps), madeBy(now.steps)];
-  const made = (key: string) => madeBefore(key) || madeNow(key);
+  const made = madeBy([...before.steps, ...now.steps]);
   const several = Math.max(stepsRun(before.steps, commandId).length, stepsRun(now.steps, commandId).length) > 1;
   /** For what no contract describes. */
   const product = contracts.record(undefined);

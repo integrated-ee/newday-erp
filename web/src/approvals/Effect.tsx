@@ -51,11 +51,24 @@ function originsOf(run: readonly EffectStep[], { steps: asked }: Approval): ('ad
   });
 }
 
-/** The records that are not there before the approval: those it creates, and what has a number it draws. */
-export function madeBy(steps: readonly EffectStep[]): (key: string) => boolean {
+/** What an effect makes, as far as the key of a record tells it. */
+interface Made {
+  /** Whether the record is not there before the approval: one that it creates, or that has a number it draws. */
+  has: (key: string) => boolean;
+  /**
+   * A key as a person reads it: a number that is drawn, without the escapes that a key needs; every other part as it is written.
+   * A bank account's code is escaped in its key too, but an item's code and an address are not, and no contract says so (RVA48).
+   */
+  read: (key: string) => string;
+}
+
+export function madeBy(steps: readonly EffectStep[]): Made {
   const created = new Set(steps.flatMap((step) => step.records.filter((r) => Number(r.version) === 1).map((r) => r.record)));
   const drawn = steps.flatMap((step) => step.numbers.map((number) => number.value));
-  return (key) => created.has(key) || drawn.some((number) => idIn(key).includes(number));
+  return {
+    has: (key) => created.has(key) || drawn.some((number) => idIn(key).includes(number)),
+    read: (key) => key.split(':').map((part) => drawn.find((number) => number === inKey(part)) ?? part).join(':'),
+  };
 }
 
 /** What a key says without its category and company, and without the ids in it, which hold no document number. */
@@ -104,7 +117,7 @@ interface Change {
   event: boolean;
 }
 
-function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | 'other-request' | null; made: (key: string) => boolean }) {
+function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | 'other-request' | null; made: Made }) {
   const { t, locale } = useI18n();
   const { contracts, company, records, commandLabel } = useCard();
   const changes: Change[] = [
@@ -141,7 +154,7 @@ function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | '
   );
 }
 
-function ChangeMade({ change: { label, key, data, contract, event }, made }: { change: Change; made: (key: string) => boolean }) {
+function ChangeMade({ change: { label, key, data, contract, event }, made }: { change: Change; made: Made }) {
   return (
     <>
       <bdi>{visible(label)}</bdi>{' '}
@@ -161,19 +174,19 @@ function ChangeMade({ change: { label, key, data, contract, event }, made }: { c
  * The record that a stream or a record key leads to, by its title. A key that leads to no kind of record says nothing beside
  * an event (`kind`), whose own label tells what happened; else it is shown without its company, whose own record has its name.
  */
-export function ChangedRecord({ of: key, data, made, kind = false }: { of: string; data?: unknown; made: (key: string) => boolean; kind?: boolean }) {
+export function ChangedRecord({ of: key, data, made, kind = false }: { of: string; data?: unknown; made: Made; kind?: boolean }) {
   const { locale } = useI18n();
   const { records, company } = useCard();
   const about = recordForStreams([key], records, company.id);
   const meta = records.find((r) => r.entity === about?.entity);
   const id = key.slice(key.indexOf('/') + 1);
-  if (!about || !meta) return kind ? null : <Said text={id === company.id ? company.name : inKey(id.replace(`${company.id}:`, ''))} />;
+  if (!about || !meta) return kind ? null : <Said text={id === company.id ? company.name : made.read(id.replace(`${company.id}:`, ''))} />;
   const title = isObject(data) ? data[meta.titleField] : undefined;
-  const isMade = made(key);
+  const isMade = made.has(key);
   return (
     <>
       {kind && <span className="muted">{textOf(meta.label, locale)}</span>}{' '}
-      <RecordName {...about} title={typeof title === 'string' ? title : isMade ? inKey(about.id) : undefined} made={isMade} />
+      <RecordName {...about} title={typeof title === 'string' ? title : isMade ? made.read(about.id) : undefined} made={isMade} />
     </>
   );
 }

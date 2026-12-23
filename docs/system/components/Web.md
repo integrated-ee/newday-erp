@@ -20,7 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
-[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA47, the approval card),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA48, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -843,7 +843,7 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 
 ## The approval card (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA47. Code in
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA48. Code in
 `src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
 
 **The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
@@ -877,6 +877,8 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
   the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
   (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
   before it has a label here.
+- A record whose title is not known is named by its key, as it is written there. Only a number that the approval draws is
+  shown without the escapes of the key, since not every kind of record escapes its keys (`madeBy`, RVA48).
 - A command that sets the company's logo has the picture under its name, as long as the request waits (RVA47): the queue's
   `WaitingCompanyLogo`, and only for a person who may use `documents.upload-logo`. Anyone else reads that they may not see
   it, and it is not asked for. A request that sets the logo more than once has the picture at the last such command, as the

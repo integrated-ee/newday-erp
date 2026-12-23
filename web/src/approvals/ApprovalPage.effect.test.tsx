@@ -7,7 +7,7 @@ import { ANNE, ApprovalCardServer, DEMO_ID, effectStep, INVOICE_COMMAND, invoice
 import type { EffectStep } from './compareEffects';
 
 /*
- * Spec docs/specs/approval-review-card.md, errata RVA36 and RVA42 to RVA46 (#116), written with the implementation: what the
+ * Spec docs/specs/approval-review-card.md, errata RVA36, RVA42 to RVA46 and RVA48 (#116), written with the implementation: what the
  * card says of a journal entry besides its accounts and amounts, of a command that nobody described, when a changed effect can
  * be approved and when it has not changed, and what somebody who sees no effect is told when the request cannot be read.
  */
@@ -162,6 +162,23 @@ describe('RV43 with the open item of the invoice (RVA45), and with a number that
     expect(part(H.effect)).toHaveTextContent('Open item opened Open item 2026/7');
     expect(part(H.effect)).toHaveTextContent('acme.text sales-invoice:2026/7');
     expect(within(part(H.effect)).queryAllByRole('link')).toEqual([]);
+  });
+
+  it('RVA48: every other key is shown as it is written, for its kind may escape nothing', async () => {
+    const saved = (record: string) => ({ record, version: 1, data: {} });
+    const step = invoiced('2026/7', '202674');
+    const now = invoiced('2026/8', '202687');
+    const server = doing([{ ...step, records: [saved('acme.address/tenant:a%2Fb@example.com'), saved(`inventory.item/${DEMO_ID}:A%2F1`), saved(`acme.text/${DEMO_ID}:x2026%2F7`)] }]);
+    const { user } = open(server);
+    const approve = await ready();
+    for (const written of ['tenant:a%2Fb@example.com', 'A%2F1', 'x2026%2F7']) expect(part(H.effect)).toHaveTextContent(written);
+
+    // So it is in the table of what changed.
+    server.effect = () => [{ ...now, records: [saved('acme.address/tenant:c%2Fd@example.com'), saved(`inventory.item/${DEMO_ID}:A%2F2`)] }];
+    await user.click(approve);
+    await screen.findByText(T[26]);
+    const told = JSON.stringify(changedRows());
+    for (const written of ['tenant:a%2Fb@example.com', 'tenant:c%2Fd@example.com', 'A%2F1', 'A%2F2', 'x2026%2F7']) expect(told).toContain(written);
   });
 });
 
