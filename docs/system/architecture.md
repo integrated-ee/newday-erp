@@ -211,7 +211,7 @@ with `reads.Provide(slot, request)`. The module pages list who fills each. Decla
 
 | Module | Slots |
 |---|---|
-| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member`, `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
+| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member` (only the host fills it, #945), `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | finance | `account.uses`, `finance.tax-rate`, `finance.tax-point`, `finance.tax-reporting-date`, `finance.party-vat-treatment`, `finance.party-registration-number`, `finance.party-numbers`, `finance.public-holidays`, `finance.exchange-rate-calendar`, `finance.company-bank-account`, `finance.setup-pack`, `finance.due-date` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | ledger | `ledger.pack-setup`, `ledger.registered` |
 | payments | `payments.pack-setup`, `payments.party`, `payments.reference-schemes` |

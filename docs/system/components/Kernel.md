@@ -745,7 +745,8 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
   declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
   an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
-  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  (they never run). A provider, refinement, rule provider or rule declaration on a slot of `HostSlots` (`company.member`) from a module that is not
+  an `IHostModule` is a problem that names the module and the slot (`ModuleCatalog.HostSlots.cs`, #945). Each module that provides a rule gets one System page provision: titled with its named providers'
   titles, or with the module's title when it only refines.
 - **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
   another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the

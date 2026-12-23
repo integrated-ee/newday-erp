@@ -534,7 +534,7 @@ public static class ManufacturingTestData
         await kernel.ReadCommittedAsync(TestContexts.Default, r => r.Provide(FinanceSlots.AccountUses, Company), Ct);
 
     /// <summary>The in-memory <c>company.member</c> provider: the test user and JAAN are active members (counts need a counter).</summary>
-    public sealed class Members : IModule
+    public sealed class Members : IModule, IHostModule
     {
         public const string Jaan = "JAAN";
 
