@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3890c6f93936dbd7",
+  "version": "sha256:c9f0550fd4be1d38",
   "languages": [
     "en",
     "et"
@@ -65362,28 +65362,30 @@
                   }
                 },
                 "earlier": {
-                  "title": "Earlier",
+                  "title": "Late cost from before the method change",
                   "type": [
                     "object",
                     "null"
                   ],
                   "properties": {
                     "before": {
-                      "title": "Before",
+                      "title": "Late cost shared already",
                       "type": "number",
                       "x-labels": {
-                        "en": "Before"
+                        "en": "Late cost shared already",
+                        "et": "Juba jaotatud hilinenud kulu"
                       }
                     },
                     "after": {
-                      "title": "After",
+                      "title": "Late cost to share",
                       "type": "number",
                       "x-labels": {
-                        "en": "After"
+                        "en": "Late cost to share",
+                        "et": "Jaotatav hilinenud kulu"
                       }
                     },
                     "charge": {
-                      "title": "Charge",
+                      "title": "Line with the late cost",
                       "type": [
                         "object",
                         "null"
@@ -65430,66 +65432,74 @@
                       ],
                       "additionalProperties": false,
                       "x-labels": {
-                        "en": "Charge"
+                        "en": "Line with the late cost",
+                        "et": "Hilinenud kuluga rida"
                       }
                     },
                     "units": {
-                      "title": "Units",
+                      "title": "Units that can have left before the change",
                       "type": [
                         "number",
                         "null"
                       ],
                       "x-labels": {
-                        "en": "Units"
+                        "en": "Units that can have left before the change",
+                        "et": "Kogus, mis võis enne muutmist välja minna"
                       }
                     },
                     "arrived": {
-                      "title": "Arrived",
+                      "title": "Quantity that came in later",
                       "type": "number",
                       "x-labels": {
-                        "en": "Arrived"
+                        "en": "Quantity that came in later",
+                        "et": "Hiljem saabunud kogus"
                       }
                     },
                     "taken": {
-                      "title": "Taken",
+                      "title": "Quantity taken out later",
                       "type": "number",
                       "x-labels": {
-                        "en": "Taken"
+                        "en": "Quantity taken out later",
+                        "et": "Hiljem välja läinud kogus"
                       }
                     },
                     "onHand": {
-                      "title": "On hand",
+                      "title": "Quantity on hand",
                       "type": [
                         "number",
                         "null"
                       ],
                       "x-labels": {
-                        "en": "On hand"
+                        "en": "Quantity on hand",
+                        "et": "Laoseis"
                       }
                     },
                     "balance": {
-                      "title": "Balance",
+                      "title": "Balance of earlier goods",
                       "type": "number",
                       "x-labels": {
-                        "en": "Balance"
+                        "en": "Balance of earlier goods",
+                        "et": "Varasema kauba jääk"
                       }
                     },
                     "ahead": {
-                      "title": "Ahead",
+                      "title": "Earlier goods still to leave first",
                       "type": "number",
                       "x-labels": {
-                        "en": "Ahead"
+                        "en": "Earlier goods still to leave first",
+                        "et": "Enne välja minev varasem kaup"
                       }
                     },
                     "given": {
-                      "title": "Given",
+                      "title": "Quantity shared so far",
                       "type": "number",
                       "x-labels": {
-                        "en": "Given"
+                        "en": "Quantity shared so far",
+                        "et": "Seni jaotatud kogus"
                       }
                     },
                     "others": {
-                      "title": "Others",
+                      "title": "Other goods at the location",
                       "type": [
                         "object",
                         "null"
@@ -65563,7 +65573,8 @@
                       ],
                       "additionalProperties": false,
                       "x-labels": {
-                        "en": "Others"
+                        "en": "Other goods at the location",
+                        "et": "Muu kaup asukohas"
                       }
                     }
                   },
@@ -65573,7 +65584,8 @@
                   ],
                   "additionalProperties": false,
                   "x-labels": {
-                    "en": "Earlier"
+                    "en": "Late cost from before the method change",
+                    "et": "Hilinenud kulu enne meetodi muutmist"
                   }
                 },
                 "onHand": {
@@ -65817,7 +65829,7 @@
             }
           },
           "layerValues": {
-            "title": "Layer values",
+            "title": "Price difference added to cost layers",
             "type": [
               "array",
               "null"
@@ -65867,7 +65879,8 @@
               "additionalProperties": false
             },
             "x-labels": {
-              "en": "Layer values"
+              "en": "Price difference added to cost layers",
+              "et": "Kulukihtidele lisatud hinnavahe"
             }
           },
           "shares": {

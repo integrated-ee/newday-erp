@@ -228,6 +228,7 @@ public sealed record CostApplied(
     /// what left before the change (#932).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Price difference added to cost layers"), Label("et", "Kulukihtidele lisatud hinnavahe")]
     public IReadOnlyList<CostTake>? LayerValues { get; init; }
 
     /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
@@ -283,6 +284,7 @@ public sealed record CostForwarding(
     /// (#932), and <see cref="Version"/> is the next movement to read. Null for a layer and for a late part.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Late cost from before the method change"), Label("et", "Hilinenud kulu enne meetodi muutmist")]
     public CostEarlierGoods? Earlier { get; init; }
 
     /// <summary>An average stream: the quantity on hand before the next line, once it is known (#923).</summary>
@@ -310,10 +312,13 @@ public sealed record CostForwarding(
 /// <summary>How far the sharing of a late cost for goods of before a change of the costing method has come (#932).</summary>
 /// <param name="Before">The late cost of the goods that is shared already.</param>
 /// <param name="After">The late cost of the goods to be shared; the difference is new.</param>
-public sealed record CostEarlierGoods(decimal Before, decimal After)
+public sealed record CostEarlierGoods(
+    [Label("en", "Late cost shared already"), Label("et", "Juba jaotatud hilinenud kulu")] decimal Before,
+    [Label("en", "Late cost to share"), Label("et", "Jaotatav hilinenud kulu")] decimal After)
 {
     /// <summary>The revalue line of a late cost on a receipt at this location; null when a notice brought it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Line with the late cost"), Label("et", "Hilinenud kuluga rida")]
     public StockLineRef? Charge { get; init; }
 
     /// <summary>
@@ -321,12 +326,15 @@ public sealed record CostEarlierGoods(decimal Before, decimal After)
     /// Null while the movements are still read back from the change to the goods.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Units that can have left before the change"), Label("et", "Kogus, mis võis enne muutmist välja minna")]
     public decimal? Units { get; init; }
 
     /// <summary>While they are read back: the units that came in after the goods, so far; what came back is no arrival.</summary>
+    [Label("en", "Quantity that came in later"), Label("et", "Hiljem saabunud kogus")]
     public decimal Arrived { get; init; }
 
     /// <summary>While they are read back: the units taken out after the goods and still out at the change, so far.</summary>
+    [Label("en", "Quantity taken out later"), Label("et", "Hiljem välja läinud kogus")]
     public decimal Taken { get; init; }
 
     /// <summary>
@@ -334,19 +342,24 @@ public sealed record CostEarlierGoods(decimal Before, decimal After)
     /// read, counted without what came back later. Null before and after that.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Quantity on hand"), Label("et", "Laoseis")]
     public decimal? OnHand { get; init; }
 
     /// <summary>Then: the earlier goods less the takings, from the last movement read up to the goods.</summary>
+    [Label("en", "Balance of earlier goods"), Label("et", "Varasema kauba jääk")]
     public decimal Balance { get; init; }
 
     /// <summary>The units of the next takings that are of earlier goods: the most <see cref="Balance"/> was, less those passed.</summary>
+    [Label("en", "Earlier goods still to leave first"), Label("et", "Enne välja minev varasem kaup")]
     public decimal Ahead { get; init; }
 
     /// <summary>How many units the takings read so far had of the goods.</summary>
+    [Label("en", "Quantity shared so far"), Label("et", "Seni jaotatud kogus")]
     public decimal Given { get; init; }
 
     /// <summary>The location's goods that are not these, at the movement to go on with (#1069). Null when they are not counted.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Label("en", "Other goods at the location"), Label("et", "Muu kaup asukohas")]
     public CostOtherGoods? Others { get; init; }
 }
 
