@@ -101,7 +101,7 @@ public sealed class CostRowUpgradePostgresTests(ManufacturingPostgres postgres) 
     {
         var attempts = new List<ProductionCostBatchAttempt>();
         var delivered = from;
-        while (true)
+        for (var round = 1; ; round = NextRound(round))
         {
             var log = await pg.ReadLogAsync(Ct);
             if (delivered >= log.Count)

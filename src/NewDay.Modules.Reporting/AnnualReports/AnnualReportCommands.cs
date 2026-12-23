@@ -146,6 +146,13 @@ public static class AnnualReportStreams
             YearCategory,
             company.Value.ToString("D", CultureInfo.InvariantCulture) + ":" + definition + ":" + fiscalYearStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
+    /// <summary>The category of the rows of the last year filed, one per company (<see cref="AnnualReportFiledRow"/>).</summary>
+    public const string FiledCategory = "annual-report.filed";
+
+    /// <summary><c>annual-report.filed/{company:D}</c>.</summary>
+    /// <param name="company">The company.</param>
+    public static StreamId Filed(CompanyId company) => StreamId.For(FiledCategory, company.Value.ToString("D", CultureInfo.InvariantCulture));
+
     /// <summary>The mapping record category.</summary>
     public const string MappingCategory = "annual-report.mapping";
 

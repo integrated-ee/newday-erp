@@ -35,6 +35,7 @@ public sealed class PluginCommandsTests
         "approval.reject",
         "approval.request",
         "company.archive",
+        "company.set-country",
         "company.unarchive",
         "extensions.install",
         "extensions.remove-ui-extension",
