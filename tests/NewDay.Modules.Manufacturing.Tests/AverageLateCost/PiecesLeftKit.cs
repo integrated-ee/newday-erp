@@ -81,6 +81,13 @@ internal static class PiecesLeftKit
         Sum(after, InventoryAccount, new StockRef(W, Plant)), Sum(after, InventoryAccount, new StockRef(W, Shop)),
         Sum(after, Sni) - Sum(before, Sni), Sum(after, Cogs) - Sum(before, Cogs), Sum(after, Adjustment) - Sum(before, Adjustment));
 
+    /// <summary>What the bookings between two journals put on the accounts of a case.</summary>
+    public static Amounts SpreadOf(IReadOnlyCollection<JournalEntry> before, IReadOnlyCollection<JournalEntry> after)
+    {
+        decimal On(string account, StockRef? stock = null) => stock is null ? Sum(after, account) - Sum(before, account) : Sum(after, account, stock) - Sum(before, account, stock);
+        return new(On(InventoryAccount, new StockRef(W, Plant)), On(InventoryAccount, new StockRef(W, Shop)), On(Sni), On(Cogs), On(Adjustment));
+    }
+
     /// <summary>A company whose batches have only 8 names to pass late costs on, with G-STOCK and <paramref name="givens"/>.</summary>
     public static ManufacturingHarness Paged(params Command[] givens) => ShortPagesTests.Company([.. GStockM2(), .. givens]);
 

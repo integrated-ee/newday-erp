@@ -1304,7 +1304,7 @@ internal static class CostAdjustment
                 }
                 else if (!at.Returned && at.Others is { } others)
                 {
-                    (others, var taken) = TakenOfReceipt(receipt, row.Version, others, movement, line);
+                    (others, var taken) = TakenOfReceipt(receipt, row.Version, others, self, line);
                     at = at with { Others = others };
                     if (others.Search is not null)
                     {
@@ -1355,10 +1355,10 @@ internal static class CostAdjustment
         /// of before #923 by a search up to version <paramref name="last"/>, and when the batch has no line left for it, the line comes again in the
         /// next one (<see cref="CostOtherGoods.Search"/>).
         /// </summary>
-        private (CostOtherGoods Others, decimal Units) TakenOfReceipt(StockLineRef receipt, long last, CostOtherGoods others, StockMovementRow movement, StockMovementLine line)
+        private (CostOtherGoods Others, decimal Units) TakenOfReceipt(StockLineRef receipt, long last, CostOtherGoods others, StockLineRef self, StockMovementLine line)
         {
-            var since = others.Since + ChangeOfOthers(receipt, movement, line);
-            if (since >= 0m)
+            var since = others.Since + ChangeOfOthers(receipt, self, line);
+            if (since >= 0m || line.Quantity > 0m)
             {
                 return (others with { Since = since }, 0m);
             }
@@ -1376,13 +1376,28 @@ internal static class CostAdjustment
         /// <summary>
         /// What a line that is no take (<see cref="IsTake"/>) changes in the location's goods that are not the receipt's: goods in add to them, a
         /// reversed transfer or return takes from them. 0 for what brings back goods that left after the receipt, and for what takes them out
-        /// again: those count with their take, net.
+        /// again: those count with their take, net. With a change that opened at the FIFO value goods that came later leave after the receipt's,
+        /// so of them only those count that were sent back before the change.
         /// </summary>
-        private decimal ChangeOfOthers(StockLineRef receipt, StockMovementRow movement, StockMovementLine line) =>
-            line.Valuation is StockValuation.Stated or StockValuation.Follows or StockValuation.Fixed
-            && (movement.Kind == StockMovementKind.TransferIn || BringsBack(line) is not { } source || source.Version < receipt.Version)
-                ? line.Quantity
-                : 0m;
+        private decimal ChangeOfOthers(StockLineRef receipt, StockLineRef self, StockMovementLine line)
+        {
+            if (line.Valuation is not (StockValuation.Stated or StockValuation.Follows or StockValuation.Fixed))
+            {
+                return 0m;
+            }
+
+            if (Row(self)!.Kind != StockMovementKind.TransferIn && BringsBack(line) is { } source)
+            {
+                return source.Version < receipt.Version ? line.Quantity : 0m;
+            }
+
+            return line.Quantity < 0m || _average || !Change()!.Value.AtFifo ? line.Quantity : SentBackBeforeChange(self);
+        }
+
+        /// <summary>How many of the units a transfer brought were sent back before the change; 0 for any other goods in.</summary>
+        private decimal SentBackBeforeChange(StockLineRef arrived) =>
+            Line(arrived)!.Valuation != StockValuation.Follows ? 0m
+                : -(CostLine(arrived.Version, arrived.Line)?.Followers ?? []).Where(f => SameStream(f, _item.No, _location) && f.Version < Change()!.Value.Version).Sum(f => Line(f)!.Quantity);
 
         /// <summary>
         /// Whether what a movement's lines take of the receipt can be told: when a reversal takes more than came in since, what was there
@@ -1395,14 +1410,17 @@ internal static class CostAdjustment
                 return true;
             }
 
-            var (since, least) = (others.Since, 0m);
-            foreach (var line in movement.Lines.Where(l => !IsTake(l)))
+            var (since, missing) = (others.Since, false);
+            for (var i = 0; i < movement.Lines.Count && !missing; i++)
             {
-                since += ChangeOfOthers(receipt, movement, line);
-                least = Math.Min(least, since);
+                if (!IsTake(movement.Lines[i]))
+                {
+                    since += ChangeOfOthers(receipt, new StockLineRef(_item.No, _location, movement.Version, i + 1), movement.Lines[i]);
+                    missing = since < 0m && movement.Lines[i].Quantity < 0m;
+                }
             }
 
-            if (least == 0m)
+            if (!missing)
             {
                 return true;
             }
@@ -2254,7 +2272,7 @@ internal static class CostAdjustment
                 Origin = goods,
                 Note = note,
                 Earlier = (readBack ? earlier : earlier with { Units = Math.Abs(Line(goods)!.Quantity) })
-                    with { Others = change.AtFifo || earlier.Charge is null ? null : new CostOtherGoods(0m) },
+                    with { Others = earlier.Charge is null ? null : new CostOtherGoods(0m) },
             });
         }
 
@@ -2347,8 +2365,9 @@ internal static class CostAdjustment
                 }
 
                 var (arrived, named, taken) = Moved(row);
-                var balance = earlier.Balance + named - taken;
-                earlier = earlier with { OnHand = earlier.OnHand - arrived + taken, Balance = balance, Ahead = Math.Max(earlier.Ahead, balance) };
+                // Fewer than none on hand: goods of here went back later, and what they were too few for was of the goods themselves (#1069).
+                var (onHand, balance) = (earlier.OnHand.Value - arrived + taken, earlier.Balance + named - taken);
+                earlier = earlier with { OnHand = onHand, Balance = balance, Ahead = Math.Max(earlier.Ahead, balance + Math.Min(onHand, 0m)) };
             }
 
             return _earlier[0] = pass with { Version = pass.Origin!.Version + 1, Earlier = earlier with { OnHand = null, Balance = 0m } };
@@ -2445,7 +2464,7 @@ internal static class CostAdjustment
                     else if (others is not null)
                     {
                         // A reversed transfer or return took what the location's other goods were too few for (#1069).
-                        (others, taken) = TakenOfReceipt(goods, change, others, row, line);
+                        (others, taken) = TakenOfReceipt(goods, change, others, self, line);
                         taken = CostedBeforeListing(self) && Cross(line) is not null ? 0m : taken;
                     }
 
@@ -2454,9 +2473,14 @@ internal static class CostAdjustment
                         continue;
                     }
 
-                    var passed = Math.Min(ahead, taken);
-                    ahead -= passed;
-                    taken -= passed;
+                    if (IsTake(line))
+                    {
+                        var passed = Math.Min(ahead, taken);
+                        ahead -= passed;
+                        taken -= passed;
+                        others = others is null ? null : others with { Since = others.Since - passed };
+                    }
+
                     var before = For(given);
                     given = Math.Min(units, given + taken);
                     if (!rule1 && For(given) - before is var share and not 0m)

@@ -220,13 +220,12 @@ public sealed class PiecesLeftTests
     [MemberData(nameof(Names))]
     public async Task COST150_after_a_change_to_fifo_a_late_cost_is_shared_as_without_it(string name)
     {
-        // [SCENARIO] COST150: the cases with the late cost last, and WIDGET is changed to FIFO before it. The same with books of before #923, where
-        // the quantity on hand is looked for up to the change.
-        foreach (var old in new[] { false, true })
+        // [SCENARIO] COST150: the cases with the late cost last, and WIDGET is changed to FIFO before it, at its carrying value or at the FIFO value. The same with
+        // books of before #923, where the quantity on hand is looked for up to the change.
+        foreach (var (basis, old) in new[] { OpeningValueBasis.Carrying, OpeningValueBasis.Fifo }.SelectMany(b => new[] { (b, false), (b, true) }))
         {
             var x = PiecesLeftKit.Of(name, first: false, oneDay: false);
             var h = NewHarness(x.Givens);
-            var before = JournalOf(h).ToArray();
             Post(h, x.Bookings[..^1]);
             if (old)
             {
@@ -234,13 +233,30 @@ public sealed class PiecesLeftTests
                 Forget(h.Kernel, Shop);
             }
 
-            h.Run(ToFifo(Dec(10)));
+            h.Run(ToFifo(Jan1, basis));
+            var before = JournalOf(h).ToArray();
             h.Run(x.Bookings[^1]);
 
-            Assert.Equal(x.Result, AmountsOf(before, [.. JournalOf(h)]));
+            Assert.Equal((basis, SpreadOf(name, basis)), (basis, PiecesLeftKit.SpreadOf(before, [.. JournalOf(h)])));
             Assert.Empty(await All<CostPendingRow>(h.Kernel, InventoryReadNames.CostPending));
             EveryEntryBalances(h.Kernel);
         }
+
+        // Where the late cost goes. The FIFO value counts the last goods received: in case 4 that is the piece the late cost is for, so it stays with it; in case 12
+        // it is a piece of the second line, so the one of the first went back.
+        static Amounts SpreadOf(string name, OpeningValueBasis basis) => name.Split(' ')[0] switch
+        {
+            "1" or "2" => new(1.00m, 0m, 0m, 0m, 0m),
+            "3" => new(4.00m, 1.00m, 0m, 0m, 0m),
+            "4" when basis == OpeningValueBasis.Carrying => new(1.00m, 0m, 0m, 0m, 0m),
+            "12" when basis == OpeningValueBasis.Fifo => new(1.00m, 0m, 0m, 0m, 0m),
+            "4" or "5" or "6" or "12" => new(0m, 1.00m, 0m, 0m, 0m),
+            "7" => new(0m, 0m, 0m, 0m, 1.00m),
+            "8" => new(0m, 0m, 0m, 0m, 2.00m),
+            "9" => new(2.00m, 0m, 0m, 0m, 2.00m),
+            "10" => new(1.00m, 0m, 0m, 2.00m, 1.00m),
+            _ => new(6.00m, 0m, 0m, 4.00m, 0m),
+        };
     }
 
     /// <summary>Someone costs WIDGET until nothing waits, SHOP first; each time what is simulated is what is done.</summary>
