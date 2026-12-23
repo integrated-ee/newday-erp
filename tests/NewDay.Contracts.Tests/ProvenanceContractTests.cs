@@ -35,6 +35,7 @@ public sealed class ProvenanceContractTests
     [
         "bank-entry.reverse-posting",
         "company.archive", // company-archive (#699)
+        "company.set-country", // parties section 9 (#1017)
         "company.set-time-zone",
         "company.unarchive", // company-archive (#699)
         "dimension.set-global",

@@ -50,6 +50,7 @@
 | `annual-report.mapping/{company}:{definition}` | versioned record | `AnnualReportMappingState`: the company's own account → line rows, sorted by account (at most 2000) |
 | `annual-report.comparatives/{company}:{definition}:{fiscalYearStart}` | versioned record | `AnnualReportComparativesState`: the prior period's dates and the entered amounts per line |
 | `annual-report.year/{company}:{definition}:{fiscalYearStart}` | event stream, projected to `AnnualReportYearState` | the filings a person recorded for a year with one definition, in order: number, filing date, definition version and the exact file |
+| `annual-report.filed/{company}` | sync projection | `AnnualReportFiledRow`: the last fiscal year filed and its definition; while it is there `company.set-country` is refused (`annual-report.country-report-filed`, [parties](../../specs/slice-4/parties.md) section 9) |
 | `reporting.chart/{company}` | sync projection of `account.created` and `account.updated` (ADR 0017) | `ReportingChartState`: every account with its category, ordinal order; read by the define handler for the coverage check |
 
 The `home` module has no state of its own. It reads read models owned by other modules:

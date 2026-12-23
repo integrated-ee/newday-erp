@@ -313,6 +313,9 @@ public static class TaxFirstPeriodSources
 
     /// <summary>The company's <c>company.create</c> recorded it.</summary>
     public const string CompanyCreated = "company-created";
+
+    /// <summary>The company's <c>company.set-country</c> recorded it for a return of the new country (spec parties P78).</summary>
+    public const string CompanyCountryChanged = "company-country-changed";
 }
 
 /// <summary>Where the effective first period comes from (the record read <c>tax-return-start</c>).</summary>
