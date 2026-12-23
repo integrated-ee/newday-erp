@@ -164,32 +164,34 @@ function StatementSection({ statement, onOpenRecord }: { statement: StatementUpl
               <dd className="numeric">{`${amount(preview.closingBalance)} ${preview.currency}`}</dd>
             </div>
           </dl>
-          <table className="grid">
-            <thead>
-              <tr>
-                <th scope="col">{t('bank.upload.date')}</th>
-                <th scope="col" className="numeric">
-                  {t('bank.upload.amount')}
-                </th>
-                <th scope="col">{t('bank.upload.counterparty')}</th>
-                <th scope="col">{t('bank.upload.description')}</th>
-                <th scope="col">{t('bank.upload.proposal')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.lines.map((line) => (
-                <tr key={line.line}>
-                  <td>{formatDate(line.bookingDate, locale)}</td>
-                  <td className="numeric">{amount(line.amount)}</td>
-                  <td>{line.counterpartyName ?? ''}</td>
-                  <td>{[line.reference, line.remittanceText].filter((x): x is string => !!x).join(' · ')}</td>
-                  <td>
-                    <Proposal line={line} />
-                  </td>
+          <div className="table-scroll">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th scope="col">{t('bank.upload.date')}</th>
+                  <th scope="col" className="numeric">
+                    {t('bank.upload.amount')}
+                  </th>
+                  <th scope="col">{t('bank.upload.counterparty')}</th>
+                  <th scope="col">{t('bank.upload.description')}</th>
+                  <th scope="col">{t('bank.upload.proposal')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.lines.map((line) => (
+                  <tr key={line.line}>
+                    <td>{formatDate(line.bookingDate, locale)}</td>
+                    <td className="numeric">{amount(line.amount)}</td>
+                    <td>{line.counterpartyName ?? ''}</td>
+                    <td>{[line.reference, line.remittanceText].filter((x): x is string => !!x).join(' · ')}</td>
+                    <td>
+                      <Proposal line={line} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </section>

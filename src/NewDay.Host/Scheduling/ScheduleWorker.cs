@@ -16,12 +16,13 @@ namespace NewDay.Host.Scheduling;
 /// </summary>
 public sealed partial class ScheduleWorker : BackgroundService
 {
-    /// <summary>Configuration key of the tick interval in seconds.</summary>
+    /// <summary>Configuration key of the tick interval in seconds, at most a day.</summary>
     public const string TickSecondsKey = "Scheduler:TickSeconds";
 
     private readonly IServiceProvider _services;
     private readonly TimeProvider _time;
     private readonly ILogger<ScheduleWorker> _logger;
+    private readonly TimeSpan _tick;
 
     /// <summary>Creates the worker.</summary>
     /// <param name="services">The host's services (the kernel, the catalog, the principal check, the inputs).</param>
@@ -31,6 +32,7 @@ public sealed partial class ScheduleWorker : BackgroundService
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = services.GetService<ILogger<ScheduleWorker>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ScheduleWorker>.Instance;
+        _tick = PassInterval.Of(services.GetService<IConfiguration>(), TickSecondsKey, 60, TimeSpan.FromSeconds(1));
     }
 
     /// <inheritdoc />
@@ -44,8 +46,7 @@ public sealed partial class ScheduleWorker : BackgroundService
             }
         }
 
-        var seconds = _services.GetService<IConfiguration>()?.GetValue<int?>(TickSecondsKey) ?? 60;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, seconds)), _time);
+        using var timer = new PeriodicTimer(_tick, _time);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))

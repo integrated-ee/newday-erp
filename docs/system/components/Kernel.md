@@ -196,6 +196,17 @@ schedule saved earlier when it runs. A person sees that refusal as for any refus
 without the step (`schedule.update`), or pause it when it was the only one, which also takes the item out of the queue; the
 approval still waits in the queue for a person to decide.
 
+A run that the policy sends to a person is recorded alone as `awaiting-approval`, only by a plan with the scheduler's actor
+(`ScheduleRunner.SystemActor`; in any other plan the record is refused `kernel.invalid-plan`). The stored plan ends with the
+Succeeded record, so approving it runs the steps and records the run together, also after later occurrences. A rejected run is
+recorded `refused` by the next poll, whether the schedule is paused or not; approving a run of a paused schedule is refused
+`schedule.paused` and the run goes on waiting. After a stop between storing the plan and that record, the next poll writes the
+record if it builds the same plan for the same occurrence; otherwise the approval can only be rejected.
+**`ScheduleRunner.LastStepNeedsNoRightAsync`** says whether an approver needs no right to the last step of an approval: it is
+the record of a run, and the schedule says that the run waits for that plan, or the approval is answered already, so nothing of
+it runs again. The gateway asks it, so that the approver needs the right to the steps but not to that record, which nobody can
+have ([policy-engine](../../specs/slice-4/policy-engine.md) decision 19, #940).
+
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
 
