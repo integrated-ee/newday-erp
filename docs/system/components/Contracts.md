@@ -282,7 +282,8 @@ refusal of the last two exactly as a record that does not exist. A request names
 otherwise.
 `MayReadErrorText` is about one thing: a schedule run stored before #741 holds the text of its errors. `OldRunErrors` shows an
 error whose text the caller may not read by its codes, and leaves out whole a text that joins such an error with others, in the
-history of the runs, the run list and the schedule's view ([currencies](../../specs/slice-2/currencies.md) 8.10).
+history of the runs, the run list and the schedule's view ([currencies](../../specs/slice-2/currencies.md) 8.10). The view
+gives the codes beside the text, so there they decide.
 
 **What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
 `CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each

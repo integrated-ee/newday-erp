@@ -21,9 +21,13 @@ internal static partial class OldRunErrors
         bool InError(ScheduleRunError e) => (e.Message is not null || e.Suggestion is not null) && !policy.MayReadErrorText(caller, e.Code);
         bool InText(string? text) => text is not null && ErrorWithMessage().Matches(text).Any(m => !policy.MayReadErrorText(caller, m.Groups["code"].Value));
 
+        // A schedule gives the codes beside the text, so they decide wherever the text has a message.
+        bool InView(ScheduleView s) => InText(s.LastErrors)
+            || (s.LastErrors?.Contains(": ", StringComparison.Ordinal) == true && s.LastStoredErrors?.Any(e => !policy.MayReadErrorText(caller, e.Code)) == true);
+
         return !caller.SeesUntrustedText ? value : value switch
         {
-            ScheduleView schedule when InText(schedule.LastErrors) => schedule with { LastErrors = null },
+            ScheduleView schedule when InView(schedule) => schedule with { LastErrors = null },
             ScheduleRunRow row when InText(row.Errors) => row with { Errors = null },
             ScheduleRunState runs when runs.LastErrors.Any(InError) => runs with { LastErrors = [.. runs.LastErrors.Select(e => InError(e) ? ByCodes(e) : e)] },
             _ => value,
