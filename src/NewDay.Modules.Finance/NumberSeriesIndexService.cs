@@ -41,7 +41,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
     private const int PageSize = 500;
 
-    private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(500);
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), PollIntervalKey, TimeSpan.FromMilliseconds(500));
 
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
 
@@ -56,7 +56,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
         }
 
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(PollIntervalKey) ?? DefaultPollInterval;
+        var interval = _poll;
 
         // The kernel's subscriber waits on the kernel's start check: with Database:MigrateOnStartup off it never creates
         // the schema, and its polls fail (logged, backed off) until the migration job has run (#643).

@@ -686,9 +686,10 @@ alone leave an item behind when its event has passed: after a failure, or when a
 (`CostCloseBlockers.Pending`), on whatever date, with the same loop, batches and ids as after an event; the amounts do not
 depend on which of the two costed an item. `CostingService` runs it while it holds the lease, at the start and then every
 `Costing:PendingPassInterval` (default 15 minutes; zero: no pass at all, also not at the start), beside its event loop and
-with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day. They are read
-when the host makes the service, and with any other value the server does not start; the failure names the setting (a number
-alone counts days, so `60` is 60 days). The lease is given back when the event loop and both passes have ended.
+with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day, and
+`Costing:PollInterval` is at most a day. They are read when the host makes the service, and with any other value the server
+does not start; the failure names the setting (a number alone counts days, so `60` is 60 days). The lease is given back when
+the event loop and both passes have ended.
 
 The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
 none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
