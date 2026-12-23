@@ -284,6 +284,18 @@ public sealed partial class EInvoiceChannelSeamHostTests
         return (long)(await held.ExecuteScalarAsync(Ct))! == 1;
     }
 
+    /// <summary>
+    /// Runs the server, without a channel, until the invoices' PDFs are rendered. A send whose PDF is not there yet waits in a
+    /// row without a call (decision 14a as changed on 23 Dec 2026), so a test that counts the calls requests its sends only then.
+    /// </summary>
+    private static async Task RenderedAsync(Server server, CompanyId company, params string[] numbers)
+    {
+        await using (await StartedAsync(server, []))
+        {
+            await UntilAsync(async () => (await Task.WhenAll(numbers.Select(n => PdfOfAsync(server, company, n)))).All(pdf => pdf is not null), "the PDFs rendered", server);
+        }
+    }
+
     private static async Task<DocumentRenderState?> RenderOfAsync(Server server, CompanyId company, string number)
     {
         await using var kernel = await PostgresKernel.CreateAsync(server.Database, Modules(server.Environment), new PostgresKernelOptions(), Ct);
