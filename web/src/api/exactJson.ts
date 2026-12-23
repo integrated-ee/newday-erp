@@ -15,6 +15,9 @@ export class ExactNumber {
 
 export const isNumber = (value: unknown): value is number | ExactNumber => typeof value === 'number' || value instanceof ExactNumber;
 
+/** The type of an answer read by {@link parseJsonKept}: that of the contract, but for its numbers. */
+export type Kept<T> = T extends number ? number | ExactNumber : T extends object ? { [K in keyof T]: Kept<T[K]> } : T;
+
 /** The digits of a number as written, `124.00` or `0`. */
 export const numberText = (value: number | ExactNumber): string => String(value);
 

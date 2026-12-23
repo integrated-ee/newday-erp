@@ -5,15 +5,16 @@
  */
 import { useContext, type ReactNode } from 'react';
 import { adaptError, adaptLine } from '../api/adapt';
-import type { ContractSchema } from '../contracts/types';
 import { formatDate } from '../format/date';
+import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { localizeWarning, ServerTextContext } from '../i18n/serverText';
 import { recordForStreams } from '../records/recordModel';
 import type { EffectDifference, EffectStep, Place } from './compareEffects';
 import { ChangedRecord, madeBy, stepsRun, visibleProblem, type ShownEffect } from './Effect';
+import { useEntrySchema, useLineDetails, type Entry } from './journal';
 import { textOf, type Contract } from './labels';
-import { Empty, InTable, itemOf, MOST, numberShown, Said, useCard, useCut, Value, visible } from './values';
+import { Empty, InTable, itemOf, MOST, numberShown, Said, useCard, useCut, Value } from './values';
 
 /** An effect that is no longer the one that was shown. */
 export interface Changed {
@@ -64,20 +65,17 @@ interface Row {
   show: (side: unknown) => ReactNode;
 }
 
-type Entry = EffectStep['journalEntries'][number];
-
-/** The contracts describe no journal entry: which of its values are money or dates. */
-const LINE: ContractSchema = { properties: { amount: { 'x-money': true }, sourceAmount: { 'x-money': true }, taxDate: { format: 'date' } } };
-const ENTRY: ContractSchema = { properties: { postingDate: { format: 'date' }, lines: { items: LINE } } };
 
 function useRows({ before, now, changes }: Changed, commandId: string): Row[] {
   const { t, locale } = useI18n();
   const { contracts, records, company, commandLabel } = useCard();
   const texts = useContext(ServerTextContext);
+  const entrySchema = useEntrySchema();
+  const detailsOf = useLineDetails();
   const [madeBefore, madeNow] = [madeBy(before.steps), madeBy(now.steps)];
   const made = (key: string) => madeBefore(key) || madeNow(key);
   const several = Math.max(stepsRun(before.steps, commandId).length, stepsRun(now.steps, commandId).length) > 1;
-  /** For what no contract describes: only the labels of like-named fields. */
+  /** For what no contract describes. */
   const product = contracts.record(undefined);
 
   /** A value inside something a contract describes: `lines[0].unitPrice` is "Line 1 · Unit price". */
@@ -104,10 +102,11 @@ function useRows({ before, now, changes }: Changed, commandId: string): Row[] {
     return problem ? localizeWarning(visibleProblem(problem), texts, locale, { commandLabel }).message : undefined;
   };
 
-  const lineText = (line: Record<string, unknown>, currency: string) => {
+  const lineText = (line: Entry['lines'][number], currency: string) => {
     const { account, accountName, debit, credit, description } = adaptLine({ currency, ...line });
     const [side, amount] = /[1-9]/.test(credit) ? [t('journal.credit'), credit] : [t('journal.debit'), debit];
-    return [[account, accountName].filter(Boolean).join(' '), `${side} ${numberShown(amount, { 'x-money': true }, locale)} ${currency}`, description].filter(Boolean).join(', ');
+    const said = [[account, accountName].filter(Boolean).join(' '), `${side} ${numberShown(amount, { 'x-money': true }, locale)} ${currency}`, description, ...detailsOf(line)];
+    return said.filter(Boolean).join(', ');
   };
 
   const rowOf = ({ was, is, before: old, after: current }: EffectDifference): Row => {
@@ -138,11 +137,12 @@ function useRows({ before, now, changes }: Changed, commandId: string): Row[] {
         const entry = step.journalEntries[at]!;
         const label = [...command, ...(rest.length === 0 || step.journalEntries.length > 1 ? [t('card.entry', { of: formatDate(entry.postingDate, locale) })] : [])];
         if (rest.length === 0) {
-          const text = (side: Entry | undefined) => side && [side.documentNo, side.description, ...side.lines.map((line) => lineText(line, side.currency))].filter(Boolean).join('; ');
+          const text = (side: Entry | undefined) =>
+            side && [side.closing && t('journal.closing'), side.documentNo, side.description, ...side.lines.map((line) => lineText(line, side.currency))].filter(Boolean).join('; ');
           return said(label, [text(old as Entry | undefined), text(current as Entry | undefined)]);
         }
-        if (rest[0] !== 'lines' || rest.length !== 2) return value(label, sides, rest, product, ENTRY);
-        const text = (side: unknown) => side && lineText(side as Record<string, unknown>, entry.currency);
+        if (rest[0] !== 'lines' || rest.length !== 2) return value(label, sides, rest, product, entrySchema);
+        const text = (side: unknown) => side && lineText(side as Entry['lines'][number], entry.currency);
         return said([...label, t('form.line', { n: Number(rest[1]) + 1 })], [text(old), text(current)]);
       }
       case 'numbers':

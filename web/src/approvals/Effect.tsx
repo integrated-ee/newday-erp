@@ -7,13 +7,15 @@ import { adaptLine } from '../api/adapt';
 import type { Approval } from '../api/approvals';
 import type { TypedError } from '../contracts/types';
 import { formatDate, formatTime } from '../format/date';
+import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { recordForStreams } from '../records/recordModel';
 import { JournalLinesTable, Tag, WarningList } from '../widgets';
 import type { EffectStep } from './compareEffects';
+import { useLineDetails, type Entry } from './journal';
 import { textOf, type Contract } from './labels';
 import { FromModule, Withheld } from './RequestParts';
-import { Fields, isObject, membersOf, MOST, RecordName, Said, useCard, useCut, visible } from './values';
+import { isObject, MOST, RecordName, Said, useCard, useCut, Value } from './values';
 
 /** An effect as it was worked out. */
 export interface ShownEffect {
@@ -34,12 +36,15 @@ export const othersApproved = (run: readonly EffectStep[]): number => run.flatMa
  * approves another one (RVA36). That one's commands, with what they add, run right after the command that approves it, up to
  * the next command of this request.
  */
-function originsOf(run: readonly EffectStep[], request: Approval): ('added' | 'other-request' | null)[] {
-  // A command whose content may not be seen has no id here (RVA10): then its name tells that it was asked for.
-  const asked = (step: EffectStep) => request.steps.some((s) => (s.commandId ? s.commandId === step.commandId : s.command === step.command));
+function originsOf(run: readonly EffectStep[], { steps: asked }: Approval): ('added' | 'other-request' | null)[] {
+  /** How many of the commands asked for have run: they run in their order, each once. */
+  let done = 0;
   let inAnother = false;
   return run.map((step) => {
-    const own = asked(step);
+    // One whose content may not be seen has no id here (RVA10): when it is its turn, its name tells it.
+    const found = asked.findIndex((s, i) => i >= done && (s.commandId ? s.commandId === step.commandId : i === done && s.command === step.command));
+    const own = found >= 0;
+    if (own) done = found + 1;
     const origin = own ? null : inAnother ? 'other-request' : 'added';
     inAnother = (inAnother && !own) || othersApproved([step]) > 0;
     return origin;
@@ -138,14 +143,13 @@ function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | '
 }
 
 function ChangeMade({ change: { label, key, data, contract, event }, made }: { change: Change; made: (key: string) => boolean }) {
-  const { contracts } = useCard();
   return (
     <>
       <bdi>{visible(label)}</bdi>{' '}
       {key.includes('/') ? (
         <>
           <ChangedRecord of={key} data={data} made={made} kind={event} />{' '}
-          <Details of={label}>{() => <Fields members={isObject(data) ? membersOf(data, contract.schema, contract, contracts) : []} />}</Details>
+          <Details of={label}>{() => <Value name="" value={data} schema={contract.schema} contract={contract} />}</Details>
         </>
       ) : (
         <Withheld />
@@ -156,14 +160,15 @@ function ChangeMade({ change: { label, key, data, contract, event }, made }: { c
 
 /**
  * The record that a stream or a record key leads to, by its title. A key that leads to no kind of record says nothing beside
- * an event (`kind`), whose own label tells what happened; else it is shown without its company.
+ * an event (`kind`), whose own label tells what happened; else it is shown without its company, whose own record has its name.
  */
 export function ChangedRecord({ of: key, data, made, kind = false }: { of: string; data?: unknown; made: (key: string) => boolean; kind?: boolean }) {
   const { locale } = useI18n();
   const { records, company } = useCard();
   const about = recordForStreams([key], records, company.id);
   const meta = records.find((r) => r.entity === about?.entity);
-  if (!about || !meta) return kind ? null : <Said text={key.slice(key.indexOf('/') + 1).replace(`${company.id}:`, '')} />;
+  const id = key.slice(key.indexOf('/') + 1);
+  if (!about || !meta) return kind ? null : <Said text={id === company.id ? company.name : id.replace(`${company.id}:`, '')} />;
   const title = isObject(data) ? data[meta.titleField] : undefined;
   return (
     <>
@@ -188,8 +193,9 @@ function Details({ of, children }: { of: string; children: () => ReactNode }) {
 }
 
 /** The journal entries of a step. Lines that are cut still count in the totals, so part of an entry never looks unbalanced. */
-function Entries({ entries }: { entries: EffectStep['journalEntries'] }) {
+function Entries({ entries }: { entries: readonly Entry[] }) {
   const { t, locale } = useI18n();
+  const detailsOf = useLineDetails();
   const cut = useCut(
     entries.reduce((count, entry) => count + entry.lines.length, 0),
     MOST.rows,
@@ -197,7 +203,7 @@ function Entries({ entries }: { entries: EffectStep['journalEntries'] }) {
   let before = 0;
   return (
     <>
-      {entries.map(({ postingDate, documentNo, description, currency, lines }, i) => {
+      {entries.map(({ postingDate, documentNo, description, currency, lines, closing }, i) => {
         const first = before;
         before += lines.length;
         if (first >= cut.shown && lines.length > 0) return null;
@@ -207,6 +213,12 @@ function Entries({ entries }: { entries: EffectStep['journalEntries'] }) {
             caption={
               <>
                 {t('card.entry', { of: formatDate(postingDate, locale) })}
+                {closing && (
+                  <>
+                    {' '}
+                    <Tag>{t('journal.closing')}</Tag>
+                  </>
+                )}
                 {[documentNo, description].map((text, part) => text && <span key={part}> · <Said text={text} /></span>)}
               </>
             }
@@ -214,6 +226,16 @@ function Entries({ entries }: { entries: EffectStep['journalEntries'] }) {
             shown={cut.shown - first}
             row={(line) => cut.item(first + line)}
             text={(said) => <Said text={said} />}
+            details={(line) => {
+              const details = detailsOf(lines[line]!);
+              return (
+                details.length > 0 && (
+                  <div className="muted">
+                    <Said text={details.join(' · ')} />
+                  </div>
+                )
+              );
+            }}
           />
         );
       })}

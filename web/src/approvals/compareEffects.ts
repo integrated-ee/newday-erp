@@ -5,17 +5,18 @@
  * What the person saw is what is approved, so a doubt always goes one way: unless a text differs only in a number that was
  * drawn again, the effects differ, and the person looks once more.
  */
-import { isNumber, numberText } from '../api/exactJson';
+import { isNumber, numberText, type Kept } from '../api/exactJson';
+import type { components } from '../api/generated/results';
 
-/** One step of a simulation's answer, as the server writes it (`steps[]` of the CommandResult). */
-export interface EffectStep {
-  command: string;
-  commandId: string;
-  succeeded: boolean;
-  events: { stream: string; type: string; data: unknown }[];
-  records: { record: string; version: number; data: unknown }[];
-  journalEntries: { postingDate: string; documentNo: string | null; description: string | null; currency: string; lines: Record<string, unknown>[] }[];
-  numbers: { series: string; sequence: number; value: string }[];
+type Step = Kept<components['schemas']['CommandResult']['steps'][number]>;
+type Entry = Step['journalEntries'][number];
+
+/**
+ * One step of a simulation's answer, as the server writes it (`steps[]` of the CommandResult), typed from the generated
+ * contract. A line is read with the members it has; the warnings and errors are read by `adaptError`, as every other answer's.
+ */
+export interface EffectStep extends Omit<Step, 'journalEntries' | 'warnings' | 'errors'> {
+  journalEntries: (Omit<Entry, 'lines'> & { lines: Partial<Entry['lines'][number]>[] })[];
   warnings: Record<string, unknown>[];
   errors: Record<string, unknown>[];
 }

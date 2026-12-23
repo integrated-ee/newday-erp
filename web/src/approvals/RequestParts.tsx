@@ -7,12 +7,13 @@ import { useId, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router';
 import { approvalPath, type Approval } from '../api/approvals';
 import { formatDateTime } from '../format/date';
+import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { ActorName } from '../records/ActorName';
 import { usePrincipal } from '../records/principals';
 import { Tag } from '../widgets';
 import { fieldOf, textOf } from './labels';
-import { Fields, isNothing, isObject, membersOf, MOST, Said, useCard, useCut, visible } from './values';
+import { CommandFields, isNothing, isObject, MOST, Said, useCard, useCut, Value, type Member } from './values';
 
 /** A part of the card: a region named by its heading. */
 export function Part({ title, busy, children }: { title: string; busy?: boolean; children: ReactNode }) {
@@ -153,9 +154,7 @@ function AskedCommand({ command }: { command: Approval['steps'][number] }) {
   const contract = contracts.command(name);
   const inner = name === 'approval.approve' && isObject(input) && typeof input.approvalId === 'string' ? input.approvalId : undefined;
   // The command's own id says nothing to a person; the link to the inner request stands for its id.
-  const members = (isObject(input) ? membersOf(input, contract.schema, contract, contracts) : []).filter(
-    (m) => !(m.name === 'commandId' && m.value === command.commandId) && !(m.name === 'approvalId' && inner !== undefined),
-  );
+  const leaveOut = ({ name: field, value }: Member) => (field === 'commandId' && value === command.commandId) || (field === 'approvalId' && inner !== undefined);
   return (
     <>
       <h3 className="section-subtitle">
@@ -167,8 +166,13 @@ function AskedCommand({ command }: { command: Approval['steps'][number] }) {
           <Link to={approvalPath(inner)}>{t('card.openInner')}</Link>
         </p>
       )}
-      {command.withheld && <Withheld />}
-      {members.length > 0 && <Fields members={members} />}
+      {command.withheld ? (
+        <Withheld />
+      ) : isObject(input) ? (
+        <CommandFields value={input} contract={contract} leaveOut={leaveOut} />
+      ) : (
+        <Value name="" value={input} schema={contract.schema} contract={contract} />
+      )}
     </>
   );
 }

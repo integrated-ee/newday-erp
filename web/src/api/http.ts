@@ -104,7 +104,7 @@ const LOGO_NOT_SET = 'company-logo.not-set';
 const FEATURE_NOT_ENABLED = 'feature.not-enabled';
 
 /** True for the commands that change the tenant's contract view when they commit: feature.* and release-ring.set (FF43). */
-function changesContracts(command: string): boolean {
+export function changesContracts(command: string): boolean {
   return command.startsWith('feature.') || command === 'release-ring.set';
 }
 

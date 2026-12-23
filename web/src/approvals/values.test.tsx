@@ -1,4 +1,3 @@
-import { screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ExactNumber } from '../api/exactJson';
 import type { ContractSchema, Locale, RecordData } from '../contracts/types';
@@ -7,7 +6,7 @@ import { COMPANY, SECOND } from '../test/approvalCardPage';
 import { renderIn } from '../test/render';
 import { realCatalog } from '../test/vatReturnPages';
 import { Contracts, type Contract } from './labels';
-import { CardContext, Fields, membersOf } from './values';
+import { CardContext, CommandFields, Fields, membersOf } from './values';
 
 /*
  * Spec docs/specs/approval-review-card.md, decisions 6 to 8 (#116), written with the implementation: a value of a stored
@@ -17,10 +16,13 @@ import { CardContext, Fields, membersOf } from './values';
 const contracts = Contracts.of(realCatalog);
 const PERSON = '00000000-0000-4000-8000-0000000000aa';
 const CUSTOMER = '00000000-0000-4000-8000-0000000011c1';
-const described = (properties: Record<string, ContractSchema>, contract: Partial<Contract> = {}): Contract => ({ schema: { properties }, own: true, module: 'sales', nullKeeps: true, ...contract });
+const described = (properties: Record<string, ContractSchema>, contract: Partial<Contract> = {}): Contract => ({ schema: { properties }, own: true, module: 'sales', command: true, ...contract });
 
-/** Shows a stored object by its contract, and answers each label with what stands beside it. */
-async function shown(value: Record<string, unknown>, contract: Contract, locale: Locale = 'en'): Promise<Record<string, string>> {
+/** The text of an element as a person reads it: a blank that holds a number together is a blank. */
+const read = (element: Element) => element.textContent!.replaceAll('\u00A0', ' ');
+
+/** Shows a stored command, or what an event or a record holds, by its contract: its labels with their values, its lines of text, and the rows of its table. */
+async function page(value: Record<string, unknown>, contract: Contract, locale: Locale = 'en'): Promise<{ rows: Record<string, string>; lines: string[]; table: string[][] }> {
   const people = cachedResolver(async (id: string) => (id === PERSON ? { id, kind: 'person' as const, name: 'Mari Maasikas', email: 'mari@example.com', onBehalfOf: null } : null));
   const card = {
     catalog: realCatalog,
@@ -35,19 +37,29 @@ async function shown(value: Record<string, unknown>, contract: Contract, locale:
     <MemoryRouter>
       <PrincipalProvider resolve={people}>
         <CardContext.Provider value={card}>
-          <Fields members={membersOf(value, contract.schema, contract, contracts)} />
+          {contract.command ? <CommandFields value={value} contract={contract} /> : <Fields members={membersOf(value, contract.schema, contract, contracts)} />}
         </CardContext.Provider>
       </PrincipalProvider>
     </MemoryRouter>,
     locale,
   );
   await vi.waitFor(() => expect(container).not.toHaveTextContent('…'));
-  const rows = Object.fromEntries([...container.querySelectorAll('.record-field')].map((row) => [row.querySelector('dt')!.textContent!, row.querySelector('dd')!.textContent!.replaceAll(' ', ' ')]));
+  const all = (selector: string, of: Element = container) => [...of.querySelectorAll(selector)];
+  const seen = {
+    rows: Object.fromEntries(all('.record-field').map((row) => [read(row.querySelector('dt')!), read(row.querySelector('dd')!)])),
+    lines: all('p').map(read),
+    table: all('tr').map((row) => all('th, td', row).map(read)),
+  };
   unmount();
-  return rows;
+  return seen;
 }
 
+/** Each label with what stands beside it. */
+const shown = async (...of: Parameters<typeof page>) => (await page(...of)).rows;
+
 const said = (en: string, more: ContractSchema = {}): ContractSchema => ({ 'x-labels': { en }, ...more });
+const maybe = (en: string, more: ContractSchema = {}): ContractSchema => said(en, { type: ['string', 'null'], ...more });
+const LEFT_EMPTY = 'Left empty. A value that is there now may be cleared: ';
 
 it('numbers: money with two decimals or all it has, a quantity as short as it is, and nothing rounded', async () => {
   const contract = described({
@@ -58,13 +70,13 @@ it('numbers: money with two decimals or all it has, a quantity as short as it is
   });
   const value = { fee: 1200, cost: new ExactNumber('0.123456'), quantity: new ExactNumber('2.50000'), year: 2026, extra: new ExactNumber('1200.00'), huge: new ExactNumber('1.2e30') };
   expect(await shown(value, contract)).toEqual({ Fee: '1,200.00', 'Unit cost': '0.123456', Quantity: '2.5', Year: '2026', extra: '1,200.00', huge: '1.2e30' });
-  // A label in English only is the Estonian one of a like-named field, when there is one (RVA27).
+  // A label in English only is the Estonian one of a field of the same name that says the same, when there is one (RVA40).
   expect(await shown({ fee: 1200, quantity: new ExactNumber('2.50000') }, contract, 'et')).toEqual({ Fee: '1 200,00', Kogus: '2,5' });
 });
 
 it('a date is written as in the reader\'s language and kept on one line; what is no date is shown as a text', async () => {
   const contract = described({ due: said('Due', { format: 'date' }), at: said('At', { format: 'date-time' }), odd: said('Odd', { format: 'date' }) });
-  const value = { due: '2026-11-19', at: '2026-11-19T22:30:00Z', odd: '‮2026-11-19' };
+  const value = { due: '2026-11-19', at: '2026-11-19T22:30:00Z', odd: '\u202E2026-11-19' };
   expect(await shown(value, contract)).toEqual({ Due: '2026-11-19', At: '2026-11-20 00:30', Odd: '[U+202E]2026-11-19' });
   expect(await shown(value, contract, 'et')).toEqual({ Due: '19.11.2026', At: '20.11.2026 00:30', Odd: '[U+202E]2026-11-19' });
 });
@@ -74,16 +86,57 @@ it('the members stand in the order of the contract, and one that it does not kno
   expect(Object.keys(await shown({ stray: 'x', second: 'b', first: 'a' }, contract))).toEqual(['First', 'Second', 'stray']);
 });
 
-describe('a null', () => {
-  const properties = { kept: said('Kept'), cleared: said('Cleared', { 'x-null-clears': true }) };
-  const nothing = { kept: null, cleared: null, stray: null };
+// RVA38: nothing that a command leaves empty goes without a word.
+describe('what a command leaves empty', () => {
+  const properties = {
+    note: maybe('Note'),
+    phone: maybe('Phone', { 'x-null-clears': true }),
+    address: said('Address', { type: ['object', 'null'], properties: { street: said('Street', { type: 'string' }), city: maybe('City'), region: maybe('Region') } }),
+  };
 
-  it('that changes nothing is left out of a command of the product, and every other one is said', async () => {
-    expect(await shown(nothing, described(properties))).toEqual({ Cleared: '(empty)', stray: '(empty)' });
+  it('is named in one line under its fields, but for what its contract says is cleared, and for what the contract does not know', async () => {
+    const { rows, lines } = await page({ note: null, phone: null, address: null, stray: null }, described(properties));
+    expect(rows).toEqual({ Phone: '(empty)', stray: '(empty)' });
+    expect(lines).toEqual([`${LEFT_EMPTY}Note, Address`]);
   });
 
-  it('of anything else is always said: only the product\'s contracts tell what a null does', async () => {
-    expect(await shown(nothing, described(properties, { own: false, nullKeeps: false }))).toEqual({ Kept: '(empty)', Cleared: '(empty)', stray: '(empty)' });
+  it('is what is not there too, but for what then keeps its value', async () => {
+    const { rows, lines } = await page({ address: { street: 'Pikk 1', region: 'Harju' } }, described(properties));
+    expect(rows).toMatchObject({ Street: 'Pikk 1', Region: 'Harju' });
+    expect(Object.keys(rows)).not.toContain('Phone');
+    expect(lines).toEqual([`${LEFT_EMPTY}Note, Address · City`]);
+  });
+
+  it('is told of a command of a partner module as well', async () => {
+    const { lines } = await page({ note: null }, described(properties, { own: false, module: 'acme' }));
+    expect(lines).toEqual([`${LEFT_EMPTY}Note, Address`]);
+  });
+
+  it('needs no line when there is nothing', async () => {
+    expect((await page({ note: 'a', address: { street: 'Pikk 1', city: 'Tallinn', region: 'Harju' } }, described(properties))).lines).toEqual([]);
+  });
+
+  it('is no matter of an event or a record: what is empty there has a row, and what is not there is not missed', async () => {
+    const { rows, lines } = await page({ note: null, address: { street: 'Pikk 1', city: null } }, described(properties, { command: false }));
+    expect(rows).toMatchObject({ Note: '(empty)', City: '(empty)' });
+    expect(Object.keys(rows)).not.toContain('Phone');
+    expect(lines).toEqual([]);
+  });
+});
+
+// RVA39
+describe('a table of a list', () => {
+  const items: ContractSchema = { properties: { text: said('Text', { type: 'string' }), price: maybe('Price', { type: ['number', 'null'] }), discount: maybe('Discount', { type: ['number', 'null'] }) } };
+
+  it('has a column for each member of a command, and says of every cell without a value that it is empty', async () => {
+    const { table, lines } = await page({ lines: [{ text: 'a', price: 1.5, discount: null }, { text: 'b', price: null }] }, described({ lines: said('Lines', { items }) }));
+    expect(table).toEqual([['Text', 'Price', 'Discount'], ['a', '1.5', '(empty)'], ['b', '(empty)', '(empty)']]);
+    expect(lines).toEqual([]);
+  });
+
+  it('has a column for each member that one row of an event has', async () => {
+    const { table } = await page({ lines: [{ price: null }, { stray: 'x' }] }, described({ lines: said('Lines', { items }) }, { command: false }));
+    expect(table).toEqual([['Price', 'stray'], ['(empty)', '(empty)'], ['(empty)', 'x']]);
   });
 });
 
@@ -103,15 +156,43 @@ it('an id is what it stands for: a person, a company, a record with its page; on
 
 it('the arguments of a step of a schedule are read by the contract of the command they are for', async () => {
   const steps = [{ command: 'customer.update', arguments: { paymentTermsDays: 0, vatNumber: null, name: null } }];
-  const { container } = renderIn(
-    <MemoryRouter>
-      <CardContext.Provider value={{ catalog: realCatalog, contracts, records: [], company: COMPANY, companies: [COMPANY], readRecord: async () => null, commandLabel: (name) => contracts.commandLabel(name, 'en') }}>
-        <Fields members={membersOf({ steps }, contracts.command('schedule.create').schema, contracts.command('schedule.create'), contracts)} />
-      </CardContext.Provider>
-    </MemoryRouter>,
-  );
-  expect(screen.getByText('Change customer')).toBeInTheDocument();
-  const rows = [...container.querySelectorAll('td .record-field')].map((row) => row.textContent);
-  // As for the command itself: its VAT number is cleared, and a name that cannot be cleared is not said.
-  expect(rows).toEqual(['Payment terms (days)0', 'VAT number(empty)']);
+  const { rows, lines, table } = await page({ steps, reason: 'Every month' }, contracts.command('schedule.create'));
+  expect(table[1]![0]).toBe('Change customer');
+  // As for the command itself: its VAT number is cleared, and what else it leaves empty is named under its own fields.
+  expect(rows).toMatchObject({ 'Payment terms (days)': '0', 'VAT number': '(empty)' });
+  expect(lines).toEqual([`${LEFT_EMPTY}Name, Posting group, Expected version, VAT treatment, Blocked, Custom fields`]);
+});
+
+// RV25, RVA38: some commands of the product, with what their fields are called.
+describe('what the product\'s own commands leave empty', () => {
+  const input = (more: Record<string, unknown>) => ({ expectedVersion: 3, ...more });
+
+  it.each([
+    ['en', 'Legal name', 'Registration number, VAT number, Address, E-mail, Phone, Website, Bank accounts on documents', LEFT_EMPTY],
+    ['et', 'Ärinimi', 'Registrikood, KMKR number, Aadress, E-post, Telefon, Veebileht, Pangakontod dokumentidel', 'Tühjaks jäetud. Praegune väärtus võib kustuda: '],
+  ] as const)('company.set-details with a legal name only (%s)', async (locale, name, empty, told) => {
+    const nothing = Object.fromEntries(['registrationNumber', 'vatNumber', 'address', 'email', 'phone', 'website', 'bankAccounts'].map((member) => [member, null]));
+    for (const value of [input({ legalName: 'Kask OÜ', ...nothing }), input({ legalName: 'Kask OÜ' })]) {
+      const { rows, lines } = await page(value, contracts.command('company.set-details'), locale);
+      expect(rows).toMatchObject({ [name]: 'Kask OÜ' });
+      expect(lines).toEqual([`${told}${empty}`]);
+    }
+  });
+
+  it('company.set-details with an address that has a street only', async () => {
+    const rest = { registrationNumber: '10137025', vatNumber: 'EE100137025', email: 'a@example.com', phone: '1', website: 'example.com', bankAccounts: [] };
+    const { lines } = await page(input({ legalName: 'Kask OÜ', ...rest, address: { street: 'Pikk 1', street2: null, postalCode: '10123' } }), contracts.command('company.set-details'));
+    expect(lines).toEqual([`${LEFT_EMPTY}Address · Address line 2, Address · City, Address · Region`]);
+  });
+
+  it.each([['en', 'Callback phone', LEFT_EMPTY], ['et', 'Tagasihelistamise telefon', 'Tühjaks jäetud. Praegune väärtus võib kustuda: ']] as const)('vendor.set-callback-phone with no phone (%s)', async (locale, phone, told) => {
+    expect((await page(input({ vendorId: CUSTOMER, phone: null }), contracts.command('vendor.set-callback-phone'), locale)).lines).toEqual([`${told}${phone}`]);
+  });
+
+  it('customer.update: what its contract says is cleared has a row, and what is left out of that keeps its value and is not named', async () => {
+    const { rows, lines } = await page(input({ customerId: CUSTOMER, name: 'Kask OÜ', email: null, postingGroup: null }), contracts.command('customer.update'));
+    expect(rows).toMatchObject({ Name: 'Kask OÜ', 'E-mail': '(empty)' });
+    expect(Object.keys(rows)).not.toContain('Phone');
+    expect(lines).toEqual([`${LEFT_EMPTY}Posting group, VAT treatment, Blocked, Custom fields`]);
+  });
 });

@@ -192,6 +192,8 @@ export interface JournalLinesTableProps {
   shown?: number;
   /** How a text of a line is written, for one that did not come from this company's own people; as it is by default. */
   text?: (text: string) => ReactNode;
+  /** What else is said of a line, by its place, under its text. */
+  details?: (index: number) => ReactNode;
   /** What else the row of a line has, by its place. */
   row?: (index: number) => HTMLAttributes<HTMLTableRowElement> & RefAttributes<HTMLTableRowElement>;
 }

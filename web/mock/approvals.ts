@@ -3,7 +3,7 @@
 // as text; here they are numbers where the contract says so, as the server writes them.
 
 import type { Approval } from '../src/api/approvals.ts';
-import type { ActorRef, ContractSchema, EventSummary, JournalLine, TypedError } from '../src/contracts/types.ts';
+import type { ActorRef, ContractSchema, EventSummary, TypedError } from '../src/contracts/types.ts';
 import { SERVER_METADATA } from './data.ts';
 
 interface Contract {
@@ -96,7 +96,7 @@ export function approvalAnswer(held: Waiting, person: string): Approval {
 
 /** What a command did or would do, before it is written as an answer. */
 export interface Done {
-  result: { commandId: string; events: readonly EventSummary[]; journalLines: readonly JournalLine[]; numbers: readonly { series: string; number: string }[]; warnings: readonly TypedError[] };
+  result: { commandId: string; events: readonly EventSummary[]; numbers: readonly { series: string; number: string }[]; warnings: readonly TypedError[] };
   entries?: readonly { postingDate: string; documentNo: string; description: string | null; lines: readonly { account: string; accountName: string | null; amount: string; currency: string; description: string }[] }[];
 }
 
@@ -107,14 +107,14 @@ export interface StepAnswer {
   succeeded: boolean;
   events: { stream: string | undefined; type: string; data: unknown }[];
   records: { record: string | undefined; version: number; data: unknown }[];
-  journalEntries: { postingDate?: string; documentNo?: string; description?: string | null; currency?: string; lines: unknown[] }[];
+  journalEntries: { postingDate: string; documentNo: string; description: string | null; currency: string; lines: unknown[] }[];
   numbers: { series: string; sequence: number; value: string }[];
   warnings: readonly TypedError[];
   errors: TypedError[];
 }
 
 /** `version` says which version a saved record gets. */
-export function stepAnswer(command: string, { result, entries }: Done, version: (stream: string) => number = () => 1): StepAnswer {
+export function stepAnswer(command: string, { result, entries = [] }: Done, version: (stream: string) => number = () => 1): StepAnswer {
   const saved = result.events.filter((e) => e.type === 'record.saved');
   return {
     command,
@@ -122,17 +122,13 @@ export function stepAnswer(command: string, { result, entries }: Done, version: 
     succeeded: true,
     events: result.events.filter((e) => e.type !== 'record.saved').map(({ stream, type, data }) => ({ stream, type, data: typed(data, EVENTS.get(type)?.schema) })),
     records: saved.map(({ stream, data }) => ({ record: stream, version: version(stream ?? ''), data })),
-    journalEntries: entries
-      ? entries.map(({ postingDate, documentNo, description, lines }) => ({
-          postingDate,
-          documentNo,
-          description,
-          currency: lines[0]?.currency ?? 'EUR',
-          lines: lines.map(({ account, accountName, amount, description: text }) => ({ account, amount: Number(amount), dimensions: {}, description: text, accountName })),
-        }))
-      : result.journalLines.length > 0
-        ? [{ lines: [...result.journalLines] }]
-        : [],
+    journalEntries: entries.map(({ postingDate, documentNo, description, lines }) => ({
+      postingDate,
+      documentNo,
+      description,
+      currency: lines[0]?.currency ?? 'EUR',
+      lines: lines.map(({ account, accountName, amount, description: text }) => ({ account, amount: Number(amount), dimensions: {}, description: text, accountName })),
+    })),
     numbers: result.numbers.map(({ series, number }) => ({ series, sequence: Number(/\d+$/.exec(number)?.[0] ?? 1), value: number })),
     warnings: result.warnings,
     errors: [],
@@ -140,11 +136,11 @@ export function stepAnswer(command: string, { result, entries }: Done, version: 
 }
 
 /** The approval's own step, the first of its answer (RVA20). */
-export const approvedStep = (commandId: string, companyId: string, approvalId: string): StepAnswer => ({
+export const approvedStep = (commandId: string, companyId: string, approvalId: string, approver: ActorRef): StepAnswer => ({
   command: 'approval.approve',
   commandId,
   succeeded: true,
-  events: [{ stream: `approval/${companyId}:${approvalId}`, type: 'approval.approved', data: { approvalId } }],
+  events: [{ stream: `approval/${companyId}:${approvalId}`, type: 'approval.approved', data: { approvalId, approver } }],
   records: [],
   journalEntries: [],
   numbers: [],

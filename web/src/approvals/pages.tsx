@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from '
 import { Link, useParams } from 'react-router';
 import { isApprovalsClient, type Approval, type ApprovalsClient } from '../api/approvals';
 import type { ApiClient } from '../api/client';
+import { visible } from '../format/visible';
 import { useI18n, type MessageKey } from '../i18n';
 import { cachedResolver } from '../records/principals';
 import { useSession } from '../shell/session';
@@ -20,7 +21,7 @@ import { Contracts, textOf } from './labels';
 import { RejectQuestion } from './RejectQuestion';
 import { Asked, Heading, Part, Why, Words } from './RequestParts';
 import { useApproval, type EffectState, type Told } from './useApproval';
-import { CardContext, visible, type Card } from './values';
+import { CardContext, type Card } from './values';
 
 export function ApprovalPage() {
   const { approvalId = '' } = useParams();
@@ -58,12 +59,13 @@ const TOLD: Record<Told, MessageKey> = {
   'approval-waits': 'card.approvalStillWaits',
   'rejection-waits': 'card.answerStillWaits',
   unknown: 'card.noConnection',
+  archived: 'shell.archivedBanner',
 };
 
 function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsClient; approvalId: string }) {
   const { t, locale } = useI18n();
   const { catalog, company, companies, permitted } = useSession();
-  const { request, readFailed, load, effect, told, busy, outcome, commandId, approve, reject, tryAgain } = useApproval(client, approvalId);
+  const { request, readFailed, load, effect, canBeApproved, told, busy, outcome, commandId, approve, reject, tryAgain } = useApproval(client, approvalId);
   const [asking, setAsking] = useState(false);
   const toldAt = useRef<HTMLDivElement>(null);
   const effectAt = useRef<HTMLDivElement>(null);
@@ -110,7 +112,7 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
   const mayApprove = permitted?.('approval.approve') ?? true;
   const mayReject = permitted?.('approval.reject') ?? true;
   // In an archived company nothing can be changed, so nothing is answered either (decision 19), but for the way out of there.
-  const closed = (company.archived === true && !asksToUnarchive(request)) || (effect.kind === 'refused' && effect.why === 'archived');
+  const closed = (company.archived === true && !asksToUnarchive(request)) || told === 'archived' || (effect.kind === 'refused' && effect.why === 'archived');
   const canApprove = pending && !own && mayApprove && !closed && effect.kind !== 'refused';
   const canReject = pending && mayReject && !closed;
   // Nothing is sent while something runs, nor while nobody knows what became of the last answer.
@@ -153,7 +155,7 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
             {others > 0 && <p>{t('card.inner', { count: others })}</p>}
             <div className="button-row">
               {canApprove && (
-                <button type="button" className="button button-primary" disabled={waits || effect.kind !== 'shown'} onClick={() => void approve()}>
+                <button type="button" className="button button-primary" disabled={waits || !canBeApproved} onClick={() => void approve()}>
                   {t(busy === 'approve' ? 'card.approving' : 'card.approve')}
                 </button>
               )}

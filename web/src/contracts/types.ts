@@ -217,7 +217,7 @@ export interface ContractSchema {
   'x-money'?: boolean;
   /** The most decimals the number has. */
   'x-scale'?: number;
-  /** Null clears the stored value; without it, null leaves it as it is. */
+  /** Null clears the stored value, and the member may be left out to keep it. Without it nothing says what a null does. */
   'x-null-clears'?: boolean;
   /** The id of the record the command creates, drawn by whoever sends it. */
   'x-new-id'?: boolean;

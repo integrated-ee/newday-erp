@@ -1,6 +1,6 @@
 /*
  * What a request holds and what its approval writes, by their contracts (spec docs/specs/approval-review-card.md, decision
- * 7, RV26, RVA9, RVA27; #116): the members in their order, what each is called, the words of a fixed value and the kind of
+ * 7, RV26, RVA9, RVA40; #116): the members in their order, what each is called, the words of a fixed value and the kind of
  * record an id names. All of it comes from the catalogue, so a new command needs nothing here; what the catalogue does not
  * know keeps its contract name.
  */
@@ -15,12 +15,12 @@ export interface Contract {
   /** Whether it is the product's own: only then may a member borrow the label of a like-named field. */
   own: boolean;
   module: string | undefined;
-  /** Whether a null that clears nothing changes nothing, and is left out (decision 7): true for the product's own commands only. */
-  nullKeeps: boolean;
+  /** Whether it is a command: only of one is it told what it leaves empty (RVA38). */
+  command: boolean;
   label?: Texts;
 }
 
-const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, nullKeeps: false };
+const UNKNOWN: Contract = { schema: undefined, own: false, module: undefined, command: false };
 
 /** What the fields of one name are called and hold, over the product's own commands. */
 interface Named {
@@ -44,15 +44,15 @@ export class Contracts {
     for (const { name, label, module, partner, schema, fields } of catalog.commands) {
       const own = !partner;
       const whole = schema ?? schemaOfFields(fields);
-      this.commands.set(name, { label, schema: whole, module, own, nullKeeps: own });
+      this.commands.set(name, { label, schema: whole, module, own, command: true });
       // A module's words are its own: they never name what the product writes.
       if (own) {
         this.learn(whole, module);
         this.learnOptions(fields);
       }
     }
-    for (const { name, label, module, partner, schema } of catalog.events ?? []) this.events.set(name, { label, module, schema, own: !partner, nullKeeps: false });
-    for (const { entity, fields } of catalog.records ?? []) this.records.set(entity, { schema: schemaOfFields(fields), module: undefined, own: true, nullKeeps: false });
+    for (const { name, label, module, partner, schema } of catalog.events ?? []) this.events.set(name, { label, module, schema, own: !partner, command: false });
+    for (const { entity, fields } of catalog.records ?? []) this.records.set(entity, { schema: schemaOfFields(fields), module: undefined, own: true, command: false });
   }
 
   private static readonly known = new WeakMap<ContractCatalog, Contracts>();
@@ -73,21 +73,23 @@ export class Contracts {
 
   /**
    * What a member is called: its own label in the reader's language; else, as only commands have labels in every language,
-   * that of a like-named field of a command (RVA27); else its own English one, else its contract name.
+   * that of a command's field of the same name that says the same in English (RVA40); else its own English one, else its
+   * contract name.
    */
   label(name: string, schema: ContractSchema | undefined, contract: Contract, locale: Locale): string {
     const texts = schema?.['x-labels'];
-    return texts?.[locale] || (contract.own ? this.borrowed(name, texts?.en, contract.module, locale) : undefined) || textOf(texts, locale) || name;
+    return texts?.[locale] || (contract.own && texts?.en ? this.borrowed(name, texts.en, contract.module, locale) : undefined) || textOf(texts, locale) || name;
   }
 
-  private borrowed(name: string, english: string | undefined, module: string | undefined, locale: Locale): string | undefined {
-    let best: { text: string; rank: number; times: number } | undefined;
+  private borrowed(name: string, english: string, module: string | undefined, locale: Locale): string | undefined {
+    const said = gist(english);
+    let best: { text: string; near: boolean; times: number } | undefined;
     for (const { texts, module: from, times } of this.named.get(name)?.labels ?? []) {
       const text = texts[locale];
-      if (!text) continue;
-      // The one that says the same in English is meant alike; then the same module's, then the most usual one.
-      const rank = (english !== undefined && texts.en === english ? 2 : 0) + (module !== undefined && from === module ? 1 : 0);
-      if (!best || rank > best.rank || (rank === best.rank && times > best.times)) best = { text, rank, times };
+      if (!text || gist(texts.en) !== said) continue;
+      // The same module's words first, then the most usual ones.
+      const near = from === module;
+      if (!best || (near === best.near ? times > best.times : near)) best = { text, near, times };
     }
     return best?.text;
   }
@@ -140,6 +142,15 @@ export class Contracts {
     }
   }
 }
+
+/** What an English label says, without what does not change it: capitals, full stops and the word "id". */
+const gist = (label = ''): string =>
+  label
+    .toLowerCase()
+    .replaceAll('.', '')
+    .split(/\s+/)
+    .filter((word) => word !== '' && word !== 'id')
+    .join(' ');
 
 /** A field of a command's form, with its label and the words of its fixed values. */
 export const fieldOf = (catalog: ContractCatalog, command: string, field: string): FieldMeta | undefined =>

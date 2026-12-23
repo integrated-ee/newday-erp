@@ -78,6 +78,7 @@ it('simulates an approval as its own step and those of what was asked, and appro
   const { result, steps } = await admin.simulateApproval({ approvalId, commandId: APPROVE }, 'demo');
   expect(result.status).toBe('simulated');
   expect(steps.map((s) => s.command)).toEqual(['approval.approve', 'sales.post-invoice']);
+  expect(steps[0]!.events[0]!.data).toEqual({ approvalId, approver: { kind: 'person', id: 'admin@dev' } });
   const step = steps[1];
   expect(step).toMatchObject({ commandId: INVOICE, numbers: [{ series: 'SI', sequence: 1, value: 'SI-1' }], events: [{ type: 'sales.invoice-posted', data: { total: 124 } }] });
   expect(step!.journalEntries).toMatchObject([{ postingDate: '2026-11-05', documentNo: 'SI-1', currency: 'EUR', lines: [{ account: '1200', amount: 124 }, { account: '3000', amount: -100 }, { account: '2410', amount: -24 }] }]);
@@ -93,6 +94,22 @@ it('simulates an approval as its own step and those of what was asked, and appro
   expect((await admin.simulateApproval({ approvalId, commandId: APPROVE }, 'demo')).result).toMatchObject({ status: 'simulated', duplicate: true });
   expect(await admin.execute('approval.approve', { commandId: APPROVE, approvalId }, 'demo')).toMatchObject({ status: 'committed', duplicate: true });
   expect(await admin.query('sales.invoice-list', 'demo')).toHaveLength(1);
+});
+
+it('lets nobody approve what they may not do themselves, with a refusal for each such command, and lets them reject it', async () => {
+  const { server, admin } = await asked();
+  const rules = ['company.archive', 'company.unarchive'].map((command) => ({ code: command, actorKind: 'person', command, level: 'approval-required' }));
+  await admin.execute('policy.update', { commandId: crypto.randomUUID(), rules }, 'demo');
+  const steps = ['company.archive', 'company.unarchive', 'company.archive'].map((command) => ({ command, input: { commandId: crypto.randomUUID() } }));
+  const headers = { authorization: 'Bearer dev:admin@dev', 'x-company-id': 'demo' };
+  const { body } = server.handle({ method: 'POST', url: '/plans', headers, body: JSON.stringify({ planId: crypto.randomUUID(), steps }) });
+  const { approvalId } = (body as { policy: { approvalId: string } }).policy;
+
+  const accountant = clientOf(server, 'accountant@dev');
+  const missing = ['company.archive', 'company.unarchive'].map((command) => ({ code: 'auth.missing-scope', args: { command, scope: 'setup.admin' } }));
+  expect((await accountant.simulateApproval({ approvalId, commandId: APPROVE }, 'demo')).result).toMatchObject({ status: 'refused', gatewayStatus: 403, errors: missing });
+  expect(await accountant.execute('approval.approve', { commandId: APPROVE, approvalId }, 'demo')).toMatchObject({ status: 'refused', gatewayStatus: 403, errors: missing });
+  expect(await accountant.execute('approval.reject', { commandId: crypto.randomUUID(), approvalId, reason: 'duplicate' }, 'demo')).toMatchObject({ status: 'committed' });
 });
 
 it('keeps who rejected a request, why and with which note', async () => {

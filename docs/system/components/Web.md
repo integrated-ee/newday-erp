@@ -20,7 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
-[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA37, the approval card),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA44, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -50,10 +50,11 @@
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
   `company.archive` or `company.unarchive`, sent by the person or carried out by their approval (#116), the session reads
-  `/companies` again (`refreshingCompanies`; `foundCommitted` when the answer was lost and the card finds the request
-  approved). After `company.archive` of the company the app is in, it moves to the first active company by name,
-  remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with
-  no other active company it stays there, on the same page, remembered, and the banner shows (CA54).
+  `/companies` again (`refreshingCompanies`; `foundCommitted` when the card finds the request approved and no answer said
+  so: it was lost, or another person approved). After `company.archive` of the company the app is in, it moves to the
+  first active company by name, remembers it and keeps the names of both for the notice (`archiveMove`, CA53), and the
+  app frame then opens Home; with no other active company, and when another person approved the archive, it stays there,
+  on the same page, remembered, and the banner shows (CA54).
 
 ## Stack and build
 
@@ -173,14 +174,15 @@ annual report read (the years, a report, its mapping) refused the same way rejec
 any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
-`contracts/openapi.json` and writes two files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
-operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
-so a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
-`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read that
-is gone from the contract stops the script. It runs under TypeScript 5 through a `module.registerHooks` alias
-(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale; `tools/merge-main.sh` and
-the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `vatReconciliation.ts`, `system.ts` and
-`keyFigures.ts`.
+`contracts/openapi.json` and writes three files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
+operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients, so
+a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
+`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read
+that is gone from the contract stops the script. `src/api/generated/results.ts` holds the schemas named in `RESULTS`,
+today `CommandResult`, which types the steps of the approval card's effect. It runs under TypeScript 5 through a
+`module.registerHooks` alias (`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale;
+`tools/merge-main.sh` and the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`,
+`vatReconciliation.ts`, `system.ts` and `keyFigures.ts`.
 
 ## How pages come from UI metadata
 
@@ -457,7 +459,7 @@ the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, o
 range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
-| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` and `reads.ts` match `contracts/openapi.json`. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts`, `reads.ts` and `results.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
 runs the e2e suites.
@@ -741,7 +743,8 @@ held one answers the same approval (`duplicate: false`), a retry of a committed 
 `duplicate: true`, as the kernel says it; plans the same. `approval.approve` (never by the requester: `approval.self-approval`) runs what was held as its
 requester and commits it, so a retry is answered committed; `approval.reject` (`approval.note-required` for `other`)
 refuses every retry with `approval.rejected`; both take the item off the queue, answer `approval.not-found` and
-`approval.not-pending`, and are taken from any person (decision 13), never from the agent (`approval.person-required`). `GET
+`approval.not-pending`, and are taken from any person (decision 13), never from the agent (`approval.person-required`). An
+approval needs the scope of every command it runs, else it is refused 403 `auth.missing-scope`. `GET
 /approvals/{approvalId}` and a simulated or executed `approval.approve` answer in the server's form (`mock/approvals.ts`), the
 effect with the approval's own step first. `POST /simulate` and `POST /plans` run plans: a plan
 with a held step waits as a whole, a retry by its plan id answers the same approval, the plan id with other steps is a
@@ -808,7 +811,7 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 
 ## The approval card (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA37. Code in
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA44. Code in
 `src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
 
 **The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
@@ -831,18 +834,31 @@ with its events, the records it saves and its journal entries (`Effect.tsx`); th
 - Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
   the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
   nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
-  only; in Estonian they take the label of a like-named command field (RVA27).
+  only; in Estonian they take the label of a command field of the same name that says the same in English (RVA27, RVA40).
+- Every value that a command leaves empty is told (`CommandFields` in `values.tsx`, RVA38): a null in a member that the
+  contract marks with `x-null-clears` reads *(empty)* in its place, and all the others are named in one line under the
+  fields (`emptyIn`), those in an object of the command too. A member that is not in the stored input counts as null
+  when it may be null and has no such mark. A table of lines has a column for each of its members, and *(empty)* in a
+  cell without a value (RVA39).
+- A journal line has under its text what else it holds: its global dimensions by their numbers, its set of dimensions,
+  the tax date, the amount in the transaction's currency, the ledger; an entry that closes a year is marked
+  (`journal.ts`, RVA42). The members of an entry are typed from the generated contract, so a new one does not compile
+  before it has a label here.
 - What a partner module brought (`"partner": true` in the metadata) is marked as the module's, and its words are lent to
   nothing of the product's (RVA28).
-- A text from the request is only text: `Said` sets it apart in a `<bdi>`, `visible` writes a code such as `[U+202E]` for
-  characters that hide or turn text, and nothing of it becomes markup or a link (decision 8). Long texts and lists are cut
-  behind *Show all ({count})* (`useCut`).
+- A text from the request is only text: `Said` sets it apart in a `<bdi>`, `visible` (`format/visible.ts`) writes a code
+  such as `[U+202E]` for every character that cannot be seen or turns text, and nothing of it becomes markup or a link
+  (decision 8). `ActorName` does the same with the names of people, agents and modules wherever the app shows them
+  (RVA41). Long texts and lists are cut behind *Show all ({count})* (`useCut`).
 
 **Approving** (`useApproval.ts`). What was seen is what is approved: *Approve* simulates once more and compares the two
-answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, the card sends
-`approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed (`ChangedTable.tsx`). A
-card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has one bound to its
-reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn again.
+answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, the card
+sends `approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed
+(`ChangedTable.tsx`), which can be approved after one second, so that a second press is not taken for a decision on it
+(RVA43). A card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has
+one bound to its reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn
+again. When the card finds the request approved and no answer told it, since the answer was lost or another person
+approved, the session reads again what the commands changed: the companies and the contracts (`foundCommitted`, RVA44).
 
 | The server answers the simulation or the approval with | The card |
 |---|---|
@@ -851,7 +867,7 @@ reason and note (`useBoundIds`). One thing runs at a time, also for two clicks b
 | 401 | Signs in and comes back to the card; nothing is sent again by itself |
 | 403 | The server's text, and that the request can still be rejected |
 | `kernel.recent-sign-in-required` | The server's text, and to sign in again |
-| `company.archived` | The server's text; no actions. In an archived company this is every request but one: the one for exactly `company.unarchive` is approved, rejected and withdrawn as in any company (#885) |
+| `company.archived` | The server's text; no actions. When the app did not know it yet, it reads the companies again, and the card the request, which may be what archived it (RVA44). In an archived company this is every request but one: the one for exactly `company.unarchive` is approved, rejected and withdrawn as in any company (#885) |
 | any other refusal | *This request cannot be carried out now.* with the server's errors and *Try again*; it can still be rejected |
 
 **Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its
@@ -939,9 +955,9 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   and not shown.
 - The mock server imitates the policy engine for `approval-required` only (#812); conditions, consequence classes, commands
   that run along and the auto-run levels are the real server's, and so is a request that approves another request.
-- The approval card does not show the dimensions of a journal line beside it; they are among the event's fields behind
-  *Details*. A change between the card's last simulation and the commit is not shown to the person (approval-review-card,
-  decision 14).
+- The approval card shows the global dimensions of a journal line by their numbers and its set of dimensions by its id:
+  no read gives their names or what a set holds. The `kind` of an entry, a code for Explain, is not shown. A change
+  between the card's last simulation and the commit is not shown to the person (approval-review-card, decision 14).
 - Custom field values are not shown on record pages; a draft's only prefill the form.
 - Command ids live in the open page or in the session's client (`useBoundIds`, `sessionBoundIds`): they do not survive
   a reload and are not shared between tabs. The annual report's filing held for approval, then the page reloaded (or

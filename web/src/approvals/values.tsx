@@ -12,6 +12,7 @@ import { isNumber, numberText } from '../api/exactJson';
 import type { ActorRef, ContractCatalog, ContractSchema, Locale, RecordData, RecordMeta } from '../contracts/types';
 import { formatDate, formatDateTime } from '../format/date';
 import { formatDecimal, isCanonicalDecimal, trimDecimal } from '../format/decimal';
+import { visible } from '../format/visible';
 import { useI18n } from '../i18n';
 import { ActorName } from '../records/ActorName';
 import { usePrincipal, useResolved, type Resolver } from '../records/principals';
@@ -40,12 +41,6 @@ export function useCard(): Card {
 }
 
 /* ---------- Text ---------- */
-
-/** Characters that turn the direction of a text or cannot be seen. */
-const UNSEEN = /[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
-
-/** A text with a code, such as `[U+202E]`, in place of each character that would hide or turn what is written (decision 8). */
-export const visible = (text: string): string => text.replace(UNSEEN, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`);
 
 /** The most characters of a text, commands, plain values of a list and rows of a table that are shown at once (decision 9). */
 export const MOST = { characters: 300, commands: 20, values: 20, rows: 50 };
@@ -128,21 +123,48 @@ export interface Member {
   contract: Contract;
   /** The contract of the command that the value is sent to, when that describes it: the arguments of a schedule's step. */
   sentTo?: Contract;
+  /** What is left empty in the value is named under the fields of its command, and has no row (RVA38). */
+  named?: boolean;
 }
 
 /**
- * The members of an object in the order of its contract, which the database does not keep, then those it does not know. Of a
- * command, a null that clears nothing is left out: it changes nothing (decision 7).
+ * Whether a command leaves a member empty and its contract does not say what that does, so the card tells it (decision 7,
+ * RVA38). A member that the contract marks (`x-null-clears`) is cleared by a null and kept when it is not there.
  */
-export function membersOf(value: Record<string, unknown>, schema: ContractSchema | undefined, contract: Contract, contracts: Contracts): Member[] {
+function leftEmpty(value: Record<string, unknown>, name: string, member: ContractSchema): boolean {
+  if (member['x-null-clears']) return false;
+  return Object.hasOwn(value, name) ? value[name] === null : [member.type].flat().includes('null');
+}
+
+/**
+ * The members of an object in the order of its contract, which the database does not keep, then those it does not know. What a
+ * command leaves empty is a member too, unless it is `named` under the fields.
+ */
+export function membersOf(value: Record<string, unknown>, schema: ContractSchema | undefined, contract: Contract, contracts: Contracts, named = false): Member[] {
   const known = schema?.properties ?? {};
-  const has = (name: string) => Object.hasOwn(known, name);
-  const names = [...Object.keys(known).filter((name) => Object.hasOwn(value, name)), ...Object.keys(value).filter((name) => !has(name))];
-  return names.flatMap((name): Member[] => {
-    const member = has(name) ? known[name] : undefined;
-    if (value[name] === null && contract.nullKeeps && member && !member['x-null-clears']) return [];
+  const names = [
+    ...Object.keys(known).filter((name) => (contract.command && leftEmpty(value, name, known[name]!) ? !named : Object.hasOwn(value, name))),
+    ...Object.keys(value).filter((name) => !Object.hasOwn(known, name)),
+  ];
+  return names.map((name) => {
     const sentTo = name === 'arguments' && typeof value.command === 'string' ? contracts.command(value.command) : undefined;
-    return [{ name, value: value[name], schema: member, contract, ...(sentTo ? { sentTo } : {}) }];
+    return {
+      name,
+      value: Object.hasOwn(value, name) ? value[name] : null,
+      schema: Object.hasOwn(known, name) ? known[name] : undefined,
+      contract,
+      named,
+      ...(sentTo ? { sentTo } : {}),
+    };
+  });
+}
+
+/** The way to each member that a command leaves empty, also in an object of it. The rows of a list say it themselves. */
+export function emptyIn(value: Record<string, unknown>, schema: ContractSchema | undefined): (readonly [name: string, schema: ContractSchema])[][] {
+  return Object.entries(schema?.properties ?? {}).flatMap(([name, member]) => {
+    const inside = Object.hasOwn(value, name) ? value[name] : undefined;
+    if (isObject(inside)) return emptyIn(inside, member).map((way) => [[name, member] as const, ...way]);
+    return leftEmpty(value, name, member) ? [[[name, member] as const]] : [];
   });
 }
 
@@ -171,19 +193,53 @@ export function Fields({ members }: { members: readonly Member[] }) {
   );
 }
 
+interface CommandFieldsProps {
+  value: Record<string, unknown>;
+  contract: Contract;
+  /** The members that are not shown here. */
+  leaveOut?: (member: Member) => boolean;
+}
+
+/**
+ * A stored command by its contract: its fields, and in one line under them the names of those it leaves empty (T58), since a
+ * value that is there now may be cleared.
+ */
+export function CommandFields({ value, contract, leaveOut = () => false }: CommandFieldsProps) {
+  const { t } = useI18n();
+  const { contracts } = useCard();
+  const label = useLabel();
+  const members = membersOf(value, contract.schema, contract, contracts, true).filter((member) => !leaveOut(member));
+  const empty = emptyIn(value, contract.schema).map((way) => way.map(([name, schema]) => label({ name, schema, contract })).join(' · '));
+  // A module names its fields itself, so the names are set apart from the sentence.
+  const [before = '', after = ''] = t('card.leftEmpty').split('{fields}');
+  return (
+    <>
+      {(members.length > 0 || Object.keys(value).length === 0) && <Fields members={members} />}
+      {empty.length > 0 && (
+        <p>
+          {before}
+          <bdi>{empty.join(', ')}</bdi>
+          {after}
+        </p>
+      )}
+    </>
+  );
+}
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** One value, by what its contract says of it; as the server wrote it where the contract says nothing. */
 export function Value(member: Member) {
   const { t, locale } = useI18n();
   const { contracts, company, companies, commandLabel } = useCard();
-  const { name, value, schema, contract, sentTo } = member;
+  const { name, value, schema, contract, sentTo, named } = member;
+  if (sentTo && isObject(value)) return <CommandFields value={value} contract={sentTo} />;
   if (isNothing(value)) return <Empty />;
   if (typeof value === 'boolean') return t(value ? 'widget.yes' : 'widget.no');
   if (isNumber(value)) return numberShown(numberText(value), schema, locale);
   if (Array.isArray(value)) return value.every(isObject) ? <Rows {...member} items={value} /> : <Values {...member} items={value} />;
   if (isActor(value)) return <ActorName actor={value} />;
-  if (isObject(value)) return <Fields members={membersOf(value, sentTo ? sentTo.schema : schema, sentTo ?? contract, contracts)} />;
+  if (isObject(value)) return <Fields members={membersOf(value, schema, contract, contracts, named)} />;
 
   const text = String(value);
   const words = contracts.option(name, text, schema, contract, locale);
@@ -290,12 +346,14 @@ function Rows({ items, name, schema, contract }: List<Record<string, unknown>>) 
     );
   }
 
-  // The columns are those of all rows, also the ones that are cut; one with nothing in any row is left out.
-  const cells = rows.map((row) => new Map(row.filter((m) => m.value !== null || m.schema?.['x-null-clears']).map((m) => [m.name, m])));
-  const named = new Map(cells.flatMap((row) => [...row]));
-  const columns = [...new Set([...Object.keys(schema?.items?.properties ?? {}), ...named.keys()])].flatMap((column) => named.get(column) ?? []);
-  const words = new Set(cells.flatMap((row) => [...row.values()].filter((m) => m.value !== null && !isNumber(m.value)).map((m) => m.name)));
-  const align = (column: string) => (words.has(column) ? undefined : 'right');
+  // The columns are those of all rows, also the ones that are cut.
+  const cells = rows.map((row) => new Map(row.map((m) => [m.name, m])));
+  const all = new Map(cells.flatMap((row) => [...row]));
+  const columns = [...new Set([...Object.keys(schema?.items?.properties ?? {}), ...all.keys()])].flatMap((column) => all.get(column) ?? []);
+  const filled = rows.flat().filter((m) => m.value !== null);
+  const numbers = new Set(filled.filter((m) => isNumber(m.value)).map((m) => m.name));
+  const words = new Set(filled.filter((m) => !isNumber(m.value)).map((m) => m.name));
+  const align = (column: string) => (numbers.has(column) && !words.has(column) ? 'right' : undefined);
   return (
     <InTable.Provider value={true}>
       <div className="grid-scroll">
@@ -315,7 +373,7 @@ function Rows({ items, name, schema, contract }: List<Record<string, unknown>>) 
               <tr key={i} {...cut.item(i)}>
                 {columns.map(({ name: column }) => (
                   <td key={column} data-align={align(column)}>
-                    {row.has(column) && <Value {...row.get(column)!} />}
+                    {row.has(column) ? <Value {...row.get(column)!} /> : <Empty />}
                   </td>
                 ))}
               </tr>

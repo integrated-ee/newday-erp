@@ -10,13 +10,18 @@ import { renderIn } from '../test/render';
 import { ApprovalPage } from './pages';
 
 /*
- * Spec docs/specs/approval-review-card.md, RV34 and RV34a (erratum #885; #116), written with the implementation: in an archived
- * company only the request to take it out of the archive can be answered, and the app then shows that it is out. The app's frame,
- * session and pages over the mock server, for the person who approves and the one who asked.
+ * Spec docs/specs/approval-review-card.md, RV34, RV34a (erratum #885) and RVA44 (#116), written with the implementation: in an
+ * archived company only the request to take it out of the archive can be answered, and the app then shows that it is out,
+ * whoever answered it. The app's frame, session and pages over the mock server, for the person who approves and the one who asked.
  */
 
 const ASKER = 'admin@dev';
-const APPROVER = 'accountant@dev';
+const APPROVER = 'second-admin@dev';
+/** One more person who may archive a company: nobody approves what they may not do themselves (PE56). */
+vi.mock('../auth/devUsers', async (original) => {
+  const { DEV_USERS } = await original<typeof import('../auth/devUsers')>();
+  return { DEV_USERS: [...DEV_USERS, { ...DEV_USERS.find((u) => u.email === 'admin@dev')!, email: 'second-admin@dev', name: 'Second admin' }] };
+});
 const BANNER = 'This company is archived. Everything can be looked at; nothing can be changed.';
 const ACTIONS = ['Approve', 'Reject', 'Withdraw'];
 
@@ -24,12 +29,16 @@ const ACTIONS = ['Approve', 'Reject', 'Withdraw'];
 const signedIn: { auth: unknown } = { auth: null };
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => signedIn.auth }));
 
-/** The server of the test; `losing` keeps the answer to an approval from arriving, once. */
+/** The server of the test, and what was read from it; `losing` keeps the answer to an approval from arriving, once. */
 let server: MockServer;
+let reads: string[];
 let losing: boolean;
 const fetchOver: typeof fetch = async (url, init) => {
   const path = String(url);
+  if ((init?.method ?? 'GET') === 'GET') reads.push(path);
   const headers = Object.fromEntries([...new Headers(init?.headers)].map(([name, value]) => [name.toLowerCase(), value]));
+  // The mock seeds one admin's role: the second one may run the same commands.
+  if (path === '/me/commands') headers.authorization = `Bearer dev:${ASKER}`;
   const { status, body } = server.handle({ method: init?.method ?? 'GET', url: path, headers, body: String(init?.body ?? '') });
   if (losing && path === '/commands/approval.approve') {
     losing = false;
@@ -38,23 +47,28 @@ const fetchOver: typeof fetch = async (url, init) => {
   return new Response(body === null ? null : JSON.stringify(body), { status });
 };
 
-const asker = () => new HttpApiClient({ baseUrl: '', getToken: async () => `dev:${ASKER}`, fetch: fetchOver });
+const clientOf = (person: string) => new HttpApiClient({ baseUrl: '', getToken: async () => `dev:${person}`, fetch: fetchOver });
+const asker = () => clientOf(ASKER);
 const payload = (more: Record<string, unknown> = {}): CommandPayload => ({ commandId: crypto.randomUUID(), ...more });
 
 beforeEach(async () => {
   server = new MockServer();
+  reads = [];
   losing = false;
   vi.stubGlobal('fetch', fetchOver);
   window.localStorage.clear();
   window.localStorage.setItem('newday.company', 'demo');
-  const rule = (command: string) => ({ code: command, actorKind: 'person', command, level: 'approval-required' });
-  await asker().execute('policy.update', payload({ rules: [rule('company.unarchive'), rule('customer.create')] }), 'demo');
+  await holds('company.unarchive', 'customer.create');
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** The asker asks to unarchive the company, which waits. */
-async function asked(): Promise<string> {
-  const { approvalId } = await asker().execute('company.unarchive', payload({ provenance: { reason: 'Back in use' } }), 'demo');
+/** From now on these commands of a person wait for another person. */
+const holds = (...commands: string[]) =>
+  asker().execute('policy.update', payload({ rules: commands.map((command) => ({ code: command, actorKind: 'person', command, level: 'approval-required' })) }), 'demo');
+
+/** The asker sends a command that waits: to unarchive the company, unless the test says otherwise. */
+async function asked(command = 'company.unarchive', input: Record<string, unknown> = {}): Promise<string> {
+  const { approvalId } = await asker().execute(command, payload({ provenance: { reason: 'Back in use' }, ...input }), 'demo');
   return approvalId!;
 }
 const archive = () => asker().execute('company.archive', payload(), 'demo');
@@ -150,5 +164,64 @@ describe('any other request waits until the company is out of the archive', () =
     openAs(ASKER, waiting.policy.approvalId);
     expect(await screen.findByText(/^This is your own request/)).toBeInTheDocument();
     expect(offered()).toEqual([]);
+  });
+});
+
+// RVA44: the app shows what an approval did also when no answer said so.
+describe('what the app knows is read again', () => {
+  it.each([
+    ['company.unarchive', true],
+    ['company.archive', false],
+  ] as const)('when somebody else has approved %s: the banner is right, and the app stays in the company', async (command, archived) => {
+    if (archived) await archive();
+    else await holds(command);
+    const approvalId = await asked(command);
+    const { user } = openAs(ASKER, approvalId);
+    const withdraw = await screen.findByRole('button', { name: 'Withdraw' });
+    expect(screen.queryByText(BANNER) !== null).toBe(archived);
+
+    await clientOf(APPROVER).execute('approval.approve', payload({ approvalId }), 'demo');
+    await user.click(withdraw);
+    await user.click(screen.getByRole('radio', { name: 'It is not needed' }));
+    await user.click(screen.getByRole('button', { name: 'Withdraw request' }));
+
+    expect(await screen.findByText('Second admin has approved this request.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(BANNER) !== null).toBe(!archived));
+    // Not moved to another company, as after an archive of one's own (company-archive CA53): the card is about this one.
+    expect(screen.getByText('Second admin has approved this request.')).toBeInTheDocument();
+    expect(screen.queryByText(/^You have archived/)).toBeNull();
+  });
+
+  it.each([
+    [ASKER, 'Withdraw', 'Withdraw request', null],
+    [APPROVER, 'Reject', 'Reject request', 'This company is archived: Reject cannot change anything in it.'],
+  ])('when the company was archived since the card was opened, and the request still waits: %s sees no more actions', async (person, press, send, refusal) => {
+    const { user } = openAs(person, await asked('customer.create', { customerId: crypto.randomUUID(), name: 'Saare Kala OÜ', postingGroup: 'DOMESTIC' }));
+    await user.click(await screen.findByRole('button', { name: press }));
+    await archive();
+    await user.click(screen.getByRole('radio', { name: 'It is not needed' }));
+    await user.click(screen.getByRole('button', { name: send }));
+
+    // The app's banner, and what the press is answered with, which has the focus.
+    await waitFor(() => expect(screen.getAllByText(BANNER)).toHaveLength(refusal ? 1 : 2));
+    expect(document.activeElement).toHaveTextContent(refusal ?? BANNER);
+    expect(offered()).toEqual([]);
+    expect(screen.getByText('Waiting for approval')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['its answer comes', false],
+    ['its answer is lost', true],
+  ])('when a feature is switched on, and %s: the contracts', async (_, lost) => {
+    await holds('feature.enable');
+    const { user } = openAs(APPROVER, await asked('feature.enable', { feature: 'planning' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    const before = reads.filter((path) => path === '/contracts').length;
+
+    losing = lost;
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+
+    await screen.findByText(/^Approved: /);
+    await waitFor(() => expect(reads.filter((path) => path === '/contracts')).toHaveLength(before + 1));
   });
 });

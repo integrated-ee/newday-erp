@@ -29,8 +29,11 @@ export type EffectState =
   | { kind: 'refused'; why: 'now' | 'right' | 'sign-in' | 'archived'; errors: readonly TypedError[] }
   | { kind: 'shown'; effect: ShownEffect; changed: Changed | null };
 
-/** What the card says of an answer that got no answer: it looks, the request still waits, or it cannot look either. */
-export type Told = 'checking' | 'approval-waits' | 'rejection-waits' | 'unknown';
+/**
+ * What the card says of an answer that got no answer: it looks, the request still waits, or it cannot look either; and to
+ * somebody who sees no effect, that the company was archived since the card was opened.
+ */
+export type Told = 'checking' | 'approval-waits' | 'rejection-waits' | 'unknown' | 'archived';
 
 /** What came of a press: it takes the focus, as the pressed button may be gone. */
 export type Outcome = 'told' | 'effect' | 'answer';
@@ -44,24 +47,33 @@ export interface Answered {
   path?: string;
 }
 
+type Refused = Extract<EffectState, { kind: 'refused' }> & { result: CommandResult };
+
 /** What the server made of something that was sent, when it did not do it. */
 type NotDone =
-  | (Extract<EffectState, { kind: 'refused' }> & { result: CommandResult })
-  /** The request, or one inside it, waits no longer. */
-  | { kind: 'not-pending'; errors: readonly TypedError[] }
+  | Refused
+  /**
+   * The request may be answered: it waits no longer, or one inside it does not, or the company was archived since, maybe by
+   * this request. When it still waits, the `refusal` says why nothing was done.
+   */
+  | { kind: 'look'; refusal?: Refused }
   | { kind: 'no-answer' }
   /** The app shows Sign in, and comes back to the card. */
   | { kind: 'signed-out' };
 
-function replyOf(result: CommandResult): NotDone | { kind: 'done'; result: CommandResult } {
+/** `archived` tells whether the app knows the company to be archived. */
+function replyOf(result: CommandResult, archived: boolean): NotDone | { kind: 'done'; result: CommandResult } {
   const { errors, gatewayStatus = 422 } = result;
   const has = (code: string) => errors.some((error) => error.code === code);
   if (result.status !== 'refused') return { kind: 'done', result };
   if (gatewayStatus >= 500 || gatewayStatus === 429) return { kind: 'no-answer' };
-  if (has('approval.not-pending')) return { kind: 'not-pending', errors };
   const why = has('company.archived') ? 'archived' : has('kernel.recent-sign-in-required') ? 'sign-in' : gatewayStatus === 403 ? 'right' : 'now';
-  return { kind: 'refused', why, errors, result };
+  const refusal: Refused = { kind: 'refused', why, errors, result };
+  return has('approval.not-pending') || (why === 'archived' && !archived) ? { kind: 'look', refusal } : refusal;
 }
+
+/** How long the effect stands on the card, once it is another one, before it can be approved: a second press was for the one before (RVA43). */
+const MOMENT = 1_000;
 
 const isSignedOut = (error: unknown) => error instanceof ApiError && error.status === 401;
 const lost = (error: unknown): NotDone => ({ kind: isSignedOut(error) ? 'signed-out' : 'no-answer' });
@@ -93,6 +105,8 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
   const [request, setRequest] = useState<Approval | null>();
   const [readFailed, setReadFailed] = useState(false);
   const [effect, setEffect] = useState<EffectState>({ kind: 'working' });
+  /** The changed effect that has stood there for a moment. */
+  const [settled, setSettled] = useState<EffectState | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const [busy, setBusy] = useState<'approve' | 'reject' | 'look' | null>(null);
   const [outcome, setOutcome] = useState<{ of: Outcome } | null>(null);
@@ -130,8 +144,8 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     try {
       const { result, steps } = await client.simulateApproval({ approvalId, commandId }, company.id);
       // A duplicate is what the server keeps under the card's id: its approval was carried out.
-      if (result.duplicate) return { kind: 'not-pending', errors: [] };
-      const reply = replyOf(result);
+      if (result.duplicate) return { kind: 'look' };
+      const reply = replyOf(result, company.archived === true);
       return reply.kind === 'done' ? { kind: 'effect', effect: { steps, warnings: result.warnings, at: new Date().toISOString() } } : reply;
     } catch (error) {
       return lost(error);
@@ -140,7 +154,7 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
 
   const send = async (command: string, payload: Record<string, unknown>) => {
     try {
-      return replyOf(await client.execute(command, payload, company.id));
+      return replyOf(await client.execute(command, payload, company.id), company.archived === true);
     } catch (error) {
       return lost(error);
     }
@@ -154,8 +168,11 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     void navigate(QUEUE_HREF, { state: { answered } });
   };
 
-  /** Reads where the request stands and says it. `refusal` is what the approval was refused with, when it was. */
-  const look = async (here: () => boolean, refusal: readonly TypedError[] = []): Promise<Outcome | undefined> => {
+  // Whoever may approve sees the effect: the simulation is the approver's (decision 5).
+  const approves = request?.status === 'pending' && !request.own && (permitted?.('approval.approve') ?? true);
+
+  /** Reads where the request stands and says it. `refusal` is what the answer was refused with, when it was. */
+  const look = async (here: () => boolean, refusal?: Refused): Promise<Outcome | undefined> => {
     let found: Approval | null;
     try {
       found = await client.getApproval(approvalId, company.id);
@@ -167,13 +184,15 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     setTold(null);
     setRequest(found);
     if (found === null) return undefined;
-    if (found.status !== 'pending') {
-      if (!pressed.current || found.decidedBy?.id !== user?.id) return 'answer';
-      if (found.status === 'approved') foundCommitted?.(found.steps.map((step) => step.command));
-      return leave(found.status === 'approved' ? 'approved' : found.own ? 'withdrawn' : 'rejected', found.labels);
-    }
-    // It waits, so the refusal is about a request inside this one.
-    if (refusal.length > 0) return show({ kind: 'refused', why: 'now', errors: refusal });
+    const mine = pressed.current && found.decidedBy?.id === user?.id;
+    // What ran, by this request or another one, though no answer said so: the app reads what it changed (RVA44). The effect
+    // also has the commands of the requests that this one approves.
+    const ran = found.status === 'approved' ? [...found.steps, ...(effect.kind === 'shown' ? effect.effect.steps : [])].map((step) => step.command) : [];
+    if (refusal?.why === 'archived') ran.push('company.archive');
+    if (ran.length > 0) foundCommitted?.([...new Set(ran)], mine);
+    if (found.status !== 'pending') return mine ? leave(found.status === 'approved' ? 'approved' : found.own ? 'withdrawn' : 'rejected', found.labels) : 'answer';
+    // It waits, so the refusal is about a request inside this one, or about the company.
+    if (refusal) return refusal.why === 'archived' && !approves ? tell('archived') : show(refusal);
     return unanswered.current ? tell(unanswered.current === 'approve' ? 'approval-waits' : 'rejection-waits') : show({ kind: 'failed' });
   };
 
@@ -182,15 +201,23 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     setEffect({ kind: 'working' });
     const reply = await simulate();
     if (!here() || reply.kind === 'signed-out') return undefined;
-    if (reply.kind === 'not-pending') return look(here, reply.errors);
+    if (reply.kind === 'look') return look(here, reply.refusal);
     return show(reply.kind === 'effect' ? { ...reply, kind: 'shown', changed: null } : reply.kind === 'refused' ? reply : { kind: 'failed' });
   };
 
-  // The first time by itself, for whoever may approve: the simulation is the approver's (decision 5).
-  const approves = request?.status === 'pending' && !request.own && (permitted?.('approval.approve') ?? true);
+  // The first time by itself.
   useEffect(() => {
     if (approves) void workOut(live());
   }, [approves]);
+
+  const changed = effect.kind === 'shown' && effect.changed !== null;
+  useEffect(() => {
+    if (!changed) return undefined;
+    const timer = window.setTimeout(() => setSettled(effect), MOMENT);
+    return () => window.clearTimeout(timer);
+  }, [changed, effect]);
+  /** Whether the effect is there to be approved. */
+  const canBeApproved = effect.kind === 'shown' && (!changed || settled === effect);
 
   /** Runs what a press asks for, unless something runs. */
   const act = async (what: 'approve' | 'reject' | 'look', action: (here: () => boolean) => Promise<Outcome | undefined>): Promise<void> => {
@@ -207,8 +234,9 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
     }
   };
 
-  const approve = () =>
-    act('approve', async (here) => {
+  const approve = async () => {
+    if (!canBeApproved) return;
+    await act('approve', async (here) => {
       if (!request || effect.kind !== 'shown') return undefined;
       setTold(null);
       const again = await simulate();
@@ -228,8 +256,8 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
           return leave('approved', request.labels, reply.result);
         case 'refused':
           return show(reply);
-        case 'not-pending':
-          return look(here, reply.errors);
+        case 'look':
+          return look(here, reply.refusal);
         case 'no-answer':
           // Without an answer to the simulation nothing was sent (RVA25), unless something was before.
           if (!unanswered.current) return show({ kind: 'failed' });
@@ -239,6 +267,7 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
           return undefined;
       }
     });
+  };
 
   /** Rejects the request, or withdraws the person's own; answers what the server refused that with. */
   const reject = async ({ reason, note }: Rejection): Promise<readonly TypedError[]> => {
@@ -258,8 +287,8 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
         case 'refused':
           errors = reply.errors;
           return undefined;
-        case 'not-pending':
-          return look(here, reply.errors);
+        case 'look':
+          return look(here, reply.refusal);
         case 'no-answer':
           tell('checking');
           return look(here);
@@ -278,5 +307,5 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
       return look(here);
     });
 
-  return { commandId, request, readFailed, load, effect, told, busy, outcome, approve, reject, tryAgain };
+  return { commandId, request, readFailed, load, effect, canBeApproved, told, busy, outcome, approve, reject, tryAgain };
 }

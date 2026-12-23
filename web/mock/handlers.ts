@@ -514,7 +514,8 @@ export class MockServer {
   private audits: Audit[] = [];
   private changes: Change[] = [...seedHistory(this.customers), ...seedAccountHistory(this.accounts), ...seedSetupHistory(this.currencies, this.schedules)];
   private queue = seedQueue();
-  private committed = new Map<string, CommandResult>();
+  /** What each committed command did, by its id. */
+  private committed = new Map<string, Pick<Outcome, 'result' | 'entries'>>();
   /** The answers of committed approvals, by command id: the commands each of them ran. */
   private approved = new Map<string, PlanAnswer>();
   private ticks = 0;
@@ -704,7 +705,7 @@ export class MockServer {
       if (waiting?.status === 'rejected') return { status: 422, body: result('refused', commandId, { errors: [rejectedError(waiting.reason ?? 'other')] }) };
       // A committed command id answers with what it committed, a simulation too: a duplicate, nothing runs again. A retry
       // of what waits answers the same approval, and is no duplicate (the kernel's Retried: nothing is kept yet).
-      const done = this.committed.get(commandId);
+      const done = this.committed.get(commandId)?.result;
       const approved = this.approved.get(commandId);
       if (approved) return { status: 200, body: { ...approved, ...(simulate ? { mode: 'simulate', committed: false } : {}), duplicate: true } };
       if (done) return { status: 200, body: simulate ? { ...done, status: 'simulated', duplicate: true } : { ...done, duplicate: true } };
@@ -713,13 +714,11 @@ export class MockServer {
       if (elsewhere) return { status: 422, body: result('refused', commandId, { errors: [elsewhere] }) };
 
       if (!COMMAND_NAMES.has(name)) return { status: 404, body: { errors: [{ code: 'contract.unknown-command', message: `No installed module has a command named '${name}'.`, field: null, rule: 'command-exists', suggestion: null }] } };
-      // Every person decides what waits for a person (policy-engine decision 13), whatever the token's scopes.
+      // Every person decides what waits for a person (policy-engine decision 13), whatever the token's scopes, but approves
+      // only what they may do themselves (PE56).
       if (name === 'approval.approve' || name === 'approval.reject') return this.decide(name, payload, companyId, user, simulate);
-      const scope = scopeOf(name);
-      const missingScope = user.scopes.includes(scope) ? undefined : scope;
-      if (missingScope) {
-        return refused(commandId, [{ code: 'auth.missing-scope', message: `You need the "${missingScope}" scope to run ${name}.`, field: null, rule: missingScope, suggestion: null }]);
-      }
+      const missing = missingScopes([name], user);
+      if (missing.length > 0) return refused(commandId, missing);
 
       // A person's command a policy rule holds for approval (policy-engine decision 5): decided as a simulation, not
       // committed, listed in the queue. Simulate shows nothing of it here (the server's would carry the decision).
@@ -730,7 +729,7 @@ export class MockServer {
       if (outcome.result.status === 'refused') return { status: 422, body: outcome.result };
       if (!simulate) {
         this.commit(name, commandId, actorOf(user), outcome, companyId);
-        this.committed.set(commandId, outcome.result);
+        this.committed.set(commandId, outcome);
         this.sent.set(commandId, fingerprintOf(companyId, name, payload));
       }
       return { status: 200, body: outcome.result };
@@ -804,15 +803,19 @@ export class MockServer {
 
   /**
    * approval.approve and approval.reject (policy-engine decisions 12, 13): any person decides what waits for a person,
-   * but never approves their own request or their agent's (four-eyes). Approving runs what was held, as who asked, and
-   * commits it (a refusal now refuses the approval and runs nothing); a retry of it is then answered as committed.
-   * Rejecting keeps it from ever running: a retry is refused (`approval.rejected`). Either takes the approval off the queue.
+   * but never approves their own request or their agent's (four-eyes), nor a command they may not run themselves (PE56).
+   * Approving runs what was held, as who asked, and commits it (a refusal now refuses the approval and runs nothing); a
+   * retry of it is then answered as committed. Rejecting keeps it from ever running: a retry is refused
+   * (`approval.rejected`). Either takes the approval off the queue.
    */
   private decide(name: string, payload: Payload, companyId: string, user: MockUser, simulate: boolean): MockResponse {
     const commandId = str(payload.commandId);
     const refuse = (error: TypedError): MockResponse => ({ status: 422, body: result('refused', commandId, { errors: [error] }) });
     if (user.agentOf !== undefined) return refuse({ code: 'approval.person-required', message: 'Only a person decides on an approval.', field: null, rule: 'person-decides', suggestion: null });
     const held = this.heldByApproval.get(str(payload.approvalId));
+    // The gateway's own check, before the kernel looks at the approval.
+    const missing = name === 'approval.approve' && held?.companyId === companyId ? missingScopes(held.steps.map((step) => step.command), user) : [];
+    if (missing.length > 0) return refused(commandId, missing);
     // In an archived company nothing is answered but a waiting request for exactly company.unarchive (#885).
     const unarchives = held?.companyId === companyId && held.status === 'pending' && held.steps.length === 1 && held.steps[0]?.command === 'company.unarchive';
     if (this.archived.has(companyId) && !unarchives) {
@@ -837,7 +840,7 @@ export class MockServer {
     // What an approval does is what its commands do: its own step first, then theirs (RVA20).
     const approval = (): PlanAnswer => {
       const plan = planAnswer(commandId, simulate ? 'simulate' : 'execute', !simulate, ran, null, (stream) => this.version(stream) + (simulate ? 1 : 0));
-      return { ...plan, steps: [approvedStep(commandId, companyId, held.approvalId), ...plan.steps] };
+      return { ...plan, steps: [approvedStep(commandId, companyId, held.approvalId, PERSON(user.email)), ...plan.steps] };
     };
     if (simulate) return { status: 200, body: name === 'approval.approve' ? approval() : result('simulated', commandId) };
 
@@ -851,7 +854,7 @@ export class MockServer {
         const stepId = str(step.payload.commandId);
         const outcome = this.run(step.command, step.payload, companyId, false);
         this.commit(step.command, stepId, held.asker, outcome, companyId);
-        this.committed.set(stepId, outcome.result);
+        this.committed.set(stepId, outcome);
         return { command: step.command, outcome };
       });
       held.status = 'approved';
@@ -862,7 +865,7 @@ export class MockServer {
     this.queue[companyId] = (this.queue[companyId] ?? []).filter((item) => item.id !== held.approvalId);
     const decided = result('committed', commandId);
     this.commit(name, commandId, PERSON(user.email), { result: decided }, companyId);
-    this.committed.set(commandId, decided);
+    this.committed.set(commandId, { result: decided });
     this.sent.set(commandId, fingerprintOf(companyId, name, payload));
     if (name === 'approval.reject') return { status: 200, body: decided };
     const answer = approval();
@@ -907,7 +910,7 @@ export class MockServer {
     const earlier = steps.map((step) => this.committed.get(str(step.payload.commandId)));
     if (earlier.some((r) => r !== undefined)) {
       if (earlier.some((r) => r === undefined)) return refuse([reusedIdError(str(steps[earlier.findIndex((r) => r !== undefined)]?.payload.commandId))]);
-      const answer = planAnswer(planId, mode, !simulate, steps.map((step, i) => ({ command: step.command, outcome: { result: earlier[i]! } })));
+      const answer = planAnswer(planId, mode, !simulate, steps.map((step, i) => ({ command: step.command, outcome: earlier[i]! })));
       return { status: 200, body: { ...answer, duplicate: true } };
     }
 
@@ -918,10 +921,8 @@ export class MockServer {
       if (!COMMAND_NAMES.has(step.command)) {
         return refuse([{ code: 'contract.unknown-command', message: `No installed module has a command named '${step.command}'.`, field: null, rule: 'command-exists', suggestion: null }]);
       }
-      const scope = scopeOf(step.command);
-      if (!user.scopes.includes(scope)) {
-        return refuse([{ code: 'auth.missing-scope', message: `You need the "${scope}" scope to run ${step.command}.`, field: null, rule: scope, suggestion: null }], 403);
-      }
+      const missing = missingScopes([step.command], user);
+      if (missing.length > 0) return refuse(missing, 403);
     }
 
     const proposal = steps.map((step) => ({ command: step.command, outcome: this.run(step.command, step.payload, companyId, true) }));
@@ -936,7 +937,7 @@ export class MockServer {
       const stepId = str(step.payload.commandId);
       const outcome = this.run(step.command, step.payload, companyId, false);
       this.commit(step.command, stepId, actorOf(user), outcome, companyId);
-      this.committed.set(stepId, outcome.result);
+      this.committed.set(stepId, outcome);
       this.sent.set(stepId, fingerprintOf(companyId, step.command, step.payload));
       return { command: step.command, outcome };
     });
@@ -2557,6 +2558,14 @@ function notFound(code: string, message: string, field: string | null = null): M
 function refused(commandId: string, errors: TypedError[]): MockResponse {
   return { status: 403, body: result('refused', commandId, { errors }) };
 }
+
+/** A refusal for each of the commands that the user's scopes do not cover, once per command. */
+const missingScopes = (commands: readonly string[], user: MockUser): TypedError[] =>
+  [...new Set(commands)].flatMap((command) => {
+    const scope = scopeOf(command);
+    if (user.scopes.includes(scope)) return [];
+    return [{ code: 'auth.missing-scope', message: `You need the "${scope}" scope to run ${command}.`, field: null, rule: scope, args: { command, scope }, suggestion: null }];
+  });
 
 /** GET /principals/{id} of the mock: the dev users by email, and the intake agent acting for the accountant. */
 function mockPrincipal(id: string) {
