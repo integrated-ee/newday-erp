@@ -437,6 +437,12 @@ public sealed class WasmPluginHost : IDisposable
     private bool TryResolveCategory(string? category, string? expectedType, CallContext call, string hostFn, out Type? stateType)
     {
         stateType = null;
+        if (call.PassThroughException is not null)
+        {
+            // The call ends with the fault it met (WPH46): asking the store again would only keep a failing database busy.
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(category))
         {
             call.HostError ??= Error(PluginErrorCodes.HostFunctionFailed, hostFn, "Stream category must be non-empty.", "host-read-valid");

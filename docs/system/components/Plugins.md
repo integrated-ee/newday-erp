@@ -19,7 +19,7 @@
   Faults of the platform (`PlatformFaults`: `StreamNotLoadedException`, `OperationCanceledException`, a database error or
   timeout, a lost key (#1026), and since #318 `PlanFootprintExceededException`, so a plugin's read past the plan footprint
   limit gives the kernel's `kernel.plan-too-large`, spec period-close PC92) are captured on the per-call context and rethrown in managed code
-  after leaving native FFI.
+  after leaving native FFI; once one is kept, later reads of the same call are answered as not found without asking the store.
 - **Host functions (`extism:host/user`):**
   - `get_context` — tenant, company, actor and correlation id; never exposes `Provenance` (design rule 7).
   - `read_stream` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.

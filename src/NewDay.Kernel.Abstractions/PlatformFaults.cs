@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 
 namespace NewDay.Kernel;
 
@@ -11,9 +12,11 @@ public static class PlatformFaults
 {
     /// <summary>
     /// True for the kernel's own signals (<see cref="StreamNotLoadedException"/>, <see cref="PlanFootprintExceededException"/>,
-    /// a cancellation), a database that fails or does not answer in time, and a lost key.
+    /// a cancellation), a database that fails or does not answer in time, and a lost key. A
+    /// <see cref="RegexMatchTimeoutException"/> is none: it speaks of a text and its pattern, not of the platform.
     /// </summary>
     /// <param name="exception">What came out of the hook or its read.</param>
     public static bool Is(Exception exception) =>
-        exception is StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or DbException or TimeoutException or PersonalDataKeyMissingException;
+        exception is not RegexMatchTimeoutException
+        && exception is StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or DbException or TimeoutException or PersonalDataKeyMissingException;
 }
