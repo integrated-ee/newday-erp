@@ -5,8 +5,8 @@ import { lineCard } from './lineColumns';
 // shows on a phone, and which are behind its button.
 
 const cell = (name: string, hints?: FieldMeta['hints']): FieldMeta => ({ name, type: 'text', required: false, nullable: true, label: { en: name, et: name }, hints });
-/** Seven plain cells, a tertiary one after the second, and one that is never shown. */
-const CELLS = [cell('a'), cell('b'), cell('t', { importance: 'tertiary' }), cell('c'), cell('h', { hidden: true }), cell('d'), cell('e'), cell('f'), cell('g')];
+/** Eight plain cells, a tertiary one after the second, and one that is never shown. */
+const CELLS = [cell('a'), cell('b'), cell('t', { importance: 'tertiary' }), cell('c'), cell('h', { hidden: true }), cell('d'), cell('e'), cell('f'), cell('g'), cell('i')];
 
 interface Given {
   errors?: string[];
@@ -23,36 +23,36 @@ function card(row: Record<string, unknown> = {}, { errors = [], required = '', o
 }
 
 it('shows the first five cells that are not tertiary, and has a button for the rest', () => {
-  expect(card()).toEqual(['abcde', 'tfg']);
-  expect(card({}, { open: true })).toEqual(['abtcdefg', 'tfg']);
+  expect(card()).toEqual(['abcde', 'tfgi']);
+  expect(card({}, { open: true })).toEqual(['abtcdefgi', 'tfgi']);
 });
 
 it('shows every cell that the line must have, or that has a value or a mistake', () => {
-  expect(card({}, { required: 'g' })).toEqual(['abcdeg', 'tf']);
-  expect(card({ t: 'SH-1', f: '', g: null })).toEqual(['abtcde', 'fg']);
-  expect(card({}, { errors: ['lines[1].f'] })).toEqual(['abcdef', 'tg']);
-  expect(card({}, { errors: ['lines[1].t.text', 'lines[1].f[0]'] })).toEqual(['abtcdef', '']);
+  expect(card({}, { required: 'g' })).toEqual(['abcdeg', 'tfi']);
+  expect(card({ t: 'SH-1', f: '', g: null })).toEqual(['abtcde', 'fgi']);
+  expect(card({}, { errors: ['lines[1].f'] })).toEqual(['abcdef', 'tgi']);
+  expect(card({}, { errors: ['lines[1].t.text', 'lines[1].f[0]'] })).toEqual(['abtcdef', 'gi']);
 });
 
 it('takes no notice of a mistake in another line, in another list or on the line as a whole', () => {
-  expect(card({}, { errors: ['lines[0].f', 'lines[11].g', 'otherLines[1].t', 'lines[1]', 'f'] })).toEqual(['abcde', 'tfg']);
+  expect(card({}, { errors: ['lines[0].f', 'lines[11].g', 'otherLines[1].t', 'lines[1]', 'f'] })).toEqual(['abcde', 'tfgi']);
 });
 
 it('keeps a cell that has been in view', () => {
   const seen = new Set<string>();
   card({ f: 'x' }, { errors: ['lines[1].t'], seen });
-  expect(card({ f: '' }, { seen })).toEqual(['abtcdef', '']);
+  expect(card({ f: '' }, { seen })).toEqual(['abtcdef', 'gi']);
 });
 
 it('has no button for a single cell: that one is in view too', () => {
   expect(card({}, { cells: CELLS.slice(0, 7) })).toEqual(['abtcde', '']);
-  expect(card({ t: 'x', g: 'x' })).toEqual(['abtcdefg', '']);
+  expect(card({ t: 'x', f: 'x', g: 'x' })).toEqual(['abtcdefgi', '']);
 });
 
 it('for any line: what it holds, must have or gets wrong is in view, and nothing is lost', () => {
   const names = CELLS.filter(({ hints }) => !hints?.hidden).map(({ name }) => name);
   // Each cell has a value, a mistake, is required, or none of these: a different one for each digit of `n`.
-  for (let n = 0; n < 4 ** names.length; n += 13) {
+  for (let n = 0; n < 4 ** names.length; n += 53) {
     const state = new Map(names.map((name, i) => [name, Math.floor(n / 4 ** i) % 4] as const));
     const of = (kind: number) => names.filter((name) => state.get(name) === kind);
     const seen = new Set<string>();
