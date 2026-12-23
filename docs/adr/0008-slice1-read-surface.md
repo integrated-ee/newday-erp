@@ -83,7 +83,8 @@ decisions made to serve them, to wire the MCP `explain` tool, and to seed demo d
 only. `GET /companies`, `/queue`, `/queries/{name}`, `/records/{entity}/{id}`, `/lookup/{entity}`, `/principals/{id}`
 and `/history/{category}/{key}` are declared once in `ReadRoutes.All` and are also the MCP tools `list_companies`,
 `get_queue`, `query`, `get_record`, `lookup`, `get_principal` and `get_history`, which run the same handlers; the read
-part of `GET /contracts` is the MCP tool `describe_read`. Item 7 stands.
+part of `GET /contracts` is the MCP tool `describe_read`. Item 7 stands. `GET /search` (#122) and
+`GET /approvals/{approvalId}` (#116) joined them later.
 
 ## MCP explain
 

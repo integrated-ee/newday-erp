@@ -148,6 +148,27 @@ public sealed class ManufacturingM3bPostgresTests(ManufacturingPostgres postgres
     }
 
     [Fact]
+    public async Task A_member_of_a_cycle_cannot_change_its_costing_method()
+    {
+        // #979, I-M6: simulated and executed, on PostgreSQL.
+        await using var pg = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), TestModules(), new PostgresKernelOptions(), Ct);
+        foreach (var command in Givens().Concat(Givens13c()))
+        {
+            await OkAsync(pg, command);
+        }
+
+        var before = (await pg.ReadLogAsync(Ct)).Count;
+        var plan = CommandPlan.Of(new ChangeCostingMethod(Id(), Spent, Jan(1), CostingMethod.Fifo));
+        foreach (var result in new[] { await pg.SimulateAsync(Ctx, plan, Ct), await pg.ExecuteAsync(Ctx, plan, Ct) })
+        {
+            Assert.False(result.Committed);
+            Assert.Equal(("item.cycle-method", "to"), (Assert.Single(result.Errors).Code, result.Errors[0].Field));
+        }
+
+        Assert.Equal(before, (await pg.ReadLogAsync(Ct)).Count);
+    }
+
+    [Fact]
     public async Task MF226_a_settlement_and_a_worker_batch_on_a_member_stream_concurrently_one_reruns_and_the_result_equals_a_serial_run()
     {
         // [SCENARIO] MF226

@@ -2292,6 +2292,13 @@ tr[data-actor-kind='agent'] > td {
   justify-content: space-between;
 }
 
+/* The reason a read failed, with Try again (#959). */
+.annual-report-failure {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
 .annual-report-tick {
   display: inline-flex;
   align-items: center;
@@ -2852,4 +2859,164 @@ td.annual-report-hash {
   max-width: 180pt;
   max-height: 48pt;
   background: var(--color-surface);
+}
+
+/* ---------- A phone: no page scrolls sideways (#935) ---------- */
+
+/* This block stays the last one of the file: add new styles above it. Its rules win over the ones above by their place.
+   Nothing here applies from 768 px up, or in print (a printed A4 page is narrower than that). */
+@media screen and (max-width: 767px) {
+  /* A grid's automatic column grows to its widest content (a table, a long button) and takes the page with it. These
+     columns stay as wide as the screen, so a wide table scrolls in its own box. */
+  .page,
+  .record-panel,
+  .record-section,
+  .record-header,
+  .form-layout,
+  .form-main,
+  .form,
+  .lines-editor,
+  .journal-lines,
+  .preview,
+  .result,
+  .field,
+  .report-account,
+  .annual-report-part,
+  .home-queue,
+  .dialog,
+  .explain-panel-body,
+  .explain-entry,
+  .attachments,
+  .shop-floor-layout,
+  .shop-floor-workspace,
+  .shop-floor-form,
+  .planning-board-layout,
+  .planning-board-inspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A table without a frame of its own (.grid-scroll): a form's lines, a preview in a dialog. */
+  .table-scroll {
+    overflow-x: auto;
+  }
+
+  /* The Simulation panel is always below the form. */
+  .form-layout-preview {
+    display: grid;
+  }
+  .form-layout-preview > .form-main,
+  .form-layout-preview > .preview {
+    min-width: 0;
+    max-width: none;
+  }
+  .form-section:has(.lines-grid),
+  .form-item:has(> .lines-editor) {
+    min-width: 0;
+  }
+  .form-grid:has(.lines-grid) {
+    grid-template-columns: repeat(var(--form-columns, 1), minmax(0, 1fr));
+  }
+
+  /* A picker's options in a lines table are placed against the lines editor, outside the box that scrolls, which would
+     cut them off (#218): below the picker, as wide as the screen. The picker itself is one grid cell for the input and its
+     button, so that it needs no position of its own. */
+  .lines-editor {
+    position: relative;
+  }
+  .lines-grid .lookup {
+    position: static;
+    display: grid;
+  }
+  .lines-grid .lookup > .lookup-input,
+  .lines-grid .lookup > .lookup-toggle {
+    grid-area: 1 / 1;
+  }
+  .lines-grid .lookup > .lookup-toggle {
+    position: static;
+    place-self: center end;
+    margin-right: var(--space-1);
+    transform: none;
+  }
+  .lines-grid .lookup > .lookup-list {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin-top: calc(var(--control-height) + var(--gap-hairline));
+  }
+
+  /* A cell's label for a screen reader has no position of its own either: beside its cell it would widen the page. */
+  .lines-grid .visually-hidden {
+    left: 0;
+  }
+  /* A whole number, date or code in a wide font too; the table scrolls anyway. */
+  .lines-grid .input-number,
+  .lines-grid .input-date {
+    min-width: 7rem;
+  }
+  .lines-grid .lookup {
+    min-width: 9rem;
+  }
+
+  /* A long label wraps, and a row of buttons or tabs goes on on the next line. */
+  .content .button,
+  .dialog .button,
+  .explain-panel .button {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-height);
+    padding-block: var(--space-1);
+    white-space: normal;
+    text-align: left;
+  }
+  .content .button-small,
+  .dialog .button-small,
+  .explain-panel .button-small {
+    min-height: var(--control-height-sm);
+    padding-block: 0;
+  }
+  /* The shop floor's touch buttons keep their height. */
+  .content .shop-floor-quick-btn,
+  .content .shop-floor-submit {
+    min-height: var(--palette-input-height);
+  }
+  .record-header-main,
+  .record-header-title,
+  .record-header-actions,
+  .form-actions,
+  .dialog-actions,
+  .lines-actions,
+  .tabs,
+  .planning-board-nav {
+    flex-wrap: wrap;
+  }
+  .planning-board-nav {
+    margin-left: 0;
+  }
+  .page-title,
+  .record-header h1,
+  .record-fact dd,
+  .record-field dd {
+    overflow-wrap: anywhere;
+  }
+
+  /* A list's filters: each as wide as the screen; two dates side by side only where both fit. */
+  .list-search,
+  .list-filter {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .list-filter-date .field,
+  .list-picker {
+    width: auto;
+  }
+  .list-range {
+    flex-wrap: wrap;
+  }
+  .list-range .field {
+    flex: 1 1 9rem;
+    width: auto;
+  }
 }

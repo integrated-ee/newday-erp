@@ -211,7 +211,7 @@ with `reads.Provide(slot, request)`. The module pages list who fills each. Decla
 
 | Module | Slots |
 |---|---|
-| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member`, `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
+| kernel | `period.close-blockers`, `person-data.subjects`, `person-data.retention` (exclusive), `company.time-zone`, `company.default-time-zone`, `company.member` (only the host fills it, #945), `numbering.series` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | finance | `account.uses`, `finance.tax-rate`, `finance.tax-point`, `finance.tax-reporting-date`, `finance.party-vat-treatment`, `finance.party-registration-number`, `finance.party-numbers`, `finance.public-holidays`, `finance.exchange-rate-calendar`, `finance.company-bank-account`, `finance.setup-pack`, `finance.due-date` (decision rule, [reservation, due date and numbering rules](../specs/reservation-due-date-numbering-rules.md), #549) |
 | ledger | `ledger.pack-setup`, `ledger.registered` |
 | payments | `payments.pack-setup`, `payments.party`, `payments.reference-schemes` |
@@ -380,7 +380,7 @@ resource) or a generic read route (`ReadRoutes.All`, mapped with `MapRead`: `que
 `describe_read`), and the OpenAPI paths of those routes come from the same declarations. The three files
 are checked in under `contracts/` (`openapi.json`, `mcp-tools.json`, `ui-metadata.json`) and
 `ContractDriftTests.The_checked_in_distribution_contracts_match_the_generated_ones` fails when they differ;
-`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` from
+`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` and `reads.ts` from
 `contracts/openapi.json` (`npm run contracts:generate`, checked with `--check`). The [reference](reference/README.md) is
 generated from `ui-metadata.json` by `tools/system-docs.py`. Details: [Contracts](components/Contracts.md).
 
