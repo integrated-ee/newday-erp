@@ -24,6 +24,15 @@ public enum PdFailure
 
     /// <summary>Its answer has no list of linked subjects.</summary>
     AnswersWithoutLinks,
+
+    /// <summary>It answers that nobody knows the subject, although the module before it does.</summary>
+    DropsTheAnswer,
+
+    /// <summary>It answers without the people that the module before it linked.</summary>
+    DropsTheLinks,
+
+    /// <summary>It answers that the subject is no natural person, although the module before it said so.</summary>
+    DropsTheNaturalPerson,
 }
 
 /// <summary>A module whose <c>person-data.subjects</c> provider fails for one subject; what it says holds the person's data.</summary>
@@ -66,6 +75,12 @@ public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject fails
                 case PdFailure.AsksNobody:
                     _ = reads.Provide(PersonalDataSlots.Retention, new RetentionRequest(reads.Context.Company, PdData.S1Date));
                     return previous;
+                case PdFailure.DropsTheAnswer:
+                    return null;
+                case PdFailure.DropsTheLinks:
+                    return previous! with { Linked = [] };
+                case PdFailure.DropsTheNaturalPerson:
+                    return previous! with { NaturalPerson = false };
                 default:
                     return new PersonalDataSubjectFacts(true, null!);
             }
@@ -74,7 +89,7 @@ public sealed class PdFailingModule(PdFailure failure, PersonalDataSubject fails
 }
 
 /// <summary>
-/// Spec docs/specs/slice-4/personal-data.md PD110-PD114 (#969) on both kernels: when a module cannot say what it knows about
+/// Spec docs/specs/slice-4/personal-data.md PD110-PD115 (#969) on both kernels: when a module cannot say what it knows about
 /// a person, finding, erasing and exporting that person's data is refused with one typed error that names the module and
 /// holds nothing of the person; nothing is left out unsaid and nothing is half done.
 /// </summary>
@@ -85,10 +100,10 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
     private readonly PdClock _clock = new();
 
     /// <summary>P registered with its new e-mail, Q registered, contact C with P's new e-mail and linked to P.</summary>
-    private async Task<PdKernel> StartAsync(PdFailure failure, Exception? fault = null)
+    private async Task<PdKernel> StartAsync(PdFailure failure, Exception? fault = null, PersonalDataSubject? failsFor = null)
     {
         _clock.Now = PdData.Nov5;
-        var kernel = await factory.StartAsync(_clock, new PdModule(withRetention: false), new PdFailingModule(failure, PdModule.Subject(PdData.P), fault));
+        var kernel = await factory.StartAsync(_clock, new PdModule(withRetention: false), new PdFailingModule(failure, failsFor ?? PdModule.Subject(PdData.P), fault));
         await kernel.Under.GivenAsync(
             PdData.RegisterP(),
             new ChangePersonEmail(PdData.Id(), PdData.P, PdData.PNewEmail),
@@ -211,6 +226,38 @@ public abstract class PersonalDataProviderRefusalScenarios(IPdReviewKernelFactor
 
         Assert.Equal(before, await Canon.StateAsync(kernel.Under));
         Assert.Equal(PersonalDataKeyStatus.Active, await kernel.KeyStatusAsync(PdData.Q, PersonalDataKeyKind.Master));
+        Assert.Equal(PersonalDataKeyStatus.Active, await kernel.KeyStatusAsync(PdData.P, PersonalDataKeyKind.Master));
+    }
+
+    [Theory]
+    [InlineData(PdFailure.DropsTheAnswer)]
+    [InlineData(PdFailure.DropsTheLinks)]
+    [InlineData(PdFailure.DropsTheNaturalPerson)]
+    public async Task PD115_a_module_that_drops_what_an_earlier_one_answered_is_refused_and_named(PdFailure failure)
+    {
+        // [SCENARIO] PD115: the links are C's, the rest is P's. Without the refusal the person would be left out unsaid.
+        var links = failure == PdFailure.DropsTheLinks;
+        var (subject, asked, found) = links
+            ? (PdModule.ContactSubject(PdData.C), new PersonalDataSubjectRef(PdModule.ContactKind, PdData.C), "Mari M.")
+            : (PdModule.Subject(PdData.P), PdData.Ref(PdData.P), PdData.PNewEmail);
+        await using var kernel = await StartAsync(failure, failsFor: subject);
+        var before = await Canon.StateAsync(kernel.Under);
+
+        var refused = await Assert.ThrowsAsync<QueryRefusedException>(() => kernel.Export.FindSubjectsAsync(Ctx.Tenant, Ctx.Company, found, Ct));
+        AssertNamesTheModuleAndNobody(refused.Error);
+        AssertHoldsNobody(refused.ToString());
+
+        foreach (var command in new Command[] { new ErasePersonalData(PdData.Id(), [asked]), new ExportPersonalData(PdData.Id(), [asked]) })
+        {
+            var simulated = await kernel.Kernel.SimulateAsync(PdData.Person(_clock), CommandPlan.Of(command), Ct);
+            var executed = await kernel.Under.ExecuteAsync(PdData.Person(_clock), command);
+
+            Assert.False(executed.Committed);
+            AssertNamesTheModuleAndNobody(Assert.Single(executed.Errors));
+            Assert.Equal(Canon.Json(executed.Errors), Canon.Json(simulated.Errors));
+        }
+
+        Assert.Equal(before, await Canon.StateAsync(kernel.Under));
         Assert.Equal(PersonalDataKeyStatus.Active, await kernel.KeyStatusAsync(PdData.P, PersonalDataKeyKind.Master));
     }
 }
