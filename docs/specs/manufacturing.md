@@ -949,6 +949,10 @@ the share forwarded so far. Emptied layers keep their rows, so a late cost can s
 records R's new value and the cursor (the next take number), and the worker sends the next page as its own `cost.adjust`
 batch (derived id from the layer, R's version and the page). Each page's shares are cumulative from T, so pages never
 change each other's cents, and the layer is pending (for `cost.pending`) until its cursor reaches the last take.
+A `cost.adjust` given by hand, with versions or sources, may come between two pages: what waits goes on waiting, and
+the next `cost.adjust` without them passes it on (#976). When the batch brings the same layer another late cost, the
+pages start again at the first take, and the takes still left get what they have not had yet, dated no earlier than
+either late cost.
 
 **A revaluation of a layer** changes R by Δ. The takes then get the cumulative share
 `share_j = round(R × T_j / in) − round(R × T_{j−1} / in)`, and the layer keeps R − round(R × T_n / in). A take's actual
