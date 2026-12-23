@@ -1,5 +1,5 @@
 {
-  "version": "sha256:c9f0550fd4be1d38",
+  "version": "sha256:9d31d2d81c25d2fc",
   "languages": [
     "en",
     "et"
@@ -68410,6 +68410,66 @@
       }
     },
     {
+      "name": "e-invoice.delivery-unconfirmed",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "E-invoice delivery not confirmed",
+        "et": "Elektroonilise arve kohaletoimetamine kinnitamata"
+      },
+      "hints": {},
+      "schema": {
+        "title": "E-invoice delivery not confirmed",
+        "x-contract": "e-invoice.delivery-unconfirmed",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "documentType": {
+            "title": "Document type",
+            "type": "string",
+            "x-labels": {
+              "en": "Document type",
+              "et": "Dokumendi liik"
+            }
+          },
+          "documentNo": {
+            "title": "Document no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Document no.",
+              "et": "Dokumendi nr"
+            }
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer",
+            "x-labels": {
+              "en": "Attempt",
+              "et": "Katse"
+            }
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer",
+            "x-labels": {
+              "en": "Days",
+              "et": "Päevi"
+            }
+          }
+        },
+        "required": [
+          "documentType",
+          "documentNo",
+          "attempt",
+          "days"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "E-invoice delivery not confirmed",
+          "et": "Elektroonilise arve kohaletoimetamine kinnitamata"
+        }
+      }
+    },
+    {
       "name": "e-invoice.duplicate-accepted",
       "module": "e-invoicing",
       "labels": {
@@ -110821,6 +110881,13 @@
                 "en": "Refused",
                 "et": "Tagasi lükatud"
               }
+            },
+            {
+              "value": "unconfirmed",
+              "label": {
+                "en": "Delivery not confirmed",
+                "et": "Kohaletoimetamine kinnitamata"
+              }
             }
           ]
         },
@@ -133112,6 +133179,13 @@
                 "en": "Refused",
                 "et": "Tagasi lükatud"
               }
+            },
+            {
+              "value": "unconfirmed",
+              "label": {
+                "en": "Delivery not confirmed",
+                "et": "Kohaletoimetamine kinnitamata"
+              }
             }
           ],
           "hints": {
@@ -144625,6 +144699,12 @@
           "et": "Selle saatmiskatse salvestatud fail puudub; saada elektrooniline arve uuesti."
         }
       },
+      "e-invoice.attempt-not-awaiting-report": {
+        "message": {
+          "en": "The attempt is not the latest one sent without a delivery report.",
+          "et": "See katse ei ole viimane saadetud katse, millel pole kohaletoimetamise teadet."
+        }
+      },
       "e-invoice.attempt-not-pending": {
         "message": {
           "en": "The attempt is not the pending one.",
@@ -144679,6 +144759,12 @@
         "nextStep": {
           "en": "Send the credit memo to the customer from the system that issued the original invoice.",
           "et": "Saada kreeditarve kliendile süsteemist, kus algne arve väljastati."
+        }
+      },
+      "e-invoice.delivery-unconfirmed": {
+        "message": {
+          "en": "No delivery report came within {days} days of sending, so the channel is no longer asked about it. Ask the customer whether the e-invoice arrived; if it did not, send it again with a reason.",
+          "et": "Kohaletoimetamise teadet ei tulnud {days} päeva jooksul pärast saatmist, seega kanalilt seda enam ei küsita. Küsi kliendilt, kas elektrooniline arve jõudis kohale; kui ei jõudnud, saada see põhjusega uuesti."
         }
       },
       "e-invoice.duplicate-file": {
@@ -153297,6 +153383,10 @@
       "e-invoice.record-delivery-status": {
         "en": "Record e-invoice delivery",
         "et": "Salvesta elektroonilise arve kohaletoimetamine"
+      },
+      "e-invoice.record-delivery-unconfirmed": {
+        "en": "Record unconfirmed e-invoice delivery",
+        "et": "Salvesta elektroonilise arve kinnitamata kohaletoimetamine"
       },
       "e-invoice.record-duplicate": {
         "en": "Record duplicate e-invoice",
