@@ -415,7 +415,7 @@ loop knows this when a poll finds nothing after every event the log had could be
   the rounds.
 - **After the 24 hours no call without a database that takes a row** (`EnsureWritableAsync`, WL41): the row is saved as it is right
   before the call. Else each round would call the channel anew, while it need not know the key any longer. What is left: the row can
-  be stored and the answer can not. Then the channel is called at each pause until the answer is recorded. A row that is still
+  be stored and what became of the call can not. Then the channel is called at each pause until that is recorded (#1090). A row that is still
   there after its 24 hours is an error in the log each hour (4926).
 - Each request is handled in turn with the log and the rounds. Before its row is written the worker asks again whether it has
   one and whether it is still pending. Two servers that start at once give each request one row (ES29w6).
