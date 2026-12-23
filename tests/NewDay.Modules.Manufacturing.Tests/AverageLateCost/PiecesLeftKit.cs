@@ -1,5 +1,7 @@
 using NewDay.Kernel;
+using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using NewDay.Modules.Manufacturing.Tests.ForwardingPages;
 using NewDay.Modules.Orders;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
@@ -78,6 +80,22 @@ internal static class PiecesLeftKit
     public static Amounts AmountsOf(IReadOnlyCollection<JournalEntry> before, IReadOnlyCollection<JournalEntry> after) => new(
         Sum(after, InventoryAccount, new StockRef(W, Plant)), Sum(after, InventoryAccount, new StockRef(W, Shop)),
         Sum(after, Sni) - Sum(before, Sni), Sum(after, Cogs) - Sum(before, Cogs), Sum(after, Adjustment) - Sum(before, Adjustment));
+
+    /// <summary>A company whose batches have only 8 names to pass late costs on, with G-STOCK and <paramref name="givens"/>.</summary>
+    public static ManufacturingHarness Paged(params Command[] givens) => ShortPagesTests.Company([.. GStockM2(), .. givens]);
+
+    /// <summary>The lines costed so far at a location are as the code before #923 wrote them.</summary>
+    public static void Forget(InMemoryKernel kernel, string location)
+    {
+        for (var version = StockVersion(kernel, W, location); version > 0; version--)
+        {
+            for (var line = 1; line <= Movement(kernel, W, location, version)!.Lines.Count; line++)
+            {
+                var name = InventoryStreams.CostMovement(Company, W, location, version, line);
+                kernel.SeedRecord(name, kernel.State<CostMovementRow>(name)! with { OnHand = null });
+            }
+        }
+    }
 
     /// <summary>The bookings of a case, in order. G-STOCK takes ST-1 and ST-2, so the first stock document is ST-3.</summary>
     private sealed class Story(bool first, bool oneDay, bool odd)

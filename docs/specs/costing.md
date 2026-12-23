@@ -359,7 +359,7 @@ on 4010:
 **Property (COST148):** random receipts, transfers there and back, issues, shipments and returns of a part, and reversals at one location; then
 a late cost on each of its receipts. Each line gets the pieces that the rule, counted over the documents, gives it. No location without stock
 has a value. Nothing of a late cost stays when the location was empty at any time since the receipt, unless goods taken after the receipt came back later.
-What stays is never more than the pieces on hand.
+What stays is never more than the pieces on hand. A third of the histories are costed in batches of 8 names, and a third also with books of before #923.
 
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 
