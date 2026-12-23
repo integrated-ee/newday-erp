@@ -165,6 +165,8 @@ the answer for a record that does not exist, on REST and through the MCP read to
   command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
   the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
   no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **An error about these commands is told by its code** (`ScopeCatalog.IsGuardedError`: `identity.*`, `personal-data.*`). Its text,
+  where a schedule run stored before #741 still holds one, is for the same readers (`MayReadErrorText`, [Contracts](Contracts.md)).
 - **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
   what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
   step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
@@ -175,9 +177,9 @@ the answer for a record that does not exist, on REST and through the MCP read to
 - **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
   ordinary now is open as a record, also when an earlier version closes its history.
 - **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
-  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. An `identity.*` or
-  `person-data.*` command that a plugin adds as a follow-up is stored with the approval's follow-ups and counts like any
-  other.
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. A WebAssembly plugin sends no
+  command of these families as a follow-up (`ReservedCommands`, [Plugins](Plugins.md)). One that a module in the server's own
+  process adds, or that an approval stored earlier holds, counts like any other.
 
 ## Extension points
 

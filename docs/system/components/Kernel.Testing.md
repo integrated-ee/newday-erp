@@ -90,6 +90,9 @@ None.
 
 ## Read side
 
+A person's data export lists the reasons and source labels of commands as the PostgreSQL kernel does, for the people that kernel
+would seal them for (#815).
+
 `InMemoryKernel` implements every read interface the kernel does: `IKernelHistory`, `IStateStore`, `IReadModelStore`,
 `ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
 `CommandPlan.DefaultMaxSteps` and `MaxPlanFootprint`, `CommandPlan.DefaultMaxPlanFootprint` unless set with the

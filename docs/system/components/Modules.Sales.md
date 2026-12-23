@@ -156,7 +156,7 @@ Both require a reason. They post nothing.
 | `customer` | record | Customer with history, attachments, related invoices and credit memos; actions: new invoice, new standalone credit memo, edit, accept and reject VAT treatment (shown while a proposal is pending), restore version. |
 | `sales-invoice` | record | Invoice with history, journal, attachments, related credit memos; action "Credit" while status is `posted`. Status `posted` or `credited`. |
 | `sales-credit-memo` | record | Credit memo with history and journal; action "Reverse" only for a standalone one that is `posted` (not `reversed`). |
-| `customer.list` | query | Customers by name; search over name, registration and VAT number; each row's balance from the ledger (`BalancesAsync` on the customer party), so anything posted to the customer counts. A row has the country and `unknownCountry`, true for a stored code that is not known (`CountryCodes`, #903); filter `unknownCountry`. |
+| `customer.list` | query | Customers by name; search over name, registration and VAT number; each row's balance from the ledger (`BalancesAsync` on the customer party), so anything posted to the customer counts. A row has the country and `unknownCountry`, true for a stored code that is not known (`CountryCodes`, #903); filter `unknownCountry`. The customer forms pick the country from Finance's lookup `country` (#1014). |
 | `sales.invoice-list` | query | Filters customer, status, posting-date range; search over number, customer name, issued number. |
 | `sales.credit-memo-list` | query | Filters customer, invoice, posting-date range; search adds the invoice number. |
 | `sales-invoice-draft` | record | An invoice draft with history (no journal, attachments or document); actions *Open in the invoice form* and *Discard draft* while `status` is `draft`. See *Invoice drafts*. |
@@ -197,7 +197,8 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
 ## Extension points
 
 - Fills `PersonalDataSlots.Subjects` (`CustomerPersonalData`): a customer is a natural person when marked so, or,
-  unmarked, when it has neither a registration nor a VAT number.
+  unmarked, when it has neither a registration nor a VAT number, or when a module before it said so, whose linked subjects
+  stay (#909).
 - Three line explainers: `TaxLineExplainer` (category, treatment, rate, rate valid from, tax date, base, default
   source), `PartyLineExplainer` (the party snapshot on the receivables line), `PostingLineExplainer` (posting group,
   due date, payment terms and, when a bound rule gave the due date, `document.due-date-rule` with the provider's title on the receivables line; source lines and setups on revenue lines; currency facts).
@@ -210,7 +211,7 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
 - The `sales-invoice` record (`SalesInvoiceView`) carries `dueDateRule` (`[Hidden]`, last member), the posted event's
   `dueDateRule`, so the web shows *Due date rule: {title}* under the due date without a second call
   ([spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN58b, #626).
-- Declares `SalesSlots.ShipmentMatch` (chained from null; Orders provides it) and the lookup names
+- Declares `SalesSlots.ShipmentMatch` (chained from null; Orders provides it, a later provider keeps its errors, #909) and the lookup names
   `sales-shipment-to-invoice` and `sales-shipment-line-to-invoice`, which Orders registers.
 
 - Asks Finance's decision rule `finance.due-date` (`DueDates.Decide`) for an invoice posted without a due date (#549).

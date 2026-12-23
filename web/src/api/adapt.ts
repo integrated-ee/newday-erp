@@ -605,11 +605,20 @@ export function adaptRecordMeta(raw: Json): RecordMeta {
   };
 }
 
+/** The fields with what their lookup's options are codes of, so that a form knows it without the catalogue (#1014). */
+function withCodes(fields: FieldMeta[], codes: ReadonlyMap<string, string>): FieldMeta[] {
+  return fields.map((field) => {
+    const codesOf = field.reference && codes.get(field.reference.entity);
+    return codesOf ? { ...field, reference: { ...field.reference!, codesOf } } : field;
+  });
+}
+
 export function adaptCatalog(raw: unknown): ContractCatalog {
   const body = isObject(raw) ? raw : {};
+  const codes = new Map((Array.isArray(body.lookups) ? body.lookups : []).filter(isObject).flatMap((l) => (str(l.codesOf) ? [[str(l.entity) ?? '', str(l.codesOf)!] as const] : [])));
   return {
     version: str(body.version) ?? '0',
-    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand),
+    commands: (Array.isArray(body.commands) ? body.commands : []).filter(isObject).map(adaptCommand).map((c) => (codes.size > 0 ? { ...c, fields: withCodes(c.fields, codes) } : c)),
     queries: (Array.isArray(body.queries) ? body.queries : []).filter(isObject).map(adaptQuery),
     records: (Array.isArray(body.records) ? body.records : []).filter(isObject).map(adaptRecordMeta),
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
@@ -629,7 +638,7 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
           lookups: body.lookups
             .filter(isObject)
             .filter((l) => typeof l.entity === 'string')
-            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string') })),
+            .map((l) => ({ entity: l.entity as string, filters: (Array.isArray(l.filters) ? l.filters : []).filter((f): f is string => typeof f === 'string'), ...(str(l.codesOf) ? { codesOf: str(l.codesOf) } : {}) })),
         }
       : {}),
     ...adaptLimits(body.limits),

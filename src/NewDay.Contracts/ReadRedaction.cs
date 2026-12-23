@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -25,6 +26,9 @@ public static class ReadRedaction
 
     /// <summary>As <see cref="StoredInput"/>, for the arguments of a schedule's step: they leave out the command id and what the schedule fills in.</summary>
     private static readonly JsonSerializerOptions StoredArguments = Reading(whole: false);
+
+    /// <summary>How a stored command held as text is written back: its letters as they were, since the answer escapes the text once more.</summary>
+    private static readonly JsonSerializerOptions AsText = new(KernelJson.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>The JSON paths of the type's untrusted members (e.g. <c>lines[].remittanceText</c>); cached and pure.</summary>
     /// <param name="type">The answer's CLR type.</param>
@@ -59,6 +63,7 @@ public static class ReadRedaction
     /// names, as <see cref="ApplyStored(JsonNode, string?, Func{string, Type?})"/> does: a member marked
     /// <see cref="PersonalDataCommandAttribute"/> (<c>ProposedStep.Input</c>) or <see cref="StoredArgumentsAttribute"/>
     /// (<c>ScheduledStep.Arguments</c>), also one inside another. Where that says null, the member is nulled whole (decision 6).
+    /// A text member with either marker holds that JSON as text (<c>ScheduleStepView.Arguments</c>) and stays text.
     /// </summary>
     /// <param name="answer">The serialized answer.</param>
     /// <param name="type">Its CLR type.</param>
@@ -92,7 +97,10 @@ public static class ReadRedaction
                         continue;
                     }
 
-                    if (ApplyStored(input, command, commandType, stored.ReadAs) is not { } hidden)
+                    var hidden = stored.IsText
+                        ? ApplyText(holder, member, command, commandType, stored.ReadAs)
+                        : ApplyStored(input, command, commandType, stored.ReadAs);
+                    if (hidden is null)
                     {
                         holder[member] = null;
                         Add(paths, stored.Path);
@@ -141,6 +149,32 @@ public static class ReadRedaction
             // A member that the type does not have, or has as something else, or that is given twice.
             return null;
         }
+    }
+
+    /// <summary>As <see cref="ApplyStored(JsonNode, string?, Func{string, Type?})"/>, for a command held as text; one with nothing to hide stays as it is, to the letter.</summary>
+    private static IReadOnlyList<string>? ApplyText(JsonObject holder, string member, string? command, Func<string, Type?> commandType, JsonSerializerOptions readAs)
+    {
+        JsonNode? input;
+        try
+        {
+            input = holder[member] is JsonValue value && value.TryGetValue<string>(out var text) ? JsonNode.Parse(text) : null;
+        }
+        catch (JsonException)
+        {
+            input = null;
+        }
+
+        if (input is null || ApplyStored(input, command, commandType, readAs) is not { } hidden)
+        {
+            return null;
+        }
+
+        if (hidden.Count > 0)
+        {
+            holder[member] = input.ToJsonString(AsText);
+        }
+
+        return hidden;
     }
 
     private static JsonSerializerOptions Reading(bool whole)
@@ -200,7 +234,7 @@ public static class ReadRedaction
             {
                 if (properties.FirstOrDefault(p => p.AttributeProvider is MemberInfo s && string.Equals(s.Name, stored.CommandMember, StringComparison.Ordinal)) is { } sibling)
                 {
-                    commands.Add(new StoredCommand([.. prefix], property.Name, sibling.Name, Join([.. prefix, property.Name]), stored.ReadAs));
+                    commands.Add(new StoredCommand([.. prefix], property.Name, sibling.Name, Join([.. prefix, property.Name]), stored.ReadAs, property.PropertyType == typeof(string)));
                 }
 
                 continue;
@@ -329,5 +363,5 @@ public static class ReadRedaction
 
     private sealed record Shape(IReadOnlyList<string> Paths, IReadOnlyList<string[]> Segments, IReadOnlyList<StoredCommand> Commands, IReadOnlyList<string> Covered);
 
-    private sealed record StoredCommand(string[] Parent, string Member, string CommandMember, string Path, JsonSerializerOptions ReadAs);
+    private sealed record StoredCommand(string[] Parent, string Member, string CommandMember, string Path, JsonSerializerOptions ReadAs, bool IsText);
 }

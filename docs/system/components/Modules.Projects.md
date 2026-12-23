@@ -217,8 +217,8 @@ any spelling of it, in "D" form). The other project records use the key-form pro
   candidate project (below) whose WIP as of the period end differs from what is posted (or whose accounts moved), and
   whose last WIP as-of is not after the period end, adds a **hard** blocker `project.wip-not-posted` suggesting
   `project.post-wip` (spec period-close PC30–PC35). Since #318 it reads no directory.
-- **Fills:** `PersonalDataSlots.Subjects` with `ResourcePersonalData`: subject kind `resource` is a natural person, no
-  linked subjects.
+- **Fills:** `PersonalDataSlots.Subjects` with `ResourcePersonalData`: subject kind `resource` is a natural person, with no
+  linked subjects but those a module before it gave (#909).
 - **Fills:** contributors on `sales.post-invoice` and `sales.post-credit-memo` (above).
 - **Declares:** the decision rule `projects.invoice-line-text` (`ProjectSlots.InvoiceLineText`, request
   `InvoiceLineTextRequest`, result `InvoiceLineText`), replaceable with `rule-binding.set`. Built-in: expense

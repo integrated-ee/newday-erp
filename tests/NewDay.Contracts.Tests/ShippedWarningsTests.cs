@@ -28,6 +28,7 @@ public sealed partial class ShippedWarningsTests
         "vendor.duplicate-vat-number",
         "payment.bank-rate-deviates",
         "count.approver-is-counter",
+        "company.unarchive-depends-on-policy", // company-archive erratum #994: the policy limits who can unarchive the company
         "follow-up.muted-ignored", // sales-assistant SA50: feedback mutes a signal; the count of ignored ones, never which
         "planning.proposal-skipped", // planning P3: a proposal without a vendor, or drawing only on one, is not saved
         "vat.annex-identifier-missing",

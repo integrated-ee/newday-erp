@@ -61,6 +61,8 @@ public static class ShippedWarnings
         new("customer.duplicate-vat-number", [A("number", WarningArgKind.Number), A("customerId", WarningArgKind.Id)]),
         new("vendor.duplicate-registration-number", [A("number", WarningArgKind.Number), A("vendorId", WarningArgKind.Id)]),
         new("vendor.duplicate-vat-number", [A("number", WarningArgKind.Number), A("vendorId", WarningArgKind.Id)]),
+        // company-archive erratum #994: the policy limits who can unarchive the company.
+        new("company.unarchive-depends-on-policy", [A("policyRule", WarningArgKind.Code)]),
         new("payment.bank-rate-deviates", [A("rate", WarningArgKind.Amount), A("tableRate", WarningArgKind.Amount)]),
         new("count.approver-is-counter", [A("person", WarningArgKind.Principal)]),
         new("vat.annex-identifier-missing",

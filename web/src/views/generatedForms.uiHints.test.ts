@@ -12,7 +12,7 @@ import { catalogSnapshot } from '../test/formSnapshot';
 // currency field and line fields, the hidden ids and the palette words). Never regenerate it: it is the "before".
 // The comparison is per field that existed before, so commands and fields added later by other work do not break it.
 
-type Change = { money: string | null } | { newId: true };
+type Change = { money: string | null } | { newId: true } | { reference: string };
 
 /**
  * The improvements #199 makes (UH31, UH32, UH34), by command and path: an amount becomes money (in the command's
@@ -20,6 +20,8 @@ type Change = { money: string | null } | { newId: true };
  */
 const IMPROVEMENTS: Record<string, Record<string, Change>> = {
   'bank-statement.import': { openingBalance: { money: 'currency' }, closingBalance: { money: 'currency' }, 'lines[].amount': { money: 'currency' } },
+  // #1014 (docs/specs/slice-4/parties.md P67): the country is picked from the lookup of the country codes.
+  'company.create': { country: { reference: 'country' } },
   'crm.create-opportunity': { amount: { money: 'currency' } },
   'crm.update-opportunity': { amount: { money: 'currency' } },
   'payment.record-made': { amount: { money: 'currency' }, 'applications[].amount': { money: 'currency' } },
@@ -93,6 +95,7 @@ function expected(before: FormSnapshot): FormSnapshot {
           }
           const own = changes[item.path];
           let next: ItemSnapshot = own && 'money' in own ? { ...asMoney(item, own.money), widget: 'money' } : item;
+          if (own && 'reference' in own) next = { ...item, type: 'reference', reference: own.reference, widget: 'lookup' };
           if (next.fields) {
             next = {
               ...next,

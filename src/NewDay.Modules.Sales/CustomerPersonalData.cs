@@ -11,6 +11,8 @@ internal sealed class CustomerPersonalData : IChainedProvider<PersonalDataSubjec
 {
     public PersonalDataSubjectFacts? Provide(PersonalDataSubject request, PersonalDataSubjectFacts? previous, IReadContext reads) =>
         request.Kind == SalesStreams.CustomerPartyKind && reads.Get<CustomerState>(SalesStreams.Customer(reads.Context.Company, request.Id)) is { } customer
-            ? new PersonalDataSubjectFacts(customer.NaturalPerson ?? (customer.RegistrationNumber is null && customer.VatNumber is null), [])
+            ? new PersonalDataSubjectFacts(
+                previous?.NaturalPerson == true || (customer.NaturalPerson ?? (customer.RegistrationNumber is null && customer.VatNumber is null)),
+                previous?.Linked ?? [])
             : previous;
 }
