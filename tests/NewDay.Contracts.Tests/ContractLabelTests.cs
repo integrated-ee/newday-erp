@@ -5,7 +5,7 @@ using static NewDay.Contracts.Tests.JsonRead;
 namespace NewDay.Contracts.Tests;
 
 /// <summary>
-/// docs/specs/explain-palette-et.md decision 7a, E34 and E35 (#1022): every command and event of the shipped distribution
+/// docs/specs/explain-palette-et.md decision 7a, E37 and E38 (#1022): every command and event of the shipped distribution
 /// has an English and an Estonian label on its record, and the UI metadata carries the label of each, those that no
 /// surface describes too, so a history, an approval or a notice never shows a contract name. No Docker.
 /// </summary>
@@ -29,7 +29,7 @@ public sealed class ContractLabelTests
     ];
 
     [Fact]
-    public void E34_every_registered_command_and_event_has_an_estonian_label_on_its_record()
+    public void E37_every_registered_command_and_event_has_an_estonian_label_on_its_record()
     {
         var missing = Registered()
             .Where(c => !NeverMet.ContainsKey(c.Name))
@@ -42,7 +42,7 @@ public sealed class ContractLabelTests
     }
 
     [Fact]
-    public void E34_the_exceptions_are_registered_and_have_a_reason()
+    public void E37_the_exceptions_are_registered_and_have_a_reason()
     {
         var registered = Registered().Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
 
@@ -50,7 +50,7 @@ public sealed class ContractLabelTests
     }
 
     [Fact]
-    public void E35_the_ui_metadata_has_both_labels_of_every_registered_command_and_event()
+    public void E38_the_ui_metadata_has_both_labels_of_every_registered_command_and_event()
     {
         // In one place only: the entry of the command or event, or the section of those that no surface describes.
         var labels = new[] { "commands", "events" }
@@ -73,7 +73,7 @@ public sealed class ContractLabelTests
     [InlineData("events", "period.opened", "Period opened", "Periood avatud")]
     [InlineData("events", "person-data.erased", "Personal data erased", "Isikuandmed kustutatud")]
     [InlineData("commands", "schedule.record-run", "Record schedule run", "Salvesta ajakava käivitus")]
-    public void E35_what_no_surface_describes_has_its_labels_and_nothing_else(string section, string name, string english, string estonian)
+    public void E38_what_no_surface_describes_has_its_labels_and_nothing_else(string section, string name, string english, string estonian)
     {
         var texts = Obj(NamedOnly(section)[name]);
 
@@ -81,7 +81,7 @@ public sealed class ContractLabelTests
     }
 
     [Fact]
-    public void E35_an_internal_command_is_named_and_still_not_offered()
+    public void E38_an_internal_command_is_named_and_still_not_offered()
     {
         Assert.Contains("vat.record-filing-result", NamedOnly("commands").Select(c => c.Key));
         Assert.DoesNotContain("vat.record-filing-result", Arr(Metadata.Value["commands"]).Select(c => Str(Obj(c)["name"])));
