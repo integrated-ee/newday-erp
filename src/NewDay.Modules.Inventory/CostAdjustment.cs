@@ -20,11 +20,22 @@ internal static class CostAdjustment
     /// </summary>
     public const int MaxBatchLines = 500;
 
-    /// <summary>The most takes one batch forwards a layer's revaluation to (costing part C, "Forwarding is paged").</summary>
+    /// <summary>The most takes one batch forwards revaluations to, over all its layers (costing part C, "Forwarding is paged", #1005).</summary>
     public const int MaxForwardTakes = 1000;
 
-    public static Decision Adjust(AdjustCost c, IReadContext reads)
+    /// <summary>
+    /// The names (streams and rows) a batch has touched when it passes no more late cost on: half of what one plan may touch
+    /// (period-close decision 17). What it does not get to waits for the next batch.
+    /// </summary>
+    public const int ForwardFootprint = CommandPlan.DefaultMaxPlanFootprint / 2;
+
+    /// <summary>The names it may touch for that, however many it had touched before (as decision 99 has it for a cycle's page).</summary>
+    public const int MinForwardNames = 500;
+
+    public static Decision Adjust(AdjustCost c, IReadContext context)
     {
+        // Every read goes through the counter, so that a batch stops passing late costs on before the plan is too large.
+        var reads = new CountingReads(context);
         Prefetch(c, reads);
         if (!InventoryRules.CompanyExists(reads))
         {
@@ -192,7 +203,7 @@ internal static class CostAdjustment
     /// Names what nearly every batch reads, known from the command alone (ADR 0047): a hint, so a wrong guess costs its bytes
     /// and nothing else. The last one is the first line's cost movement row, which the batch's own event folds.
     /// </summary>
-    private static void Prefetch(AdjustCost c, IReadContext reads)
+    private static void Prefetch(AdjustCost c, CountingReads reads)
     {
         if (!InventoryRules.IsCode(c.ItemNo) || !InventoryRules.IsCode(c.LocationCode))
         {
@@ -235,7 +246,7 @@ internal static class CostAdjustment
     /// A notice run: each notice line revalues its layer (R) and the change is forwarded to the layer's takes. Refused whole
     /// when one of the notices waits for a movement that is not costed yet.
     /// </summary>
-    private static Decision Notices(AdjustCost c, ItemState item, CostState? state, CostInboxState inbox, ItemCostSequence sequence, IReadOnlyList<CostNoticeState> notices, IReadContext reads)
+    private static Decision Notices(AdjustCost c, ItemState item, CostState? state, CostInboxState inbox, ItemCostSequence sequence, IReadOnlyList<CostNoticeState> notices, CountingReads reads)
     {
         var company = reads.Context.Company;
         var target = InventoryM2Streams.StockTarget(item.No, c.LocationCode);
@@ -259,6 +270,20 @@ internal static class CostAdjustment
         var currency = InventoryRules.AccountingCurrency(reads)!.Value;
         var work = new CostWork(company, item, c.LocationCode, state, currency, reads);
         var date = notices[0].Date;
+        var from = notices[0].N;
+        var to = notices[^1].N;
+
+        // A notice of more than 500 lines, stored before #1005, is a run of its own: its next 500 lines, and the inbox remembers how far.
+        var first = notices[0];
+        var done = inbox.AppliedLines ?? 0;
+        var left = first.Lines.Count - done;
+        if (done > 0 || left > MaxBatchLines)
+        {
+            notices = [first with { Lines = [.. first.Lines.Skip(done).Take(MaxBatchLines)] }, .. notices.Skip(1)];
+        }
+
+        // It reads the notices that are left, so it goes before the late costs are passed on, which stops at a number of names.
+        var inboxAfter = left > MaxBatchLines ? inbox with { AppliedLines = done + MaxBatchLines } : CostNotices.Applied(company, inbox, to, reads);
         foreach (var notice in notices)
         {
             work.Notice(notice);
@@ -267,12 +292,10 @@ internal static class CostAdjustment
         work.ShareLate();
         work.ForwardAll();
         var stream = InventoryStreams.Cost(company, item.No, c.LocationCode);
-        var from = notices[0].N;
-        var to = notices[^1].N;
         CostApplied Applied((DateOnly? EntryDate, string? No) a) =>
             work.Applied(position + 1, position, date, a.EntryDate, a.No) with { FromNotice = from, ToNotice = to };
         Decision WithInbox(Decision d) =>
-            d.AndSave(InventoryM2Streams.CostInbox(company, target), CostNotices.Applied(company, inbox, to, reads));
+            d.AndSave(InventoryM2Streams.CostInbox(company, target), inboxAfter);
         if (!work.HasForwarded)
         {
             return WithInbox(work.Records(Decision.Emit(stream, Applied((null, null))), date));
@@ -281,8 +304,8 @@ internal static class CostAdjustment
         return Finish(company, stream, work, date, [], Applied, reads, currency, WithInbox);
     }
 
-    /// <summary>The next page of a pending forwarding (a layer with more than 1,000 takes) or of an average stream's pass (more than 500 lines).</summary>
-    private static Decision Forward(AdjustCost c, ItemState item, CostState state, IReadContext reads)
+    /// <summary>The next page of a pending forwarding (the takes earlier batches did not get to) or of an average stream's pass (more than 500 lines).</summary>
+    private static Decision Forward(AdjustCost c, ItemState item, CostState state, CountingReads reads)
     {
         var company = reads.Context.Company;
         var currency = InventoryRules.AccountingCurrency(reads)!.Value;
@@ -310,7 +333,7 @@ internal static class CostAdjustment
         DateOnly batchDate,
         List<Posting> postings,
         Func<(DateOnly? EntryDate, string? No), CostApplied> applied,
-        IReadContext reads,
+        CountingReads reads,
         Currency currency,
         Func<Decision, Decision>? more = null)
     {
@@ -395,11 +418,11 @@ internal static class CostAdjustment
     internal static DateOnly? EntryDate(PeriodCalendar? calendar, DateOnly date) =>
         PeriodCalendar.EntryDate(calendar, date, InventoryRules.Name<AdjustCost>());
 
-    private static bool Exists(CompanyId company, string item, string location, long version, IReadContext reads) =>
+    private static bool Exists(CompanyId company, string item, string location, long version, CountingReads reads) =>
         reads.Use<StockMovementRow, bool>(InventoryStreams.Movement(company, item, location, version), r => r is not null);
 
     /// <summary>The source of the movement's first cross-stream <c>follows</c> line that is not costed yet, or null.</summary>
-    private static StockLineRef? PendingSource(CompanyId company, string item, string location, StockMovementRow row, IReadContext reads)
+    private static StockLineRef? PendingSource(CompanyId company, string item, string location, StockMovementRow row, CountingReads reads)
     {
         foreach (var line in row.Lines)
         {
@@ -478,7 +501,7 @@ internal static class CostAdjustment
     private sealed class CostWork
     {
         private readonly CompanyId _company;
-        private readonly IReadContext _reads;
+        private readonly CountingReads _reads;
         private readonly ItemState _item;
         private readonly string _location;
         private readonly bool _average;
@@ -506,6 +529,7 @@ internal static class CostAdjustment
         private readonly List<CostForwarding> _pending = [];
         private readonly Dictionary<(long Version, int Line), string> _notes = [];
         private readonly List<CostForwardedShare> _shares = [];
+        private readonly HashSet<string> _notified = new(StringComparer.Ordinal);
         private InventoryPostingSetupState? _setup;
         private readonly SortedList<(long Version, int Line), CostForwarding> _passes = [];
         private readonly long _position;
@@ -526,7 +550,12 @@ internal static class CostAdjustment
         private decimal _poolRevaluation;
         private DateOnly _date;
 
-        public CostWork(CompanyId company, ItemState item, string location, CostState? state, Currency currency, IReadContext reads)
+        /// <summary>The rows the batch writes and has not read: with what it read, the names it touches.</summary>
+        private int _unread;
+        private int _takesLeft;
+        private int _mostNames;
+
+        public CostWork(CompanyId company, ItemState item, string location, CostState? state, Currency currency, CountingReads reads)
         {
             _company = company;
             _reads = reads;
@@ -541,11 +570,24 @@ internal static class CostAdjustment
             _poolValue = (state?.PoolValue ?? 0m) - _late;
             _backListedFrom = _backListedBefore = state?.BackListedFrom;
             _position = state?.Position ?? 0;
+
+            // What waits stays in the state until a batch passes it on; one given by hand may come first (#976).
             if (_average)
             {
                 foreach (var pass in state?.Forwarding ?? [])
                 {
                     Pass(pass);
+                }
+            }
+            else
+            {
+                foreach (var waiting in state?.Forwarding ?? [])
+                {
+                    _pending.Add(waiting);
+                    if (waiting.Note is { } note)
+                    {
+                        _notes[(waiting.Version, waiting.Line)] = note;
+                    }
                 }
             }
 
@@ -730,6 +772,7 @@ internal static class CostAdjustment
         {
             _costed[(line.Version, line.Line)] = line;
             _lines.Add(line);
+            _unread++;
         }
 
         /// <summary>
@@ -792,6 +835,7 @@ internal static class CostAdjustment
             _layers.Add(new Layer(layer));
             _layerRows[(row.Version, line)] = new CostLayerState(_item.No, _location, row.Version, line, quantity, value, quantity, value, share, share, 0, 0m, 0);
             _layersChanged.Add((row.Version, line));
+            _unread++;
         }
 
         /// <summary>
@@ -918,6 +962,7 @@ internal static class CostAdjustment
                     RevaluationLeft = row.Revaluation - Share(row.Revaluation, cumulative, row.QuantityIn),
                 };
                 _layersChanged.Add(key);
+                _unread++;
                 _share += share;
             }
 
@@ -1681,10 +1726,12 @@ internal static class CostAdjustment
         /// <summary>
         /// Works the late part of the costed movements out again, in the order they were booked, from each line in <c>_passes</c> until it
         /// is what it was after some line; what changes is posted as a share (<see cref="Charge"/>). At most
-        /// <see cref="MaxBatchLines"/> lines a batch: the line to go on with stays in the state, and the item has cost pending there.
+        /// <see cref="MaxBatchLines"/> lines a batch, or until it is <see cref="Full"/>: the line to go on with stays in the state, and the
+        /// item has cost pending there.
         /// </summary>
         public void ShareLate()
         {
+            StartPassingOn();
             for (var left = MaxBatchLines; _passes.Count > 0;)
             {
                 var pass = _passes.Values[0];
@@ -1710,7 +1757,7 @@ internal static class CostAdjustment
                     }
 
                     pass = pass with { Version = version, Line = number, OnHand = onHand, Search = null };
-                    if (left-- == 0)
+                    if (left-- == 0 || Full)
                     {
                         Pass(pass);
                         return;
@@ -1840,7 +1887,7 @@ internal static class CostAdjustment
                 var lines = Row(new StockLineRef(_item.No, _location, v, 1))?.Lines ?? [];
                 for (var n = v == from.Version ? from.Line : 1; n <= lines.Count; n++)
                 {
-                    if (left-- == 0)
+                    if (left-- == 0 || Full)
                     {
                         Pass(pass with { Search = new CostQuantitySearch(v, n, since) });
                         return null;
@@ -1896,14 +1943,32 @@ internal static class CostAdjustment
             _queue.Add((version, line, date));
         }
 
-        /// <summary>Forwards every queued layer's revaluation to its takes (and on to followers' layers), 1,000 takes per layer.</summary>
+        private void StartPassingOn()
+        {
+            _takesLeft = MaxForwardTakes;
+            _mostNames = Math.Max(ForwardFootprint, _reads.Count + _unread + MinForwardNames);
+        }
+
+        /// <summary>True when the batch passes no more late cost on: it has reached its number of takes or of names.</summary>
+        private bool Full => _takesLeft == 0 || _reads.Count + _unread >= _mostNames;
+
+        /// <summary>
+        /// Forwards the queued layers' revaluations to their takes (and on to followers' layers), one layer after another, until the batch
+        /// is <see cref="Full"/>. The first take is always reached; the takes left wait in the state for the next batch (#1005).
+        /// </summary>
         public void ForwardAll()
         {
+            StartPassingOn();
             while (_queue.Count > 0)
             {
                 var (version, line, date) = _queue[0];
                 _queue.RemoveAt(0);
-                ForwardLayer(version, line, date);
+                if (!Full || _layersChanged.Contains((version, line)))
+                {
+                    ForwardLayer(version, line, date);
+                }
+
+                // Else it waits in the state already and nothing changed it here, so its row is not even read.
             }
         }
 
@@ -1914,10 +1979,10 @@ internal static class CostAdjustment
                 return;
             }
 
-            var start = row.Cursor <= 0 ? 1 : row.Cursor;
-            var last = Math.Min(row.Takes, start + MaxForwardTakes - 1);
-            for (var j = start; j <= last; j++)
+            var j = row.Cursor <= 0 ? 1 : row.Cursor;
+            for (; j <= row.Takes && !Full; j++)
             {
+                _takesLeft--;
                 if (TakeRow(version, line, j) is not { } take)
                 {
                     continue;
@@ -1945,14 +2010,16 @@ internal static class CostAdjustment
                 _takeRows[(version, line, j)] = take with { ShareForwarded = share };
             }
 
-            var cursor = last < row.Takes ? last + 1 : 0;
+            var cursor = j <= row.Takes ? j : 0;
             row = LayerRow(version, line)!;
             _layerRows[(version, line)] = row with { Cursor = cursor, RevaluationLeft = row.Revaluation - Share(row.Revaluation, row.QuantityTaken, row.QuantityIn) };
             _layersChanged.Add((version, line));
+            var waited = _pending.Find(p => p.Version == version && p.Line == line);
             _pending.RemoveAll(p => p.Version == version && p.Line == line);
             if (cursor != 0)
             {
-                _pending.Add(new CostForwarding(version, line, date));
+                // The takes left get what they have not had yet, so it is dated no earlier than what waited here or this late cost (#976).
+                _pending.Add(new CostForwarding(version, line, waited is not null && waited.Date > date ? waited.Date : date) { Note = _notes.GetValueOrDefault((version, line)) });
             }
         }
 
@@ -2064,6 +2131,7 @@ internal static class CostAdjustment
             if (posting.Amount != 0m)
             {
                 _forwarded.Add((date, posting));
+                _unread += posting.SaleDocumentNo is null ? 0 : 1; // The sale's COGS adjustment record.
             }
         }
 
@@ -2086,8 +2154,10 @@ internal static class CostAdjustment
                 lines = [];
                 _notices[(target, date)] = lines;
                 _noticeOrder.Add((target, date));
+                _unread += _notified.Add(target) ? 1 : 0; // The target's inbox; below, a notice for every 500 lines.
             }
 
+            _unread += lines.Count % MaxBatchLines == 0 ? 1 : 0;
             lines.Add(line);
         }
 

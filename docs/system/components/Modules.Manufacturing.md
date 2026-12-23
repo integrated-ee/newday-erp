@@ -615,7 +615,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
 - **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
   (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
   stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line
-  (`CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
+  (Inventory's `CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
   `CycleSettlementOptions.PageBudget` when a test set one at registration. `CycleSettlement.Page` covers lines from the
   cursor while their names fit, counted exactly before any value is read (`PageNames`: 2 per line for its two rows, 1
   per sale for its COGS record, 1 per distinct production order for its notice plus its inbox when the base does not
@@ -654,7 +654,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
   effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
 - **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
   periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
-  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending` (also while a member's long notice from before #1005 is applied in part, whatever its date: the re-take takes only whole notices back out of the pool), `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
   With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
   `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
   its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.

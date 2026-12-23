@@ -219,7 +219,7 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StockLineRef? Origin { get; init; }
 
-    /// <summary>An average stream: the notice's note on the late cost, for explain, or null.</summary>
+    /// <summary>What brought the late cost (the notice's note, or the document), for explain, or null.</summary>
     [AgentVisible(TrustReasons.CompanyText)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; init; }

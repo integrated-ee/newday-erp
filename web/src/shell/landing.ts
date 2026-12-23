@@ -1,5 +1,5 @@
 import type { CommandResult, LocalizedText, RecordMeta, TypedError } from '../contracts/types';
-import { recordForStreams } from '../records/recordModel';
+import { recordForStreams, recordPath } from '../records/recordModel';
 
 /**
  * Where the app goes after a committed command (spec ui-polish U50-U52): the record the command made or changed, with a
@@ -96,7 +96,7 @@ export function savedLanding(entity: string, id: string): CommitLanding {
   return {
     entity,
     id,
-    path: `/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`,
+    path: recordPath(entity, id),
     notice: { en: 'Saved', et: 'Salvestatud' },
   };
 }

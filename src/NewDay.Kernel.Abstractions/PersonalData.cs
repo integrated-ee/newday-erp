@@ -408,10 +408,15 @@ public static class PersonalDataSlots
 
     /// <summary>
     /// Facts about a subject. Chained from null: the module that owns the kind answers from the subject's record; null
-    /// means no module knows the subject.
+    /// means no module knows the subject. A later provider keeps that the subject is a natural person and every linked
+    /// subject, so an erasure reaches them (spec period-close erratum #909).
     /// </summary>
     public static readonly ProviderSlot<PersonalDataSubject, PersonalDataSubjectFacts?> Subjects =
-        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>("person-data.subjects", _ => null);
+        ProviderSlot.Chained<PersonalDataSubject, PersonalDataSubjectFacts?>(
+            "person-data.subjects",
+            _ => null,
+            keeps: facts => (facts!.Linked ?? []).Select(l => new KeptAnswer($"linked subject {l}"))
+                .Concat(facts.NaturalPerson ? [new KeptAnswer("natural person")] : []));
 }
 
 /// <summary>
@@ -493,6 +498,7 @@ public sealed record ReapplyPersonalDataErasure(
 /// the document data is restricted, and the day after it the document key is shredded.
 /// </param>
 [ContractName("person-data.erased")]
+[Label("en", "Personal data erased"), Label("et", "Isikuandmed kustutatud")]
 public sealed record PersonalDataErased(string SubjectKind, Guid SubjectId, DateOnly On, DateOnly? RestrictedUntil) : Event;
 
 /// <summary>A restricted subject's document key was shredded after retention ended.</summary>
@@ -500,6 +506,7 @@ public sealed record PersonalDataErased(string SubjectKind, Guid SubjectId, Date
 /// <param name="SubjectId">The subject's id.</param>
 /// <param name="On">The day.</param>
 [ContractName("person-data.document-key-shredded")]
+[Label("en", "Document key shredded"), Label("et", "Dokumendivõti hävitatud")]
 public sealed record PersonalDataDocumentKeyShredded(string SubjectKind, Guid SubjectId, DateOnly On) : Event;
 
 /// <summary>A person exported a subject's personal data.</summary>
@@ -508,6 +515,7 @@ public sealed record PersonalDataDocumentKeyShredded(string SubjectKind, Guid Su
 /// <param name="On">The day.</param>
 /// <param name="IncludeRestricted">Whether restricted document data was included.</param>
 [ContractName("person-data.exported")]
+[Label("en", "Personal data exported"), Label("et", "Isikuandmed eksporditud")]
 public sealed record PersonalDataExported(string SubjectKind, Guid SubjectId, DateOnly On, bool IncludeRestricted) : Event;
 
 /// <summary>A log entry was applied again to this database (after a restore).</summary>
@@ -522,6 +530,7 @@ public sealed record PersonalDataExported(string SubjectKind, Guid SubjectId, Da
 /// day after, spec personal-data PD54); null otherwise and for the document key.
 /// </param>
 [ContractName("person-data.erasure-reapplied")]
+[Label("en", "Erasure of personal data applied again"), Label("et", "Isikuandmete kustutamine uuesti rakendatud")]
 public sealed record PersonalDataErasureReapplied(string SubjectKind, Guid SubjectId, PersonalDataKeyKind Key, Guid ErasureCommandId, DateTimeOffset ErasedAt, DateOnly? RestrictedUntil = null) : Event;
 
 /// <summary>Where an exported value was found.</summary>
@@ -546,7 +555,8 @@ public static class PersonalDataSources
 /// <param name="Member">The camel-case JSON path, e.g. <c>email</c> or <c>billing.address</c>.</param>
 /// <param name="Value">The value, opened.</param>
 /// <param name="Restricted">True for document data of a subject erased during retention.</param>
-public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false);
+/// <param name="At">When the command was committed, for a reason or source label given with it (PD101, PD104); null otherwise.</param>
+public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false, DateTimeOffset? At = null);
 
 /// <summary>Everything a tenant holds about a set of subjects, machine-readable (spec personal-data PD42).</summary>
 /// <param name="Subjects">The subjects, as asked.</param>

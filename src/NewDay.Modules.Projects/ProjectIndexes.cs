@@ -110,4 +110,5 @@ public sealed record ProjectInvoiceLink(string InvoiceNo, string ProjectCode, Da
 /// <param name="WipAccount">The WIP account holding the project's posted WIP.</param>
 /// <param name="WipRevenueAccount">The WIP revenue account its changes went to.</param>
 /// <param name="Version">The record version, from 1.</param>
+[Label("en", "Project WIP accounts"), Label("et", "Projekti lõpetamata tööde kontod")]
 public sealed record ProjectWipAccountsState(string ProjectCode, string WipAccount, string WipRevenueAccount, long Version);

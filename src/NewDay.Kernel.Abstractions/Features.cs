@@ -54,10 +54,12 @@ public enum ReleaseRing
 
 /// <summary>The state of a tenant's feature set record (<see cref="FeatureFlags.RecordOf"/>).</summary>
 /// <param name="Enabled">The enabled feature names, distinct, sorted ordinally.</param>
+[Label("en", "Features turned on"), Label("et", "Sisselülitatud funktsioonid")]
 public sealed record FeatureSetState(IReadOnlyList<string> Enabled);
 
 /// <summary>The state of a tenant's release ring record (<see cref="FeatureFlags.RingRecordOf"/>).</summary>
 /// <param name="Ring">The ring.</param>
+[Label("en", "Release ring"), Label("et", "Uuenduste laine")]
 public sealed record ReleaseRingState(ReleaseRing Ring);
 
 /// <summary>

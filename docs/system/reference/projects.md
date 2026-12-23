@@ -40,4 +40,4 @@
 | `project.invoice-credited` | Project invoice credited / Projekti arve krediteeritud | `projectCode`, `invoiceNo`, `creditMemoNo`, `postingDate`, `net`, `entryIds`, `planLineCodes` |
 | `project.invoiced` | Project invoiced / Projekt arveldatud | `projectCode`, `invoiceNo`, `postingDate`, `net`, `entryIds`, `planLineCodes` |
 | `project.milestone-completed` | Project milestone completed / Projekti etapp lõpetatud | `projectCode`, `lineCode`, `completionDate` |
-| `project.wip-posted` | Project wip posted / Projekti lõpetamata töö konteeritud | `projectCode`, `asOf`, `postingDate`, `wip`, `previous`, `change` |
+| `project.wip-posted` | Project WIP posted / Projekti lõpetamata töö konteeritud | `projectCode`, `asOf`, `postingDate`, `wip`, `previous`, `change` |

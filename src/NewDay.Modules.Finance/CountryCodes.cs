@@ -61,16 +61,33 @@ public static class CountryCodes
             unlisted |= missing;
             return missing;
         }).ConfigureAwait(false);
-        if (!unlisted || (scope.Committed ?? scope.ReadModels as ICommittedReads ?? scope.State as ICommittedReads) is not { } committed)
+        if (!unlisted)
         {
             return result;
         }
 
-        var context = new CommandContext(scope.Tenant, scope.Company, new Actor("read", ActorKind.System));
-        var added = await committed.ReadCommittedAsync(context, reads => reads.Provide(Added, new CountryCodesRequest(scope.Company)), cancellationToken).ConfigureAwait(false);
+        var added = await AddedAsync(scope, cancellationToken).ConfigureAwait(false);
         return added.Count == 0
             ? result
             : await read(code => code is not null && !Contains(code) && !added.Contains(code)).ConfigureAwait(false);
+    }
+
+    /// <summary>The lookup <c>country</c>: the list and what modules add, by code; the names are the client's (#1014).</summary>
+    internal static async Task<IReadOnlyList<LookupOption>> LookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
+        LookupDefinition.Match(
+            All.Union(await AddedAsync(scope, cancellationToken).ConfigureAwait(false)).Order(StringComparer.Ordinal).Select(c => new LookupOption(c, c)),
+            text,
+            limit);
+
+    private static async Task<IReadOnlySet<string>> AddedAsync(ReadScope scope, CancellationToken cancellationToken)
+    {
+        if ((scope.Committed ?? scope.ReadModels as ICommittedReads ?? scope.State as ICommittedReads) is not { } committed)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var context = new CommandContext(scope.Tenant, scope.Company, new Actor("read", ActorKind.System));
+        return await committed.ReadCommittedAsync(context, reads => reads.Provide(Added, new CountryCodesRequest(scope.Company)), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>True when <paramref name="code"/> is on the list itself, in upper case.</summary>
@@ -116,7 +133,7 @@ public static class CountryCodes
 }
 
 /// <summary>What a module that adds country codes is asked about.</summary>
-/// <param name="Company">The company, or the one being created.</param>
+/// <param name="Company">The company, or the one being created; empty when the list is read before there is a company.</param>
 public sealed record CountryCodesRequest(CompanyId Company);
 
 /// <summary>A module's own country codes beside the list (<see cref="CountryCodes.AddCountryCodes"/>). Pure.</summary>

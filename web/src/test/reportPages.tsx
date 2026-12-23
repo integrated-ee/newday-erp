@@ -14,6 +14,7 @@ import {
 } from '../api/reports';
 import type { AuthUser } from '../auth/auth';
 import type { Locale } from '../contracts/types';
+import { commandLabelIn } from '../i18n/serverText';
 import { AgedReportPage, GlDetailReportPage, ReportsPage, StatementReportPage } from '../reports/pages';
 import type { Session } from '../shell/session';
 import { fakeClient } from './fixtures';
@@ -69,7 +70,7 @@ export function sessionWith(client: FakeReportsClient, scopes: readonly string[]
     companies: [company],
     company,
     switchCompany: () => {},
-    commandLabel: (name) => realCatalog.commands.find((c) => c.name === name)?.label.en ?? name,
+    commandLabel: (name) => commandLabelIn(realCatalog, name, 'en'),
     userScopes: scopes,
     permitted: () => true,
   };

@@ -129,6 +129,7 @@ public sealed record LotReservation(string? Lot, decimal Quantity);
 public sealed record ReservationState(string ItemNo, string LocationCode, string OrderNo, int ComponentLineNo, decimal Quantity, IReadOnlyList<LotReservation> Lots, long CreationSequence);
 
 /// <summary>Costing part C: a layer row cost-layer/{company}:{item}:{location}:{version}:{line}.</summary>
+[Label("en", "Cost layer"), Label("et", "Kulukiht")]
 public sealed record CostLayerState(
     string ItemNo,
     string LocationCode,
@@ -145,6 +146,7 @@ public sealed record CostLayerState(
     int Cursor);
 
 /// <summary>Costing part C: a take row cost-take/{company}:{item}:{location}:{version}:{line}:{n}.</summary>
+[Label("en", "Use of a cost layer"), Label("et", "Kulukihi kasutus")]
 public sealed record CostTakeState(string ItemNo, string LocationCode, long LayerVersion, int LayerLine, int N, StockLineRef Take, decimal Quantity, decimal Cumulative, decimal BaseTaken, decimal ShareForwarded);
 
 /// <summary>A notice run of one date (sources of cost.adjust and production.adjust-cost).</summary>
@@ -153,9 +155,19 @@ public sealed record CostNoticeRun(
     [Label("en", "To notice"), Label("et", "Kuni teateni")] long ToNotice);
 
 /// <summary>cost-inbox/{company}:{target}: the counter, the applied number and the earliest date of an unapplied notice.</summary>
-public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate);
+[Label("en", "Cost changes to apply"), Label("et", "Rakendatavad kulumuudatused")]
+public sealed record CostInboxState(string Target, long Counter, long Applied, DateOnly? PendingMinDate)
+{
+    /// <summary>
+    /// How many lines of the next notice (<see cref="Applied"/> + 1) are applied already; null when none are. Only a notice of more than
+    /// 500 lines is applied in parts. Such a one was stored before #1005: since then a sender sends that change in several notices.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AppliedLines { get; init; }
+}
 
 /// <summary>cost-notice/{company}:{target}:{n}.</summary>
+[Label("en", "Cost change notice"), Label("et", "Kulumuudatuse teade")]
 public sealed record CostNoticeState(string Target, long N, string Source, DateOnly Date, IReadOnlyList<CostNoticeLine> Lines);
 
 /// <summary>One line's delta in a notice, by element.</summary>
@@ -167,6 +179,7 @@ public sealed record CostNoticeLine(long Version, int Line, CostElements Delta)
 }
 
 /// <summary>cost-line/{company}:{stream}:{version}:{line}: a costed line's current actual (base + R), display only.</summary>
+[Label("en", "Cost of a stock line"), Label("et", "Laoliikumise rea kulu")]
 public sealed record CostLineState(string Stream, long Version, int Line, CostElements Actual)
 {
     /// <summary>
@@ -258,6 +271,7 @@ public sealed record StockLotLocationView(
 /// <param name="Locations">The lot's quantity per location.</param>
 /// <param name="Attributes">The lot's attributes, for the correction's prefill.</param>
 /// <param name="HasAttributes">"true" when the item has lot attributes.</param>
+[Label("en", "Lot"), Label("et", "Partii")]
 public sealed record StockLotView(
     [Label("en", "Item no."), Label("et", "Kauba nr"), Reference("item")] string ItemNo,
     [Label("en", "Lot"), Label("et", "Partii")] string Lot,
@@ -321,6 +335,7 @@ public sealed record CogsAdjustmentRow(
 /// cogs-adjustment/{company}:{documentNo}:{n}: a CA line on a cost of goods sold account that forwards a revaluation to a
 /// sale, with the shipment it adjusts (manufacturing MF185), written once by <c>cost.adjust</c>.
 /// </summary>
+[Label("en", "Cost of goods sold adjustment"), Label("et", "Müüdud kaupade kulu korrigeerimine")]
 public sealed record CogsAdjustmentState(
     DateOnly PostingDate, string DocumentNo, int N, string Account, decimal Amount, string ItemNo, string ShipmentNo, DateOnly ShipmentDate, Guid? CustomerId, bool EarlierSale);
 

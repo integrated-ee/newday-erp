@@ -305,7 +305,7 @@ Declared extension points (shown on the System and modules page): `tax-returns.v
 | `tax-returns.legacy-first-period` | chained | null | the first period of a return for a company that recorded none (a company created before #495) |
 | `tax-returns.first-period-changes` | chained | none | answered by this module from `tax-return-start/{company}:{code}`; `TaxReturnStarts.Effective` reads the recorded changes through it, so a localization's rule that asks for the first period (EE's late purchase rule) works in a kernel without this module, falling back to the legacy answer or the return's first period |
 | `tax-returns.period-warnings` | chained | none | `TaxPeriodWarningRequest` (company, country, definition, period start, next step, today) → warnings appended last to the period's preview; asked by `TaxReturnReader.PeriodAsync` only, never by a command or simulation |
-| `tax-returns.period-status` | chained | `Open` | answered by this module from the period stream (a value read of the status only), for rules elsewhere (e.g. a localization's reporting-date rule) |
+| `tax-returns.period-status` | chained | `Open` | answered by this module from the period stream (a value read of the status only), for rules elsewhere (e.g. a localization's reporting-date rule); a later provider keeps the status or gives a later one, so a filed period is not open again (#909) |
 
 Filled from elsewhere: `period.close-blockers` (`TaxReturnCloseBlockers`), and contributors on `sales.post-invoice`,
 `sales.post-credit-memo`, `purchase.post-invoice`, `purchase.post-credit-memo`,

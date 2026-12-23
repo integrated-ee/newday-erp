@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient, Company } from '../api/client';
-import { ApiError, HttpApiClient } from '../api/http';
+import { ApiError, changesContracts, HttpApiClient } from '../api/http';
 import { useAuth } from '../auth/AuthProvider';
 import { operationPermittedBy, permittedBy } from '../auth/permissions';
 import type { ContractCatalog } from '../contracts/types';
 import { useI18n } from '../i18n';
+import { commandLabelIn } from '../i18n/serverText';
 import { cachedResolver, PrincipalProvider } from '../records/principals';
 import { validateView, type ViewDefinition } from '../views/viewDefinition';
 import { byName, currentCompany, firstActive } from './companies';
@@ -49,6 +50,12 @@ export interface Session {
    */
   operationPermitted?: (name: string) => boolean;
   /**
+   * For commands that were found to have run in the active company, though no answer said so: reads again what they change,
+   * as `client` does when it sees the answer. `own` tells that the person did it, whose answer was lost; when somebody else
+   * archived the company, the app stays in it. Always set by SessionProvider.
+   */
+  foundCommitted?: (commands: readonly string[], own: boolean) => void;
+  /**
    * The notice after an archive moved the person to another company (CA53), until they close it, move to another page
    * or switch company; null when there is none. Always set by SessionProvider; a test session without it has none.
    */
@@ -92,9 +99,15 @@ const ARCHIVE = 'company.archive';
  */
 const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
 
+/** The one of `commands` that changes the company list: the archive when it is among them, as it decides where the app goes next. */
+function companyChange(commands: readonly string[]): string | undefined {
+  return commands.includes(ARCHIVE) ? ARCHIVE : commands.find((command) => COMPANY_CHANGES.has(command));
+}
+
 /**
- * `client` with one addition: when a command of COMPANY_CHANGES commits, `onCompaniesChanged` runs with the command's
- * name and the company it ran in. Every other call goes to `client` unchanged.
+ * `client` with one addition: when a command of COMPANY_CHANGES commits, by itself or because a person approved it
+ * (`alsoRan`), `onCompaniesChanged` runs once with the command's name (`companyChange`) and the company it ran in. Every
+ * other call goes to `client` unchanged.
  */
 export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (command: string, companyId: string) => void): ApiClient {
   return new Proxy(client, {
@@ -102,7 +115,8 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
       if (property === 'execute') {
         return async (...args: Parameters<ApiClient['execute']>) => {
           const outcome = await target.execute(...args);
-          if (COMPANY_CHANGES.has(args[0]) && outcome.status === 'committed') onCompaniesChanged(args[0], args[2]);
+          const change = outcome.status === 'committed' ? companyChange([args[0], ...(outcome.alsoRan ?? [])]) : undefined;
+          if (change) onCompaniesChanged(change, args[2]);
           return outcome;
         };
       }
@@ -116,10 +130,15 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
 export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const { service, signInAgain, user } = useAuth();
   const userScopes = user?.scopes;
-  const { t, text, locale } = useI18n();
+  const { t, locale } = useI18n();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The views as the server sent them, so a new catalog (FF43) validates them again.
   const rawViews = useRef<readonly unknown[]>([]);
+  // A feature switched on or off changes the tenant's contracts: the palette and forms follow without a reload.
+  const contractsChanged = useCallback(
+    (catalog: ContractCatalog) => setLoaded((previous) => (previous ? { ...previous, catalog, views: usableViews(rawViews.current, catalog) } : previous)),
+    [],
+  );
   const client = useMemo<ApiClient>(
     () =>
       new HttpApiClient({
@@ -130,11 +149,9 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
         onUnauthorized: () => {
           void signInAgain();
         },
-        // A feature switched on or off changes the tenant's contracts: the palette and forms follow without a reload.
-        onContractsChanged: (catalog) =>
-          setLoaded((previous) => (previous ? { ...previous, catalog, views: usableViews(rawViews.current, catalog) } : previous)),
+        onContractsChanged: contractsChanged,
       }),
-    [apiBaseUrl, service, signInAgain],
+    [apiBaseUrl, service, signInAgain, contractsChanged],
   );
 
   const [failed, setFailed] = useState(false);
@@ -158,25 +175,26 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   // The client the app uses: after a committed company change the companies are fetched again, so "today" in forms
   // follows a new time zone (spec company-time-zone W8) and an archive or unarchive shows at once (company-archive
   // section 6). After an archive of the company the app is in, the app moves to the first active company by name,
-  // remembers it and says so (CA53); with no other active company it stays, remembered, and shows the banner (CA54).
-  const sessionClient = useMemo(
-    () =>
-      refreshingCompanies(client, (command, commandCompany) => {
-        client.listCompanies().then(
-          (companies) => {
-            if (companies.length === 0) return;
-            setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow));
-            const { company: was, locale: order } = current.current;
-            if (command !== ARCHIVE || was === undefined || was.id !== commandCompany) return;
-            const next = firstActive(companies, order, commandCompany);
-            switchCompany(next?.id ?? commandCompany);
-            if (next) setArchiveMove({ archived: companies.find((c) => c.id === commandCompany)?.name ?? was.name, now: next.name });
-          },
-          () => undefined,
-        );
-      }),
+  // remembers it and says so (CA53); with no other active company it stays, remembered, and shows the banner (CA54). It
+  // stays too when it was not the person's `own` doing: what they look at is in that company (approval-review-card RVA44).
+  const companiesChanged = useCallback(
+    (command: string, commandCompany: string, own = true) => {
+      client.listCompanies().then(
+        (companies) => {
+          if (companies.length === 0) return;
+          setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow));
+          const { company: was, locale: order } = current.current;
+          if (!own || command !== ARCHIVE || was === undefined || was.id !== commandCompany) return;
+          const next = firstActive(companies, order, commandCompany);
+          switchCompany(next?.id ?? commandCompany);
+          if (next) setArchiveMove({ archived: companies.find((c) => c.id === commandCompany)?.name ?? was.name, now: next.name });
+        },
+        () => undefined,
+      );
+    },
     [client, switchCompany],
   );
+  const sessionClient = useMemo(() => refreshingCompanies(client, companiesChanged), [client, companiesChanged]);
 
   useEffect(() => {
     let live = true;
@@ -246,18 +264,21 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       companies: byName(loaded.companies, locale),
       company: active,
       switchCompany,
+      foundCommitted: (commands, own) => {
+        const change = companyChange(commands);
+        if (change) companiesChanged(change, active.id, own);
+        // A failed read keeps the contracts it has, as after an answer.
+        if (commands.some(changesContracts)) client.getContracts().then(contractsChanged, () => undefined);
+      },
       archiveMove,
       dismissArchiveMove,
-      commandLabel: (name) => {
-        const command = loaded.catalog.commands.find((c) => c.name === name);
-        return command ? text(command.label) : name;
-      },
+      commandLabel: (name) => commandLabelIn(loaded.catalog, name, locale),
       userScopes: scopes,
       // Until the company's list answers, nothing is offered (no buttons that would vanish a moment later).
       permitted: permittedBy(loaded.catalog.commands, scopes, myList === undefined ? [] : myList),
       operationPermitted: operationPermittedBy(myList === undefined ? [] : myList),
     };
-  }, [loaded, active, locale, sessionClient, switchCompany, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
+  }, [loaded, active, locale, client, sessionClient, switchCompany, companiesChanged, contractsChanged, archiveMove, dismissArchiveMove, userScopes, myList, listed]);
 
   // Names of people and agents (ADR 0009 item 2): one request per id per company, cached for the session.
   const activeCompany = value?.company.id;
