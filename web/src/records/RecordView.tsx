@@ -9,6 +9,7 @@ import { ExplainableAmount, formatAmount } from './ExplainableAmount';
 import { ExplainPanel } from './ExplainPanel';
 import { displayRows, fieldColumns, type OpenExplain } from './gridColumns';
 import { withPriceRuleMarker } from './PriceRuleMarker';
+import { withReversalDifferenceMarker, withReversalDifferenceMarkers } from './ReversalDifferenceMarker';
 import { withDueDateRuleMarker, withReservedByRuleMarker } from './RuleMarkers';
 import { ProposedByActorName, ProposedByText } from '../bank/proposedByDisplay';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE } from './AttachmentUpload';
@@ -174,8 +175,9 @@ function LoadedRecord({
   const statusField = meta.statusField ? meta.fields.find((f) => f.name === meta.statusField) : undefined;
   const statusText = statusField ? formatFieldValue(statusField, values[statusField.name], locale, words) : '';
 
-  /** One field's value with the marker of the rule that decided it, if any (the due date's, #626). */
-  const valueOf = (field: FieldMeta): ReactNode => withDueDateRuleMarker(field, meta.fields, values, plainValueOf(field));
+  /** One field's value with its marker, if any: the rule that decided a due date (#626), or when a reversal difference is booked (#910). */
+  const valueOf = (field: FieldMeta): ReactNode =>
+    withReversalDifferenceMarker(field, values, withDueDateRuleMarker(field, meta.fields, values, plainValueOf(field)));
 
   /** One field's value: an explainable amount, a link to a referenced record, or formatted text. */
   const plainValueOf = (field: FieldMeta): ReactNode => {
@@ -440,6 +442,7 @@ function LoadedRecord({
             key={`${related.id}:${refreshed}`}
             related={related}
             recordId={record.id}
+            recordValues={values}
             client={client}
             companyId={companyId}
             queries={queries}
@@ -734,6 +737,7 @@ function rowActivation(
 function RelatedList({
   related,
   recordId,
+  recordValues,
   client,
   companyId,
   queries,
@@ -744,6 +748,8 @@ function RelatedList({
 }: {
   related: RelatedMeta;
   recordId: string;
+  /** The record's own values: an order's unit costs say what is not booked yet, which the order knows (#910). */
+  recordValues: Record<string, unknown>;
   client: RecordViewProps['client'];
   companyId: string;
   queries: RecordViewProps['queries'];
@@ -786,14 +792,17 @@ function RelatedList({
       {rows !== null && (
         <Grid
           caption={label}
-          columns={fieldColumns(fields, {
-            text,
-            ...(listCurrency ? { currency: listCurrency } : {}),
-            openExplain,
-            rowTitle: (row) => (titleField ? String(row[titleField.name] ?? '') : ''),
-            openRecord: onOpenRecord,
-            records,
-          })}
+          columns={withReversalDifferenceMarkers(
+            fieldColumns(fields, {
+              text,
+              ...(listCurrency ? { currency: listCurrency } : {}),
+              openExplain,
+              rowTitle: (row) => (titleField ? String(row[titleField.name] ?? '') : ''),
+              openRecord: onOpenRecord,
+              records,
+            }),
+            (row) => ({ ...row, status: recordValues.status, wip: recordValues.wip, costPending: recordValues.costPending }),
+          )}
           rows={displayRows(fields, rows, text)}
           rowKey={(row) => String(row.id ?? JSON.stringify(row))}
           {...(activate ? { onRowActivate: activate } : {})}

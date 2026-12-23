@@ -186,42 +186,82 @@ public sealed record CommandResult(
     /// True for a caller that does not see untrusted text: each event's data is redacted by its event type and each
     /// record's by its state type, and each says what was hidden (spec agent-redaction decisions 6 and 10).
     /// </param>
-    public static CommandResult From(ExecutionResult result, ModuleCatalog catalog, CommandContext? context, Action<Exception>? onNameFailure = null, bool redact = false)
+    /// <param name="readable">
+    /// Whether the caller may read this (<see cref="IReadAccessPolicy.CheckContents"/>, spec identity I61): a saved record's
+    /// state or an event, with its stream, or a step's command, with no stream. Null when the caller may read it all. A
+    /// record or an event it may not read is named by its category only (its key belongs to its contents), and every member
+    /// of its data is hidden. A step whose command it may not read is shown so whole, and its errors and warnings are given
+    /// by code, field and rule. What a step posts and the numbers it draws are the books', which every member reads.
+    /// </param>
+    public static CommandResult From(
+        ExecutionResult result,
+        ModuleCatalog catalog,
+        CommandContext? context,
+        Action<Exception>? onNameFailure = null,
+        bool redact = false,
+        Func<StreamId?, object, bool>? readable = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(catalog);
-        var steps = result.Steps.Select((step, index) => new StepOutcome(
+        var steps = result.Steps.Select((step, index) =>
+        {
+            var open = readable is null || readable(null, step.Command);
+            return new StepOutcome(
                 catalog.CommandNameOf(step.Command) ?? ContractNameAttribute.Of(step.Command.GetType()) ?? step.Command.GetType().Name,
                 step.Command.CommandId,
                 step.Succeeded,
                 step.Events.Select(e =>
                 {
-                    var (data, hidden) = Data(e.Event);
+                    var (stream, data, hidden) = Contents(e.Stream, e.Event, open);
                     return new EventOutcome(
-                        e.Stream.ToString(),
+                        stream,
                         catalog.EventNameOf(e.Event) ?? ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name,
                         data) { Redacted = hidden };
                 }).ToArray(),
                 JournalEntries(step, index),
                 step.Numbers,
-                Shown(step.Errors),
+                Shown(step.Errors, open),
                 step.Records.Select(r =>
                 {
-                    var (data, hidden) = Data(r.State);
-                    return new RecordOutcome(r.Record.ToString(), r.Version, data) { Redacted = hidden };
+                    var (record, data, hidden) = Contents(r.Record, r.State, open);
+                    return new RecordOutcome(record, r.Version, data) { Redacted = hidden };
                 }).ToArray(),
-                Shown(step.Warnings)))
-            .ToArray();
+                Shown(step.Warnings, open));
+        }).ToArray();
         var policy = result.Policy is { } p
             ? new PolicyResult(p.Level, p.Rule, p.PolicyVersion, p.ConsequenceClass, p.ApprovalId, p.NoticeId, p.FollowUp)
             : null;
-        return new CommandResult(result.PlanId, result.Mode, result.Committed, result.Duplicate, result.Succeeded, steps, Shown(result.Errors), Shown(result.Warnings), policy);
 
-        // An error that quotes an outside file reaches a redacted reader with the fixed message (decision 8).
-        IReadOnlyList<TypedError> Shown(IReadOnlyList<TypedError> errors) =>
-            !redact || !errors.Any(e => e.QuotesOutside)
-                ? errors
-                : [.. errors.Select(e => e.QuotesOutside ? new TypedError(e.Code, ContractEndpoints.OutsideTextHiddenMessage, e.Field, e.Rule, e.Suggestion, e.Args) : e)];
+        // The plan's own lists are those of its steps, as they are shown.
+        return new CommandResult(
+            result.PlanId,
+            result.Mode,
+            result.Committed,
+            result.Duplicate,
+            result.Succeeded,
+            steps,
+            [.. steps.SelectMany(s => s.Errors)],
+            [.. steps.SelectMany(s => s.Warnings)],
+            policy);
+
+        // The text, the arguments and the suggestion of an error can quote the command, so none of them is sent when the
+        // command may not be read. An error that quotes an outside file reaches a redacted reader with the fixed message (decision 8).
+        IReadOnlyList<TypedError> Shown(IReadOnlyList<TypedError> errors, bool open) =>
+            !open ? [.. errors.Select(e => new TypedError(e.Code, ContractEndpoints.ContentsHiddenMessage, e.Field, e.Rule))]
+            : !redact || !errors.Any(e => e.QuotesOutside) ? errors
+            : [.. errors.Select(e => e.QuotesOutside ? new TypedError(e.Code, ContractEndpoints.OutsideTextHiddenMessage, e.Field, e.Rule, e.Suggestion, e.Args) : e)];
+
+        (string Stream, JsonElement Data, IReadOnlyList<string>? Redacted) Contents(StreamId stream, object value, bool open)
+        {
+            if (open && (readable is null || readable(stream, value)))
+            {
+                var (data, redacted) = Data(value);
+                return (stream.ToString(), data, redacted);
+            }
+
+            string[] members = [.. JsonSerializer.SerializeToElement(value, value.GetType(), ContractJson.Options).EnumerateObject().Select(m => m.Name)];
+            return (stream.Category, JsonSerializer.SerializeToElement(members.ToDictionary(m => m, _ => (string?)null), ContractJson.Options), members);
+        }
 
         (JsonElement Data, IReadOnlyList<string>? Redacted) Data(object value)
         {
@@ -285,7 +325,7 @@ public sealed record StepOutcome(
     IReadOnlyList<TypedError> Warnings);
 
 /// <summary>A master-data record version a step saved.</summary>
-/// <param name="Record">The record, <c>category/key</c>.</param>
+/// <param name="Record">The record, <c>category/key</c>; its category alone when the caller may not read it.</param>
 /// <param name="Version">The new version, from 1.</param>
 /// <param name="Data">The record's state in that version.</param>
 public sealed record RecordOutcome(string Record, long Version, JsonElement Data)
@@ -296,7 +336,7 @@ public sealed record RecordOutcome(string Record, long Version, JsonElement Data
 }
 
 /// <summary>An event a step appended.</summary>
-/// <param name="Stream">The stream, <c>category/key</c>.</param>
+/// <param name="Stream">The stream, <c>category/key</c>; its category alone when the caller may not read the event.</param>
 /// <param name="Type">The event's contract name.</param>
 /// <param name="Data">The event, as its schema describes it.</param>
 public sealed record EventOutcome(string Stream, string Type, JsonElement Data)
@@ -435,7 +475,138 @@ public sealed record QueueActor(string Kind, string Name);
 /// <param name="Actor">Who raised it.</param>
 /// <param name="CreatedAt">When (UTC).</param>
 /// <param name="Status"><c>waiting</c> (an approval), <c>notice</c> (a notice) or <c>snoozed</c>.</param>
-public sealed record QueueItemResponse(string Id, string Title, string? Command, QueueActor Actor, DateTimeOffset CreatedAt, string Status);
+/// <param name="Kind">What it is (spec approval-review-card, A1): only an <see cref="QueueItemKind.Approval"/> has a card.</param>
+/// <param name="Labels">The title in every language; null for a problem, whose title is English only.</param>
+public sealed record QueueItemResponse(
+    string Id,
+    string Title,
+    string? Command,
+    QueueActor Actor,
+    DateTimeOffset CreatedAt,
+    string Status,
+    QueueItemKind Kind = QueueItemKind.Problem,
+    IReadOnlyDictionary<string, string>? Labels = null);
+
+/// <summary>What a queue item is (spec docs/specs/approval-review-card.md, increment A1).</summary>
+public enum QueueItemKind
+{
+    /// <summary>A request that waits for a person: <c>GET /approvals/{approvalId}</c> reads it.</summary>
+    Approval,
+
+    /// <summary>A notice of work that ran by itself.</summary>
+    Notice,
+
+    /// <summary>Something that did not run: a schedule, an e-mail, a contract's invoice.</summary>
+    Problem,
+}
+
+/// <summary>
+/// One request that a policy held for a person, waiting or answered (<c>GET /approvals/{approvalId}</c>, spec
+/// docs/specs/approval-review-card.md, increment A1). It never holds the asker's token scopes or the stored policy facts.
+/// </summary>
+/// <param name="Id">The approval id.</param>
+/// <param name="Status">Where it stands.</param>
+/// <param name="Labels">The title in each language: the first command's label, then "+ n more".</param>
+/// <param name="OpenedAt">When it was asked for (UTC); null when the store does not know.</param>
+/// <param name="RequestedBy">The actor that sent the plan.</param>
+/// <param name="OnBehalfOf">The person it acted for, or null.</param>
+/// <param name="Own">True when the caller is the asker or the person it acted for.</param>
+/// <param name="Steps">The stored commands, in order.</param>
+/// <param name="FollowUps">What the asker was shown to run along; null when it was not recorded.</param>
+/// <param name="Policy">The policy decision that held it.</param>
+/// <param name="Reason">The asker's reason, or null.</param>
+/// <param name="Sources">The inputs the asker named.</param>
+/// <param name="Vouched">True when the system itself vouches for the sources.</param>
+/// <param name="DecidedBy">Who approved or rejected it; null while pending.</param>
+/// <param name="RejectionReason">Why it was rejected, or null.</param>
+/// <param name="Note">The rejection's note, or null.</param>
+public sealed record ApprovalResponse(
+    string Id,
+    ApprovalStatus Status,
+    IReadOnlyDictionary<string, string> Labels,
+    DateTimeOffset? OpenedAt,
+    ApprovalActor RequestedBy,
+    ApprovalActor? OnBehalfOf,
+    bool Own,
+    IReadOnlyList<ApprovalStepResponse> Steps,
+    IReadOnlyList<ApprovalFollowUpResponse>? FollowUps,
+    ApprovalPolicyResponse Policy,
+    [UntrustedText("a principal's or outside channel's free text (provenance, persons only)")] string? Reason,
+    IReadOnlyList<ApprovalSourceResponse> Sources,
+    bool Vouched,
+    ApprovalActor? DecidedBy,
+    RejectionReason? RejectionReason,
+    [AgentVisible(TrustReasons.CompanyText)] string? Note);
+
+/// <summary>An actor of a request.</summary>
+/// <param name="Kind">Person, agent, plugin or system.</param>
+/// <param name="Id">The principal's id: <c>GET /principals/{id}</c> names it.</param>
+public sealed record ApprovalActor(ActorKind Kind, string Id);
+
+/// <summary>A command a request holds.</summary>
+/// <param name="Command">The contract name.</param>
+/// <param name="CommandId">The command's id; null when the input is withheld as <c>not-permitted</c>.</param>
+/// <param name="Labels">Its label in each language.</param>
+/// <param name="PartnerModule">
+/// The partner module that brought the command: its label and the names of its fields are that module's own. Null for the product's own
+/// commands, and for a module that is no longer installed.
+/// </param>
+/// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
+/// <param name="Withheld">True when the caller may not see the input.</param>
+/// <param name="WithheldReason">Why not; null when it is not withheld.</param>
+/// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
+public sealed record ApprovalStepResponse(
+    string Command,
+    Guid? CommandId,
+    IReadOnlyDictionary<string, string> Labels,
+    string? PartnerModule,
+    [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
+    bool Withheld,
+    WithheldReason? WithheldReason,
+    IReadOnlyList<string>? Redacted);
+
+/// <summary>Why the input of a stored command is withheld (spec docs/specs/approval-review-card.md, RVA4 and RVA8).</summary>
+public enum WithheldReason
+{
+    /// <summary>It is about access or personal data, and the reader has no right to that (<see cref="IReadAccessPolicy.CheckContents"/>).</summary>
+    NotPermitted,
+
+    /// <summary>Nothing says which of its fields hold text from outside, so only a person sees them.</summary>
+    OutsideTextUnknown,
+}
+
+/// <summary>A command that runs along with a request, as the asker was shown it.</summary>
+/// <param name="Command">The contract name.</param>
+/// <param name="Labels">Its label in each language.</param>
+/// <param name="PartnerModule">As <see cref="ApprovalStepResponse.PartnerModule"/>.</param>
+/// <param name="Input">As <see cref="ApprovalStepResponse.Input"/>.</param>
+/// <param name="Withheld">As <see cref="ApprovalStepResponse.Withheld"/>.</param>
+/// <param name="WithheldReason">As <see cref="ApprovalStepResponse.WithheldReason"/>.</param>
+/// <param name="Redacted">As <see cref="ApprovalStepResponse.Redacted"/>.</param>
+public sealed record ApprovalFollowUpResponse(
+    string Command,
+    IReadOnlyDictionary<string, string> Labels,
+    string? PartnerModule,
+    [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
+    bool Withheld,
+    WithheldReason? WithheldReason,
+    IReadOnlyList<string>? Redacted);
+
+/// <summary>Why the policy held a request; the members are <see cref="PolicyResult"/>'s.</summary>
+/// <param name="Rule">The rule's code; <c>consequence-class</c> when only a consequence class held it.</param>
+/// <param name="PolicyVersion">The policy's version, or null.</param>
+/// <param name="ConsequenceClass">True when a consequence class held it.</param>
+/// <param name="FollowUp">The command running along that set the level, or null.</param>
+public sealed record ApprovalPolicyResponse(string? Rule, long? PolicyVersion, bool ConsequenceClass, PolicyFollowUp? FollowUp);
+
+/// <summary>An input the asker named.</summary>
+/// <param name="Kind">Its kind, e.g. <c>email</c> or <c>file</c>.</param>
+/// <param name="Id">Its id within its kind.</param>
+/// <param name="Label">Its display text, or null.</param>
+public sealed record ApprovalSourceResponse(
+    string Kind,
+    string Id,
+    [UntrustedText("a principal's or outside channel's free text (provenance, persons only)")] string? Label);
 
 /// <summary>
 /// The input of the MCP <c>explain</c> tool: a flat form of the kernel's explain target, so every LLM

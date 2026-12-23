@@ -800,7 +800,6 @@ internal static partial class StockPosting
         var journal = new JournalLines(no, date, currency);
         foreach (var (line, value) in values)
         {
-            var (item, setup) = Moved(company, line.ItemNo, items, reads);
             var quantity = Math.Abs(line.Quantity);
             var expiry = line.Lot is { } lot ? LotExpiry(company, line.ItemNo, lot, reads) : null;
             var original = new StockLineRef(line.ItemNo, location, line.Version, line.Line);
@@ -808,6 +807,7 @@ internal static partial class StockPosting
             {
                 case StockDocumentKind.Transfer:
                 {
+                    var (item, setup) = Moved(company, line.ItemNo, items, reads);
                     var target = outs![line.ItemNo];
                     var source = work[line.ItemNo];
                     var outLine = target.Add(new StockMovementLine(
@@ -826,6 +826,7 @@ internal static partial class StockPosting
 
                 case StockDocumentKind.BinMove:
                 {
+                    // No entry, as when it was posted, so no posting setup is read (#922).
                     var stream = work[line.ItemNo];
                     stream.Add(new StockMovementLine(line.ToBin, line.Lot, null, line.Serials, -quantity, 0m, StockValuation.None, null, null, new StockLineRef(line.ItemNo, location, line.Version, line.ToLine!.Value)));
                     stream.Add(new StockMovementLine(line.Bin, line.Lot, expiry, line.Serials, quantity, 0m, StockValuation.None, null, null, original));
@@ -834,6 +835,7 @@ internal static partial class StockPosting
 
                 default:
                 {
+                    var (item, setup) = Moved(company, line.ItemNo, items, reads);
                     var stream = work[line.ItemNo];
                     var stock = new StockRef(line.ItemNo, location);
                     var offsetName = InventoryRules.AccountName(company, line.OffsetAccount, reads);
@@ -844,7 +846,7 @@ internal static partial class StockPosting
                         stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, -quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions, original));
                         journal.Inventory(setup.InventoryAccount, -value, stock, item.Description);
                         journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
-                        journal.Offset(setup.AdjustmentAccount, value - line.Value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                        journal.Offset(setup.AdjustmentAccount, value - line.Value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
                     }
                     else
                     {
@@ -853,7 +855,7 @@ internal static partial class StockPosting
                         stream.Add(new StockMovementLine(line.Bin, line.Lot, expiry, line.Serials, quantity, value, StockValuation.Follows, line.OffsetAccount, line.OffsetDimensions, original));
                         journal.Inventory(setup.InventoryAccount, value, stock, item.Description);
                         journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
-                        journal.Offset(setup.AdjustmentAccount, -line.Value - value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                        journal.Offset(setup.AdjustmentAccount, -line.Value - value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
                     }
 
                     break;

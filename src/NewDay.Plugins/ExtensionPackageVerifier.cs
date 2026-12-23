@@ -344,6 +344,16 @@ public static partial class ExtensionPackageVerifier
                 }
             }
 
+            if (hook.Kind is ExtensionHookKind.Provider or ExtensionHookKind.RuleProvider && HostSlots.Contains(hook.Target))
+            {
+                errors.Add(new TypedError(
+                    PluginErrorCodes.InvalidManifest,
+                    $"Extension '{manifest.Id}' answers slot '{hook.Target}', which only the host fills.",
+                    "hooks",
+                    HostSlots.Rule,
+                    args: ErrorArgs.Of(("slot", hook.Target))));
+            }
+
             if (hook.Kind == ExtensionHookKind.RuleProvider)
             {
                 if (string.IsNullOrWhiteSpace(hook.ProviderName)

@@ -797,18 +797,24 @@ internal static class ProductionPostings
         var inventory = moved?.Lines.Select(l => l.InventoryLine(posting.DocumentNo, currency)).ToList() ?? [];
         var difference = -(entry.Sum(l => l.Amount.Amount) + inventory.Sum(l => l.Amount.Amount));
         IReadOnlyList<ProductionPostedLine> rowLines = negated;
-        if (difference != 0m && moved is { Lines.Count: > 0 })
+        if (moved is { Lines.Count: > 0 })
         {
-            // The fixed take's value V differs from the posted X (an output reversal whose layer was taken): X − V belongs to
-            // the order (review M4, erratum E18). It posts to WIP with the order's reference and is a cost line of the
-            // order's reversal row, so the order's WIP still equals charged minus attributed.
-            // Without a standard line the difference is a take at what the stream holds (an average output's too, erratum
-            // E63): the requested lines' adjustment account, the order's WIP.
-            var account = moved.Lines.All(l => l.Standard is null) ? wip : moved.Lines[0].AdjustmentAccount;
-            var toWip = account == wip;
-            entry.Add(Line(account, difference, toWip ? reference : null, posting.DocumentNo, "difference", currency));
-            if (toWip)
+            // Decided per line, not on the total: parts that add up to zero are posted too. A standard line differs by its own
+            // rounding, which goes to its item's adjustment account.
+            foreach (var rounding in moved.Lines.Where(l => l.Difference != 0m && l.AdjustmentAccount != wip).GroupBy(l => l.AdjustmentAccount, StringComparer.Ordinal))
             {
+                var amount = rounding.Sum(l => l.Difference);
+                entry.Add(Line(rounding.Key, amount, null, posting.DocumentNo, "difference", currency));
+                difference -= amount;
+            }
+
+            // Any other take is valued at what its stream holds, V, not at the posted X (an output whose layer was taken, or
+            // whose average moved): V − X belongs to the order (review M4, errata E18 and E63). It posts to WIP with the
+            // order's reference and is a cost line of the order's reversal row, so the order's WIP still equals charged minus
+            // attributed.
+            if (difference != 0m)
+            {
+                entry.Add(Line(wip, difference, reference, posting.DocumentNo, "difference", currency));
                 var next = negated.Length == 0 ? 1 : negated.Max(l => l.Line) + 1;
                 rowLines = [.. negated, new ProductionPostedLine(next, null, null, null, null, 0m, 0m, new CostElements(Material: difference), null, null, null)];
             }
@@ -823,6 +829,8 @@ internal static class ProductionPostings
                 new ProductionMovementRow(order.No, version, ProductionMovementKind.Reversal, c.PostingDate, posting.DocumentNo, rowLines)
                 {
                     StockLines = refs,
+                    // What each output's units took, so its reversal difference is its own (#910); a standard line's rounding is not the order's.
+                    StockValues = posting.Kind == ProductionPostingKind.Output && moved is not null ? [.. moved.Lines.Select(l => -l.Value - l.Difference)] : [],
                     Reverses = posting.MovementVersion,
                     ReversedKind = posting.Kind,
                 })

@@ -8,8 +8,9 @@ namespace NewDay.Kernel.Tests;
 /// <summary>
 /// #859: <c>company.unarchive</c> keeps <c>company.unarchive-needs-person</c>, rule <c>person-required</c>
 /// (docs/specs/company-archive.md CA9). The company is archived when the command is sent directly. An archived company
-/// refuses every other command (CA20, CA40), a schedule, an approval and the command a follow-up answers among them, so in
-/// those scenarios it is not archived; unarchiving it is then accepted and saves nothing (CA4).
+/// refuses every other command (CA20, CA40), a schedule and the command a follow-up answers among them, but not the answer
+/// to a waiting request of exactly this command (CA65). In those scenarios it is not archived; unarchiving it is then
+/// accepted and saves nothing (CA4).
 /// </summary>
 public sealed class UnarchiveCompanyPersonOnlyTests : SignedInPersonOnlyCommandTests
 {

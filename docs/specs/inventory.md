@@ -284,6 +284,17 @@ membership (person id, status active or revoked) or none. The host fills it from
 kernel used in tests has an equivalent provider over a fixed member list, set in the givens. A person who is not an
 active member is `count.person-not-member`.
 
+**Erratum #945: only the host fills this slot.** Who is a member is what the host knows, not a rule another module may
+answer differently. A slot like that is on the closed list `HostSlots`; `company.member` is the only one today.
+- **HS1. At start-up.** Given a module that is not the host's (`IHostModule`), when it registers a provider, a refinement or
+  a rule provider for such a slot, by type or by name, or declares the slot a decision rule, then the catalog is not built,
+  and the problem names the module and the slot. This holds in every server, also in one without the identity module.
+- **HS2. At install.** Given an extension whose manifest has a `Provider` or `RuleProvider` hook on such a slot, when it is
+  verified or installed (`extensions.install`, simulated and executed), then it is refused with
+  `extensions.invalid-manifest`, field `hooks`, rule `slot-host-only`, argument `slot`, and nothing is saved.
+- **HS3. The lists are decisions.** An architecture test pins the slots on the list and the modules of the server that are
+  the host's (the identity module only), and checks that every slot the identity module fills is on the list.
+
 **Value of a line** (provisional, fixed at posting). All rounding is `MidpointRounding.AwayFromZero` at the
 accounting currency's decimals (`Money.Round`).
 - An inbound line with a stated cost (a receipt, or a count surplus with `unitCost`) is worth
@@ -432,6 +443,37 @@ The opposite movement must be possible:
 | No reason | `kernel.reason-required` |
 
 A blocked item or location does not stop a reversal. A reversal cannot itself be reversed: post the document again.
+
+**Erratum, 22 Dec 2026 (#922, decided by the decision lead, 22 Dec 2026): everything that can be posted can be reversed.**
+A plan may touch at most 5,000 names (`slice-4/period-close.md`, decision 17). A reversal could need more than its posting,
+so some documents could be posted and never reversed. The reversal of a transfer of 499 lots needed 5,251 names.
+
+1. **The reversal of a document never needs more names than its posting.** It holds for every kind of document that moves
+   goods or production: receipts (opening ones too), issues, transfers, bin moves, counts, purchase receipts, shipments, both
+   returns, consumption, output and time; for goods with and without lots, serial numbers and bins, by every costing method.
+   A new kind of posting gets a row in the test of this rule. A reversal needs more names only where it has more to do:
+   - *It posts a difference that its posting did not have,* because the standard cost changed in between or the stock no longer
+     holds what the line brought in. The difference goes to the item's adjustment account: one more name, the account's, for
+     each different account. Where there is no difference the name is not read.
+   - *Time with fixed overhead hours goes back on a date before a month that has hours of the same rule.* The check for a closed
+     month (`production.reversal-before-closed-return-month`, `manufacturing.md`, #650) reads two rows of each such month.
+2. **The reversal of a transfer or a bin move asks for no trace row.** Neither is traced (`manufacturing.md`, E69), so the rows
+   never exist; until now the reversal asked for two for each serial number and each line with a lot. A line of these two kinds
+   is known by having no offset account. What the trace shows does not change. The reversal of a bin move reads no posting
+   setup either: like the bin move, it posts no entry.
+3. **A receipt of standard items keeps the value it moved.** Until now its reversal read the receipt's movement row again for
+   each standard item. The posted line gets the value as an optional member. A line without it was posted before this change,
+   and the row is read as before. The reversal of a customer's return read that row too and never used it. It no longer reads it,
+   whenever the return was posted.
+4. **The limit stays 5,000, and nothing new is refused at posting.** No row is rewritten.
+5. **What can still be too large:** a document posted before the limit came (16 Dec); a receipt of standard items close to the
+   limit, posted before this change; and a document close to it in the two cases of point 1. Its reversal is refused
+   `kernel.plan-too-large` and writes nothing. The operator raises `Kernel:MaxPlanFootprint` for that one reversal, to 7,800 at
+   most, and sets it back. The goods of a transfer can also go back with two ordinary transfers.
+
+A company's own decision rule or plugin may read more at a reversal than at a posting; the rule does not cover that.
+
+Scenarios: INV110–INV117.
 
 ### Read models
 
@@ -655,6 +697,21 @@ Given **G6**: INV35 (W/MAIN: A-01 6, A-02 5, 139.70). JAAN counted, and ANNA pos
 | INV103 | A1 | Same | Events | `stock.receipt-posted`, `stock.issue-posted`, `stock.document-reversed` and `stock.movement-posted` are listed with their schemas. A2 adds `stock.transfer-posted`, `stock.bins-moved` and `stock.count-posted` |
 | INV104 | A1 | — | Every new error code | English and Estonian texts. Every code that suggests a command has a next step in both languages |
 | INV105 | A1 | The architecture tests | Scan `NewDay.Modules.Inventory` and Finance | No country code, authority or format names (the country-neutral core rule). `Localization.EE` holds the GOODS setup. Finance references no Inventory type: the account-uses slot is Finance's own |
+
+### Everything that can be posted can be reversed (erratum #922, 22 Dec 2026)
+
+Names are counted as the kernel counts them for the limit.
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| INV110 | A | Each kind of document of rule 1, for goods without tracking, with lots and with serial numbers, average, FIFO, standard and specific, with and without bins, at a place that has had the item and at one that has not, in two sizes by items, by lines and by pieces; also with a posting setup and an adjustment account of its own for each item, and time with fixed overhead hours after some months of them | Post it and reverse it | At each size the reversal needs no more names than the posting, and it grows by no more: so the rule holds at every size |
+| INV111 | A | Every kind of stock movement | — | It has a row in INV110, or a stated reason why not |
+| INV112 | A | Transfers of 480, 499 and 500 lots of different items, and of 100 items with 14 serial numbers each; a bin move of lots and serial numbers | Reverse it under the default limit | It commits, with 3,845, 3,997, 4,005 and 4,705 names, and at most 256 rows of the cost list (`inventory.cost-posted`; which ones depends on the item numbers); none is a trace row. Stock, bins, serial numbers, accounts and trace rows are as before the document. The same on PostgreSQL |
+| INV113 | A | For each kind, the largest document that can be posted under the default limit: 500 lines, or as many serial numbers as fit | Reverse it | It commits under the same limit, and every holding is as before |
+| INV114 | A | A transfer of 100 items with 20 serial numbers each, posted without a limit (PostgreSQL) | Reverse it under 5,000; then under 7,800 | Refused `kernel.plan-too-large` (field null, rule `plan-footprint`, args `limit` 5000 and `command`), simulated and executed, with nothing written. Then the same command commits, and every holding is as before |
+| INV115 | A | A transfer, a bin move, receipts, an opening receipt, a purchase receipt and a customer's return with standard items; then BOARD's standard goes from 4.00 to 5.00 | Reverse each | The same balances and trace rows as before this change, to the cent: the inventory account is the value of the stock, 2110 is zero, and the change of standard goes to the adjustment account. A reversal of standard items reads no movement row but those it writes |
+| INV116 | A | The documents of INV115 in a database written before this change | Reverse each | The same as INV115, but the reversals of the stock receipts still read the movement rows; a replay rebuilds it |
+| INV117 | A | **Property.** Random documents of every kind, with up to three sorts of goods | Post and reverse | No more names than the posting, and every holding is as before |
 
 ## Invariants (property-tested)
 
