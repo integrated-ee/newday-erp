@@ -39,10 +39,19 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
 - **Versions of a return** (`TaxReturnVersions`, spec vat-returns-history decisions 1–3) — the definitions slot may
   offer several definitions with one code: the versions of that return. A period uses the version with the greatest
   `ValidFrom` on or before its start (on a tie, the later in slot order); the return's **first period** is the earliest
-  `ValidFrom`. Walks over periods step by the period's version's `PeriodMonths`. `TaxReturnVersions.Returns` groups
+  `ValidFrom`. `TaxReturnVersions.Returns` groups
   the slot's answer by code (first appearance order, versions oldest first); `TaxReturnVersions.Problems` is the
   conformance check (same period length, each `ValidFrom` a period start, no two versions on one date), used by tests,
-  never at run time.
+  never at run time: a pack whose versions differ in length loads.
+- **Periods of a return** (`TaxReturnVersions.Periods`, SRE10 of standard-reports and erratum #908 of
+  vat-returns-history) — the one answer to which periods a return has, with each one's last day and version; `PeriodOf`
+  and `StartProblem` ask it which period a day is in and whether one starts on a day. They are counted from the return's
+  first period; the next starts the day after one ends or, when the version then in force has no period starting on it, on
+  the next day that version has one. A period keeps its version to its end. The period list, the period page, filing and
+  amending, the reconciliation, the home figure, the close warnings, setting the first period, late documents and marked
+  corrections all use it. A day inside a longer period that is still running starts none and is refused
+  `vat.period-start-invalid`. When the length changes off a boundary, the days before the new version's next start are in
+  no period: tax dated then is in no return, and only the reconciliation shows it (its tax date difference).
 - **Effective first period** (`TaxReturnStarts.Effective`, decisions 13–14) — per company and return: the last
   `vat.first-period-set`, else the `tax-returns.legacy-first-period` answer, else the return's first period; never
   earlier than the return's first period. A period before it without a counting filing of its own is treated as filed
@@ -373,6 +382,7 @@ between deliveries (DF31). Which channel implementations exist is decided by the
 | Over a range: opening + movement + settlements = closing for each check's accounts, each period's figures equal its page's, totals are the sums, both kernels agree | `Reconciliation/RangeReconciliationPropertyTests` (SR122), `RangeReconciliationTests`, `RangeReconciliationPostgresTests` (SR126), `Estonia/Reconciliation/*` (SR60–SR68, SR133) |
 | The same identity while a posting commits during the read | `Reconciliation/RangeReconciliationSnapshotPostgresTests` |
 | `reconciles` over a range is true only when everything was compared and nothing needs an amendment; each reason has its warning | `Reconciliation/RangeReconciliationVerdictTests` (SRE9), `RangeReconciliationPropertyTests`, `Estonia/Reconciliation/VatReconciliationAmendmentTests` |
+| The period list, the pages, filing and the reconciliation have the same periods, for any history of versions, and no day is in two | `History/OnePeriodAnswerTests` (VH90–VH94) |
 | The periods of a range do not depend on where it starts, also when their length changes | `Reconciliation/RangePeriodLengthTests` (SRE10) |
 | A server reads at most two reconciliations over a range at once, for all tenants, REST and MCP; each place is freed whatever ends its read | `tests/NewDay.Host.Tests/VatReconciliationBusyTests`, `Reconciliation/RangeReconciliationLimitTests` (SRE11) |
 | The files of filed periods are never all in memory; no read starts over per customer | `Reconciliation/RangeReconciliationStatesTests`, `Estonia/Reconciliation/VatReconciliationReadCostTests` (SR133) |
