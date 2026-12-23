@@ -300,6 +300,13 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// <inheritdoc />
     public async Task<StateRow?> GetStateAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default)
     {
+        // PostgreSQL text cannot hold U+0000, so no stream has such a key. The database would refuse the question, which reads as if
+        // it had failed (#1062).
+        if (ProvenanceText.HasNul(stream.Key))
+        {
+            return null;
+        }
+
         // A database holds one tenant, so the tenant does not filter.
         var snapshot = await LoadAsync(stream, cancellationToken).ConfigureAwait(false);
         return snapshot.State is { } state ? new StateRow(stream, snapshot.Version, state) : null;

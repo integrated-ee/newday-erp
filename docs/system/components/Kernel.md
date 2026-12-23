@@ -391,7 +391,7 @@ consume them; no module reacts to them.
   `tax-return-start` without a recorded first period); a value that names no
   installed record type is still refused on `record` (`query.invalid-filter`), and a record the company does not have
   gives an empty page.
-- **State store** (`IStateStore`): `GetStateAsync`, `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in
+- **State store** (`IStateStore`): `GetStateAsync` (null without asking PostgreSQL for a key with U+0000, which no stream can have, #1062), `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in
   sort order), `LastNumberAsync`. Used by the read endpoints. On PostgreSQL a `ListStatesAsync` page is one range of
   `stream`'s primary key (category, key) in code point order, and a list index page probes that key once per entry
   (schema 19, below).

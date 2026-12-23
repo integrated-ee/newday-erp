@@ -987,6 +987,9 @@ internal static partial class ReadEndpoints
     private static partial void LogCollationFailed(ILogger logger, Exception exception, Guid company);
 
     private static IResult Unavailable() =>
-        ExplainEndpoints.Refused(StatusCodes.Status503ServiceUnavailable, new TypedError(
-            ContractErrorCodes.ReadUnavailable, "Reading is not available on this server: no kernel is configured, or the company's list order could not be read.", rule: "kernel-installed"));
+        ExplainEndpoints.Refused(StatusCodes.Status503ServiceUnavailable, UnavailableError());
+
+    /// <summary>The refusal of whatever needs a <see cref="ReadScope"/> when <see cref="ScopeOfAsync"/> answers null.</summary>
+    internal static TypedError UnavailableError() => new(
+        ContractErrorCodes.ReadUnavailable, "Reading is not available on this server: no kernel is configured, or the company's list order could not be read.", rule: "kernel-installed");
 }
