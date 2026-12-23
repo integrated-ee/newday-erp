@@ -156,6 +156,7 @@ public sealed record ProjectInvoiceCredited(
 /// <param name="Previous">The WIP posted before.</param>
 /// <param name="Change">Wip − Previous: the amount posted to the WIP account (when the posting setup moved since the last posting, Previous is reversed on the old accounts and Wip posted on the new ones; <see cref="ProjectWipAccountsState"/>).</param>
 [ContractName("project.wip-posted")]
+[Label("en", "Project WIP posted")]
 [Label("et", "Projekti lõpetamata töö konteeritud")]
 public sealed record ProjectWipPosted(string ProjectCode, DateOnly AsOf, DateOnly PostingDate, decimal Wip, decimal Previous, decimal Change) : Event;
 

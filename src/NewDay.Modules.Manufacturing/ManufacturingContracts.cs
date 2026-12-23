@@ -410,6 +410,7 @@ public sealed record CloseBomVersion(
 /// <param name="Outputs">The outputs (co-product).</param>
 /// <param name="OverOutputTolerancePercent">How far above the planned quantity output may go (M2).</param>
 [ContractName("bom.version-saved")]
+[Label("en", "BOM version saved")]
 [Label("et", "Koosluse versioon salvestatud")]
 public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly ValidFrom, BomKind Kind, IReadOnlyList<BomLine> Lines, IReadOnlyList<BomOutput> Outputs, decimal OverOutputTolerancePercent = 0m) : Event
 {
@@ -428,6 +429,7 @@ public sealed record BomVersionSaved(string ItemNo, string VersionCode, DateOnly
 /// <param name="VersionCode">The version.</param>
 /// <param name="CertifiedBy">The actor id.</param>
 [ContractName("bom.version-certified")]
+[Label("en", "BOM version certified")]
 [Label("et", "Koosluse versioon kinnitatud")]
 public sealed record BomVersionCertified(string ItemNo, string VersionCode, string CertifiedBy) : Event;
 
@@ -435,6 +437,7 @@ public sealed record BomVersionCertified(string ItemNo, string VersionCode, stri
 /// <param name="ItemNo">The output item.</param>
 /// <param name="VersionCode">The version.</param>
 [ContractName("bom.version-closed")]
+[Label("en", "BOM version closed")]
 [Label("et", "Koosluse versioon suletud")]
 public sealed record BomVersionClosed(string ItemNo, string VersionCode) : Event;
 
