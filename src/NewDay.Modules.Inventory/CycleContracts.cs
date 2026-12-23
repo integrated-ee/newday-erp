@@ -130,6 +130,7 @@ public sealed record CostCycleEquation(string ItemNo, string LocationCode, strin
 /// <param name="Solution">The stored fractions (solved once per fingerprint).</param>
 /// <param name="Cursor">The number of valued lines the pages covered so far (the 0-based position of the next one in the rounding order, decision 99); equal to the number of valued lines while only the final block is left; null when no page is left.</param>
 /// <param name="Entries">The <c>CA</c> entries the settlement posted, oldest first.</param>
+[Label("en", "Cost cycle"), Label("et", "Tootmistsükkel")]
 public sealed record CostCycleState(
     string CycleKey,
     string Period,
@@ -154,6 +155,7 @@ public sealed record CostCycleState(
 /// <param name="ClosingValue">round(c_s × closing quantity), or 0 when floored.</param>
 /// <param name="Rest">The rest posted to the stream's inventory adjustment account (step 3; floor rests included).</param>
 /// <param name="Floored">True when the fallback floored c_s at 0.</param>
+[Label("en", "Item in a cost cycle"), Label("et", "Kaup tootmistsüklis")]
 public sealed record CostCycleStreamState(
     string ItemNo,
     string LocationCode,
@@ -188,6 +190,7 @@ public sealed record CostCycleStreamState(
 /// <param name="MemberItemNo">The member item the order consumed or output.</param>
 /// <param name="Period">The month, <c>yyyy-MM</c>.</param>
 /// <param name="OrderNo">The cycle order.</param>
+[Label("en", "Order in a cost cycle"), Label("et", "Tellimus tootmistsüklis")]
 public sealed record CostCycleOrderRow(string MemberItemNo, string Period, string OrderNo);
 
 /// <summary>A row of <c>cost.cycles</c> (<c>?period</c>): one cycle with activity in the period.</summary>

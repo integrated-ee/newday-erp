@@ -369,6 +369,11 @@ export interface MessageCatalog {
    * that come the same way are in `ContractCatalog.events`.
    */
   commands?: Record<string, LocalizedText>;
+  /**
+   * What a record is called that is no kind of record of its own, by its stream category: `finance.company-details` → Company
+   * details (explain-palette-et E42, #1027). Absent on an older server.
+   */
+  records?: Record<string, LocalizedText>;
 }
 
 /** The texts of one error code. */

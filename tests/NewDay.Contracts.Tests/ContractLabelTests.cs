@@ -7,7 +7,8 @@ namespace NewDay.Contracts.Tests;
 /// <summary>
 /// docs/specs/explain-palette-et.md decision 7a, E37 and E38 (#1022): every command and event of the shipped distribution
 /// has an English and an Estonian label on its record, and the UI metadata carries the label of each, those that no
-/// surface describes too, so a history, an approval or a notice never shows a contract name. No Docker.
+/// surface describes too, so a history, an approval or a notice never shows a contract name. Decision 7c, E41 and E42 (#1027):
+/// so has every record category that is no kind of record of its own. No Docker.
 /// </summary>
 public sealed class ContractLabelTests
 {
@@ -16,6 +17,12 @@ public sealed class ContractLabelTests
     /// registered command and event is written to a stream or to the audit log, and both can be read.
     /// </summary>
     private static readonly Dictionary<string, string> NeverMet = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The record categories nobody meets, each with the reason. Empty: an approval shows every record that the request saves,
+    /// the internal rows too.
+    /// </summary>
+    private static readonly Dictionary<string, string> NeverMetRecords = new(StringComparer.Ordinal);
 
     private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()));
 
@@ -85,6 +92,46 @@ public sealed class ContractLabelTests
     {
         Assert.Contains("vat.record-filing-result", NamedOnly("commands").Select(c => c.Key));
         Assert.DoesNotContain("vat.record-filing-result", Arr(Metadata.Value["commands"]).Select(c => Str(Obj(c)["name"])));
+    }
+
+    /// <summary>The record categories the metadata's <c>records</c> do not describe, with their state types.</summary>
+    private static KeyValuePair<string, Type>[] RecordsWithoutAKind()
+    {
+        var described = Arr(Metadata.Value["records"]).Select(r => Str(Obj(r)["stream"])).ToHashSet(StringComparer.Ordinal);
+        return [.. Catalog.Value.Records.Where(r => !described.Contains(r.Key))];
+    }
+
+    [Fact]
+    public void E41_every_record_that_is_no_kind_of_its_own_has_both_labels_on_its_state_and_in_the_metadata()
+    {
+        var records = RecordsWithoutAKind();
+        var named = NamedOnly("records");
+
+        var missing = records
+            .Where(r => !NeverMetRecords.ContainsKey(r.Key))
+            .Where(r => new[] { "en", "et" }.Any(language =>
+                Attribute.GetCustomAttributes(r.Value, typeof(LabelAttribute), inherit: false).Cast<LabelAttribute>().SingleOrDefault(l => l.Language == language) is not { } label
+                || (string?)named[r.Key]?[language] != label.Text))
+            .Select(r => $"{r.Key} ({r.Value.Name})")
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(missing.Length == 0, "Records without [Label(\"en\", ...), Label(\"et\", ...)] on their state type: " + string.Join(", ", missing));
+        // Each stands in one place only: a kind of record has its label in `records`.
+        Assert.Equal(records.Select(r => r.Key).Except(NeverMetRecords.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal), named.Select(n => n.Key));
+        Assert.All(NeverMetRecords, e => Assert.True(records.Any(r => r.Key == e.Key) && !string.IsNullOrWhiteSpace(e.Value), e.Key));
+    }
+
+    [Theory]
+    [InlineData("finance.company-details", "Company details", "Ettevõtte andmed")]
+    [InlineData("documents.company-logo", "Company logo", "Ettevõtte logo")]
+    [InlineData("company-archive", "Company archive status", "Ettevõtte arhiivi olek")]
+    [InlineData("inventory.cost-layer", "Cost layer", "Kulukiht")]
+    public void E42_a_record_that_is_no_kind_of_its_own_is_named_by_its_category(string category, string english, string estonian)
+    {
+        var texts = Obj(NamedOnly("records")[category]);
+
+        Assert.Equal([("en", english), ("et", estonian)], texts.Select(t => (t.Key, Str(t.Value))));
     }
 
     private static JsonObject NamedOnly(string section) => Obj(Obj(Metadata.Value["messages"])[section]);

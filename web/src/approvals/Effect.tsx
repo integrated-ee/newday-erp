@@ -111,8 +111,7 @@ function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | '
     ...step.events.map(({ type, stream, data }) => ({ label: contracts.eventLabel(type, locale), key: stream, data, contract: contracts.event(type), event: true })),
     ...step.records.map(({ record, data }) => {
       const entity = recordForStreams([record], records, company.id)?.entity;
-      const label = textOf(records.find((r) => r.entity === entity)?.label, locale) ?? record.split('/')[0]!;
-      return { label, key: record, data, contract: contracts.record(entity), event: false };
+      return { label: contracts.recordLabel(record, locale), key: record, data, contract: contracts.record(entity), event: false };
     }),
   ];
   const cut = useCut(changes.length, MOST.values);

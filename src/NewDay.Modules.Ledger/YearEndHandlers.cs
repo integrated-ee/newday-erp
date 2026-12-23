@@ -24,6 +24,7 @@ internal sealed record YearEndClosingLine(string Account, decimal Amount, string
 /// <param name="Lines">The entry's lines in order; empty when it posted none.</param>
 /// <param name="Result">The year's result as <see cref="YearClosed.Result"/> has it.</param>
 /// <param name="ClosedBy">The actor id of the context that ran the close (the plan's actor, as in its audit record).</param>
+[Label("en", "Year-end closing"), Label("et", "Majandusaasta sulgemine")]
 internal sealed record YearEndClosing(string? DocumentNo, string Currency, int Decimals, IReadOnlyList<YearEndClosingLine> Lines, decimal Result, string ClosedBy);
 
 /// <summary>
