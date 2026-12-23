@@ -1434,9 +1434,10 @@ What you should know:
     attempt, its status and a time.
     - `s|{stream key}`: the latest attempt was sent at that time and has no report. `e-invoice.sent` writes it. A report of
       the same attempt, a new request, a failure and `e-invoice.delivery-unconfirmed` remove it.
-    - `c|{company}|{time}|{stream key}`: a report of the attempt was recorded at that time (UTC,
-      `yyyy-MM-ddTHH:mm:ss.fffffffZ`, so the keys sort by time). These rows stay. The refresh reads only those of the last
-      `StatusWindow`, so a delivered e-invoice costs nothing once 30 days have passed, and nothing has to close it.
+    - `c|{company}|{time}|{stream key}|{version}`: a report of the attempt was recorded at that time (UTC,
+      `yyyy-MM-ddTHH:mm:ss.fffffffZ`, so the keys sort by time; the stream version keeps two reports of the same instant
+      apart). These rows stay. The refresh reads only those of the last `StatusWindow`, so a delivered e-invoice costs
+      nothing once 30 days have passed, and nothing has to close it.
     - The refresh of a company reads its `s|` rows and its `c|` rows from now minus `StatusWindow` on. Of each e-invoice
       it takes the row of the latest attempt, and of that attempt the latest time, so a report of an earlier attempt is
       left out.
