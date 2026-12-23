@@ -447,11 +447,11 @@ only when a row's code is not on the list. Tests:
   run, [migration off](../../specs/migration-off.md), #643), it does the same after each
   `company.created` and each `number-series.defined` of a company not indexed yet. It runs as the system actor
   `number-series.index`; the command id derives from tenant, company and the record's version, so a repeat is a
-  duplicate. An event whose work fails because the database is away or too busy (`SubscriberFailures.Passes`,
+  duplicate. An event whose work fails because the database is away or too busy, or a time limit ran out (not that of a text pattern; `SubscriberFailures.Passes`,
   [Host](Host.md)) is delivered again until it succeeds. After any other failure, also an error that the database would give
   each time, it is left after three attempts (error 2624), so that one company never holds up those of all tenants (#964).
   The pass does the same: it goes on with the next company and comes back to those that failed, with three attempts for
-  each, then error 2627. When the database is away the round ends and starts again, five times in all; that is no attempt
+  each, then error 2627. After a failure that passes the round ends and starts again, five times in all; that is no attempt
   of a company. The pass at the next start, or under the next lease, finds a company that was left. The worker asks before
   each command whether the lease is still held and stops when it is not (#906). It finds the tenant of an event with
   `PostgresKernel.FindTenantAsync`, so a stored command that this version cannot restore does not hold it up (#998).

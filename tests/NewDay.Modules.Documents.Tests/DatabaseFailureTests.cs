@@ -111,6 +111,24 @@ public sealed class DatabaseFailureTests
     }
 
     [Fact]
+    public void WL35_a_renderer_or_a_mail_server_that_says_that_it_was_reached_is_not_waited_for_whatever_the_cause()
+    {
+        // [SCENARIO] WL35: its own answer comes before that of the time limit inside it, also when another exception is around it.
+        var render = new RenderRetries();
+        var email = new EmailRetries();
+        var slow = new TaskCanceledException("injected", new TimeoutException("injected"));
+        foreach (var reached in new[] { false, true })
+        {
+            var renderer = new PdfRendererUnavailableException("injected", slow) { IsConnectionFailure = !reached };
+            var server = new EmailTransportException("injected", slow) { IsConnectionFailure = !reached };
+            Assert.Equal(!reached, render.IsTransient(renderer));
+            Assert.Equal(!reached, render.IsTransient(new InvalidOperationException("wrapped", renderer)));
+            Assert.Equal(!reached, email.IsTransient(server));
+            Assert.Equal(!reached, email.IsTransient(new InvalidOperationException("wrapped", server)));
+        }
+    }
+
+    [Fact]
     public async Task WL22_a_sent_message_whose_record_the_database_refuses_is_tried_until_it_is_taken()
     {
         // [SCENARIO] WL22: E58, when it is the database that refuses. Each try is reported as one that may come each time, so the server

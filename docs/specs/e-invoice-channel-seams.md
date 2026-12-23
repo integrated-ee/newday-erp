@@ -707,7 +707,9 @@ the sending stops and a line when it goes on, and the home queue shows each mess
 **What the renderer or the mail server answered** is stored without the character U+0000, with U+FFFD in its place. PostgreSQL
 cannot store that character, so with it in an answer somebody outside could cause an error that comes each time.
 
-**The limit.** A statement that takes longer than its time limit each time, the driver's or the server's, is waited for.
+**The limit.** Work that takes longer than its time limit each time is waited for, whether the limit is the driver's, the server's or
+its own. The pass of the number series index does not wait: it ends its round there, and gives up after five rounds. The companies
+behind that one then get their index at the next start, under the next lease, or with their next number series.
 
 **The upload of a bank statement** is no worker, but it asks the same question. A part whose import fails for a while, or with any
 other error of the database, is listed as failed after those that are in the books (bank.md, B127), so that nobody has to guess
@@ -734,7 +736,7 @@ PostgreSQL, WL22 on both.
 | WL32 | An event of two items: one fails on a bug, the other runs into a time limit twice; or an item meets, each time, a value that the database refuses, or a text pattern that takes too long | The costing worker gets the event | The third delivery costs the second item; the event is skipped after 3 attempts, after 1, and the item waits for the next pass |
 | WL33 | An event that settles overhead; one order runs into a time limit each time, or the database refuses a value; or a text pattern takes too long | The production costing worker gets the event | It is skipped after 3 attempts; after 1 |
 | WL34 | A file with statement A in three parts and statement B; the third part of A runs into a time limit, or the database refuses it | It is uploaded; it is uploaded again | Parts 1 and 2 and B are listed as imported, part 3 as `bank-file.import-failed`; then part 3 is imported and nothing is there twice. A text pattern that takes too long fails the request as any bug does |
-| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern | It is asked whether they wait for it | Yes; no |
+| WL35 | Rendering and e-mail; a time limit, or the time limit of a text pattern, or a renderer or mail server that was reached and did not answer in time | It is asked whether they wait for it | Yes; no; no, also inside another exception |
 
 ### Erratum, 23 Dec 2026: whose event it is (#998)
 
