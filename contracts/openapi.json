@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:d09fc6008727ef68",
+    "version": "sha256:3ef2ff4227562a59",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -5952,206 +5952,6 @@
             }
           }
         }
-      }
-    },
-    "/commands/company.set-country": {
-      "post": {
-        "operationId": "company_set_country",
-        "summary": "Correct company country",
-        "description": "Correct company country. Executes and commits the command. A reason is required: give provenance.reason.",
-        "tags": [
-          "finance"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/company.set-country"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommandResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in (auth.unauthenticated).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not use the command.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such command (contract.unknown-command).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/CommandResult"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "No kernel is configured (contract.kernel-unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-requires-reason": true
-      }
-    },
-    "/commands/company.set-country/simulate": {
-      "post": {
-        "operationId": "company_set_country_simulate",
-        "summary": "Correct company country (simulate)",
-        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
-        "tags": [
-          "finance"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/company.set-country"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Simulated; nothing was written.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommandResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in (auth.unauthenticated).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller may not use the command.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such command (contract.unknown-command).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Refused; nothing was committed. The body carries the typed errors: a CommandResult from the kernel, or an ErrorResponse when an approval to follow does not exist (approval.not-found).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/CommandResult"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "No kernel is configured (contract.kernel-unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "x-requires-reason": true
       }
     },
     "/commands/company.set-details": {
@@ -57039,7 +56839,7 @@
       "get": {
         "operationId": "lookup",
         "summary": "Look up values",
-        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one. A lookup whose metadata has codesOf answers standard codes without names, all of them when no limit is given: codesOf region means the two-letter country codes of ISO 3166-1. The country lookup is the same for every company and needs none.",
+        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
         "tags": [
           "read"
         ],
@@ -57066,7 +56866,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Options, 1 to 100 (default 20; a lookup with codesOf gives all).",
+            "description": "Options, 1 to 100 (default 20).",
             "schema": {
               "type": "integer"
             }
@@ -57101,7 +56901,7 @@
             }
           },
           "400": {
-            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required; not for a lookup that holds no company's data, such as country).",
+            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -67572,16 +67372,10 @@
           },
           "country": {
             "title": "Country",
-            "description": "Two-letter ISO 3166 country code.",
             "type": "string",
-            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
-            },
-            "x-hints": {
-              "en": "Two-letter ISO 3166 country code.",
-              "et": "Kahetäheline ISO 3166 riigikood."
             }
           },
           "fiscalYearStart": {
@@ -67724,64 +67518,6 @@
         "x-labels": {
           "en": "Restore company details version",
           "et": "Taasta ettevõtte andmete versioon"
-        }
-      },
-      "company.set-country": {
-        "title": "Correct company country",
-        "x-contract": "company.set-country",
-        "x-module": "finance",
-        "type": "object",
-        "properties": {
-          "country": {
-            "title": "Country",
-            "description": "Two-letter ISO 3166 country code.",
-            "type": "string",
-            "x-reference": "country",
-            "x-labels": {
-              "en": "Country",
-              "et": "Riik"
-            },
-            "x-hints": {
-              "en": "Two-letter ISO 3166 country code.",
-              "et": "Kahetäheline ISO 3166 riigikood."
-            }
-          },
-          "expectedVersion": {
-            "title": "Expected version",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "default": null,
-            "x-labels": {
-              "en": "Expected version",
-              "et": "Oodatav versioon"
-            }
-          },
-          "commandId": {
-            "title": "Command id",
-            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
-            "type": "string",
-            "format": "uuid",
-            "x-labels": {
-              "en": "Command id"
-            },
-            "x-hints": {
-              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
-            }
-          },
-          "provenance": {
-            "$ref": "#/components/schemas/Provenance"
-          }
-        },
-        "required": [
-          "country",
-          "commandId"
-        ],
-        "additionalProperties": false,
-        "x-labels": {
-          "en": "Correct company country",
-          "et": "Paranda ettevõtte riik"
         }
       },
       "company.set-details": {
@@ -70681,7 +70417,6 @@
               "null"
             ],
             "default": null,
-            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -71195,7 +70930,6 @@
               "string",
               "null"
             ],
-            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -94214,7 +93948,6 @@
               "null"
             ],
             "default": null,
-            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
@@ -95007,7 +94740,6 @@
               "string",
               "null"
             ],
-            "x-reference": "country",
             "x-labels": {
               "en": "Country",
               "et": "Riik"
