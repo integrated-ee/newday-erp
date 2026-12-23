@@ -298,10 +298,21 @@ internal static class ProductionGraph
     }
 
     /// <summary>
-    /// <c>item.update</c> may not make a cycle member FIFO or specific (<c>item.cycle-method</c> on <c>costingMethod</c>).
+    /// <c>item.update</c> (field <c>costingMethod</c>) and <c>item.change-costing-method</c> (field <c>to</c>) may not make a cycle member
+    /// FIFO or specific: <c>item.cycle-method</c>.
     /// </summary>
-    internal sealed class CycleMethodGuard : ICommandValidator<UpdateItem>
+    internal sealed class CycleMethodGuard : ICommandValidator<UpdateItem>, ICommandValidator<ChangeCostingMethod>
     {
+        public IEnumerable<TypedError> Validate(ChangeCostingMethod command, IReadContext reads)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            ArgumentNullException.ThrowIfNull(reads);
+            return command.To is CostingMethod.Fifo or CostingMethod.Specific && ManufacturingRules.IsCode(command.ItemNo)
+                && reads.Get<ProductionGraphItemRow>(ManufacturingStreams.GraphItem(reads.Context.Company, command.ItemNo))?.Cycle is { } cycle
+                    ? [InCycle(command.ItemNo, cycle, "to")]
+                    : [];
+        }
+
         public IEnumerable<TypedError> Validate(UpdateItem command, IReadContext reads)
         {
             ArgumentNullException.ThrowIfNull(command);
@@ -331,13 +342,15 @@ internal static class ProductionGraph
 
             if (method is (CostingMethod.Fifo or CostingMethod.Specific) && row?.Cycle is { } cycle)
             {
-                yield return new TypedError(
-                    InventoryErrors.ItemCycleMethod,
-                    $"Item {command.No} is part of the production cycle {cycle.Key}; only items with average cost can be.",
-                    "costingMethod",
-                    "cycle-members-average",
-                    args: ErrorArgs.Of(("item", command.No), ("cycle", cycle.Key)));
+                yield return InCycle(command.No, cycle, "costingMethod");
             }
         }
+
+        private static TypedError InCycle(string item, ProductionCycle cycle, string field) => new(
+            InventoryErrors.ItemCycleMethod,
+            $"Item {item} is part of the production cycle {cycle.Key}; only items with average cost can be.",
+            field,
+            "cycle-members-average",
+            args: ErrorArgs.Of(("item", item), ("cycle", cycle.Key)));
     }
 }

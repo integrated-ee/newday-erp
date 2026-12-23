@@ -118,10 +118,11 @@ Standard cost (scope `standard-cost.manage`):
   refused `standard-cost.version-active`. The events are `standard-cost.rolled-up`, in Inventory's standard cost
   streams. Co-product BOMs are not rolled in M1.
 
-`item.update` gets a validator from this module (`ProductionGraph.CycleMethodGuard`): a cycle member cannot become FIFO
-or specific (`item.cycle-method` on `costingMethod`, arg `cycle`), and a standard item with graph edges cannot leave
-standard (`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard
-item in no BOM may change.
+`item.update` and `item.change-costing-method` get a validator from this module (`ProductionGraph.CycleMethodGuard`): a
+cycle member cannot become FIFO or specific (`item.cycle-method` on `costingMethod`, or on `to` for the change, args `item`,
+`cycle`; #979). With `item.update` a standard item with graph edges cannot leave standard either
+(`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard item in no
+BOM may change.
 
 `record.restore-version` is refused `manufacturing.restore-not-allowed` (field `record`, arg `category`) for graph rows,
 where-used rows, posting setups, work centers and overhead rules (`ManufacturingModule.RestoreGuard`): they are derived

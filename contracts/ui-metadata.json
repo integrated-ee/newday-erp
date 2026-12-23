@@ -1,5 +1,5 @@
 {
-  "version": "sha256:82b02197d2a7c281",
+  "version": "sha256:82c7dbe21eda28a5",
   "languages": [
     "en",
     "et"
@@ -990,6 +990,28 @@
               "suspicious",
               "other"
             ],
+            "x-options": {
+              "incorrect": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              },
+              "duplicate": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              },
+              "not-needed": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              },
+              "suspicious": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              },
+              "other": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            },
             "x-labels": {
               "en": "Reason",
               "et": "Põhjus"
@@ -1057,11 +1079,41 @@
           "hints": {},
           "scale": null,
           "options": [
-            "incorrect",
-            "duplicate",
-            "not-needed",
-            "suspicious",
-            "other"
+            {
+              "value": "incorrect",
+              "label": {
+                "en": "It is wrong",
+                "et": "See on vale"
+              }
+            },
+            {
+              "value": "duplicate",
+              "label": {
+                "en": "It was already done",
+                "et": "See on juba tehtud"
+              }
+            },
+            {
+              "value": "not-needed",
+              "label": {
+                "en": "It is not needed",
+                "et": "Seda pole vaja"
+              }
+            },
+            {
+              "value": "suspicious",
+              "label": {
+                "en": "It looks suspicious",
+                "et": "See tundub kahtlane"
+              }
+            },
+            {
+              "value": "other",
+              "label": {
+                "en": "Another reason",
+                "et": "Muu põhjus"
+              }
+            }
           ]
         },
         {
