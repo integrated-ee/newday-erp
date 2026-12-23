@@ -164,7 +164,7 @@ public `GET /openapi/v1.json`:
 | `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`), each with its `kind` ([below](#one-request-and-what-the-queue-says-of-its-items-116)); designed views |
 | `GET /approvals/{approvalId}` | one request that waits, or waited, for a person, also a `ReadRoute` ([below](#one-request-and-what-the-queue-says-of-its-items-116)) |
-| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
+| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). A lookup of standard codes (`LookupDefinition.CodesOf`, metadata `codesOf`; #1014) is answered whole without a limit. A lookup whose definition says `HoldsNoCompanyData` (no by default; today `country`) is also answered to a member who names no company. These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
 | `GET /search?q=&types=&limit=` | the global search over the record types the caller may search, also a `ReadRoute` ([below](#global-search-122)) |
 | `GET /principals/{id}`, `GET /me/commands` | who a principal is; the commands and route operations the caller may run in a company |
 | `/mcp` | MCP over Streamable HTTP, stateless |
@@ -496,7 +496,13 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
 - **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
   module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
   kernel stores it in (`PartnerCommand`, told by its `contractName`, so also for a module that is gone); whatever else is
-  stored is shown as it is. Its label and the names of its fields are the module's own.
+  stored is shown as it is. Its label and the names of its fields are the module's own: the UI metadata marks every command
+  and event that a partner module declares with `"partner": true` (`ContractSet.WithPartner`, RVA28), so a client can say
+  whose words they are. Nothing else has the member.
+- **What a client can name but not send.** `messages.commands` of the UI metadata has a label in every language for each
+  internal command with an `ApproverOperation`, its own, and for that operation, which one of its routes declares in
+  `EndpointContract.OperationLabels` (`ContractSet.ApproverLabels`, RVA37). `commands` lists neither. No other internal
+  command is named. `ApproverLabelTests` goes over all shipped ones.
 - **Sources** have the ids of `SourceIds.Shown`, for persons too.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An
