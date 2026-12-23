@@ -220,10 +220,103 @@ public sealed class PassingFailureTests
         var (rig, _) = Rig();
         rig.Clock.Advance(TimeSpan.FromHours(30));
         rig.Blobs.Broken = _ => true;
+        for (var delivery = 1; delivery <= 4; delivery++)
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => rig.DeliverAsync(Request(rig.Kernel, "SI-1")));
+        }
 
+        Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
         Assert.Equal(EInvoiceOutcomeKind.Failed, (await rig.DeliverAsync(Request(rig.Kernel, "SI-1"))).Kind);
 
         Assert.Contains("It is not known whether the e-invoice arrived.", Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel)).Message, StringComparison.Ordinal);
+        Assert.Empty(rig.Channel.Calls);
+    }
+
+    [Fact]
+    public async Task WL41_one_error_of_the_content_store_does_not_end_an_old_request()
+    {
+        // [SCENARIO] WL41: the server was off for 30 hours, and the first look fails.
+        var (rig, _) = Rig();
+        rig.Clock.Advance(TimeSpan.FromHours(30));
+        rig.Blobs.Broken = _ => true;
+        await Assert.ThrowsAnyAsync<Exception>(() => rig.DeliverAsync(Request(rig.Kernel, "SI-1")));
+        rig.Blobs.Broken = _ => false;
+
+        Assert.Equal(EInvoiceOutcomeKind.Sent, (await rig.DeliverAsync(Request(rig.Kernel, "SI-1"))).Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WL41_a_request_with_a_row_is_not_sent_again_and_again_after_the_24_hours_while_nothing_can_be_stored(bool fromTheLog)
+    {
+        // [SCENARIO] WL41: the operator is away at first, so the request has a row. Then the operator is back and accepts, and for more
+        // than a day nothing can be stored: neither its answer nor that it answered. The log may deliver the request again too.
+        var clock = new TestClock(T);
+        var kernel = NewCompanyKernel(clock, SetUp(), Customer(Buyer1, "Acme", "10000001", country: Home), InvoiceTo(Buyer1), Send("SI-1"));
+        var readOnly = false;
+        var waiting = DispatchProxy.Create<IEInvoiceWaitStore, FailingRows>();
+        ((FailingRows)(object)waiting).Refuses = () => readOnly;
+        var rig = new SendRig(kernel, clock, new SeamChannel(clock), workerKernel: new UnstorableKernel(kernel, _ => readOnly), waiting: waiting);
+        rig.Channel.GoDown();
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(kernel))).Kind);
+        rig.Channel.ComeUp();
+        readOnly = true;
+        for (var hour = 1; hour <= 30; hour++)
+        {
+            clock.Advance(TimeSpan.FromHours(1));
+            await Record.ExceptionAsync(rig.RoundAsync);
+            if (fromTheLog)
+            {
+                await Record.ExceptionAsync(() => rig.DeliverAsync(Request(kernel)));
+            }
+        }
+
+        Assert.All(rig.Channel.Calls, at => Assert.True(at < T + TimeSpan.FromHours(24), $"Called at {at:O}."));
+        var calls = rig.Channel.Calls.Count;
+
+        // The one try that is left tells what became of it.
+        readOnly = false;
+        Assert.Equal(EInvoiceOutcomeKind.Sent, Assert.Single(await rig.RoundAsync()).Kind);
+        Assert.Equal(calls + 1, rig.Channel.Calls.Count);
+        Assert.Single(rig.Channel.Delivered);
+        Assert.Empty(Logged<EInvoiceSendFailed>(kernel));
+    }
+
+    [Fact]
+    public async Task WL37_a_database_that_fails_at_the_last_try_does_not_end_the_request()
+    {
+        // [SCENARIO] WL37: the operator was away for a day. At the last try it is our database that fails, before the call.
+        var (rig, database) = Rig();
+        rig.Channel.GoDown();
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(Request(rig.Kernel, "SI-1"))).Kind);
+        rig.Clock.Advance(TimeSpan.FromHours(25));
+        rig.Channel.ComeUp();
+        Fail(database, "the connection is lost", 1);
+
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, Assert.Single(await rig.RoundAsync()).Kind);
+        Assert.Empty(database);
+        var rounds = await rig.RoundsUntilAsync(rig.Clock.Now + TimeSpan.FromMinutes(20));
+
+        Assert.Equal(EInvoiceOutcomeKind.Sent, Assert.Single(rounds).Outcome.Kind);
+        Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public async Task WL39_a_content_store_that_gives_up_by_itself_uses_up_the_tries(int hours)
+    {
+        // [SCENARIO] WL39: its client ends its own call, which looks like a cancellation, and nobody asked for one.
+        var (rig, _) = Rig();
+        rig.Clock.Advance(TimeSpan.FromHours(hours));
+        rig.Blobs.Broken = _ => throw new TaskCanceledException("injected");
+        for (var delivery = 1; delivery <= 4; delivery++)
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => rig.DeliverAsync(Request(rig.Kernel, "SI-1")));
+        }
+
+        Assert.Equal(EInvoiceOutcomeKind.Failed, (await rig.DeliverAsync(Request(rig.Kernel, "SI-1"))).Kind);
         Assert.Empty(rig.Channel.Calls);
     }
 
