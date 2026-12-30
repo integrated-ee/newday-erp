@@ -155,6 +155,12 @@ END
   if [ "$named_image" != "$old_server_image" ]; then web_before="<web-image>"; fi
   case "$server_before $web_before" in *"<"*) named=$'\n            with the images that the first run of this release printed' ;; esac
   forward="  Go on:    ${go_on:-put right what failed and run the same release again. Every step can be repeated.}"
+  # deploy.sh sets single revision mode at its beginning, in which Azure may start the stopped server again.
+  if $stopping; then
+    forward="$forward
+            The release is: bash infra/live/release.sh $($ask || echo "--stop-old-server ")$server_image $web_image
+            Not deploy.sh, also when that made this release: it may start the old server again."
+  fi
   back="  Go back:  bash infra/live/release.sh --stop-old-server $server_before $web_before$named
             If its migration fails because the database is newer than that version, going back is not possible:
             go on, or restore to the restore point that the first run of this release printed
@@ -223,8 +229,24 @@ stop_first() {
     echo "Stopping the old server: $api does not answer until the new one is ready" >&2
   fi
   echo "Waiting until its last replica is gone can take five minutes." >&2
+  # In single revision mode an update starts the revision that worked last again, although it was deactivated, and
+  # keeps it until the new one is ready (seen on dev, 30 Dec 2026). In multiple mode it stays as it is.
+  if ! az_ containerapp revision set-mode -n server -g "$rg" --mode multiple -o none; then
+    echo "Cannot set the server to multiple revision mode, in which a stopped server stays stopped. This run stopped nothing." >&2
+    exit 1
+  fi
   stopping=true  # before it is done: a stop that fails halfway may have stopped it
   stop_old_server || { echo "The old server is not known to have stopped, so no new one is started." >&2; exit 1; }
+}
+
+# Single revision mode, in which Azure deactivates an old revision once the new one is ready. Only while a ready server
+# runs: with every revision stopped, Azure might start the one that worked last.
+single_mode() {
+  local mode
+  mode="$(az_ containerapp show -n server -g "$rg" --query properties.configuration.activeRevisionsMode -o tsv | tr -d '\r')"
+  case "$mode" in [Ss]ingle) return 0 ;; esac
+  echo "Setting the server back to single revision mode" >&2
+  az_ containerapp revision set-mode -n server -g "$rg" --mode single -o none
 }
 
 # Does an old server run beside the new one? Puts the active old revisions in others. Returns 0 when there is
@@ -386,8 +408,8 @@ roll() {  # <app> <image>
 settled() {  # <app> <image> : the newest revision is the ready one and runs this image
   local app="$1" image="$2" seen="" latest ready current beside
   for _ in $(seq 1 30); do
-    # After a stop no old revision may be active, not even for a moment: Azure keeps one active until the next
-    # is ready, and might take back the one that ran.
+    # After a stop no old revision may be active, not even for a moment. Multiple mode keeps Azure from starting one;
+    # this shows if one starts all the same.
     if $stopping; then
       beside=0
       beside_new || beside=$?
@@ -483,6 +505,11 @@ if $ask; then
   esac
 fi
 
+# A run that ended early may have left multiple mode, in which Azure would let the old server run on beside the new one.
+# Only when Azure named the server that worked last and listed it as active: a run that could not tell may follow one
+# that stopped it. The mode then stays, and the look at the end finds an old server that runs.
+if ! $stopping && [ -n "$worked" ]; then single_mode; fi
+
 stage=rolling
 roll server "$server_image"
 new_revision="$rolled"
@@ -538,6 +565,19 @@ case "$beside" in
   1) runs_beside; exit 1 ;;
   *) cannot_see; exit 1 ;;
 esac
+
+# Back to single revision mode, for the next release. Only after the look above: single mode deactivates an old revision
+# that came back, and then nobody would hear of it. And one more look, because the change itself may start one.
+if $stopping; then
+  single_mode
+  beside=0
+  beside_new || beside=$?
+  case "$beside" in
+    0) ;;
+    1) runs_beside; exit 1 ;;
+    *) cannot_see; exit 1 ;;
+  esac
+fi
 
 if $same; then echo "Done. The same images as before run again: no new version." >&2; else echo "Released: $server_image $web_image" >&2; fi
 released=true

@@ -115,12 +115,19 @@ case "$all" in
     say "deactivate $revision"
     if ! awk -F '\t' -v r="$revision" '$1 == r { print $3 }' revisions | grep -qx 0; then setting stays 2 > leaving; fi  # 0: it sleeps
     replace -v r="$revision" '$1 == r { $2 = "False" } { print }' ;;
+  " containerapp revision set-mode "*)
+    if [ -f set-mode-fails ] || { [ -f single-fails ] && [ -f answered ]; }; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
+    case "$all" in *" --mode multiple "*) echo Multiple > mode ;; *" --mode single "*) echo Single > mode ;; *) exit 2 ;; esac
+    if [ "$(cat mode)" = Single ]; then replace -v r="$(cat ready)" '$1 != r { $2 = "False"; $3 = 0 } { print }'; fi
+    say "mode $(cat mode)" ;;
   " containerapp revision activate "*) say "activate $revision"; replace -v r="$revision" '$1 == r { $2 = "True"; $3 = 1 } { print }'; starts ;;
   " containerapp revision restart "*) say "restart $name"; if [ "$name" = server ]; then starts; fi ;;
   " containerapp update -n server "*)
     if [ -f update-refused ]; then say "update server $image"; echo "ERROR: (InvalidParameterValueInContainerTemplate) manifest unknown" >&2; exit 1; fi
     lags server
-    if [ -f lingers ]; then mv lingers lingering; else replace '{ $2 = "False"; $3 = 0; print }'; fi
+    # In single mode Azure starts the revision that worked last again when none is active, whoever stopped it (seen on dev).
+    if [ "$(setting mode Single)" = Single ] && ! grep -q "$(printf '\tTrue\t')" revisions; then cat ready > revive; fi
+    if [ -f lingers ]; then mv lingers lingering; elif [ "$(setting mode Single)" = Single ]; then replace '{ $2 = "False"; $3 = 0; print }'; fi
     if [ -f revive ]; then replace -v r="$(cat revive)" '$1 == r { $2 = "True"; $3 = 1 } { print }'; fi
     if [ -f list-fails-later ]; then touch list-fails; fi
     if [ -f list-is-empty-later ]; then touch list-is-empty; fi
@@ -134,6 +141,7 @@ case "$all" in
   " containerapp show -n server "*)
     case "$query" in
       *runningStatus*) echo Running ;;
+      *activeRevisionsMode*) setting mode Single ;;
       *"join("*) r="$(latest server)"; echo "$r $(cat ready) $(newest 4)" ;;
       *latestReadyRevisionName*) if [ ! -f no-ready ]; then cat ready; fi ;;
       *latestRevisionName*) latest server ;;
@@ -215,7 +223,7 @@ succeeds() { [ "$code" -eq 0 ]; }
 fails() { [ "$code" -ne 0 ]; }
 says() { grep -qF -- "$1" "$out"; }
 silent() { ! says "$1"; }
-steps() { [ "$(grep '^= ' calls | grep -vE '^= start (migrate|dbinit)$' | sed 's/^= //' | tr '\n' ';')" = "$1" ]; }  # exactly these, in this order
+steps() { [ "$(grep '^= ' calls | grep -vE '^= (start (migrate|dbinit)|mode (Single|Multiple))$' | sed 's/^= //' | tr '\n' ';')" = "$1" ]; }  # exactly these, in this order
 first() { [ "$(grep -nF -- "$1" "$out" | head -n 1 | cut -d: -f1)" -lt "$(grep -nF -- "$2" "$out" | head -n 1 | cut -d: -f1)" ]; }  # <said> <said later>
 before() { [ "$(grep -nFx "= $1" calls | head -n 1 | cut -d: -f1)" -lt "$(grep -nFx "= $2" calls | head -n 1 | cut -d: -f1)" ]; }  # <happened> <later>
 ask="ask $new;start check-new-projections;"
@@ -257,11 +265,45 @@ release "$new" "$new_web"
 expect "the release succeeds" succeeds
 expect "only the active revision is deactivated, gone before the update, and gone for 40 seconds" steps "$ask$stop$roll_new$after"
 expect "it stops after the migration, which the question needs" before "start migrate" "deactivate server--2"
+expect "multiple revision mode comes before the stop, so the update does not start the old server again" before "mode Multiple" "deactivate server--2"
+expect "single revision mode comes back once the new server has built everything" test "$(grep '^= ' calls | tail -n 1)" = "= mode Single"
+expect "it ends in single revision mode" test "$(cat mode)" = Single
 expect "it names toy-credit.used" says "  toy-credit.used"
 expect "it names toy-customer-directory" says "  toy-customer-directory"
 expect "it says that nothing answers meanwhile" says "does not answer until the new one is ready"
 expect "it says how long the wait can take" says "can take five minutes"
 expect "a release that went well explains no way out" silent "Go on"
+done_
+
+case_ "projections to build, and Azure refuses multiple revision mode: nothing is stopped"
+answers "$(marker 3 "search.customer")" Failed
+touch set-mode-fails
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "nothing is stopped or rolled" steps "$ask"
+expect "it says so" says "This run stopped nothing."
+done_
+
+case_ "a run that failed left multiple revision mode, and this one stops nothing: single comes back at the end"
+answers "$(marker 0 "")" Succeeded
+echo Multiple > mode
+release "$new" "$new_web"
+expect "the release succeeds" succeeds
+expect "single comes back before the new version rolls, so Azure deactivates the old one" before "mode Single" "update server $new"
+expect "only the new server runs" test "$(grep -c "$(printf '\tTrue\t')" revisions)" = 1
+done_
+
+case_ "after a stop Azure refuses single revision mode at the end: the release is not finished, and running it again finishes it"
+answers "$(marker 3 "search.customer")" Failed
+touch single-fails
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "it says that the new server answers" says "The new server answers"
+expect "the old server stays stopped" test "$(grep -c "$(printf '\tTrue\t')" revisions)" = 1
+rm single-fails; answers "$(marker 0 "")" Succeeded
+release "$new" "$new_web"
+expect "the second run succeeds" succeeds
+expect "it ends in single revision mode" test "$(cat mode)" = Single
 done_
 
 case_ "projections to build and the old server sleeps: it is deactivated all the same"
@@ -447,6 +489,21 @@ failed_once
 expect "the release fails" fails
 expect "it does not say that the old one may still answer" silent "The old one may still"
 expect "it says how to go back, with the images that ran" says "$back $old $old_web"
+expect "it names the command to go on, which is not deploy.sh" says "The release is: bash infra/live/release.sh $new $new_web"
+expect "it warns against deploy.sh" says "Not deploy.sh"
+done_
+
+case_ "the new server did not become ready, and the next run cannot tell which one worked: single mode does not come before the roll"
+failed_once
+rm never-ready; touch no-ready
+answers "$(marker 0 "")" Succeeded
+release "$new" "$new_web"
+expect "no single mode before the new server is started again" test -z "$(sed '/^= \(activate\|restart\) server/,$d' calls | grep 'mode Single')"
+expect "the new server is started again" test -n "$(grep -E '^= (activate server--3|restart server)' calls)"
+done_
+
+case_ "the new server did not become ready, for the runs after it"
+failed_once
 done_
 
 what="  ... a second run that has nothing left to build: the old server stays stopped, and nothing says that it answers"
@@ -923,7 +980,7 @@ case_ "  ... and when the old server does not stop, the migration does not run"
 echo 1000 > stays
 release --stop-old-server "$new" "$new_web"
 expect "the release fails" fails
-expect "nothing but the stop was tried" test "$(grep '^= ' calls)" = "= deactivate server--2"
+expect "nothing but the stop was tried" test "$(grep '^= ' calls)" = "$(printf '= mode Multiple\n= deactivate server--2')"
 expect "it says how to go back" says "$back $old $old_web"
 done_
 

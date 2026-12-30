@@ -543,6 +543,12 @@ otherwise the old server still saves while that runs, and the table can miss it 
 image from before #826 cannot answer the question that comes at the end; with this option the script then only
 warns.
 
+While the old server is stopped, `server` is in multiple revision mode: in single mode Azure starts the old
+revision again when the new version is rolled out, until the new one is ready. The script sets single mode again
+at its end, and the next release does so after a run that ended early. After a run that failed with the old server
+stopped, run `release.sh` again and **not** `deploy.sh`: that sets single mode at its beginning, so the old server
+may start again before a new one is ready, and what it saves is then missing from the new projections.
+
 **A release that fails or is interrupted after the old server stopped** leaves the books without a server
 until one runs again. The script then prints both ways out, also after Ctrl-C. The one to try first comes first:
 going on, or going back when the migration did not succeed.
@@ -621,11 +627,14 @@ Then run `server start`, also after `Failed`.
 the old server saved meanwhile may be missing. One run after the next release settles it, on Villem's word
 only (#893).
 
-**None of this has run on Azure yet.** The scripts' logic is tested against a fake `az` only
-(`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`), and the template with the two
-jobs has not even been compiled. So before the first live release that asks, it is tried on dev, by Villem or
-on Villem's word. dev's template has no such job (#877), so it is made by hand and removed afterwards. dev's
-apps and its database must run ("Cost guard" and "Office hours" above say how to start them). In bash, from a
+**Tried on dev on 30 Dec 2026**, on Villem's word: the question, the stop, the rollout and the rebuild worked, from
+the version that live ran to the new one. The update started the old revision again (point 4 below), and
+`release.sh` has used multiple revision mode since. dev's own database was from before #51 and cannot be migrated, so
+the trial used a second, empty one. The scripts' logic is tested against a fake `az`
+(`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`). `release.sh` itself, with the two
+modes, has not run on Azure yet; its steps have, by hand. The live template with the two jobs compiles, and has not
+been deployed yet. To try it again: dev's template has no such job (#877), so it is made by hand and removed
+afterwards. dev's apps and its database must run ("Cost guard" and "Office hours" above say how to start them). In bash, from a
 checkout of the version to try, one step at a time:
 
 ```
@@ -675,7 +684,7 @@ az_ containerapp update -n server -g $rg --remove-env-vars TRY_826 -o none
 az_ containerapp job delete -n check-new-projections -g $rg --yes
 ```
 
-Then the rebuild, in the same shell. **Nobody has run these commands yet either.** The job is made as
+Then the rebuild, in the same shell. These commands worked on 30 Dec 2026. The job is made as
 `infra/live/apps.bicep` makes `rebuild-projections`, through Azure's API, because `az containerapp job create` has
 no option for a volume. dev's server keeps no erasure log, so an empty share takes the place of live's. That leaves
 dev's database as it was: a rebuild with an empty log records nothing about it, so the server starts without the
@@ -761,10 +770,11 @@ What all of it has to show, because the release and the rebuild rely on it and o
    change one day: the portal does not allow it, and Microsoft has called it a bug that the command line does
    (microsoft/azure-container-apps#1345).
 3. The app is not `Stopped` after that; otherwise `release.sh` would refuse to go on after a failure.
-4. dev's own release then brings up the new version, although no revision was active, and the old revision is
-   `False` at every look. If the update makes it active again, `release.sh` will fail on live whenever it has
-   stopped the old server. The next step is then multiple revision mode (`activeRevisionsMode` in
-   `infra/live/app.bicep`), in which the script itself decides which revisions are active.
+4. dev's own release then brings up the new version, although no revision was active. In single revision mode the
+   update makes the old revision active again until the new one is ready (seen on 30 Dec 2026), so expect that here.
+   `release.sh` for live therefore sets multiple mode before it stops the old server and single mode again at the
+   end. By hand: `az_ containerapp revision set-mode -n server -g $rg --mode multiple` before the stop; then the old
+   revision is `False` at every look, and still after `--mode single`.
 5. `ready` gives the old revision until the new one is ready, also while no revision is active. A second run
    relies on it to tell which server worked last.
 6. A deactivated revision answers again after `revision activate`. `release.sh` needs that to go back when the
