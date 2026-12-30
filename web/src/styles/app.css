@@ -1517,7 +1517,9 @@ kbd {
   font-size: var(--font-size-sm);
 }
 
+/* A currency code always fits; a longer value goes on on the next line at half the field, so that it cannot widen a 320 px page. */
 .line-cards .input-suffix {
+  max-width: 50%;
   margin-left: auto;
 }
 
