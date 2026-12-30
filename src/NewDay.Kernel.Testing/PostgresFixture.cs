@@ -326,7 +326,9 @@ public class PostgresFixture : IAsyncDisposable
                 throw;
             }
 
-            await using var command = new NpgsqlCommand($"CREATE DATABASE {QuotedName(name)}", connection);
+            // From template0, which nobody can connect to: the default template1 refuses a copy while anything, such as
+            // an autovacuum worker, is connected to it ("being accessed by other users", seen in main's full CI on a loaded machine).
+            await using var command = new NpgsqlCommand($"CREATE DATABASE {QuotedName(name)} TEMPLATE template0", connection);
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
             _databases.Enqueue(name);
         }

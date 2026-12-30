@@ -98,7 +98,7 @@ load_now() {
     *) echo "$out" ;;
   esac
 }
-above() { LC_ALL=C awk -v load="$1" -v most="$max_load" 'BEGIN { exit !(load + 0 > most + 0) }'; }
+above() { LC_ALL=C awk -v now="$1" -v most="$max_load" 'BEGIN { exit !(now + 0 > most + 0) }'; }
 
 # Waits up to load_wait seconds for the load to be at most max_load; never fails, never skips. Sets load_note.
 wait_for_quiet() {

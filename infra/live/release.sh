@@ -223,6 +223,12 @@ stop_first() {
     echo "Stopping the old server: $api does not answer until the new one is ready" >&2
   fi
   echo "Waiting until its last replica is gone can take five minutes." >&2
+  # In single revision mode an update starts the revision that worked last again, although it was deactivated, and
+  # keeps it until the new one is ready (seen on dev, 30 Dec 2026). In multiple mode it stays as it is.
+  if ! az_ containerapp revision set-mode -n server -g "$rg" --mode multiple -o none; then
+    echo "Cannot set the server to multiple revision mode, in which a stopped server stays stopped. Nothing was stopped." >&2
+    exit 1
+  fi
   stopping=true  # before it is done: a stop that fails halfway may have stopped it
   stop_old_server || { echo "The old server is not known to have stopped, so no new one is started." >&2; exit 1; }
 }
@@ -521,6 +527,15 @@ case "$answer" in
      exit 1 ;;
   *) if $ask || [ "$answer" != 2 ]; then echo "It cannot tell whether anything is left to build." >&2; exit 1; fi
      echo "WARNING: it cannot tell. An image from before #826 does not know the question. If this one is newer, run the same release again." >&2 ;;
+esac
+
+# Back to single revision mode after a stop, by this run or by one that failed: the next release relies on Azure to
+# deactivate the old revision. Before the look below, which then also covers this change.
+mode="$(az_ containerapp show -n server -g "$rg" --query properties.configuration.activeRevisionsMode -o tsv | tr -d '\r')"
+case "$mode" in
+  [Ss]ingle) ;;
+  *) echo "Setting the server back to single revision mode" >&2
+     az_ containerapp revision set-mode -n server -g "$rg" --mode single -o none ;;
 esac
 
 # An old server that was stopped may not run again. One that was not gets five minutes: Azure deactivates it by
