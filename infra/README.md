@@ -545,7 +545,9 @@ warns.
 
 While the old server is stopped, `server` is in multiple revision mode: in single mode Azure starts the old
 revision again when the new version is rolled out, until the new one is ready. The script sets single mode again
-at its end. After a run that ended early the next one does, and so does `deploy.sh`.
+at its end, and the next release does so after a run that ended early. After a run that failed with the old server
+stopped, run `release.sh` again and **not** `deploy.sh`: that sets single mode at its beginning, so the old server
+may start again before a new one is ready, and what it saves is then missing from the new projections.
 
 **A release that fails or is interrupted after the old server stopped** leaves the books without a server
 until one runs again. The script then prints both ways out, also after Ctrl-C. The one to try first comes first:
@@ -629,8 +631,10 @@ only (#893).
 the version that live ran to the new one. The update started the old revision again (point 4 below), and
 `release.sh` has used multiple revision mode since. dev's own database was from before #51 and cannot be migrated, so
 the trial used a second, empty one. The scripts' logic is tested against a fake `az`
-(`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`). To try it again: dev's template has no such job (#877), so it is made by hand and removed afterwards. dev's
-apps and its database must run ("Cost guard" and "Office hours" above say how to start them). In bash, from a
+(`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`). `release.sh` itself, with the two
+modes, has not run on Azure yet; its steps have, by hand. The live template with the two jobs compiles, and has not
+been deployed yet. To try it again: dev's template has no such job (#877), so it is made by hand and removed
+afterwards. dev's apps and its database must run ("Cost guard" and "Office hours" above say how to start them). In bash, from a
 checkout of the version to try, one step at a time:
 
 ```
@@ -680,7 +684,7 @@ az_ containerapp update -n server -g $rg --remove-env-vars TRY_826 -o none
 az_ containerapp job delete -n check-new-projections -g $rg --yes
 ```
 
-Then the rebuild, in the same shell. **Nobody has run these commands yet either.** The job is made as
+Then the rebuild, in the same shell. These commands worked on 30 Dec 2026. The job is made as
 `infra/live/apps.bicep` makes `rebuild-projections`, through Azure's API, because `az containerapp job create` has
 no option for a volume. dev's server keeps no erasure log, so an empty share takes the place of live's. That leaves
 dev's database as it was: a rebuild with an empty log records nothing about it, so the server starts without the
