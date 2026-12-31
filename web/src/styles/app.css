@@ -3255,8 +3255,14 @@ td.annual-report-hash {
   .page-title,
   .record-header h1,
   .record-fact dd,
-  .record-field dd {
+  .record-field dd,
+  .vat-period-facts :is(dt, dd) {
     overflow-wrap: anywhere;
+  }
+
+  /* A long label wraps instead of making the page wider than the screen. */
+  .vat-period-facts {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
   }
 
   /* A list's filters: each as wide as the screen; two dates side by side only where both fit. */

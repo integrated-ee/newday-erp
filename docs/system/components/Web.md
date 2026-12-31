@@ -416,7 +416,7 @@ button is an icon too, with its text kept as its accessible name, so the bar fit
 stays the last one, so new styles go above it) keeps the layout grids
 as wide as the screen, so what is wider scrolls in its own box: a table in `.grid-scroll`, or in `.table-scroll` where a
 table has no frame (the follow-ups, a plan's preview, a bank statement's preview). Give a new table one of
-the two, by a `ScrollBox`. The lines of a form do not scroll there: they are cards (#950, below). Long button texts wrap, and rows of buttons and tabs go on on the next line; the
+the two, by a `ScrollBox`. The lines of a form do not scroll there: they are cards (#950, below). Long button texts wrap, so do the labels of a list of facts (`.vat-period-facts`), and rows of buttons and tabs go on on the next line; the
 shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
 every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
 languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
