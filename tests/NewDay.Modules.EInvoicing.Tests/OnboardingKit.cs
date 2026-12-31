@@ -62,13 +62,16 @@ public sealed class OnboardingChannel(TestClock clock, string environment = EInv
 /// Describes the test channels a second time (ADR 0066: the last description counts): <c>fake</c> and <c>second</c> need an
 /// agreement, <c>plain</c> does not.
 /// </summary>
-public sealed class OnboardingDescriptions(string environment = EInvoiceEnvironments.Local) : IModule, IEInvoiceProviderSource
+public sealed class OnboardingDescriptions(string environment = EInvoiceEnvironments.Local, bool receives = true) : IModule, IEInvoiceProviderSource
 {
     public const string Second = "second";
 
     public const string Plain = "plain";
 
     public string Name => "test.onboarding";
+
+    /// <summary>The operator's service the channels are at; a test changes it as a new start of the server would.</summary>
+    public string Environment { get; set; } = environment;
 
     public void Register(IModuleBuilder builder) => EInvoiceProviders.Register(builder, this);
 
@@ -77,7 +80,7 @@ public sealed class OnboardingDescriptions(string environment = EInvoiceEnvironm
     public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => [Info(FakeChannel.ChannelCode, true), Info(Second, true), Info(Plain, false)];
 
     private EInvoiceChannelInfo Info(string code, bool onboards) =>
-        new(code, [TestJsonFormat.FormatCode], Sends: true, Receives: true) { Environment = environment, Onboards = onboards };
+        new(code, [TestJsonFormat.FormatCode], Sends: true, Receives: receives) { Environment = Environment, Onboards = onboards };
 }
 
 /// <summary>A company on an onboarding channel, with the workers and the status query, on one clock.</summary>
@@ -85,10 +88,13 @@ public sealed class ConnectRig
 {
     public const string Why = "The company starts sending e-invoices";
 
-    public ConnectRig(string environment = EInvoiceEnvironments.Local, EInvoiceWorkerOptions? options = null, params Command[] more)
+    private readonly OnboardingDescriptions _descriptions;
+
+    public ConnectRig(string environment = EInvoiceEnvironments.Local, EInvoiceWorkerOptions? options = null, bool receives = true, params Command[] more)
     {
+        _descriptions = new OnboardingDescriptions(environment, receives);
         Clock = new TestClock(Start);
-        Modules = [.. AllModules(environment: environment), new OnboardingDescriptions(environment)];
+        Modules = [.. AllModules(environment: environment), _descriptions];
         Kernel = new InMemoryKernel(ModuleCatalog.Build(Modules), Clock);
         Given(Kernel, Person, Basics(more));
         Channel = new OnboardingChannel(Clock, environment);
@@ -101,7 +107,7 @@ public sealed class ConnectRig
 
     public InMemoryKernel Kernel { get; }
 
-    public OnboardingChannel Channel { get; }
+    public OnboardingChannel Channel { get; private set; }
 
     public SendRig Send { get; }
 
@@ -110,6 +116,14 @@ public sealed class ConnectRig
 
     /// <summary>The company of the test data, set up for the onboarding channel; nothing requested.</summary>
     public static ConnectRig Create(bool receive = true) => new(more: [SetUp(receive: receive)]);
+
+    /// <summary>The server starts again, now at another service of the operator.</summary>
+    public void MoveTo(string environment)
+    {
+        _descriptions.Environment = environment;
+        Channel = new OnboardingChannel(Clock, environment);
+        Send.Restart([Channel]);
+    }
 
     public static StreamId Stream(string channel = FakeChannel.ChannelCode) => new("e-invoicing.connection", $"{Company.Value:D}:{channel}");
 
@@ -126,9 +140,9 @@ public sealed class ConnectRig
         return Kernel.Log[^1];
     }
 
-    public RecordedEvent AskConnect(bool sendOnly = false) => Ask(new ConnectEInvoiceChannel(Id(), sendOnly));
+    public RecordedEvent AskConnect(bool sendOnly = false, string? environment = null) => Ask(new ConnectEInvoiceChannel(Id(), sendOnly, environment));
 
-    public RecordedEvent AskDisconnect() => Ask(new DisconnectEInvoiceChannel(Id()));
+    public RecordedEvent AskDisconnect(string? environment = null) => Ask(new DisconnectEInvoiceChannel(Id(), environment));
 
     /// <summary>A person connects and the operator accepts.</summary>
     public async Task ConnectedAsync(bool sendOnly = false, string? detail = null, DateTimeOffset? confirmBy = null)

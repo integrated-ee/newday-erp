@@ -26,7 +26,7 @@ public sealed class ConnectChannelTests
         // [SCENARIO] ES50, simulated and executed: the same event, nothing written by the dry run, the operator not called.
         // The event names the environment the channel is described in, as a send request does.
         var rig = new ConnectRig(environment, more: [SetUp()]);
-        var command = new ConnectEInvoiceChannel(Id(), sendOnly);
+        var command = new ConnectEInvoiceChannel(Id(), sendOnly, environment);
         var log = rig.Kernel.Log.Count;
 
         var simulated = rig.Kernel.Simulate(SignIn(rig.Kernel, Person), CommandPlan.Of(command));
@@ -111,7 +111,7 @@ public sealed class ConnectChannelTests
         // [SCENARIO] ES55: an agreement may exist from before New Day.
         var rig = new ConnectRig(environment, more: [SetUp()]);
 
-        rig.AskDisconnect();
+        rig.AskDisconnect(environment);
 
         Assert.Equal([new EInvoiceChannelDisconnectRequested(Fake, environment)], rig.Events());
         Assert.Equal((false, EInvoiceConnectionOperation.Disconnect), (rig.State()!.Connected, rig.State()!.Pending));
