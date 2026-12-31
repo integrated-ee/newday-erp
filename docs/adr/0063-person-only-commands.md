@@ -58,7 +58,8 @@ account and unarchive a company had the same kind of check (#859).
   `vendor.confirm-bank-account-change`, `vendor.record-bank-account-callback`, `vendor.set-callback-phone`,
   `company.unarchive`. The handlers' own actor checks are gone for all thirteen; every other rule (four-eyes, the
   callback, versions) stays in its module.
-- *Not declared.* `journal.*` (scheduled recurring journals keep working) and `year-end.close`, decided on #813.
+- *Not declared.* `journal.*` (since #1105 an agent's `journal.post` and `journal.reverse` wait for a person's approval,
+  `docs/specs/agent-journals.md`; scheduled recurring journals keep working) and `year-end.close`, decided on #813.
   Decided on #859, these keep the check they have, in their module or in the kernel: `vendor.update`,
   `vendor.accept-vat-treatment`, `vendor.restore-version`, `customer.update`, `customer.accept-vat-treatment`,
   `customer.restore-version`, `number-series.define`, `stock.post-count`, `follow-up.set-settings`,

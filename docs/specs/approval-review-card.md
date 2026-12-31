@@ -82,6 +82,7 @@ generated from its records.
 | `openedAt` | When it was asked for (UTC); null when the store does not know |
 | `requestedBy`, `onBehalfOf` | `{ kind, id }`; the second may be null |
 | `own` | True when the caller is the asker or the person it acted for |
+| `ownMayApprove` | True when the caller may approve it all the same ([agent-journals](agent-journals.md) decision 6, #1105) |
 | `steps[]` | `command`, `commandId` (may be null, RVA10), `labels`, `partnerModule`, `input` (as stored), `withheld`, `withheldReason`, `redacted` |
 | `followUps[]` | As in `steps[]`, without `commandId`: what the asker was shown to run along; null when it was not recorded |
 | `policy` | `rule`, `policyVersion`, `consequenceClass`, `followUp`, as in `PolicyResult` |
@@ -130,6 +131,7 @@ From top to bottom. One column at every width; no cards inside cards.
    route asks for (#920). See question 2.
 5. **Someone who may not approve sees the request but not the effect.** The simulation is the approver's and is refused for
    others. A second way to simulate would need its own rights. The card says why the effect is missing.
+   *With `ownMayApprove` the effect is shown (agent-journals decision 8, #1105).*
 6. **References show names.** A field that names a record by a UUID shows that record's title; when it cannot be read, the
    id. Otherwise the person cannot tell which customer is meant.
 7. **Every member of the stored input is shown.** A null in a member that can be cleared (`nullClears`) reads T40, since
@@ -149,7 +151,8 @@ From top to bottom. One column at every width; no cards inside cards.
 10. **Only a person decides, on every surface.** An agent, an integration and the system are refused
     `approval.person-required`, as today. A person's own token may approve and reject over REST and over MCP, as today:
     what the web app can do, the other surfaces can do too. No increment changes this. See question 1.
-11. **Nobody approves their own request or their agent's** (`approval.self-approval`, policy-engine decision 8). They may
+11. **Nobody approves their own request or their agent's** (`approval.self-approval`, policy-engine decision 8;
+    *amended by [agent-journals](agent-journals.md), #1105, for an agent's general journals*). They may
     take it back: the same `approval.reject`, called *Withdraw*.
 12. **The rights are the API's.** The web app sends the same two commands. It shows the server's refusal and adds none.
 13. **Approving has no second question.** The effect is on the same page, above the button. The button works only when
