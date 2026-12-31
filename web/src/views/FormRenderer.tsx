@@ -692,6 +692,12 @@ export function FormRenderer({
     setErrors([]);
     setHeld((before) => (before && !stillHeld(before) ? null : before));
     setFound((before) => ({ results, mayWait: mayWait.length > 0, versionUpdated, via, shown: (before?.shown ?? 0) + 1 }));
+    // The preview is of the version before: its conflict ("reload it") would stand beside "send it again" (#1111).
+    // It goes at once, as the new simulation may get no answer either.
+    if (versionUpdated && previewEnabled) {
+      setPreview({ running: false, result: null });
+      runSimulate();
+    }
   };
 
   /**

@@ -14,6 +14,18 @@ param alertEmail = readEnvironmentVariable('NEWDAY_ALERT_EMAIL')
 // Both empty leaves it off.
 param entraClientId = readEnvironmentVariable('NEWDAY_ENTRA_CLIENT_ID', '')
 param entraTenantId = readEnvironmentVariable('NEWDAY_ENTRA_TENANT_ID', '')
+// A hoster's own server (infra/README.md, "A server with modules of your own"): the e-invoice channels it must have, and
+// more settings and secret references. infra/env.sh gathers the last two from infra/.env, one `<setting>=<value>` a line,
+// and server-settings.sh has checked them. Secrets are here by name only.
+param requiredChannels = readEnvironmentVariable('NEWDAY_REQUIRED_CHANNELS', '')
+param extraSettings = map(filter(split(readEnvironmentVariable('NEWDAY_SERVER_SETTINGS', ''), '\n'), line => !empty(line)), line => {
+  name: split(line, '=')[0]
+  value: join(skip(split(line, '='), 1), '=')
+})
+param extraSecrets = map(filter(split(readEnvironmentVariable('NEWDAY_SERVER_SECRETS', ''), '\n'), line => !empty(line)), line => {
+  name: split(line, '=')[0]
+  vaultSecret: join(skip(split(line, '='), 1), '=')
+})
 // deploy.sh overrides this with the first day of the current month.
 param budgetStartDate = '2026-12-01'
 

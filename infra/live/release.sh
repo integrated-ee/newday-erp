@@ -88,19 +88,65 @@ for _ in $(seq 1 30); do
 done
 [ "$state" = "Ready" ] || { echo "PostgreSQL $pg is $state, not Ready. Not releasing." >&2; exit 1; }
 
-run_job() {  # <job> : start it, wait, show its log when it fails
-  local job="$1" execution result="Running"
-  execution="$(az_ containerapp job start -n "$job" -g "$rg" --query name -o tsv)"
-  for _ in $(seq 1 60); do
-    result="$(az_ containerapp job execution show -n "$job" -g "$rg" --job-execution-name "$execution" --query properties.status -o tsv)"
-    case "$result" in Succeeded|Failed|Stopped|Degraded) break ;; esac
-    sleep 10
+# What a job said that has ended. Azure's own command shows a log only while the job runs, and one that refuses at once is
+# gone before anybody looks, so the log is read at every look and otherwise comes from Log Analytics, which has it some
+# minutes later (infra/README.md, live, "New projections", reads it the same way).
+stored_log() {  # <execution>
+  local workspace seen=""
+  workspace="$(az_ containerapp env show -n cae-newdayerp-live -g "$rg" --query properties.appLogsConfiguration.logAnalyticsConfiguration.customerId -o tsv < /dev/null | tr -d '\r')" || return 1
+  [ -n "$workspace" ] || return 1
+  for _ in $(seq 1 20); do
+    seen="$(az_ monitor log-analytics query --workspace "$workspace" --query "[].Log_s" -o tsv --analytics-query \
+      "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$1' | order by _timestamp_d asc" < /dev/null)" || return 1
+    if [ -n "$seen" ]; then echo "$seen"; return 0; fi
+    sleep 15
   done
-  if [ "$result" != "Succeeded" ]; then
-    echo "Job $job ($execution) ended $result." >&2
-    az_ containerapp job logs show -n "$job" -g "$rg" --execution "$execution" --container "$job" --format text 2>/dev/null >&2 || true
-    exit 1
+  return 1
+}
+
+refused=false  # the migration refused the image before it opened the database
+run_job() {  # <job> : start it, wait, show its log when it fails
+  local job="$1" execution result="Running" log="" seen required=""
+  execution="$(az_ containerapp job start -n "$job" -g "$rg" --query name -o tsv | tr -d '\r')"
+  for _ in $(seq 1 120); do
+    result="$(az_ containerapp job execution show -n "$job" -g "$rg" --job-execution-name "$execution" --query properties.status -o tsv | tr -d '\r')"
+    if [ "$result" = Succeeded ]; then return 0; fi
+    if seen="$(az_ containerapp job logs show -n "$job" -g "$rg" --execution "$execution" --container "$job" --tail 300 --format text 2>/dev/null < /dev/null)" \
+        && [ -n "$seen" ]; then log="$seen"; fi
+    case "$result" in Failed|Stopped|Degraded) break ;; esac
+    sleep 5
+  done
+  echo "Job $job ($execution) ended $result." >&2
+  if [ "$job" = migrate ]; then
+    required="$(az_ containerapp job show -n migrate -g "$rg" --query "properties.template.containers[0].env[?name=='EInvoicing__RequiredChannels'].value | [0]" -o tsv | tr -d '\r')" || required=""
+    case "$required" in None|null) required="" ;; esac
   fi
+  if [ -z "$log" ] || { [ "$job" = migrate ] && ! grep -q "Unhandled exception" <<< "$log"; }; then
+    if [ -n "$log" ]; then printf '%s\n' "$log" >&2; log=""; fi  # what there is of it so far
+    if [ -n "$required" ]; then
+      echo "This environment requires the e-invoice channels $required. An image without a module that connects them is refused" >&2
+      echo "before the database changes. So look first whether this is the right image: $server_image" >&2
+    fi
+    # No server answers meanwhile, so nobody should have to wait for the way out.
+    if $stopping && [ "$old_server_image" != "$server_image" ]; then
+      printf '%s\n' "The old server is stopped. You need not wait for the log to bring it back:" "$(way_back)" >&2
+    fi
+    echo "Waiting for the job's log, which can take five minutes (Ctrl-C skips this)" >&2
+    if seen="$(stored_log "$execution")"; then log="$seen"; fi
+  fi
+  if [ -n "$log" ]; then
+    printf '%s\n' "$log" >&2
+  else
+    echo "Its whole log could not be read. infra/README.md, live, \"New projections\", says how to read it later; the run is $execution." >&2
+  fi
+  # The words of EInvoiceRequiredChannels.CheckBuild and From (src/NewDay.Modules.EInvoicing).
+  if [ "$job" = migrate ] && grep -qE "The setting EInvoicing:RequiredChannels (requires|has|is written)" <<< "$log"; then
+    refused=true
+    echo "The migration refused $server_image before it opened the database: nothing in the database has changed." >&2
+    echo "Release an image that connects the channels ${required:-in the message}, or correct NEWDAY_REQUIRED_CHANNELS and run deploy.sh" >&2
+    echo "(infra/README.md, live, \"A server with modules of your own\")." >&2
+  fi
+  exit 1
 }
 
 image_of() { az_ containerapp show -n "$1" -g "$rg" --query "properties.template.containers[0].image" -o tsv | tr -d '\r'; }  # <app>
@@ -120,12 +166,24 @@ go_on=""         # the way on when running the same release again is not enough
 
 on_signal_exit() { trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; }
 
+# The app names its newest image, not the one that worked: a run that failed may have rolled web as well.
+way_back() {
+  local server_before="$old_server_image" web_before="$old_web_image" named=""
+  if [ -z "$server_before" ] || [ "$server_before" = "$server_image" ]; then server_before="<server-image>" web_before="<web-image>"; fi
+  if [ "$named_image" != "$old_server_image" ]; then web_before="<web-image>"; fi
+  case "$server_before $web_before" in *"<"*) named=$'\n            with the images that the first run of this release printed' ;; esac
+  echo "  Go back:  bash infra/live/release.sh --stop-old-server $server_before $web_before$named
+            If its migration fails because the database is newer than that version, going back is not possible:
+            go on, or restore to the restore point that the first run of this release printed
+            (infra/README.md, live, \"Restore\")."
+}
+
 # At every end of the script, also after Ctrl-C or a closed terminal. It does not look at the exit code: after
 # a signal that can be 0. The way on comes first, except after a migration that failed with the server stopped: that
 # is seldom put right quickly, and nothing answers meanwhile.
 explain() {
   if $released; then return; fi
-  local now back forward back_first=false server_before="$old_server_image" web_before="$old_web_image" named=""
+  local now back forward back_first=false
   case "$stage" in rolling|answers) if $stopping && [ -z "$go_on" ]; then last_look; fi ;; esac
   if [ "$stage" = answers ]; then
     now="The new server answers at $api, but this release is not finished."
@@ -139,6 +197,10 @@ explain() {
   elif [ "$stage" = rolling ]; then
     now="The new version is not known to work. The old one may still be the one that answers."
   elif [ "$stage" = migrating ] || [ "$stage" = migrated ]; then
+    if $refused; then  # nothing to finish: the old server and the database are as they were
+      printf '\n%s\n' "No server was stopped or started, and the database is as it was." >&2
+      return
+    fi
     now="No server was stopped or started"
     if [ -n "$worked" ]; then now="$now, so the old one goes on"; fi
     cat >&2 <<END
@@ -150,10 +212,6 @@ END
   else
     return
   fi
-  # The app names its newest image, not the one that worked: a run that failed may have rolled web as well.
-  if [ -z "$server_before" ] || [ "$server_before" = "$server_image" ]; then server_before="<server-image>" web_before="<web-image>"; fi
-  if [ "$named_image" != "$old_server_image" ]; then web_before="<web-image>"; fi
-  case "$server_before $web_before" in *"<"*) named=$'\n            with the images that the first run of this release printed' ;; esac
   forward="  Go on:    ${go_on:-put right what failed and run the same release again. Every step can be repeated.}"
   # deploy.sh sets single revision mode at its beginning, in which Azure may start the stopped server again.
   if $stopping; then
@@ -161,10 +219,7 @@ END
             The release is: bash infra/live/release.sh $($ask || echo "--stop-old-server ")$server_image $web_image
             Not deploy.sh, also when that made this release: it may start the old server again."
   fi
-  back="  Go back:  bash infra/live/release.sh --stop-old-server $server_before $web_before$named
-            If its migration fails because the database is newer than that version, going back is not possible:
-            go on, or restore to the restore point that the first run of this release printed
-            (infra/README.md, live, \"Restore\")."
+  back="$(way_back)"
   if $back_first; then printf '%s\n' "" "$now" "$back" "$forward" >&2; else printf '%s\n' "" "$now" "$forward" "$back" >&2; fi
 }
 

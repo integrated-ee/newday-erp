@@ -13,11 +13,14 @@ The subscription id, the address for alerts, the deploying service principal's i
 app registration and directory that live signs people in through are not in the repository. They are not
 secrets, but together they point at one owner's environment. The scripts read them
 from the environment, or from the git-ignored file `infra/.env`: copy `infra/env.example` and fill it in. A
-variable already set in the environment wins over the file.
+variable already set in the environment wins over the file. A hoster with modules of their own also writes the
+settings of their live server there ("A server with modules of your own" below).
 
 The commands on this page use `$AZURE_SUBSCRIPTION_ID` (bash or zsh; in PowerShell write
 `$env:AZURE_SUBSCRIPTION_ID`). To have it in your shell: `set -a; . infra/.env; set +a`. That reads the file as
-shell code, so the file needs Unix line endings, and it replaces a value that is already set.
+shell code, so the file needs Unix line endings, and it replaces a value that is already set. A line of a hoster's own
+server may not survive that (a hyphen in a name, a space or `;` in a value). The scripts read those lines from the file,
+literally, and `deploy.sh` refuses when the shell has another value for one.
 
 ## dev
 
@@ -319,6 +322,72 @@ Known weaknesses of running on the dev tenant, accepted until the product can ru
 - Tenant, user and client ids are the fixed development ones. They are identifiers, not secrets; the
   signing and encryption certificates are this environment's own.
 
+### A server with modules of your own
+
+For a hoster who builds the server with trusted modules besides the shipped ones
+([Server](../docs/system/components/Server.md), "A server with modules of your own"). All of it is lines in
+`infra/.env`, so no hoster's settings are in this repository, and `deploy.sh` puts them back at every deployment. A
+setting made by hand on the running server is lost at the next one. Without these lines the environment is as before.
+
+```
+NEWDAY_REQUIRED_CHANNELS=ee-operator
+NEWDAY_SERVER_SETTING__Example__Environment=test
+NEWDAY_SERVER_SECRET__Example__ApiToken=example-api-token
+NEWDAY_SERVER_DOCKERFILE=../src/Example.Server/Dockerfile
+NEWDAY_SERVER_CONTEXT=..
+```
+
+- **`NEWDAY_REQUIRED_CHANNELS`**: codes of e-invoice channels, separated by commas. The server and the job `migrate`
+  get it as `EInvoicing__RequiredChannels`. The server does not start without a connection for each, and `migrate`
+  refuses an image without a module that connects them before it opens the database. `release.sh` then shows the
+  migration's message and stops: no server is stopped or rolled (with `--stop-old-server` the old one is stopped
+  already, and the script says how to go back). Azure shows a job's log only while the job runs, so the message may
+  come from Log Analytics, some minutes later; that needs `az extension add --name log-analytics`. Without it the
+  script names the required channels and the image.
+- **`NEWDAY_SERVER_SETTING__<setting>=<value>`**: one line for each setting of the server, with `__` between the
+  parts of its name. The value can be read in the deployment history, so no secret belongs here.
+- **`NEWDAY_SERVER_SECRET__<setting>=<name>`**: a setting whose value is a secret of the environment's Key Vault, by
+  its name there (small letters, digits, hyphens). Make the secret first, with the value in a file:
+  `az keyvault secret set --vault-name <vault> -n example-api-token --file <file> --encoding utf-8 -o none`. The
+  server's identity gets the right to read that one secret. The first deployment with it may fail because the right has
+  not spread yet; run it again ("Deploy or update" below). The secret that Key Vault keeps for a certificate is not in
+  the list that `deploy.sh` reads, so it says that such a secret is missing: make a secret of its own for the setting.
+- **`NEWDAY_SERVER_DOCKERFILE`** and **`NEWDAY_SERVER_CONTEXT`**, both or neither: `build-images.sh` builds the server
+  from them, and the web app from this repository as always. Full paths, or paths from the root of this checkout, as
+  above where it is a submodule of your repository. Your repository must be exactly a commit too, submodules included.
+  Files that git ignores are not looked at, so keep them out of the image with a `.dockerignore` (`infra/.env` too).
+
+`deploy.sh` refuses, before anything reaches Azure, a setting that the template makes itself (also a part of one, or
+another item of its lists), a secret that belongs to the environment itself, a setting that by its name is a secret
+(all of `Secrets__` and `ConnectionStrings__`, and names with a word such as `Key`), a name given twice, and a variable
+in the environment with one of these prefixes that the file does not say the same way. It also refuses to take away a
+required channel or a secret reference that the running server has and `infra/.env` does not name, as on another
+computer; `NEWDAY_SETTINGS_OFF=1` allows it. For a plain setting that nobody names **it only warns**, with the name.
+Taking away a line of a secret takes the setting from the server but not the right to read the
+secret: delete that role assignment, or the secret, by hand.
+
+**The first time**, in this order, because `deploy.sh` gives the settings to the image that runs before it releases the
+new one:
+
+1. Make the secrets. Write every line except `NEWDAY_REQUIRED_CHANNELS`.
+2. `build-images.sh <tag>`, then `SERVER_IMAGE=<server-image> WEB_IMAGE=<web-image> bash infra/live/deploy.sh`.
+3. Add `NEWDAY_REQUIRED_CHANNELS` and run `bash infra/live/deploy.sh` without images. It first runs `migrate` with the
+   image that runs now, which refuses if that has no such module; the server is untouched then.
+
+`deploy.sh` refuses a new requirement together with a new image and says the same. From then on a release is
+`build-images.sh` and `release.sh` as for everybody: it changes images only, and the settings stay.
+
+`migrate` checks that the build has the module, not that it is configured. If the connection does not count (`local`; or
+`test` with `EInvoicing__AllowLive=true`), the new revision does not start in step 3 and the release fails with "the
+newest revision is not the ready one". Correct the settings and deploy again.
+
+**A server that must send e-invoices by itself needs `serverMinReplicas = 1`** in `main.bicepparam`. With the default 0
+it sleeps when nobody uses it: it sends what is waiting only while it is awake, and asks for received e-invoices only
+then, in the worst case once a night. 1 costs more ("Sleeping and waking" below).
+
+Tested without Azure (`tools/test-live-own-server.sh`, `tools/test-release-required-channels.sh`), the template with
+`bicep snapshot`. Not deployed yet.
+
 ### What `infra/live` creates
 
 Everything is in `rg-newdayerp-live-ne` (North Europe), apart from the DNS records in `rg-newdayerp-shared`:
@@ -387,7 +456,8 @@ the environment is deployed: nothing moves between regions.
   takes several seconds. A sleeping server runs no schedules, so a scale rule keeps one replica up from
   03:00 to 03:20 (Europe/Tallinn) every night: daily work (exchange rates, recurring journals,
   maintenance) is then at most a day late. The scheduler runs only the latest occurrence when several
-  are due, so a schedule more frequent than daily needs `serverMinReplicas = 1` in `main.bicepparam`
+  are due, so a schedule more frequent than daily, and a server that must send e-invoices by itself, need
+  `serverMinReplicas = 1` in `main.bicepparam`
   (always on, about 12–35 more a month). The first PDF after a pause waits for Gotenberg to start; the
   renderer gives it two attempts of 30 seconds and records the document as failed after that. How long
   the start takes is not measured yet: check it after the first deployment.
@@ -404,8 +474,9 @@ Product work, not infrastructure; each is the same on any host:
 
 - **Outgoing email.** No SMTP server is configured, so email requests stay "requested" and nothing is
   sent. They would all be sent the moment SMTP is configured: look at the queue first.
-- **E-invoices.** There is no real operator channel: sends are recorded as failed
-  (`e-invoice.channel-unavailable`) and nothing is received. When there is one: no e-invoice may be
+- **E-invoices.** This repository has no real operator channel (a hoster can add one: "A server with modules of your
+  own" above). Without one, sends are recorded as failed
+  (`e-invoice.channel-unavailable`) and nothing is received. With one: no e-invoice may be
   pending when its environment changes (test to live, or back); how to see that is in step 2 of "Bring a
   database in from elsewhere".
 - **Electronic tax filing.** There is no real channel to the tax authority; a filing through it is
@@ -485,7 +556,8 @@ bash infra/live/release.sh <server-image> <web-image>
 ```
 
 `release.sh` prints the time just before it migrates: the point to restore to if the release goes wrong.
-It fails unless the new revisions are the ones running. It needs bash 4.4 or newer and the `containerapp`
+It fails unless the new revisions are the ones running. When a job fails it shows the job's log, and waits up to five
+minutes for it. It needs bash 4.4 or newer and the `containerapp`
 extension of `az` (`az extension add --name containerapp`), and says so when one is missing.
 
 Run one release at a time, `deploy.sh` included. The scripts do not look for another run, and two at once would
