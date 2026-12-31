@@ -13,7 +13,7 @@ schedule), [slice-3/tax-returns](../../specs/slice-3/tax-returns.md) (K56 filing
 [slice-4/contracts](../../specs/slice-4/contracts.md) (C32 scheduled billing),
 [slice-2/purchases](../../specs/slice-2/purchases.md) (P59, P60 demo vendors and pack upgrade),
 [vat-from-item](../../specs/vat-from-item.md), [vat-treatment-person-only](../../specs/vat-treatment-person-only.md),
-[e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 35, 36 and 38: a server with additional modules).
+[e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 35 to 38: a server with additional modules, required channels).
 **ADRs:** [0001 solution foundation](../../adr/0001-solution-foundation.md),
 [0008 slice 1 read surface](../../adr/0008-slice1-read-surface.md) (item 9: demo seed environments).
 **Reference:** none of its own; the commands are the modules' (see [reference](../reference/README.md)).
@@ -159,11 +159,38 @@ The later description replaces the pack's, for handlers and workers. It must not
 start when the description and the connection name different environments, when a channel has two connections (the stand-in, on
 in Development and with `EInvoicing:UseLocalOperator=true`, is one), or when one is `live` without `EInvoicing:AllowLive=true`.
 
+**A server that must have a connection says so in `EInvoicing:RequiredChannels`** (decision 37): channel codes as one value,
+separated by commas, for example `ee-operator`. Without it a server built or configured without the connection starts and only
+logs that no channel is configured.
+
+- **Give the setting to the server and to the migration job**, in the deployment's template. `migrate` reads only environment
+  variables (`EInvoicing__RequiredChannels`) and the command line, not the settings files. A value set by hand on a running
+  server is lost at the next deployment, and the check with it. The templates in `infra/` do not have the setting yet.
+- **`migrate`** refuses, before it contacts the database, when no module of the build names the code in
+  `IEInvoiceChannelModule.ConnectsChannels`. So the module that connects the channel implements that interface too:
+
+  ```csharp
+  // Known without settings: `migrate` asks for it and never calls AddServices.
+  public IReadOnlyList<string> ConnectsChannels => ["ee-operator"];
+  ```
+
+  This says that the build contains the connection, not that it is configured; the job needs no secret for it.
+- **The server** refuses in `ServerApp.Build`, before any hosted service starts and without calling a channel, when a required
+  code has no registered connection that counts. `local` never counts; with `EInvoicing:AllowLive=true` only `live` does,
+  otherwise `test` too. The error names the setting, the missing codes and the environment of a connection that does not count.
+- **A channel's connection is created while the server is built**, also without the setting (the log names it). So its factory
+  and constructor must not depend on a hosted service that has started, and must do no I/O.
+- **`check-new-projections` and `rebuild-projections` do not check the setting.** They run also in a build without the connection.
+- **Left out or empty**, nothing is checked. A value without a code (`" , "`, or only spaces) and sub-keys
+  (`EInvoicing:RequiredChannels:0`, what a list in a settings file becomes) stop both. Codes are compared exactly; one written
+  twice counts once.
+- **Every start logs** the required codes or `none`, and each connected channel with its environment (event 5714).
+
 **A module that stores something ties the database to it.** The kernel refuses to read a stored event or command whose type no
 installed module registers. Once such a module was used, every later server on that database must contain it. A module that
 only connects something, such as an e-invoice channel, should therefore store no events of its own; it can then be added
 and removed freely as far as the database goes. A company set up for a removed channel can no longer send or receive e-invoices,
-and nothing checks this at start yet.
+and a start checks this only for the channels in `EInvoicing:RequiredChannels`.
 
 ## Workers and integrations
 
@@ -182,7 +209,8 @@ and nothing checks this at start yet.
   which then runs with `Database:MigrateOnStartup=false` (outside Development and Testing that server fails to start
   until the job has run, #666). The job also migrates the personal-data key store: `Migrate:KeysConnectionString` is
   the owner's connection to the key database (the server's `PersonalData:KeysConnectionString` is the app role's);
-  empty means `{database}_keys` on the owner's server. It refuses, before changing anything, a key connection whose
+  empty means `{database}_keys` on the owner's server. First of all it checks `EInvoicing:RequiredChannels` against the build's
+  modules (above, *A server with modules of your own*). It refuses, before changing anything, a key connection whose
   user is `Database:AppRole`, that names no user, or that names the tenant database itself. `Database:MaxTransactionCatchUp`
   (default 50 million; a whole number from 0 to one billion, anything else stops the job before it connects) limits how many
   empty transactions the kernel's migration may run to move the database server's transaction counter past the
@@ -256,7 +284,8 @@ two archive commands.
 
 ## Known limits and follow-ups
 
-- No real e-invoice operator or tax authority channel is registered yet; outside development both are absent.
+- No real e-invoice operator or tax authority channel is registered yet; outside development both are absent. Until the templates
+  in `infra/` give `EInvoicing:RequiredChannels` to the server and the migration job, nothing checks a deployment for it.
 - `check-new-projections` does not see a projection that a version removes, and neither going back a version nor the dev
   release asks it (#877).
 - The demo seed is Estonian only (`EstonianDemoCompany`).
