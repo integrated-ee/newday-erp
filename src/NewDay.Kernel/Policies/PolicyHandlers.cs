@@ -145,6 +145,27 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
             : Decision.Save(Policies.Record(reads.Context.Company), new PolicyState([.. rules]));
     }
 
+    /// <summary>
+    /// <c>policy.set-second-person</c> (spec docs/specs/second-person-setting.md decisions 2, 3 and 8). The kernel lets only a person
+    /// who signed in recently get here, with a reason, and only with nothing else in the plan. The value the company has saves
+    /// nothing.
+    /// </summary>
+    public static Decision SetSecondPerson(SetSecondPerson c, IReadContext reads)
+    {
+        var company = reads.Context.Company;
+        if (SecondPerson.IsRequired(reads, company) == c.Required)
+        {
+            return Decision.None;
+        }
+
+        var decision = Decision.Save(SecondPerson.Record(company), new SecondPersonState(c.Required));
+        return c.Required
+            ? decision
+            : decision.AndWarn(new TypedError(
+                PolicyErrorCodes.SecondPersonOff,
+                "One person can now approve their own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file."));
+    }
+
     /// <summary><c>approval.request</c> is the kernel's own: a caller who submits it is refused.</summary>
     public static Decision RefuseRequest(RequestApproval c, IReadContext reads) => Decision.Refuse(new TypedError(
         KernelErrorCodes.InvalidPlan,
@@ -167,8 +188,12 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         }
 
         var stream = Approvals.Stream(reads.Context.Company, c.ApprovalId);
-        var atOnce = reads is not RecordingReadContext { FromStoredPlan: true };
-        return SelfApproval(approval!, reads.Context, atOnce) is { } own
+
+        // A step of a stored plan runs as whoever asked for that plan, who was signed in when they asked (checked then, and by the
+        // kernel from what it stored); whoever approves now is held to it as well (PlanRunner.StoredCommands).
+        var stored = reads is RecordingReadContext { FromStoredPlan: true };
+        var signedIn = stored || RequiresSignedInPersonAttribute.IsSignedInPerson(reads.Context);
+        return SelfApproval(approval!, actor, signedIn, atOnce: !stored, () => SecondPerson.IsRequired(reads, reads.Context.Company)) is { } own
             ? Decision.Refuse(own)
             : Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
     }
@@ -181,18 +206,27 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
     /// The one exception (spec agent-journals decisions 3 to 5): the person an agent acts for, when the request says so
     /// (<see cref="Approvals.OwnPersonMayApprove"/>), the approval runs at once and that person is signed in now.
     /// </para>
+    /// <para>
+    /// And the setting (spec second-person-setting decisions 5 and 6): while the company needs no second person, a person signed
+    /// in now approves any request of their own or their agent's, at every level.
+    /// </para>
     /// </summary>
     /// <param name="approval">The request.</param>
     /// <param name="approver">Who approves it.</param>
+    /// <param name="signedIn">Whether the approver is a person signed in now; for whoever asked for a stored plan, when they asked.</param>
     /// <param name="atOnce">False for a step of a stored plan, for whoever approves such a plan, and for a plan that would itself have to wait.</param>
-    internal static TypedError? SelfApproval(ApprovalState approval, CommandContext approver, bool atOnce)
+    /// <param name="secondPersonRequired">
+    /// Reads whether the company needs a second person, and records the read. Asked only when the answer depends on it, so nobody
+    /// else's approval gains a read.
+    /// </param>
+    internal static TypedError? SelfApproval(ApprovalState approval, Actor approver, bool signedIn, bool atOnce, Func<bool> secondPersonRequired)
     {
-        if (!Same(approval.RequestedBy, approver.Actor) && !(approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, approver.Actor)))
+        if (!Approvals.IsOwn(approval, approver))
         {
             return null;
         }
 
-        if (!atOnce || !Approvals.OwnPersonMayApprove(approval, approver.Actor))
+        if (!(atOnce && Approvals.OwnPersonMayApprove(approval, approver)) && secondPersonRequired())
         {
             return new TypedError(
                 ApprovalErrorCodes.SelfApproval,
@@ -202,7 +236,7 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         }
 
         // Signing in again is what helps, not another person.
-        return RequiresSignedInPersonAttribute.IsSignedInPerson(approver)
+        return signedIn
             ? null
             : new RequiresSignedInPersonAttribute().Refusal(Name<ApproveApproval>());
     }
@@ -280,8 +314,6 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
 
         return (approval, null);
     }
-
-    private static bool Same(Actor a, Actor b) => a.Kind == b.Kind && string.Equals(a.Id, b.Id, StringComparison.Ordinal);
 
     private static string Name<T>() => ContractNameAttribute.Of(typeof(T))!;
 

@@ -5,4 +5,5 @@
 
 | Command | Label (en / et) | Members |
 |---|---|---|
+| `policy.set-second-person` | Change second person / Muuda teise inimese nõuet | `required`, `commandId` |
 | `policy.update` | Change policy / Muuda poliitikat | `rules`, `commandId` |

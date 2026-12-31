@@ -250,5 +250,7 @@ export function adaptSystemModules(raw: unknown): SystemModules {
     company: company(r.company, 'company'),
     // Whether the server takes demo data (demo data spec 1.3); a server from before it does not say, and so does not.
     demoDataAllowed: r.demoDataAllowed === undefined ? false : bool(r.demoDataAllowed, 'demoDataAllowed'),
+    // A server from before the setting (#1107) does not say: a second person is required.
+    secondPersonRequired: r.secondPersonRequired === undefined ? true : bool(r.secondPersonRequired, 'secondPersonRequired'),
   };
 }

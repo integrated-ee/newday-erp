@@ -1,5 +1,5 @@
 {
-  "version": "sha256:5ddf1cc008c0feb4",
+  "version": "sha256:3e88a3c105b94e46",
   "languages": [
     "en",
     "de",
@@ -810,6 +810,13 @@
               "label": {
                 "en": "Export personal data",
                 "et": "Ekspordi isikuandmed"
+              }
+            },
+            {
+              "value": "policy.set-second-person",
+              "label": {
+                "en": "Change second person",
+                "et": "Muuda teise inimese nõuet"
               }
             },
             {
@@ -1894,12 +1901,12 @@
       },
       "policy.restore-through-update": {
         "message": {
-          "en": "The policy is set back by changing it again.",
-          "et": "Poliitika taastatakse seda uuesti muutes."
+          "en": "This setting is set back by changing it again.",
+          "et": "See säte taastatakse seda uuesti muutes."
         },
         "nextStep": {
-          "en": "Change the policy with the earlier rules.",
-          "et": "Muuda poliitikat varasemate reeglitega."
+          "en": "Change it again to what it was before.",
+          "et": "Muuda see uuesti selliseks, nagu see varem oli."
         }
       },
       "policy.rule-code-invalid": {
@@ -1920,6 +1927,12 @@
         "nextStep": {
           "en": "Give each rule its own code.",
           "et": "Anna igale reeglile oma kood."
+        }
+      },
+      "policy.second-person-off": {
+        "message": {
+          "en": "One person can now approve their own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.",
+          "et": "Nüüd saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on."
         }
       },
       "policy.suggest-only": {
@@ -2494,6 +2507,10 @@
         "en": "Shred document key",
         "et": "Hävita dokumendivõti"
       },
+      "policy.set-second-person": {
+        "en": "Change second person",
+        "et": "Muuda teise inimese nõuet"
+      },
       "policy.update": {
         "en": "Change policy",
         "et": "Muuda poliitikat"
@@ -2637,6 +2654,10 @@
       "schema.fields": {
         "en": "Custom fields",
         "et": "Lisaväljad"
+      },
+      "second-person": {
+        "en": "Second person",
+        "et": "Teine inimene"
       }
     },
     "scopes": {}

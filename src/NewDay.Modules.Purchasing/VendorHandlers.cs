@@ -437,8 +437,11 @@ internal static class VendorHandlers
         var control = Control(company, state.VendorId, reads);
         if (errors.Count == 0)
         {
-            CheckFourEyes(state.VendorId, control, reads.Context.Actor, errors);
-            if (errors.Count == 0 && reads.Get<VendorCallbackPhoneSetterState>(PurchaseStreams.VendorCallbackPhoneSetter(company, state.VendorId)) is { } setter && setter.SetBy.Id == reads.Context.Actor.Id)
+            CheckFourEyes(state.VendorId, control, reads, errors);
+            if (errors.Count == 0
+                && reads.Get<VendorCallbackPhoneSetterState>(PurchaseStreams.VendorCallbackPhoneSetter(company, state.VendorId)) is { } setter
+                && setter.SetBy.Id == reads.Context.Actor.Id
+                && SecondPerson.IsRequired(reads, company))
             {
                 errors.Add(new TypedError(
                     PurchaseErrors.VendorFourEyesSamePerson,
@@ -540,8 +543,10 @@ internal static class VendorHandlers
         }
 
         // The first number put on file while a change is pending is the number that change is called back on: the person
-        // who requested it may not choose it (orchestrator decision on the #215 re-review).
-        if (state.PendingBankAccounts is not null && existing?.Pending is { } pending && pending.RequestedBy.Id == reads.Context.Actor.Id)
+        // who requested it may not choose it (orchestrator decision on the #215 re-review), unless the company needs no second
+        // person (spec second-person-setting); whoever does is then warned where the number must come from (decision 10).
+        var alone = state.PendingBankAccounts is not null && !SecondPerson.IsRequired(reads, company);
+        if (!alone && state.PendingBankAccounts is not null && existing?.Pending is { } pending && pending.RequestedBy.Id == reads.Context.Actor.Id)
         {
             return Decision.Refuse(new TypedError(
                 PurchaseErrors.VendorFourEyesSamePerson,
@@ -550,9 +555,12 @@ internal static class VendorHandlers
                 "four-eyes-requester-phone"));
         }
 
-        return Decision
+        var decision = Decision
             .Save(record, (existing ?? new VendorBankAccountControlState(state.VendorId, null, null)) with { CallbackPhone = phone })
             .AndSave(PurchaseStreams.VendorCallbackPhoneSetter(company, state.VendorId), new VendorCallbackPhoneSetterState(state.VendorId, reads.Context.Actor));
+        return alone
+            ? decision.AndWarn(new TypedError(PurchaseErrors.VendorCallbackPhoneSamePerson, "Use a number from your own records, not from the request or the invoice."))
+            : decision;
     }
 
     /// <summary>True when the record's current version is <paramref name="expected"/> (0: the record does not exist yet).</summary>
@@ -617,10 +625,12 @@ internal static class VendorHandlers
 
     /// <summary>
     /// The four-eyes rules of a confirmation (spec bank B84–B91): a callback was recorded for the change, the latest one
-    /// confirmed it, it was to the number still on file, and the confirmer is neither the requester nor the caller.
+    /// confirmed it, it was to the number still on file, and the confirmer is neither the requester nor the caller. Only the
+    /// last of these goes when the company needs no second person (spec second-person-setting); the callback always stays.
     /// </summary>
-    private static void CheckFourEyes(Guid vendorId, VendorBankAccountControlState? control, Actor confirmer, List<TypedError> errors)
+    private static void CheckFourEyes(Guid vendorId, VendorBankAccountControlState? control, IReadContext reads, List<TypedError> errors)
     {
+        var confirmer = reads.Context.Actor;
         var last = control?.Pending?.Callbacks is { Count: > 0 } callbacks ? callbacks[^1] : null;
         if (last is null)
         {
@@ -654,7 +664,13 @@ internal static class VendorHandlers
         }
 
         var pending = control.Pending!;
-        if (pending.RequestedBy.Id == confirmer.Id)
+        var requested = pending.RequestedBy.Id == confirmer.Id;
+        if ((!requested && last.RecordedBy.Id != confirmer.Id) || !SecondPerson.IsRequired(reads, reads.Context.Company))
+        {
+            return;
+        }
+
+        if (requested)
         {
             errors.Add(new TypedError(
                 PurchaseErrors.VendorFourEyesSamePerson,
@@ -662,7 +678,7 @@ internal static class VendorHandlers
                 "vendorId",
                 "four-eyes-requester"));
         }
-        else if (last.RecordedBy.Id == confirmer.Id)
+        else
         {
             errors.Add(new TypedError(
                 PurchaseErrors.VendorFourEyesSamePerson,

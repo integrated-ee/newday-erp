@@ -568,6 +568,14 @@ built-in rule and the providers, and an optional reason; it simulates first and 
 command id), then re-reads the page. Field labels come from the command's UI metadata. `adaptSystemModules` reads
 `company.rules` (none from an older server).
 
+## The second person on System and modules (#1107)
+
+Spec: [second-person-setting](../../specs/second-person-setting.md) decision 9. The row "Second person" (`src/system/SecondPerson.tsx`) says
+*Required* or *Not needed*, from `secondPersonRequired` (an older server does not say: required). "Change" is shown only when
+`permitted('policy.set-second-person')` and opens a dialog with the opposite value and a required reason. It simulates first,
+shows the warning, and Apply sends the same payload with the same command id; then the page is read again. When the sign-in is too
+old, it says to sign in again. The dialog and the one for the decision rules share `src/system/simulatedChange.ts`.
+
 ## Define number series (#549 decision 26)
 
 Spec: [numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN105. No web code of its own:
@@ -960,7 +968,8 @@ approved, the session reads again what the commands changed: the companies and t
 own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`. The exception is a request with
 `ownMayApprove` (#1105): a general journal that one's own agent prepared. The card then shows the effect and *Approve* beside
 *Withdraw*, and, while it can be approved, says above them that the agent prepared it and that it is posted when it is approved
-(`ApprovalPage.agentJournal.test.tsx`).
+(`ApprovalPage.agentJournal.test.tsx`). In a company that needs no second person (#1107) the server says `ownMayApprove` for
+every request of one's own or one's agent; the card then says to check it, because nobody else has to approve it.
 
 **Held always**: for any order of answers, lost and late answers, repeats and other people, the stored commands commit at most
 once and never after a rejection, and the card says what the server's state is (property RV-P1,

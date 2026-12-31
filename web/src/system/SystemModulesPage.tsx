@@ -18,6 +18,7 @@ import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { ScrollBox } from '../widgets/ScrollBox';
 import { DecisionRules } from './DecisionRules';
+import { SecondPerson } from './SecondPerson';
 
 /*
  * Setup → System and modules (spec docs/specs/system-modules.md §5, #408): the core version, the installed modules and
@@ -30,6 +31,9 @@ import { DecisionRules } from './DecisionRules';
  * (Needs confirmation, Automatic update refused, ...), and an unread automatic update has a notice under the packs table
  * (role="status") with what was added, what waits, Mark as read (`countrypack.acknowledge-update`, its own permission) and
  * a link to the activity log of the worker's runs.
+ *
+ * The second person (spec docs/specs/second-person-setting.md decision 9, #1107): whether the company needs one, with Change
+ * for whoever may run `policy.set-second-person` (SecondPerson.tsx).
  *
  * Decision rules (spec docs/specs/rule-bindings.md §6, #549): under the extension points, the company's decision rules
  * and who answers each, with Change (rule-binding.set) when permitted (DecisionRules).
@@ -428,6 +432,8 @@ function SystemModulesView({ client }: { client: SystemClient }) {
           {(answer.company.rules ?? []).length > 0 && <DecisionRules rules={answer.company.rules} onChanged={() => void load()} />}
         </section>
       )}
+
+      <SecondPerson required={answer.secondPersonRequired} onChanged={() => void load()} />
     </>
   );
 }

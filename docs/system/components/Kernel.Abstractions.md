@@ -107,6 +107,7 @@ The project defines the stream ids of the kernel's built-in state; the kernel st
 | `Schedules.Record(company, code)`, `Schedules.Runs(…)` | `schedule/{company}:{code}`, `schedule-run/{company}:{code}` |
 | `FeatureFlags.RecordOf(tenant)`, `RingRecordOf(tenant)` | `feature-set/{tenant}`, `release-ring/{tenant}` |
 | `Policies.Record(company)` | `policy/{company}` |
+| `SecondPerson.Record(company)` | `second-person/{company}` |
 | `Approvals.Stream(company, id)`, `Notices.Stream(company, id)` | `approval/{company}:{id}`, `notice/{company}:{id}` |
 | `CustomFields.Record(company, entity)` | `schema.fields/{company}:{entity}` |
 | `PersonalDataSubject.Stream` | `person-data.subject/{kind}:{id}` |
@@ -127,7 +128,7 @@ Each has a `[Label]` in English and Estonian (#1022), also those no surface offe
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` (`[InternalCommand]`) | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
-| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, `requestedBySignedInPerson` since #813, and `ownPersonMayApprove` since #1105), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `policy.set-second-person` (`SecondPerson.cs`, #1107: signed-in person, recent sign-in, reason), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, `requestedBySignedInPerson` since #813, and `ownPersonMayApprove` since #1105), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
 | Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
 
@@ -149,7 +150,7 @@ Command-level attributes: `[RequiresReason]` (persons and services must give a r
 person signed in now, i.e. `ActorKind.Person` with a known `SignedInAt` and no window, never as a follow-up, never from a
 schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no args; without arguments
 `kernel.signed-in-person-required`, rule `signed-in-person`; a follow-up gets `kernel.person-only-in-follow-up`, rule
-`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`; the thirteen
+`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`; the fourteen
 commands that declare it are listed in [Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063)),
 `[ClockDate]` (the kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
 `[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential: the classes of data that
@@ -448,6 +449,14 @@ means no), and `Approvals.OwnPersonMayApprove(approval, actor)` answers whether 
 for and may approve the waiting request: the kernel and the read of a request ask the same question. `RequestApproval` does
 not carry either flag. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
 `KernelErrorCodes.PolicyFactsFailed` (`kernel.policy-facts-failed`), with en and et texts.
+
+## Whether a company needs a second person (#1107)
+
+Spec: [second-person-setting](../../specs/second-person-setting.md). `SecondPersonState(Required)` is the record; `SecondPerson.IsRequired(reads,
+company)` is how every rule asks. No record means required, and the read is recorded also when there is none, so a setting
+committed meanwhile makes the kernel decide again. `Approvals.IsOwn(approval, actor)` says whether a request is the actor's or
+their agent's, and `Approvals.OwnMayApprove(approval, actor, secondPersonRequired)` whether they may approve it: the read of a
+request uses both.
 
 ## Whole-word matching of personal data (#508)
 

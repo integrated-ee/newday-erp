@@ -63,6 +63,9 @@ public static class ShippedWarnings
         new("vendor.duplicate-vat-number", [A("number", WarningArgKind.Number), A("vendorId", WarningArgKind.Id)]),
         // company-archive erratum #994: the policy limits who can unarchive the company.
         new("company.unarchive-depends-on-policy", [A("policyRule", WarningArgKind.Code)]),
+        // second-person-setting decisions 8 and 10 (#1107): one person can finish alone, and where the callback phone comes from.
+        new("policy.second-person-off", []),
+        new("vendor.callback-phone-same-person", []),
         new("payment.bank-rate-deviates", [A("rate", WarningArgKind.Amount), A("tableRate", WarningArgKind.Amount)]),
         new("count.approver-is-counter", [A("person", WarningArgKind.Principal)]),
         new("vat.annex-identifier-missing",

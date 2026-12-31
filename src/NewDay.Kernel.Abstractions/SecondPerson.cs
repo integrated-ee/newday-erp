@@ -32,13 +32,19 @@ public static class SecondPerson
     /// <param name="company">The company.</param>
     public static StreamId Record(CompanyId company) => StreamId.For(Category, company.ToString());
 
-    /// <summary>Whether the company needs a second person; true when it has no record.</summary>
+    /// <summary>
+    /// Whether the company needs a second person; true when it has no record. A value read, also of a record that does not
+    /// exist, so a setting committed meanwhile, the first one included, makes the kernel decide again (decision 5).
+    /// </summary>
     /// <param name="reads">The read context.</param>
     /// <param name="company">The company.</param>
     public static bool IsRequired(IReadContext reads, CompanyId company)
     {
-        // Stub (#1107): nothing reads the record yet.
         ArgumentNullException.ThrowIfNull(reads);
-        return true;
+        return reads.Use<SecondPersonState, bool>(Record(company), IsRequired);
     }
+
+    /// <summary>What a company's record says; true for no record.</summary>
+    /// <param name="state">The record's state, or null.</param>
+    public static bool IsRequired(SecondPersonState? state) => state?.Required ?? true;
 }

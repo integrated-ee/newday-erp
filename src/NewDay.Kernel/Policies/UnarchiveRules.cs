@@ -14,7 +14,11 @@ internal static class UnarchiveRules
     /// second person, lets only persons it names, or has a condition. Both null when any person can.
     /// </summary>
     /// <param name="rules">The company's policy rules.</param>
-    public static (PolicyRule? Nobody, PolicyRule? NotEverybody) Of(IReadOnlyList<PolicyRule> rules)
+    /// <param name="secondPersonRequired">
+    /// False when the company needs no second person: a rule that only asks for approval, without a condition, then keeps nobody
+    /// from unarchiving it alone (spec second-person-setting decision 11).
+    /// </param>
+    public static (PolicyRule? Nobody, PolicyRule? NotEverybody) Of(IReadOnlyList<PolicyRule> rules, bool secondPersonRequired = true)
     {
         (PolicyRule Rule, int Weight)[] matching =
         [
@@ -36,8 +40,9 @@ internal static class UnarchiveRules
         // The rule that applies when no condition holds. A rule with a condition counts whatever its level: one that cannot be
         // evaluated refuses the unarchiving.
         var certain = everybody.Where(r => r.Rule.Condition is null).Select(r => r.Weight).DefaultIfEmpty(-1).Max();
+        var holds = secondPersonRequired ? AutonomyLevel.ApprovalRequired : AutonomyLevel.SuggestOnly;
         return (null, everybody
-            .Where(r => r.Rule.Condition is not null || (r.Rule.Level <= AutonomyLevel.ApprovalRequired && r.Weight >= certain))
+            .Where(r => r.Rule.Condition is not null || (r.Rule.Level <= holds && r.Weight >= certain))
             .OrderBy(r => r.Rule.Level)
             .FirstOrDefault().Rule);
     }

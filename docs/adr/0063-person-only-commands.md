@@ -2,7 +2,7 @@
 
 Status: accepted with the orchestrator's decisions on #813 (spec review, logged on #194). Date: 2026-12-22. Extended the
 same day from six commands to thirteen (#859: which ones by the decision lead, how by the orchestrator, both logged on
-#194). It builds on step-up (`[RequiresRecentSignIn]`, bank spec B98 and decision 22) and on the policy on sync-reactor
+#194), and with a fourteenth by #1107 (`docs/specs/second-person-setting.md`). It builds on step-up (`[RequiresRecentSignIn]`, bank spec B98 and decision 22) and on the policy on sync-reactor
 follow-ups (#562).
 
 **Context.** Filing a VAT return, recording an annual report filing and reopening or hard-closing a fiscal year were
@@ -52,11 +52,12 @@ account and unarchive a company had the same kind of check (#859).
 - *Not a replaceable rule.* This is not a decision-rule slot of ADR 0041: it is an access invariant for legally
   binding filings, irreversible year actions, money leaving the company, the bank details it goes to, mailed bank
   statements and reopening an archived company, which a company can tighten through policy but never loosen.
-- *Declared, thirteen commands.* Since #813: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`,
+- *Declared, fourteen commands.* Since #813: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`,
   `annual-report.record-filing`, `year-end.reopen`, `year-end.hard-close`. Since #859, because they move money, guard
   bank details or reopen a company: `payment-file.create`, `payment-file.regenerate`, `bank-import.confirm`,
   `vendor.confirm-bank-account-change`, `vendor.record-bank-account-callback`, `vendor.set-callback-phone`,
-  `company.unarchive`. The handlers' own actor checks are gone for all thirteen; every other rule (four-eyes, the
+  `company.unarchive`. Since #1107: `policy.set-second-person`, because it decides whether a company needs a second person
+  at all; it also needs a recent sign-in and a reason. The handlers' own actor checks are gone for the first thirteen; every other rule (four-eyes, the
   callback, versions) stays in its module.
 - *Not declared.* `journal.*` (since #1105 an agent's `journal.post` and `journal.reverse` wait for a person's approval,
   `docs/specs/agent-journals.md`; scheduled recurring journals keep working) and `year-end.close`, decided on #813.
@@ -75,7 +76,7 @@ account and unarchive a company had the same kind of check (#859).
 
 **Consequences.** One rule for every route (schedule, follow-up, plugin, agent, approval), enforced where no module can
 forget it, and visible in the contracts. A person whose token has no `auth_time` (a production Entra app registration
-without the optional claim `auth_time`, which the identity spec requires) can no longer run these thirteen commands:
+without the optional claim `auth_time`, which the identity spec requires) can no longer run these fourteen commands:
 the rule fails closed, as step-up does. The host logs warning 4622 once per process and issuer when an Entra ID token
 has no `auth_time`, naming the issuer only; `infra/live/entra.sh` gives the live registration the claim, and it must run
 before a server with this decision is deployed. An approval stored by a server without #860 never runs one of these

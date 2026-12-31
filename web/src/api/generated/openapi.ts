@@ -496,7 +496,7 @@ export interface paths {
         };
         /**
          * System and modules
-         * @description Shows the core's version, commit, kernel schema and contract version, the installed modules and localizations with their versions and the extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest) and which extension points are provided or missing.
+         * @description Shows the core's version, commit, kernel schema and contract version, the installed modules and localizations with their versions and the extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest) which extension points are provided or missing, and whether the company needs a second person.
          */
         get: operations["get_system_modules"];
         put?: never;
@@ -3692,6 +3692,11 @@ export interface components {
              * @default false
              */
             demoDataAllowed: boolean;
+            /**
+             * Second person required
+             * @default true
+             */
+            secondPersonRequired: boolean;
         };
     };
     responses: never;
