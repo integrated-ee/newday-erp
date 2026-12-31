@@ -365,7 +365,7 @@ Emails, PDFs and e-invoices are treated as hostile. Any of them may contain inst
 - **Extraction is separate from decision.** A structured-output call turns a document into fields only. Code and policy decide which command to propose. Document text never reaches the step that chooses commands.
 - **Provenance.** Every agent command records which inputs it came from, and policies can match on that.
 - **Consequence classes.** Changes to bank accounts, payment terms, VAT numbers, prices and addresses are never auto-run when they come from documents, whatever the amount.
-- **Bank account changes** need two people and a callback to the vendor on a number already on file.
+- **Bank account changes** need two people and a callback to the vendor on a number already on file. A company with one person can turn the second person off; the callback stays.
 - **Injection cases** are part of every agent's eval suite.
 
 **Running agents**

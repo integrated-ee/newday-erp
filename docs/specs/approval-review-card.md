@@ -152,7 +152,8 @@ From top to bottom. One column at every width; no cards inside cards.
     `approval.person-required`, as today. A person's own token may approve and reject over REST and over MCP, as today:
     what the web app can do, the other surfaces can do too. No increment changes this. See question 1.
 11. **Nobody approves their own request or their agent's** (`approval.self-approval`, policy-engine decision 8;
-    *amended by [agent-journals](agent-journals.md), #1105, for an agent's general journals*). They may
+    *amended by [agent-journals](agent-journals.md), #1105, for an agent's general journals, and by
+    [second-person-setting](second-person-setting.md), #1107*). They may
     take it back: the same `approval.reject`, called *Withdraw*.
 12. **The rights are the API's.** The web app sends the same two commands. It shows the server's refusal and adds none.
 13. **Approving has no second question.** The effect is on the same page, above the button. The button works only when

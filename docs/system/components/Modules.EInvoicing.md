@@ -13,7 +13,7 @@
 [slice-4/seller-master-data](../../specs/slice-4/seller-master-data.md), [slice-4/period-close](../../specs/slice-4/period-close.md) (PC53–PC55; decisions 17 and 19, the open set, #773),
 [documents-as-posted](../../specs/documents-as-posted.md), [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md) (IN26–IN28),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md) (SCM45), [annex-internal-pairs](../../specs/annex-internal-pairs.md) (decisions 3, 5),
-[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 1–14, ES1–ES29u, #84; decision 30, #339),
+[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 1–14, ES1–ES29u, #84; decision 30, #339; decision 37, ES106–ES115, #84),
 [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (decision A10, #503); e-invoice-channel-seams amendment of
 23 Dec 2026 (decisions 50–56, ES160–ES174, the open deliveries, #1028).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
@@ -335,6 +335,13 @@ start fails with an `InvalidOperationException` that names the cause when
   code no installed module describes is not compared;
 - two connections have the same channel code;
 - `EInvoicing:RegisterSyncAt` is no time of day or `EInvoicing:SmallestRegister` no whole number.
+
+**Required channels** (decision 37). `EInvoiceRequiredChannels` reads `EInvoicing:RequiredChannels`, channel codes separated by
+commas, and has the two checks that [Server](Server.md) (*A server with modules of your own*) runs. `CheckBuild`, in `migrate`
+before the database is contacted: a module names every code in `IEInvoiceChannelModule.ConnectsChannels`. `CheckStart`, when
+the server is built and so before the start guard: every code has a registered connection that counts, never a `local` one and
+with `EInvoicing:AllowLive` only a `live` one. Both throw an `InvalidOperationException` that names the setting and the missing
+codes. The setting must be given to the server **and** to the migration job; without it nothing is checked.
 
 **Receiver register.** `EInvoiceRegisterSync` replaces the copy of a channel's list in one transaction, or leaves it as it is
 and records a failed sync: the operator cannot be reached, does not send the list within 10 minutes or says no, the listing
