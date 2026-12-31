@@ -76,16 +76,23 @@ if [ "$deployed" = "true" ]; then
   case "$required_now" in None|null) required_now="" ;; esac
   named_now="$(server_app "template.containers[0].env[] | [?starts_with(secretRef || '', 'ext-')].name")"
   lost="$(comm -23 <(sort <<< "$named_now") <(sed 's/=.*//' <<< "$NEWDAY_SERVER_SECRETS" | sort) | sed '/^$/d')"
-  if [ -n "$required_now" ] && [ -z "$NEWDAY_REQUIRED_CHANNELS" ]; then lost="EInvoicing__RequiredChannels"$'\n'"$lost"; fi
+  codes="$(comm -23 <(channel_codes "$required_now") <(channel_codes "$NEWDAY_REQUIRED_CHANNELS"))"
+  if [ -n "$codes" ]; then lost="EInvoicing__RequiredChannels: ${codes//$'\n'/, }"$'\n'"$lost"; fi
   if [ -n "$lost" ] && [ "${NEWDAY_SETTINGS_OFF:-}" != "1" ]; then
-    echo "The running server has these settings, and infra/.env does not name them:" >&2
+    echo "The running server has these settings or required channels, and infra/.env does not name them:" >&2
     sed '/^$/d; s/^/  /' <<< "$lost" >&2
     echo "Deploying would take them away. Nothing was deployed. If that is meant, run with NEWDAY_SETTINGS_OFF=1." >&2
     exit 1
   fi
+  # Only a warning: a setting that an older template had looks the same.
+  unnamed="$(server_app "template.containers[0].env[].name" | settings_nobody_names)"
+  if [ -n "$unnamed" ]; then
+    echo "WARNING: this deployment takes away these settings of the running server. Neither the template nor infra/.env names them:" >&2
+    sed 's/^/  /' <<< "$unnamed" >&2
+  fi
 fi
 new_requirement=false
-if [ -n "$running_server" ] && [ -n "$NEWDAY_REQUIRED_CHANNELS" ] && [ "$NEWDAY_REQUIRED_CHANNELS" != "$required_now" ]; then
+if [ -n "$running_server" ] && [ -n "$(comm -13 <(channel_codes "$required_now") <(channel_codes "$NEWDAY_REQUIRED_CHANNELS"))" ]; then
   new_requirement=true
   if [ -n "${SERVER_IMAGE:-}" ] && [ "$SERVER_IMAGE" != "$running_server" ]; then
     echo "NEWDAY_REQUIRED_CHANNELS is new for the running server, and so is SERVER_IMAGE. Nothing was deployed. Take two steps:" >&2
@@ -103,6 +110,9 @@ deploy() {
   az_ deployment sub create -l "$location" -n "newdayerp-live-$(date +%Y%m%d%H%M%S)" \
     -f "$here/main.bicep" -p "$here/main.bicepparam" -p budgetStartDate="$(date +%Y-%m-01)" "$@" -o none
 }
+# The base needs nothing of what a hoster added, and the vault is not asked yet whether it has the secrets they name. If a
+# secret itself stands where its name belongs, the deployment history must not get it.
+deploy_base() { NEWDAY_REQUIRED_CHANNELS="" NEWDAY_SERVER_SETTINGS="" NEWDAY_SERVER_SECRETS="" deploy -p deployApps=false "$@"; }
 
 # The file shares are registered with Azure Backup once. Asking again for shares that are already protected
 # fails now and then ("Another operation is in progress on the selected item": one repeat of three on
@@ -141,12 +151,12 @@ fi
 # 1. Base: resource group, budget, vault, storage and its backup, registry, the workloads' identities
 # (and the network, when main.bicepparam asks for one).
 echo "== base (backup of the file shares: $backup_files)" >&2
-deploy -p deployApps=false -p backupFiles="$backup_files"
+deploy_base -p backupFiles="$backup_files"
 # A share that this run has just added is registered now, and a share without backup stops the run.
 shares_at_risk="$(unprotected_shares)"
 if [ -n "$shares_at_risk" ] && [ "$backup_files" = false ]; then
   echo "== backup of new file shares" >&2
-  deploy -p deployApps=false -p backupFiles=true
+  deploy_base -p backupFiles=true
   shares_at_risk="$(unprotected_shares)"
 fi
 if [ -n "$shares_at_risk" ]; then
@@ -256,6 +266,7 @@ if [ -n "$NEWDAY_SERVER_SECRETS" ]; then
   if [ -n "$missing" ]; then
     echo "$vault has no enabled secret with the name that infra/.env gives for:" >&2
     sed 's/^/  /' <<< "$missing" >&2
+    echo "(One that Key Vault keeps for a certificate is not seen here: infra/README.md, \"A server with modules of your own\".)" >&2
     echo "Put each value in a file and make the secret, then run this again:" >&2
     echo "  az keyvault secret set --vault-name $vault -n <name> --file <file> --encoding utf-8 -o none" >&2
     exit 1

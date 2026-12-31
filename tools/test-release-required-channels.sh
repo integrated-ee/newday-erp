@@ -123,6 +123,8 @@ expect "the migration's own message is shown" says "$refusal"
 expect "it says first what to look at, before the wait" says "requires the e-invoice channels ee-operator"
 expect "it names the image" says "refused $new before it opened the database"
 expect "it says that nothing changed" says "$untouched"
+expect "a corrected setting needs a deployment" says "correct NEWDAY_REQUIRED_CHANNELS and run deploy.sh"
+expect "no way back: the old server goes on" silent "Go back:"
 expect "and not that the database may be migrated" silent "may be migrated already"
 done_
 
@@ -142,7 +144,7 @@ expect "the release fails" fails
 expect "nothing after the migration job" steps "start migrate;"
 expect "the channels" says "requires the e-invoice channels ee-operator"
 expect "the image" says "whether this is the right image: $new"
-expect "where the log is" says "Its log could not be read."
+expect "where the log is" says "Its whole log could not be read."
 expect "it does not claim that the database is as it was" silent "$untouched"
 done_
 
@@ -151,7 +153,7 @@ case_ "Log Analytics never has it: the wait ends"
 release "$new" "$new_web"
 expect "the release fails" fails
 expect "after twenty looks" test "$(grep -c '^= log analytics' calls)" -eq 20
-expect "it says so" says "Its log could not be read."
+expect "it says so" says "Its whole log could not be read."
 done_
 
 case_ "a migration that fails for another reason is not called a refusal"
@@ -179,13 +181,16 @@ expect "the key database's rights are not given" steps "start migrate;"
 done_
 
 case_ "--stop-old-server with such an image: the server is stopped, so the way back comes first"
-echo "$refusal" > stored-log
+echo "$refusal" > stored-log; echo "2026-12-31T10:00:00Z Database not reachable yet; retrying." > live-log
 release --stop-old-server "$new" "$new_web"
 expect "it fails" fails
 expect "no new server" steps "stop;start migrate;"
 expect "the message is shown" says "$refusal"
 expect "the way back, with the images that ran" says "Go back:  bash infra/live/release.sh --stop-old-server $old $old_web"
 expect "it does not say that no server was stopped" silent "$untouched"
+wait_line="$(grep -nF "Waiting for the job's log" "$out" | cut -d: -f1)"
+expect "the way back is there before the wait for the log too" test "$(grep -nF "Go back:" "$out" | head -n 1 | cut -d: -f1)" -lt "$wait_line"
+expect "and what could be read of the log" test "$(grep -nF "Database not reachable yet" "$out" | head -n 1 | cut -d: -f1)" -lt "$wait_line"
 done_
 
 case_ "an image with the channel: released, and the setting stays, because only images are changed"

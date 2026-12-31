@@ -159,6 +159,11 @@ printf 200
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$bin/sleep"
 chmod +x "$bin/az" "$bin/curl" "$bin/sleep"
+# The fakes must be what runs. If not, for whatever reason, stop here; and a real az would find nobody signed in.
+export AZURE_CONFIG_DIR="$tmp/no-azure-profile"
+for fake in az curl sleep; do
+  if [ "$(PATH="$bin:$PATH" command -v "$fake")" != "$bin/$fake" ]; then echo "The fake $fake is not the one that would run. Nothing was run." >&2; exit 2; fi
+done
 
 # ---- running a case ---------------------------------------------------------------------------------------------------
 

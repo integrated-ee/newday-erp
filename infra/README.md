@@ -19,7 +19,8 @@ settings of their live server there ("A server with modules of your own" below).
 The commands on this page use `$AZURE_SUBSCRIPTION_ID` (bash or zsh; in PowerShell write
 `$env:AZURE_SUBSCRIPTION_ID`). To have it in your shell: `set -a; . infra/.env; set +a`. That reads the file as
 shell code, so the file needs Unix line endings, and it replaces a value that is already set. A line of a hoster's own
-server may not survive that (a hyphen in a name, a space or `;` in a value); the scripts read those lines literally.
+server may not survive that (a hyphen in a name, a space or `;` in a value). The scripts read those lines from the file,
+literally, and `deploy.sh` refuses when the shell has another value for one.
 
 ## dev
 
@@ -349,17 +350,20 @@ NEWDAY_SERVER_CONTEXT=..
   its name there (small letters, digits, hyphens). Make the secret first, with the value in a file:
   `az keyvault secret set --vault-name <vault> -n example-api-token --file <file> --encoding utf-8 -o none`. The
   server's identity gets the right to read that one secret. The first deployment with it may fail because the right has
-  not spread yet; run it again ("Deploy or update" below).
+  not spread yet; run it again ("Deploy or update" below). The secret that Key Vault keeps for a certificate is not in
+  the list that `deploy.sh` reads, so it says that such a secret is missing: make a secret of its own for the setting.
 - **`NEWDAY_SERVER_DOCKERFILE`** and **`NEWDAY_SERVER_CONTEXT`**, both or neither: `build-images.sh` builds the server
   from them, and the web app from this repository as always. Full paths, or paths from the root of this checkout, as
   above where it is a submodule of your repository. Your repository must be exactly a commit too, submodules included.
   Files that git ignores are not looked at, so keep them out of the image with a `.dockerignore` (`infra/.env` too).
 
 `deploy.sh` refuses, before anything reaches Azure, a setting that the template makes itself (also a part of one, or
-another item of its lists), a secret that belongs to the environment itself, a setting that by its name is a secret, and
-a name given twice. It also refuses to take away required channels or secret references that the running server has and
-`infra/.env` does not name, as on another computer; `NEWDAY_SETTINGS_OFF=1` allows it. **It cannot see a plain setting
-that is missing.** Taking away a line of a secret takes the setting from the server but not the right to read the
+another item of its lists), a secret that belongs to the environment itself, a setting that by its name is a secret
+(all of `Secrets__` and `ConnectionStrings__`, and names with a word such as `Key`), a name given twice, and a variable
+in the environment with one of these prefixes that the file does not say the same way. It also refuses to take away a
+required channel or a secret reference that the running server has and `infra/.env` does not name, as on another
+computer; `NEWDAY_SETTINGS_OFF=1` allows it. For a plain setting that nobody names **it only warns**, with the name.
+Taking away a line of a secret takes the setting from the server but not the right to read the
 secret: delete that role assignment, or the secret, by hand.
 
 **The first time**, in this order, because `deploy.sh` gives the settings to the image that runs before it releases the

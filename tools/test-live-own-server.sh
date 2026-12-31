@@ -114,15 +114,43 @@ for name in EInvoicing__RequiredChannels einvoicing__requiredchannels__0; do
   done_
 done
 case_ "refused: a setting given twice, also as a setting and a secret, in other letters"
-check 'Example__Key1=a' 'example__key1=example-key'
+check 'Example__Item1=a' 'example__item1=example-item'
 expect "refused" fails
 expect "it says so" says "given twice"
 done_
-case_ "refused: a secret written as a setting, by its name"
-check 'Example__ApiToken=attack-value' ''
+for name in Example__ApiToken Example__Tokens__0 Example__Password__0__1 Example__ApiKey Example__APIKey Example__api_key Example__Key2 Example__SigningKey__0 \
+    Example__DbPwd Example__Pwd__Current Secrets__my-module ConnectionStrings__other connectionstrings__other; do
+  case_ "refused: a secret written as a setting, by its name: $name"
+  check "$name=attack-value" ''
+  expect "refused" fails
+  expect "it says where it belongs" says "NEWDAY_SERVER_SECRET__$name=<name of the vault's secret>"
+  expect "it does not print the value" silent attack-value
+  code=0; check '' "$name=example-secret"
+  expect "and there it is accepted" succeeds
+  done_
+done
+case_ "words that only look like one are no secret"
+check $'Example__KeyboardLayout=et\nExample__Monkey=a\nExample__Turkey__0=b\nExample__TokenUrl=c\nExample__Hockeyrink=d\n' ''
+expect "accepted" succeeds
+done_
+case_ "a line's name set as a variable in the environment: refused, not ignored, also when no shell could read it"
+from_env() { (. "$live/server-settings.sh"; export NEWDAY_SERVER_SETTINGS=$'Example__Url=a;b\n' NEWDAY_SERVER_SECRETS=''; check_server_settings) > "$out" 2>&1 || code=$?; }
+export NEWDAY_SERVER_SETTING__Example__Mode=attack-value
+from_env
 expect "refused" fails
-expect "it says where it belongs" says "NEWDAY_SERVER_SECRET__Example__ApiToken=<name of the vault's secret>"
+expect "it names the variable" says "NEWDAY_SERVER_SETTING__Example__Mode is set in the environment"
 expect "it does not print the value" silent attack-value
+unset NEWDAY_SERVER_SETTING__Example__Mode
+export NEWDAY_SERVER_SETTING__Example__Url=a
+code=0; from_env
+expect "refused when the file says something else" fails
+export NEWDAY_SERVER_SETTING__Example__Url='a;b'
+code=0; from_env
+expect "accepted when the file says the same" succeeds
+unset NEWDAY_SERVER_SETTING__Example__Url
+code=0; env 'NEWDAY_SERVER_SECRET__Secrets__my-key=attack-value' "$BASH" -c '. "$1"; check_server_settings' - "$live/server-settings.sh" > "$out" 2>&1 || code=$?
+expect "refused with a hyphen in the name" fails
+expect "it names that one too" says "NEWDAY_SERVER_SECRET__Secrets__my-key is set in the environment"
 done_
 case_ "refused: a secret's value where its name belongs"
 check '' 'Example__ApiToken=Attack/Value=='
@@ -155,7 +183,7 @@ done_
 
 cat > "$tmp/bin/az" <<'AZ'
 #!/usr/bin/env bash
-# The az of tools/test-live-own-server.sh: never reaches Azure. State in $T: server-image, required and ext-settings (what
+# The az of tools/test-live-own-server.sh: never reaches Azure. State in $T: server-image, required, ext-settings and all-settings (what
 # the running server has; no server-image: nothing is deployed yet), vault-secrets (the enabled ones) and calls.
 set -eu
 all=" $* " query=""
@@ -169,6 +197,7 @@ case "$all" in
       *"name=='web'"*) if [ -f "$T/server-image" ]; then echo registry.test/newday-web@sha256:0001; fi ;;
       *RequiredChannels*) have required ;;
       *"'ext-'"*) have ext-settings ;;
+      *"env[].name") have all-settings ;;
       *image*) if [ -f "$T/server-image" ]; then cat "$T/server-image"; fi ;;
       *) exit 2 ;;
     esac ;;
@@ -209,7 +238,7 @@ printf '#!/usr/bin/env bash\necho "= release $*" >> "$T/calls"\nif [ -f "$T/refu
 
 deploy() { : > "$tmp/calls"; code=0; env PATH="$bin:$PATH" "$@" "$BASH" "$live/deploy.sh" > "$out" 2>&1 < /dev/null || code=$?; }
 steps() { [ "$(grep '^= ' "$tmp/calls" | sed -E 's/^= //; s/ +$//; s/deploy .*\] /deploy /' | tr '\n' ';')" = "$1" ]; }
-fresh() { rm -f "$tmp"/{server-image,required,ext-settings,vault-secrets,refuses,tree/infra/.env}; }
+fresh() { rm -f "$tmp"/{server-image,required,ext-settings,all-settings,vault-secrets,refuses,tree/infra/.env}; }
 running() { fresh; echo "$1" > "$tmp/server-image"; }
 usual="deploy deployApps=false;deploy serverImage=$public;"
 
@@ -230,6 +259,24 @@ expect "it succeeds" succeeds
 expect "the usual steps" steps "${usual}release $own $web;"
 expect "with the setting and the secret's name" called "settings=[Example__Environment=test ] secrets=[Example__ApiToken=example-api-token ] serverImage"
 expect "no value of a secret is read" uncalled "secret show"
+expect "the base is deployed without them" called "= deploy channels=[] settings=[ ] secrets=[ ] deployApps=false"
+done_
+
+case_ "a secret's value where the vault's name belongs, and it looks like a name: no deployment sees it"
+running "$public"
+env_file 'NEWDAY_REQUIRED_CHANNELS=ee-operator' 'NEWDAY_SERVER_SETTING__Example__Environment=test' 'NEWDAY_SERVER_SECRET__Example__ApiToken=0a1b2c3d4e5f'
+printf 'db-app-password\r\n' > "$tmp/vault-secrets"
+deploy
+expect "it fails" fails
+expect "the base was deployed" steps "deploy deployApps=false;"
+expect "the value is in no call" uncalled 0a1b2c3d4e5f
+expect "nor in what the script says" silent 0a1b2c3d4e5f
+fresh; env_file 'NEWDAY_SERVER_SECRET__Example__ApiToken=0a1b2c3d4e5f'; printf 'db-app-password\r\n' > "$tmp/vault-secrets"
+deploy SERVER_IMAGE="$own" WEB_IMAGE="$web"
+expect "a first deployment fails as well" fails
+expect "and does not pass it on either" uncalled 0a1b2c3d4e5f
+running "$public"
+env_file 'NEWDAY_SERVER_SETTING__Example__Environment=test' 'NEWDAY_SERVER_SECRET__Example__ApiToken=example-api-token'
 done_
 
 case_ "deploy with a secret that the vault does not have: stopped before the apps, and it says for which setting"
@@ -280,9 +327,9 @@ deploy SERVER_IMAGE="$own" WEB_IMAGE="$web"
 expect "it fails" fails
 expect "nothing was deployed" steps ""
 expect "it says what to do" says "1. leave NEWDAY_REQUIRED_CHANNELS out"
-echo other > "$tmp/required"
+echo other > "$tmp/required"; env_file 'NEWDAY_REQUIRED_CHANNELS=other,ee-operator'
 deploy SERVER_IMAGE="$own" WEB_IMAGE="$web"
-expect "when the server requires another one, that stays meanwhile" says "1. set NEWDAY_REQUIRED_CHANNELS=other"
+expect "when the server requires another one already, that stays meanwhile" says "1. set NEWDAY_REQUIRED_CHANNELS=other"
 done_
 
 case_ "deploy from a computer whose infra/.env lacks the lines: refused, because it would take them away"
@@ -294,6 +341,52 @@ expect "it names the channels' setting" says "  EInvoicing__RequiredChannels"
 expect "and the secret's" says "  Example__ApiToken"
 deploy NEWDAY_SETTINGS_OFF=1
 expect "unless it is meant" succeeds
+done_
+
+case_ "one of two required channels is no longer named: refused, because the check would lose it"
+running "$own"; echo 'ee-operator,second' > "$tmp/required"
+env_file 'NEWDAY_REQUIRED_CHANNELS=ee-operator'
+deploy
+expect "it fails" fails
+expect "nothing was deployed" steps ""
+expect "it names the code" says "  EInvoicing__RequiredChannels: second"
+expect "and only that" silent "RequiredChannels: ee-operator"
+deploy NEWDAY_SETTINGS_OFF=1
+expect "unless it is meant" succeeds
+expect "nothing new is required, so the usual steps" steps "deploy deployApps=false;deploy serverImage=$own;release $own $web;"
+env_file 'NEWDAY_REQUIRED_CHANNELS=third'
+deploy
+expect "replaced by another one: refused too" fails
+expect "with both codes" says "RequiredChannels: ee-operator, second"
+done_
+
+case_ "the same required channels in another order: nothing is new"
+env_file 'NEWDAY_REQUIRED_CHANNELS=second, ee-operator'
+deploy SERVER_IMAGE="$public" WEB_IMAGE="$web"
+expect "it succeeds" succeeds
+expect "the usual steps" steps "deploy deployApps=false;deploy serverImage=$own;release $public $web;"
+done_
+
+case_ "one more required channel: new, so the migration job gets it first"
+env_file 'NEWDAY_REQUIRED_CHANNELS=ee-operator,second,third'
+deploy
+expect "it succeeds" succeeds
+expect "the jobs come first" steps "deploy deployApps=false;deploy startApps=false serverImage=$own;release --database-only $own;deploy serverImage=$own;release $own $web;"
+done_
+
+case_ "a setting on the running server that nobody names: a warning, and the deployment goes on"
+running "$public"
+env_file 'NEWDAY_SERVER_SETTING__Example__Environment=test'
+printf 'PGPASSWORD\r\nIdentity__Issuer\r\nexample__environment\r\nExample__ByHand\r\nCors__AllowedOrigins__0\r\nCors__AllowedOrigins__7\r\n' > "$tmp/all-settings"
+deploy
+expect "it succeeds" succeeds
+expect "it says what is lost" says "WARNING: this deployment takes away"
+expect "the setting" says "  Example__ByHand"
+expect "another item of a list of the template" says "  Cors__AllowedOrigins__7"
+expect "and nothing that somebody names" test "$(grep -c '^  [A-Za-z]*__\|^  PG' "$out")" -eq 2
+rm "$tmp/all-settings"
+deploy
+expect "no warning without one" silent WARNING
 done_
 
 case_ "the first deployment with a required channel: the migration job sees it before any server exists"
