@@ -48,6 +48,7 @@ public enum EInvoiceConnectionOperation
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="SendOnly">True to send through the channel only; false to receive through it as well.</param>
 /// <param name="Environment">The environment of the channel that the person means: <c>local</c>, <c>test</c> or <c>live</c>. It must be the one the channel has when the command runs; on a <c>live</c> channel it must be given.</param>
+/// <param name="RegistrationNumber">The company's registration number that the person means (24i). It must be the one on the company card when the command runs; on a <c>live</c> channel it must be given.</param>
 [ContractName("e-invoice.connect-channel")]
 [RequiresReason]
 [RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
@@ -56,7 +57,8 @@ public enum EInvoiceConnectionOperation
 public sealed record ConnectEInvoiceChannel(
     Guid CommandId,
     [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly = false,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId);
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null) : Command(CommandId);
 
 /// <summary>
 /// Asks the operator of the company's e-invoice channel to end the agreement (decision 24), also when New Day does not know of
@@ -64,6 +66,7 @@ public sealed record ConnectEInvoiceChannel(
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Environment">The environment of the channel that the person means: <c>local</c>, <c>test</c> or <c>live</c>. It must be the one the channel has when the command runs; on a <c>live</c> channel it must be given.</param>
+/// <param name="RegistrationNumber">The registration number the person means (24i): the one on the company card, or the one that is connected in the channel's environment; on a <c>live</c> channel it must be given.</param>
 [ContractName("e-invoice.disconnect-channel")]
 [RequiresReason]
 [RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
@@ -71,7 +74,8 @@ public sealed record ConnectEInvoiceChannel(
 [Label("et", "Lõpeta ühendus operaatoriga")]
 public sealed record DisconnectEInvoiceChannel(
     Guid CommandId,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId);
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null) : Command(CommandId);
 
 /// <summary>Records what the operator answered to the pending connection request, or that it was given up. Only the outbound worker runs it.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -100,23 +104,27 @@ public sealed record RecordEInvoiceConnectionResult(
 /// <param name="Channel">The channel.</param>
 /// <param name="SendOnly">True to send only.</param>
 /// <param name="Environment">The environment the channel was described in when it was asked, the only one it is carried out in.</param>
+/// <param name="RegistrationNumber">The company's registration number the request is for, the only one it is carried out with (24i).</param>
 [ContractName("e-invoice.channel-connect-requested")]
 [Label("en", "Connection to the operator requested")]
 [Label("et", "Operaatoriga ühendamist taotletud")]
 public sealed record EInvoiceChannelConnectRequested(
     [Label("en", "Channel"), Label("et", "Kanal")] string Channel,
     [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null) : Event;
 
 /// <summary>A person asked to disconnect the company.</summary>
 /// <param name="Channel">The channel.</param>
 /// <param name="Environment">The environment the channel was described in when it was asked, the only one it is carried out in.</param>
+/// <param name="RegistrationNumber">The registration number whose agreement is to end (24i).</param>
 [ContractName("e-invoice.channel-disconnect-requested")]
 [Label("en", "Disconnection from the operator requested")]
 [Label("et", "Operaatoriga ühenduse lõpetamist taotletud")]
 public sealed record EInvoiceChannelDisconnectRequested(
     [Label("en", "Channel"), Label("et", "Kanal")] string Channel,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null) : Event;
 
 /// <summary>The operator accepted the connection.</summary>
 /// <param name="Channel">The channel.</param>
@@ -170,6 +178,8 @@ public sealed record EInvoiceChannelConnectionFailed(
 /// <param name="ConfirmBy">The last day for what it asks, or null.</param>
 /// <param name="Error">Why the last request failed, or null; it stays until one succeeds.</param>
 /// <param name="PendingSendOnly">What a pending connect asks for: to send only, or to receive as well; null when none is pending.</param>
+/// <param name="RegistrationNumber">The registration number of the last accepted request, or null.</param>
+/// <param name="PendingRegistrationNumber">The registration number of the pending request; null when none is pending.</param>
 public sealed record EInvoiceConnectionState(
     string Channel,
     bool Connected,
@@ -179,7 +189,9 @@ public sealed record EInvoiceConnectionState(
     [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
     DateTimeOffset? ConfirmBy,
     EInvoiceProblem? Error,
-    bool? PendingSendOnly = null);
+    bool? PendingSendOnly = null,
+    [NotPersonalData("the company's own registration number, from a public register")] string? RegistrationNumber = null,
+    [NotPersonalData("the company's own registration number, from a public register")] string? PendingRegistrationNumber = null);
 
 /// <summary>The connection of a channel, as <see cref="EInvoiceChannelStatusRow"/> shows it.</summary>
 /// <param name="Connected">Whether the company is connected.</param>
@@ -189,6 +201,8 @@ public sealed record EInvoiceConnectionState(
 /// <param name="ConfirmBy">The last day for what it asks, or null.</param>
 /// <param name="Error">Why the last request failed, or null.</param>
 /// <param name="ConnectedElsewhere">Whether the company was connected in another environment than the channel has now; the other members then say nothing of that connection.</param>
+/// <param name="RegistrationNumber">The registration number that is connected in the channel's environment, or null.</param>
+/// <param name="ConnectedForAnotherNumber">Whether that number is not the one on the company card now; the company then shows as not connected.</param>
 [Label("en", "Connection")]
 [Label("et", "Ühendus")]
 public sealed record EInvoiceConnectionView(
@@ -200,7 +214,9 @@ public sealed record EInvoiceConnectionView(
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail,
     [Label("en", "Confirm by"), Label("et", "Kinnitamise tähtaeg")] DateTimeOffset? ConfirmBy,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Error"), Label("et", "Viga")] string? Error,
-    [Label("en", "Connected at another service"), Label("et", "Ühendatud teises teenuses")] bool ConnectedElsewhere = false);
+    [Label("en", "Connected at another service"), Label("et", "Ühendatud teises teenuses")] bool ConnectedElsewhere = false,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null,
+    [Label("en", "Connected for another registration number"), Label("et", "Ühendatud teise registrikoodiga")] bool ConnectedForAnotherNumber = false);
 
 /// <summary>
 /// The one row of <see cref="EInvoicingReadNames.ChannelStatus"/> (ES91): the channel of the company's setup. No row when the
@@ -224,6 +240,7 @@ public sealed record EInvoiceConnectionView(
 /// <param name="WaitingSince">Since when the one that waits longest does, or null.</param>
 /// <param name="WaitingError">Why that one waits, or null.</param>
 /// <param name="Receives">Whether e-invoices can be received through the channel, by its description; null without one.</param>
+/// <param name="RegistrationNumber">The registration number on the company card now, or null.</param>
 [Label("en", "E-invoice channel")]
 [Label("et", "Elektrooniliste arvete kanal")]
 public sealed record EInvoiceChannelStatusRow(
@@ -242,7 +259,8 @@ public sealed record EInvoiceChannelStatusRow(
     [Label("en", "Waiting documents"), Label("et", "Ootel dokumente")] int WaitingCount,
     [Label("en", "Waiting since"), Label("et", "Ootel alates")] DateTimeOffset? WaitingSince,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Waiting because"), Label("et", "Ootamise põhjus")] string? WaitingError,
-    [Label("en", "Can receive"), Label("et", "Saab vastu võtta")] bool? Receives = null);
+    [Label("en", "Can receive"), Label("et", "Saab vastu võtta")] bool? Receives = null,
+    [NotPersonalData("the company's own registration number, from a public register")] [Label("en", "Registration number"), Label("et", "Registrikood")] string? RegistrationNumber = null);
 
 /// <summary>The handlers, the fold and the read of a company's connection to a channel (decision 24).</summary>
 internal static class EInvoiceConnections

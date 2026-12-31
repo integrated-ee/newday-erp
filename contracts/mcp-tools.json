@@ -13026,6 +13026,13 @@
               "null"
             ]
           },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -13305,6 +13312,13 @@
         "properties": {
           "environment": {
             "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registrationNumber": {
+            "title": "Registration number",
             "type": [
               "string",
               "null"

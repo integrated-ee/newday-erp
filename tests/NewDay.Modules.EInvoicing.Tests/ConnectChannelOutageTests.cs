@@ -171,7 +171,7 @@ public sealed class ConnectChannelOutageTests
         // [SCENARIO] Decision 2 and ES29k for a connection: an agreement asked for at the test service is not made at the live one.
         var rig = new ConnectRig(before, more: [SetUp()]);
         rig.Channel.Fault = () => new EInvoiceChannelUnavailableException("connection refused");
-        await rig.Send.DeliverAsync(rig.AskConnect(environment: before));
+        await rig.Send.DeliverAsync(rig.AskConnect(environment: before, number: CompanyRegNo));
         var now = new OnboardingChannel(rig.Clock, after);
         rig.Send.Restart([now]);
 

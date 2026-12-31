@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Documents;
+using NewDay.Modules.Finance;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
 
 namespace NewDay.Modules.EInvoicing.Tests;
@@ -90,13 +91,13 @@ public sealed class ConnectRig
 
     private readonly OnboardingDescriptions _descriptions;
 
-    public ConnectRig(string environment = EInvoiceEnvironments.Local, EInvoiceWorkerOptions? options = null, bool receives = true, params Command[] more)
+    public ConnectRig(string environment = EInvoiceEnvironments.Local, EInvoiceWorkerOptions? options = null, bool receives = true, bool details = true, params Command[] more)
     {
         _descriptions = new OnboardingDescriptions(environment, receives);
         Clock = new TestClock(Start);
         Modules = [.. AllModules(environment: environment), _descriptions];
         Kernel = new InMemoryKernel(ModuleCatalog.Build(Modules), Clock);
-        Given(Kernel, Person, Basics(more));
+        Given(Kernel, Person, [.. Basics(more).Where(c => details || c is not SetCompanyDetails)]);
         Channel = new OnboardingChannel(Clock, environment);
         Send = new SendRig(Kernel, Clock, Channel, options, EInvoiceProviders.Of(Modules), workerKernel: new UnstorableKernel(Kernel, _ => Dead));
     }
@@ -140,9 +141,12 @@ public sealed class ConnectRig
         return Kernel.Log[^1];
     }
 
-    public RecordedEvent AskConnect(bool sendOnly = false, string? environment = null) => Ask(new ConnectEInvoiceChannel(Id(), sendOnly, environment));
+    public RecordedEvent AskConnect(bool sendOnly = false, string? environment = null, string? number = null) => Ask(new ConnectEInvoiceChannel(Id(), sendOnly, environment, number));
 
-    public RecordedEvent AskDisconnect(string? environment = null) => Ask(new DisconnectEInvoiceChannel(Id(), environment));
+    public RecordedEvent AskDisconnect(string? environment = null, string? number = null) => Ask(new DisconnectEInvoiceChannel(Id(), environment, number));
+
+    /// <summary>Somebody corrects the registration number on the company card; null takes it away.</summary>
+    public void Card(string? number) => RunOk(Kernel, Profile() with { RegistrationNumber = number });
 
     /// <summary>A person connects and the operator accepts.</summary>
     public async Task ConnectedAsync(bool sendOnly = false, string? detail = null, DateTimeOffset? confirmBy = null)

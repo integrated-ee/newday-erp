@@ -83,7 +83,8 @@ public sealed class ChannelStatusTests
 
         Assert.NotNull(row);
         Assert.Equal((Fake, "local"), (row.Channel, row.Environment));
-        Assert.Equal(new EInvoiceConnectionView(true, false, null, "Confirm it at the register", ConfirmBy, null), row.Connection);
+        Assert.Equal(new EInvoiceConnectionView(true, false, null, "Confirm it at the register", ConfirmBy, null, RegistrationNumber: CompanyRegNo), row.Connection);
+        Assert.Equal(CompanyRegNo, row.RegistrationNumber);
         Assert.Equal((Start, 3, "The list was empty.", true), (row.RegisterSyncedAt, row.RegisterCount, row.RegisterError, row.OwnCompanyListed));
         Assert.Equal((0, null, null), (row.WaitingCount, row.WaitingSince, row.WaitingError));
         Assert.Equal((null, null), (row.LastReceiveAt, row.LastReceiveError));

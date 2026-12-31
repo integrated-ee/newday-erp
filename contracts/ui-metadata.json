@@ -1,5 +1,5 @@
 {
-  "version": "sha256:111046cfd21728ab",
+  "version": "sha256:f6ab6082d81175eb",
   "languages": [
     "en",
     "et"
@@ -13898,6 +13898,18 @@
               "et": "Keskkond"
             }
           },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -13942,6 +13954,19 @@
           "labels": {
             "en": "Environment",
             "et": "Keskkond"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "registrationNumber",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Registration number",
+            "et": "Registrikood"
           },
           "hints": {},
           "scale": null,
@@ -14071,6 +14096,18 @@
               "et": "Keskkond"
             }
           },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -14102,6 +14139,19 @@
           "labels": {
             "en": "Environment",
             "et": "Keskkond"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "registrationNumber",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Registration number",
+            "et": "Registrikood"
           },
           "hints": {},
           "scale": null,
@@ -68542,6 +68592,18 @@
               "en": "Environment",
               "et": "Keskkond"
             }
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
+            }
           }
         },
         "required": [
@@ -68726,6 +68788,18 @@
             "x-labels": {
               "en": "Environment",
               "et": "Keskkond"
+            }
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
             }
           }
         },
@@ -111522,6 +111596,24 @@
                 "en": "Connected at another service",
                 "et": "Ühendatud teises teenuses"
               }
+            },
+            {
+              "name": "registrationNumber",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Registration number",
+                "et": "Registrikood"
+              }
+            },
+            {
+              "name": "connectedForAnotherNumber",
+              "type": "boolean",
+              "required": true,
+              "label": {
+                "en": "Connected for another registration number",
+                "et": "Ühendatud teise registrikoodiga"
+              }
             }
           ]
         },
@@ -111634,6 +111726,15 @@
           "label": {
             "en": "Can receive",
             "et": "Saab vastu võtta"
+          }
+        },
+        {
+          "name": "registrationNumber",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Registration number",
+            "et": "Registrikood"
           }
         }
       ],
@@ -145773,6 +145874,22 @@
         "message": {
           "en": "The channel's receiver list could not be stored; the earlier list is kept.",
           "et": "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles."
+        }
+      },
+      "e-invoice.registration-number-missing": {
+        "message": {
+          "en": "The company has no registration number.",
+          "et": "Ettevõttel pole registrikoodi."
+        },
+        "nextStep": {
+          "en": "Enter the registration number in the company details.",
+          "et": "Sisesta registrikood ettevõtte andmetesse."
+        }
+      },
+      "e-invoice.registration-number-not-confirmed": {
+        "message": {
+          "en": "The request does not name the registration number that the company has now.",
+          "et": "Taotlus ei nimeta registrikoodi, mis ettevõttel praegu on."
         }
       },
       "e-invoice.send-pending": {

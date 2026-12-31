@@ -74,7 +74,7 @@ public sealed class ConnectChannelNamedEnvironmentTests
             rig.AskConnect(sendOnly: true);
         }
 
-        Assert.Equal([new EInvoiceChannelConnectRequested(FakeChannel.ChannelCode, !receives, "local")], rig.Events());
+        Assert.Equal([new EInvoiceChannelConnectRequested(FakeChannel.ChannelCode, !receives, "local", CompanyRegNo)], rig.Events());
     }
 
     [Fact]
@@ -84,8 +84,8 @@ public sealed class ConnectChannelNamedEnvironmentTests
         var rig = new ConnectRig("live", more: [SetUp()]);
         var confirmBy = Start.AddDays(7);
         rig.Channel.Accept("Confirm it", confirmBy);
-        await rig.Send.DeliverAsync(rig.AskConnect(sendOnly: true, environment: "live"));
-        var connected = new EInvoiceConnectionView(true, true, null, "Confirm it", confirmBy, null);
+        await rig.Send.DeliverAsync(rig.AskConnect(sendOnly: true, environment: "live", number: CompanyRegNo));
+        var connected = new EInvoiceConnectionView(true, true, null, "Confirm it", confirmBy, null, RegistrationNumber: CompanyRegNo);
         Assert.Equal(connected, (await rig.StatusAsync())?.Connection);
 
         rig.MoveTo("test");

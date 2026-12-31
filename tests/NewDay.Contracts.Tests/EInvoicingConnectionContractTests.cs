@@ -65,10 +65,10 @@ public sealed class EInvoicingConnectionContractTests
         string[] members =
         [
             "channel", "environment", "connection", "confirmationMissing", "reportsStatus", "lastReceiveAt", "lastReceiveError", "registerSyncedAt",
-            "registerCount", "registerError", "ownCompanyListed", "waitingCount", "waitingSince", "waitingError",
+            "registerCount", "registerError", "ownCompanyListed", "waitingCount", "waitingSince", "waitingError", "receives", "registrationNumber",
         ];
         Assert.Empty(members.Except(Properties(typeof(EInvoiceChannelStatusRow))));
-        Assert.Empty(new[] { "connected", "sendOnly", "pending", "detail", "confirmBy", "error" }.Except(Properties(typeof(EInvoiceConnectionView))));
+        Assert.Empty(new[] { "connected", "sendOnly", "pending", "detail", "confirmBy", "error", "connectedElsewhere", "registrationNumber", "connectedForAnotherNumber" }.Except(Properties(typeof(EInvoiceConnectionView))));
         Assert.True((bool?)json["connection"]?["connected"]);
     }
 
@@ -93,6 +93,8 @@ public sealed class EInvoicingConnectionContractTests
     [Theory]
     [InlineData("e-invoice.connection-not-needed", "This channel needs no connection.", "See kanal ei vaja ühendamist.")]
     [InlineData("e-invoice.connection-pending", "A connection request is still pending.", "Ühendamise taotlus on veel pooleli.")]
+    [InlineData("e-invoice.registration-number-not-confirmed", "The request does not name the registration number that the company has now.", "Taotlus ei nimeta registrikoodi, mis ettevõttel praegu on.")]
+    [InlineData("e-invoice.registration-number-missing", "The company has no registration number.", "Ettevõttel pole registrikoodi.")]
     [InlineData("e-invoice.connection-not-pending", "No connection request is pending.", "Ühtegi ühendamise taotlust pole pooleli.")]
     public void The_new_errors_have_the_specs_texts(string code, string en, string et)
     {

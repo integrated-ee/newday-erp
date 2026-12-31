@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:111046cfd21728ab",
+    "version": "sha256:f6ab6082d81175eb",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -72458,6 +72458,18 @@
               "et": "Keskkond"
             }
           },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -72550,6 +72562,18 @@
             "x-labels": {
               "en": "Environment",
               "et": "Keskkond"
+            }
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Registration number",
+              "et": "Registrikood"
             }
           },
           "commandId": {

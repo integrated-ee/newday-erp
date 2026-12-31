@@ -8,7 +8,7 @@ namespace NewDay.Modules.EInvoicing.Tests;
 
 /// <summary>
 /// The invariants of docs/specs/e-invoice-channel-seams.md, decision 24: at most one connection request is pending per company
-/// and channel, a failure keeps the state as it was, the operator is called by the worker only, every request ends, and a
+/// and channel, a request holds for one registration number (24i), a failure keeps the state as it was, the operator is called by the worker only, every request ends, and a
 /// replay rebuilds the same state.
 /// </summary>
 public sealed class ConnectChannelPropertyTests
@@ -18,6 +18,9 @@ public sealed class ConnectChannelPropertyTests
         Connect,
         ConnectSendOnly,
         Disconnect,
+        CardOld,
+        CardNew,
+        CardNone,
         Deliver,
         DeliverOld,
         Pass,
@@ -29,9 +32,9 @@ public sealed class ConnectChannelPropertyTests
     }
 
     /// <summary>What the events mean, written down a second time from the spec.</summary>
-    private static (bool Connected, bool SendOnly, EInvoiceConnectionOperation? Pending) Model(IEnumerable<Event> events)
+    private static (bool Connected, bool SendOnly, EInvoiceConnectionOperation? Pending, string? Number, string? PendingNumber) Model(IEnumerable<Event> events)
     {
-        (bool Connected, bool SendOnly, EInvoiceConnectionOperation? Pending) state = default;
+        (bool Connected, bool SendOnly, EInvoiceConnectionOperation? Pending, string? Number, string? PendingNumber) state = default;
         foreach (var e in events)
         {
             switch (e)
@@ -39,18 +42,20 @@ public sealed class ConnectChannelPropertyTests
                 case EInvoiceChannelConnectRequested or EInvoiceChannelDisconnectRequested:
                     Assert.Null(state.Pending);
                     state.Pending = e is EInvoiceChannelConnectRequested ? EInvoiceConnectionOperation.Connect : EInvoiceConnectionOperation.Disconnect;
+                    state.PendingNumber = e is EInvoiceChannelConnectRequested connect ? connect.RegistrationNumber : ((EInvoiceChannelDisconnectRequested)e).RegistrationNumber;
+                    Assert.NotNull(state.PendingNumber);
                     break;
                 case EInvoiceChannelConnected connected:
                     Assert.Equal(EInvoiceConnectionOperation.Connect, state.Pending);
-                    state = (true, connected.SendOnly, null);
+                    state = (true, connected.SendOnly, null, state.PendingNumber, null);
                     break;
                 case EInvoiceChannelDisconnected:
                     Assert.Equal(EInvoiceConnectionOperation.Disconnect, state.Pending);
-                    state = (false, false, null);
+                    state = (false, false, null, state.PendingNumber, null);
                     break;
                 case EInvoiceChannelConnectionFailed failed:
                     Assert.Equal(failed.Operation, state.Pending);
-                    state.Pending = null;
+                    (state.Pending, state.PendingNumber) = (null, null);
                     break;
                 default:
                     Assert.Fail("Unknown event " + Json(e));
@@ -65,12 +70,23 @@ public sealed class ConnectChannelPropertyTests
     {
         var expected = Model(rig.Events());
         var actual = rig.State();
-        Assert.Equal((expected.Connected, expected.Pending), (actual?.Connected ?? false, actual?.Pending));
+        Assert.Equal((expected.Connected, expected.Pending, expected.Number, expected.PendingNumber), (actual?.Connected ?? false, actual?.Pending, actual?.RegistrationNumber, actual?.PendingRegistrationNumber));
         if (expected.Connected)
         {
             Assert.Equal(expected.SendOnly, actual!.SendOnly);
         }
     }
+
+    /// <summary>The operator was asked with the number of the pending request, and to connect only while the card has it too.</summary>
+    private static void AssertCalls(ConnectRig rig, int from, (bool Connected, bool SendOnly, EInvoiceConnectionOperation? Pending, string? Number, string? PendingNumber) before, string? card) =>
+        Assert.All(rig.Channel.Asked.Skip(from), call =>
+        {
+            Assert.Equal((before.Pending, before.PendingNumber), (call.Operation, call.Account.RegistrationNumber));
+            if (call.Operation == EInvoiceConnectionOperation.Connect)
+            {
+                Assert.Equal(card, call.Account.RegistrationNumber);
+            }
+        });
 
     [Fact]
     public void For_any_order_of_requests_answers_and_failures_the_connection_follows_the_operator()
@@ -81,21 +97,27 @@ public sealed class ConnectChannelPropertyTests
             {
                 var rig = ConnectRig.Create();
                 var next = rig.Kernel.Log.Count; // what the subscriber has not had yet
+                var card = (string?)CompanyRegNo;
                 foreach (var step in steps)
                 {
                     var asked = rig.Channel.Asked.Count;
+                    var before = Model(rig.Events());
                     switch (step)
                     {
                         case Step.Connect or Step.ConnectSendOnly or Step.Disconnect:
-                            Command command = step == Step.Disconnect ? new DisconnectEInvoiceChannel(Id()) : new ConnectEInvoiceChannel(Id(), step == Step.ConnectSendOnly);
-                            var pending = Model(rig.Events()).Pending is not null;
+                            Command command = step == Step.Disconnect ? new DisconnectEInvoiceChannel(Id(), RegistrationNumber: before.Connected ? before.Number : null) : new ConnectEInvoiceChannel(Id(), step == Step.ConnectSendOnly);
+                            string[] refusal = card is null && !(step == Step.Disconnect && before.Connected) ? ["e-invoice.registration-number-missing"] : before.Pending is not null ? ["e-invoice.connection-pending"] : [];
                             var simulated = rig.Kernel.Simulate(SignIn(rig.Kernel, Person), CommandPlan.Of(command));
                             var executed = Run(rig.Kernel, command);
-                            Assert.Equal(!pending, executed.Committed);
-                            Assert.Equal(pending ? ["e-invoice.connection-pending"] : [], executed.Errors.Select(e => e.Code));
+                            Assert.Equal(refusal.Length == 0, executed.Committed);
+                            Assert.Equal(refusal, executed.Errors.Select(e => e.Code));
                             Assert.Equal(Json(executed.Errors), Json(simulated.Errors));
                             Assert.Equal(Json(executed.Events.Select(e => e.Event)), Json(simulated.Events.Select(e => e.Event)));
                             Assert.Equal(asked, rig.Channel.Asked.Count);
+                            break;
+                        case Step.CardOld or Step.CardNew or Step.CardNone:
+                            card = step == Step.CardOld ? CompanyRegNo : step == Step.CardNew ? "87654321" : null;
+                            rig.Card(card);
                             break;
                         case Step.Deliver:
                             Deliver(rig, ref next);
@@ -130,7 +152,10 @@ public sealed class ConnectChannelPropertyTests
                     }
 
                     AssertModel(rig);
+                    AssertCalls(rig, asked, before, card);
                 }
+
+                var (last, end) = (rig.Channel.Asked.Count, Model(rig.Events()));
 
                 // The database is back; the operator is as it is. Within a day and an hour every request has ended.
                 rig.Dead = false;
@@ -144,6 +169,7 @@ public sealed class ConnectChannelPropertyTests
 
                 Wait(rig.Send.RoundsUntilAsync(rig.Clock.Now.AddHours(25)));
                 AssertModel(rig);
+                AssertCalls(rig, last, end, card);
                 Assert.Null(rig.State()?.Pending);
                 Assert.Empty(Wait(rig.Send.RowsAsync()));
                 ReplayAssert.RebuildsIdenticalState(rig.Kernel);

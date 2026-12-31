@@ -646,6 +646,18 @@ public static class EInvoiceErrors
     [Text("et", "Taotlus ei nimeta keskkonda, mis kanalil praegu on.")]
     public const string EnvironmentNotConfirmed = "e-invoice.environment-not-confirmed";
 
+    /// <summary>A connection request names another registration number than the company card has, or none on a live channel (24i).</summary>
+    [Text("en", "The request does not name the registration number that the company has now.")]
+    [Text("et", "Taotlus ei nimeta registrikoodi, mis ettevõttel praegu on.")]
+    public const string RegistrationNumberNotConfirmed = "e-invoice.registration-number-not-confirmed";
+
+    /// <summary>A connection request of a company without a registration number (24i).</summary>
+    [Text("en", "The company has no registration number.")]
+    [Text("et", "Ettevõttel pole registrikoodi.")]
+    [NextStep("en", "Enter the registration number in the company details.")]
+    [NextStep("et", "Sisesta registrikood ettevõtte andmetesse.")]
+    public const string RegistrationNumberMissing = "e-invoice.registration-number-missing";
+
     /// <summary>A connection for receiving on a channel that cannot receive (24g).</summary>
     [Text("en", "This channel cannot receive e-invoices.")]
     [Text("et", "Selle kanali kaudu ei saa elektroonilisi arveid vastu võtta.")]
