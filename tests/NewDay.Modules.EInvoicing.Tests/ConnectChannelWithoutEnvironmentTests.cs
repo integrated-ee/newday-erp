@@ -11,7 +11,7 @@ public sealed class ConnectChannelWithoutEnvironmentTests
         var rig = ConnectRig.Create();
         var request = rig.AskConnect();
 
-        await rig.Send.DeliverAsync(request with { Event = new EInvoiceChannelConnectRequested(FakeChannel.ChannelCode, false) });
+        await rig.Send.DeliverAsync(request with { Event = new EInvoiceChannelConnectRequested(FakeChannel.ChannelCode, false, RegistrationNumber: CompanyRegNo) });
 
         Assert.Empty(rig.Channel.Asked);
         Assert.Equal((false, null, EInvoiceErrors.ChannelUnavailable), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));

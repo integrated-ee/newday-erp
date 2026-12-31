@@ -2251,16 +2251,17 @@ internal static class EInvoiceStates
     /// </summary>
     public static async Task<EInvoiceChannelAccount> AccountAsync(IStateStore state, TenantId tenant, CompanyId company, CancellationToken cancellationToken)
     {
-        if (await GetAsync<CompanyDetails>(state, tenant, FinanceStreams.CompanyDetails(company), cancellationToken).ConfigureAwait(false) is { } details)
-        {
-            return new EInvoiceChannelAccount(tenant, company, Text(details.RegistrationNumber), Text(details.VatNumber));
-        }
-
-        var companyState = await GetAsync<CompanyState>(state, tenant, FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false);
-        return new EInvoiceChannelAccount(tenant, company, Text(companyState?.RegistrationNo), null);
+        var details = await GetAsync<CompanyDetails>(state, tenant, FinanceStreams.CompanyDetails(company), cancellationToken).ConfigureAwait(false);
+        var companyState = details is null ? await GetAsync<CompanyState>(state, tenant, FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false) : null;
+        return new EInvoiceChannelAccount(tenant, company, RegistrationNumber(details, companyState), Text(details?.VatNumber));
     }
 
-    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    /// <summary>The registration number of the company card, the same for a call to the channel and for a connection request (24i).</summary>
+    /// <param name="details">The company details, or null when nobody entered any.</param>
+    /// <param name="company">The company, for one without details.</param>
+    public static string? RegistrationNumber(CompanyDetails? details, CompanyState? company) => Text(details is null ? company?.RegistrationNo : details.RegistrationNumber);
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 /// <summary>Ids the workers derive from what triggered them, so a redelivery is a retry.</summary>

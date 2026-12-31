@@ -19,13 +19,13 @@ public sealed partial class EInvoiceOutboundWorker
     private const string CarriedOutUnknown = ". It is not known whether the operator carried it out. Ask the operator before trying again.";
 
     /// <summary>
-    /// Whether the event is a connection request that is about to be asked: pending, made in its channel's environment, on a
-    /// channel whose connection can do it. It gets its row before the call, so no call is made that a restart does not find.
+    /// Whether the event is a connection request that is about to be asked: pending, for a named number, made in its channel's
+    /// environment, on a channel whose connection can do it. It gets its row before the call, so no call is made that a restart does not find.
     /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<bool> WillAskForConnectionAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        ConnectionOf(recorded) is { Environment: { } environment } request
+        ConnectionOf(recorded) is { Environment: { } environment, RegistrationNumber: not null } request
         && Channel(request.Channel) is IEInvoiceOnboarding and IEInvoiceChannel channel
         && channel.Environment == environment
         && await IsPendingConnectionAsync(recorded, cancellationToken).ConfigureAwait(false);
@@ -44,8 +44,8 @@ public sealed partial class EInvoiceOutboundWorker
         recorded.Stream.Category != EInvoicingStreams.ConnectionCategory ? null
         : recorded.Event switch
         {
-            EInvoiceChannelConnectRequested connect => new ConnectionRequest(connect.Channel, EInvoiceConnectionOperation.Connect, connect.SendOnly, connect.Environment),
-            EInvoiceChannelDisconnectRequested disconnect => new ConnectionRequest(disconnect.Channel, EInvoiceConnectionOperation.Disconnect, false, disconnect.Environment),
+            EInvoiceChannelConnectRequested connect => new ConnectionRequest(connect.Channel, EInvoiceConnectionOperation.Connect, connect.SendOnly, connect.Environment, connect.RegistrationNumber),
+            EInvoiceChannelDisconnectRequested disconnect => new ConnectionRequest(disconnect.Channel, EInvoiceConnectionOperation.Disconnect, false, disconnect.Environment, disconnect.RegistrationNumber),
             _ => null,
         };
 
@@ -84,13 +84,27 @@ public sealed partial class EInvoiceOutboundWorker
             return await Fail($"The request was made for the {environment} environment of the channel, and this server now uses the {channel.Environment} one" + CarriedOutUnknown).ConfigureAwait(false);
         }
 
+        if (request.RegistrationNumber is not { } number)
+        {
+            return await Fail("The request does not say for which registration number it was made, so the operator was not asked.").ConfigureAwait(false);
+        }
+
         if (channel is not IEInvoiceOnboarding onboarding)
         {
             // Its module says that a company can be connected, and its connection cannot do it. Another try would find the same.
             return await Fail($"The connection to the channel {channel.Code} on this server cannot connect or disconnect companies, so the operator was not asked.").ConfigureAwait(false);
         }
 
-        var account = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
+        // For exactly the number the person saw (24i). A connect for a number that was corrected since would make an agreement
+        // nobody wants; a disconnect ends the agreement of its own number, whatever the card says now.
+        var card = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
+        if (request.Operation == EInvoiceConnectionOperation.Connect && card.RegistrationNumber != number)
+        {
+            return await Fail("The company's registration number was changed after the request was made" + CarriedOutUnknown).ConfigureAwait(false);
+        }
+
+        // The card's VAT number belongs to the card's registration number, not to another one.
+        var account = card.RegistrationNumber == number ? card : card with { RegistrationNumber = number, VatNumber = null };
         var result = await CallAsync(
             channel,
             mayCall,
@@ -177,7 +191,8 @@ public sealed partial class EInvoiceOutboundWorker
     /// <param name="Operation">Connect or disconnect.</param>
     /// <param name="SendOnly">For a connect: to send only.</param>
     /// <param name="Environment">The environment it was made in, the only one it is carried out in; null when the event does not say.</param>
-    private sealed record ConnectionRequest(string Channel, EInvoiceConnectionOperation Operation, bool SendOnly, string? Environment)
+    /// <param name="RegistrationNumber">The number it is for, the only one the operator is asked with; null when the event does not say.</param>
+    private sealed record ConnectionRequest(string Channel, EInvoiceConnectionOperation Operation, bool SendOnly, string? Environment, string? RegistrationNumber)
     {
         public EInvoiceOutcome Ends(EInvoiceOutcomeKind kind) => new(kind, ConnectionType, Channel);
     }

@@ -90,8 +90,8 @@ public sealed class ConnectChannelServiceTests
         Assert.Equal((EInvoiceEnvironments.Live, false), (row.Environment, row.ConfirmationMissing));
 
         rig.Channel.Accept("Welcome");
-        await rig.AskAsync(new ConnectEInvoiceChannel(Id(), Environment: EInvoiceEnvironments.Live));
-        Assert.Equal(new EInvoiceConnectionView(true, false, null, "Welcome", null, null), (await rig.StatusAsync()).Connection);
+        await rig.AskAsync(new ConnectEInvoiceChannel(Id(), Environment: EInvoiceEnvironments.Live, RegistrationNumber: CompanyRegNo));
+        Assert.Equal(new EInvoiceConnectionView(true, false, null, "Welcome", null, null, RegistrationNumber: CompanyRegNo), (await rig.StatusAsync()).Connection);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class ConnectChannelServiceTests
         rig.MoveTo(EInvoiceEnvironments.Live);
         rig.Channel.Refuse("fake.no", "Another operator is active");
 
-        await rig.AskAsync(new ConnectEInvoiceChannel(Id(), Environment: EInvoiceEnvironments.Live));
+        await rig.AskAsync(new ConnectEInvoiceChannel(Id(), Environment: EInvoiceEnvironments.Live, RegistrationNumber: CompanyRegNo));
 
         Assert.Equal(new EInvoiceConnectionView(false, false, null, null, null, "Another operator is active", ConnectedElsewhere: true), (await rig.StatusAsync()).Connection);
     }
@@ -160,9 +160,9 @@ public sealed class ConnectChannelServiceTests
     {
         var rig = new ConnectRig(described, more: [SetUp()]);
 
-        rig.Ask(new ConnectEInvoiceChannel(Id(), true, named));
+        rig.Ask(new ConnectEInvoiceChannel(Id(), true, named, CompanyRegNo));
 
-        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, true, described)], rig.Events());
+        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, true, described, CompanyRegNo)], rig.Events());
     }
 
     [Fact]

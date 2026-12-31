@@ -25,6 +25,12 @@ const SET_UP = 'e-invoice.set-up';
 
 type Command = typeof CONNECT | typeof DISCONNECT;
 
+/** What the person is asked about. `number`: the registration number to end, when it is not the one on the company card. */
+interface Asking {
+  command: Command;
+  number?: string;
+}
+
 interface Connection {
   connected: boolean;
   sendOnly: boolean;
@@ -34,6 +40,9 @@ interface Connection {
   error: string | null;
   /** Connected in another environment than the channel has now: that says nothing here. */
   connectedElsewhere?: boolean;
+  /** The registration number that is connected; with `connectedForAnotherNumber` it is not the one on the company card. */
+  registrationNumber?: string | null;
+  connectedForAnotherNumber?: boolean;
 }
 
 interface ChannelStatus {
@@ -50,6 +59,8 @@ interface ChannelStatus {
   waitingError: string | null;
   /** Whether the channel can receive at all; not known without its description. */
   receives?: boolean | null;
+  /** The registration number on the company card now. */
+  registrationNumber?: string | null;
 }
 
 type Read = { status: 'loading' } | { status: 'failed' } | { status: 'none' } | { status: 'loaded'; row: ChannelStatus; stale?: boolean };
@@ -67,6 +78,8 @@ const SERVICES: Readonly<Record<string, MessageKey>> = {
   live: 'eInvoicing.service.live',
 };
 
+const named = (name: string, number: string | null | undefined) => (number ? `${name}, ${number}` : name);
+
 export function EInvoicingPage(): React.JSX.Element {
   const { t } = useI18n();
   const { company } = useSession();
@@ -83,7 +96,7 @@ function EInvoicingView() {
   const { t } = useI18n();
   const { client, company, permitted } = useSession();
   const [read, setRead] = useState<Read>({ status: 'loading' });
-  const [asking, setAsking] = useState<Command | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   /** The approval a policy rule held the last request for: the operator is not asked yet. */
   const [approval, setApproval] = useState<string | null>(null);
   // Only the last reading that was started counts.
@@ -124,6 +137,7 @@ function EInvoicingView() {
 
   const { connection } = read.row;
   const pending = connection?.pending != null;
+  const other = connection?.connectedForAnotherNumber ? connection.registrationNumber : null;
   const offered = ([CONNECT, DISCONNECT] as const).filter((command) => connection !== null && (permitted?.(command) ?? true));
   return (
     <>
@@ -142,11 +156,16 @@ function EInvoicingView() {
               type="button"
               className={command === CONNECT && !connection?.connected ? 'button button-primary' : 'button'}
               disabled={pending}
-              onClick={() => setAsking(command)}
+              onClick={() => setAsking({ command })}
             >
               {t(command === CONNECT ? 'eInvoicing.connect' : 'eInvoicing.disconnect')}
             </button>
           ))}
+          {other && offered.includes(DISCONNECT) && (
+            <button type="button" className="button" disabled={pending} onClick={() => setAsking({ command: DISCONNECT, number: other })}>
+              {t('eInvoicing.endOther')}
+            </button>
+          )}
           {pending && (
             <button type="button" className="button" onClick={() => void load()}>
               {t('eInvoicing.checkAgain')}
@@ -155,7 +174,7 @@ function EInvoicingView() {
         </div>
       )}
       <RequestDialog
-        command={asking}
+        asking={asking}
         row={read.row}
         onClose={() => setAsking(null)}
         onReread={load}
@@ -184,12 +203,20 @@ function Status({ row }: { row: ChannelStatus }) {
       )}
       {connection?.pending != null && <p role="status">{t(connection.pending === 'disconnect' ? 'eInvoicing.disconnectPending' : 'eInvoicing.connectPending')}</p>}
       <dl className="vat-period-facts">
+        <dt>{t('eInvoicing.company')}</dt>
+        <dd>{named(company.name, row.registrationNumber)}</dd>
         <dt>{t('eInvoicing.channel')}</dt>
         <dd>{row.channel}</dd>
         <dt>{t('eInvoicing.environment')}</dt>
         <dd>{environment ? t(environment) : row.environment}</dd>
         <dt>{t('eInvoicing.connection')}</dt>
         <dd>{t(connection === null ? 'eInvoicing.notNeeded' : connection.connected ? 'eInvoicing.connected' : 'eInvoicing.notConnected')}</dd>
+        {connection?.connectedForAnotherNumber && (
+          <>
+            <dt>{t('eInvoicing.otherNumber')}</dt>
+            <dd>{t('eInvoicing.connectedForAnotherNumber', { number: connection.registrationNumber ?? '' })}</dd>
+          </>
+        )}
         {connection?.connectedElsewhere && (
           <>
             <dt>{t('eInvoicing.earlier')}</dt>
@@ -259,7 +286,7 @@ function Status({ row }: { row: ChannelStatus }) {
 }
 
 interface RequestDialogProps {
-  command: Command | null;
+  asking: Asking | null;
   row: ChannelStatus;
   onClose: () => void;
   onReread: () => Promise<void>;
@@ -267,17 +294,17 @@ interface RequestDialogProps {
 }
 
 /** Asks for the reason, says what the request means, and sends it. */
-function RequestDialog({ command, ...rest }: RequestDialogProps) {
-  const returnFocus = useReturnFocus(command !== null);
+function RequestDialog({ asking, ...rest }: RequestDialogProps) {
+  const returnFocus = useReturnFocus(asking !== null);
   const busy = useRef(false);
   // Kept while the page is open, not only the dialog: the same request sent again after no answer is the same command.
   const ids = useBoundIds(oneId);
   return (
-    <Dialog.Root open={command !== null} onOpenChange={(open) => !open && !busy.current && rest.onClose()}>
+    <Dialog.Root open={asking !== null} onOpenChange={(open) => !open && !busy.current && rest.onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="dialog dialog-sm" onCloseAutoFocus={returnFocus}>
-          {command !== null && <RequestForm key={command} command={command} busyRef={busy} ids={ids} {...rest} />}
+          {asking !== null && <RequestForm key={`${asking.command} ${asking.number ?? ''}`} asking={asking} busyRef={busy} ids={ids} {...rest} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -285,13 +312,13 @@ function RequestDialog({ command, ...rest }: RequestDialogProps) {
 }
 
 function RequestForm({
-  command,
+  asking,
   row,
   busyRef,
   ids,
   onReread,
   onAccepted,
-}: Omit<RequestDialogProps, 'command' | 'onClose'> & { command: Command; busyRef: React.RefObject<boolean>; ids: ReturnType<typeof useBoundIds<string>> }) {
+}: Omit<RequestDialogProps, 'asking' | 'onClose'> & { asking: Asking; busyRef: React.RefObject<boolean>; ids: ReturnType<typeof useBoundIds<string>> }) {
   const { t } = useI18n();
   const { client, company } = useSession();
   const [reason, setReason] = useState('');
@@ -300,7 +327,10 @@ function RequestForm({
   const [errors, setErrors] = useState<TypedError[]>([]);
   const [noAnswer, setNoAnswer] = useState(false);
   const id = useId();
+  const { command } = asking;
   const connects = command === CONNECT;
+  // The one to end stays the one the person chose, also when the state was read again meanwhile.
+  const number = asking.number ?? row.registrationNumber;
   const { channel, environment } = row;
   const service = SERVICES[environment];
   const sendOnly = wantsSendOnly || row.receives === false;
@@ -313,7 +343,8 @@ function RequestForm({
     setBusy(true);
     setErrors([]);
     setNoAnswer(false);
-    const content = { ...(connects ? { sendOnly } : {}), environment, provenance: { reason: why } };
+    // A company without a number names none on purpose: left out, it would mean whatever the card has by then.
+    const content = { ...(connects ? { sendOnly } : {}), environment, registrationNumber: number ?? '', provenance: { reason: why } };
     const key = JSON.stringify([command, content]);
     try {
       const result = await client.execute(command, { commandId: ids.send(key), ...content }, company.id);
@@ -339,6 +370,9 @@ function RequestForm({
     <form className="dialog-form" noValidate onSubmit={(event) => void send(event)}>
       <Dialog.Title className="dialog-title">{t(connects ? 'eInvoicing.connectTitle' : 'eInvoicing.disconnectTitle', { channel })}</Dialog.Title>
       <Dialog.Description className="dialog-text">{t(connects ? 'eInvoicing.connectText' : 'eInvoicing.disconnectText')}</Dialog.Description>
+      <p>
+        {t('eInvoicing.company')}: {named(company.name, number)}
+      </p>
       <p>{service ? t(service) : `${t('eInvoicing.environment')}: ${environment}`}</p>
       {connects && (
         <label>

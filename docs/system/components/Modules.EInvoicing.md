@@ -694,6 +694,13 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
   that the company was connected there. Connecting again is an ordinary request.
 - **A channel described as `Onboards` whose connection does not implement `IEInvoiceOnboarding`** fails the request at once.
 - A failure changes only the error, which stays until a request succeeds. After a disconnect there is no last day to confirm.
+- **A request holds for one registration number** (24i), which its event records and the operator is asked with. The command
+  names the company card's; on a `live` channel it must. A disconnect may also name the one that is connected in the present
+  environment, so an agreement can be ended after the card was corrected. The refusals are
+  `e-invoice.registration-number-not-confirmed` and `e-invoice.registration-number-missing`. A connect whose card has another
+  number by the time of the call fails without a call; a disconnect keeps its number, and the card's VAT number is then not given.
+- **The state keeps the number.** `e-invoice.channel-status` shows a connection for another number than the card's as not
+  connected, with `connectedForAnotherNumber`. Ending the agreement of another number leaves the one that is connected.
 - What the operator says is cleaned and cut like its other answers.
 
 ## Known limits and follow-ups
@@ -701,8 +708,8 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
 - The operator's answer to a connection request is not kept with the waiting row (#1090, needs a migration). When it cannot be
   recorded, the operator is asked again within the 24 hours, and after them the request ends as failed although the operator may
   have said yes.
-- There is one connection state per channel. Connecting at the operator's other service replaces what the page shows of an earlier
-  agreement; the history keeps it.
+- There is one connection state per channel. Connecting at the operator's other service, or for another registration number,
+  replaces what the page shows of an earlier agreement; the history keeps it.
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.

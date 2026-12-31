@@ -281,6 +281,8 @@ internal static class EInvoiceConnections
         Request(
             reads,
             c.Environment,
+            c.RegistrationNumber,
+            mayNameConnected: false,
             channel => channel.Receives || c.SendOnly
                 ? null
                 : new TypedError(
@@ -289,16 +291,28 @@ internal static class EInvoiceConnections
                     "sendOnly",
                     "channel-receives",
                     new SuggestedCommand(EInvoicingHandlers.Name<ConnectEInvoiceChannel>(), "Connect for sending only: sendOnly true.")),
-            channel => new EInvoiceChannelConnectRequested(channel.Code, c.SendOnly, channel.Environment));
+            (channel, number) => new EInvoiceChannelConnectRequested(channel.Code, c.SendOnly, channel.Environment, number));
 
     private static Decision Disconnect(DisconnectEInvoiceChannel c, IReadContext reads) =>
-        Request(reads, c.Environment, _ => null, channel => new EInvoiceChannelDisconnectRequested(channel.Code, channel.Environment));
+        Request(
+            reads,
+            c.Environment,
+            c.RegistrationNumber,
+            mayNameConnected: true,
+            _ => null,
+            (channel, number) => new EInvoiceChannelDisconnectRequested(channel.Code, channel.Environment, number));
 
     /// <summary>
     /// A request to the operator of the channel in the company's setup. Whether the company is connected does not matter: an
     /// agreement may exist from before New Day, and the operator refuses by itself. That a person asks is the kernel's to check.
     /// </summary>
-    private static Decision Request(IReadContext reads, string? environment, Func<EInvoiceChannelInfo, TypedError?> refusal, Func<EInvoiceChannelInfo, Event> request)
+    private static Decision Request(
+        IReadContext reads,
+        string? environment,
+        string? named,
+        bool mayNameConnected,
+        Func<EInvoiceChannelInfo, TypedError?> refusal,
+        Func<EInvoiceChannelInfo, string, Event> request)
     {
         var company = reads.Context.Company;
         if (reads.Get<EInvoicingSetup>(EInvoicingStreams.Setup(company)) is not { } setup)
@@ -334,13 +348,20 @@ internal static class EInvoiceConnections
                 "environment-as-described"));
         }
 
+        var stream = EInvoicingStreams.Connection(company, channel.Code);
+        var state = reads.Get<EInvoiceConnectionState>(stream);
+        var (number, unconfirmed) = NumberFor(reads, channel, named?.Trim(), mayNameConnected ? state : null);
+        if (number is null)
+        {
+            return Decision.Refuse(unconfirmed!);
+        }
+
         if (refusal(channel) is { } refused)
         {
             return Decision.Refuse(refused);
         }
 
-        var stream = EInvoicingStreams.Connection(company, channel.Code);
-        if (reads.Get<EInvoiceConnectionState>(stream)?.Pending is { } pending)
+        if (state?.Pending is { } pending)
         {
             return Decision.Refuse(new TypedError(
                 EInvoiceErrors.ConnectionPending,
@@ -349,7 +370,46 @@ internal static class EInvoiceConnections
                 "one-request-at-a-time"));
         }
 
-        return Decision.Emit(stream, request(channel));
+        return Decision.Emit(stream, request(channel, number));
+    }
+
+    /// <summary>
+    /// The registration number a request is for (24i): the company card's, which the person must have named on a live channel; for a
+    /// disconnect also the one that is connected in the channel's environment, so that an agreement can be ended after the card was
+    /// corrected. Else the refusal, whose text gives no number.
+    /// </summary>
+    /// <param name="reads">The reads.</param>
+    /// <param name="channel">The channel.</param>
+    /// <param name="named">The number the person named, without spaces around it, or null.</param>
+    /// <param name="connected">The connection whose number may be named as well, or null.</param>
+    private static (string? Number, TypedError? Refusal) NumberFor(IReadContext reads, EInvoiceChannelInfo channel, string? named, EInvoiceConnectionState? connected)
+    {
+        if (named is not null && connected is { Connected: true } && connected.Environment == channel.Environment && connected.RegistrationNumber == named)
+        {
+            return (named, null);
+        }
+
+        var company = reads.Context.Company;
+        var card = EInvoiceStates.RegistrationNumber(reads.Get<CompanyDetails>(FinanceStreams.CompanyDetails(company)), reads.Get<CompanyState>(FinanceStreams.Company(company)));
+        if (card is null)
+        {
+            return (null, new TypedError(
+                EInvoiceErrors.RegistrationNumberMissing,
+                "The company has no registration number, and the operator knows a company by it.",
+                "registrationNumber",
+                "registration-number-required",
+                new SuggestedCommand(EInvoicingHandlers.Name<SetCompanyDetails>(), "Enter the company's registration number.")));
+        }
+
+        return named == card || (named is null && channel.Environment != EInvoiceEnvironments.Live)
+            ? (card, null)
+            : (null, new TypedError(
+                EInvoiceErrors.RegistrationNumberNotConfirmed,
+                named is null
+                    ? $"The channel {channel.Code} is connected to the operator's live service; the request must name the company's registration number."
+                    : "The request names another registration number than the company has now.",
+                "registrationNumber",
+                "registration-number-as-on-card"));
     }
 
     private static Decision RecordResult(RecordEInvoiceConnectionResult c, IReadContext reads)
@@ -373,11 +433,15 @@ internal static class EInvoiceConnections
     /// <summary>A failure changes only the error: the company stays connected, or not, as it was, with what the operator said then.</summary>
     private static EInvoiceConnectionState? Fold(EInvoiceConnectionState? state, Event @event) => @event switch
     {
-        EInvoiceChannelConnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Connect, PendingSendOnly = e.SendOnly },
-        EInvoiceChannelDisconnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Disconnect, PendingSendOnly = null },
-        EInvoiceChannelConnected e => new EInvoiceConnectionState(e.Channel, true, e.SendOnly, e.Environment, null, e.Detail, e.ConfirmBy, null),
-        EInvoiceChannelDisconnected e => new EInvoiceConnectionState(e.Channel, false, false, e.Environment, null, e.Detail, null, null),
-        EInvoiceChannelConnectionFailed e => (state ?? None(e.Channel)) with { Pending = null, PendingSendOnly = null, Error = new EInvoiceProblem(e.Code, e.Message) },
+        EInvoiceChannelConnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Connect, PendingSendOnly = e.SendOnly, PendingRegistrationNumber = e.RegistrationNumber },
+        EInvoiceChannelDisconnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Disconnect, PendingSendOnly = null, PendingRegistrationNumber = e.RegistrationNumber },
+        EInvoiceChannelConnected e => new EInvoiceConnectionState(e.Channel, true, e.SendOnly, e.Environment, null, e.Detail, e.ConfirmBy, null, RegistrationNumber: state?.PendingRegistrationNumber),
+
+        // An agreement of another number that was ended says nothing about the one that is connected: that one still runs (24i).
+        EInvoiceChannelDisconnected e when state is { Connected: true } && state.Environment == e.Environment && state.RegistrationNumber != state.PendingRegistrationNumber =>
+            state with { Pending = null, PendingRegistrationNumber = null, Error = null },
+        EInvoiceChannelDisconnected e => new EInvoiceConnectionState(e.Channel, false, false, e.Environment, null, e.Detail, null, null, RegistrationNumber: state?.PendingRegistrationNumber),
+        EInvoiceChannelConnectionFailed e => (state ?? None(e.Channel)) with { Pending = null, PendingSendOnly = null, PendingRegistrationNumber = null, Error = new EInvoiceProblem(e.Code, e.Message) },
         _ => state,
     };
 
@@ -401,6 +465,8 @@ internal static class EInvoiceConnections
 
         // What was agreed at the operator's test service is nothing at the live one, nor the other way round (24f).
         var elsewhere = state is not null && state.Environment != environment;
+        var number = (await EInvoiceStates.AccountAsync(scope.State, scope.Tenant, scope.Company, cancellationToken).ConfigureAwait(false)).RegistrationNumber;
+        var another = state is not null && state.RegistrationNumber != number;
         var register = await RegisterAsync(scope, channel, environment, cancellationToken).ConfigureAwait(false);
         var waiting = await WaitingAsync(scope, cancellationToken).ConfigureAwait(false);
         return new QueryPage(
@@ -409,8 +475,8 @@ internal static class EInvoiceConnections
                     setup.Channel,
                     setup.Channel,
                     environment,
-                    state is null ? null : View(state, elsewhere),
-                    state is null || register is null ? null : !elsewhere && IsConfirmationMissing(state, register),
+                    state is null ? null : View(state, elsewhere, another),
+                    state is null || register is null ? null : !elsewhere && !another && IsConfirmationMissing(state, register),
                     channel?.ReportsStatus,
 
                     // The mailbox is not built yet (#84).
@@ -423,17 +489,22 @@ internal static class EInvoiceConnections
                     waiting.Count,
                     waiting.Count == 0 ? null : waiting[0].FirstFailureAt,
                     waiting.Count == 0 ? null : waiting[0].LastError,
-                    info?.Receives),
+                    info?.Receives,
+                    number),
             ],
             null);
     }
 
-    private static EInvoiceConnectionView View(EInvoiceConnectionState state, bool elsewhere)
+    /// <param name="state">The connection.</param>
+    /// <param name="elsewhere">Whether it was made in another environment than the channel has now.</param>
+    /// <param name="another">Whether it was made for another registration number than the card has now.</param>
+    private static EInvoiceConnectionView View(EInvoiceConnectionState state, bool elsewhere, bool another)
     {
         var pending = state.Pending is { } operation ? Text(operation) : null;
-        return elsewhere
-            ? new EInvoiceConnectionView(false, false, pending, null, null, state.Error?.Message, ConnectedElsewhere: state.Connected)
-            : new EInvoiceConnectionView(state.Connected, state.SendOnly, pending, state.Detail, state.ConfirmBy, state.Error?.Message);
+        var number = state.Connected && !elsewhere ? state.RegistrationNumber : null;
+        return elsewhere || another
+            ? new EInvoiceConnectionView(false, false, pending, null, null, state.Error?.Message, ConnectedElsewhere: elsewhere && state.Connected, number, ConnectedForAnotherNumber: number is not null)
+            : new EInvoiceConnectionView(state.Connected, state.SendOnly, pending, state.Detail, state.ConfirmBy, state.Error?.Message, RegistrationNumber: number);
     }
 
     /// <summary>
