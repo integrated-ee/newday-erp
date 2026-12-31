@@ -130,6 +130,19 @@ public sealed class AgentJournalTests
     }
 
     [Fact]
+    public void AJ6_another_person_without_a_known_sign_in_approves_as_today()
+    {
+        // Decision 4: only the person the agent acts for must be signed in now; for anybody else nothing changes.
+        var (kernel, journal, approval) = Aj1();
+        Assert.True(OwnPersonMayApprove(kernel, approval));
+
+        Approves(kernel, Ben with { SignedInAt = null }, approval);
+
+        Assert.Equal("GJ-1", Assert.Single(Posted(kernel)).No);
+        AssertAudit(kernel, journal, BenActor);
+    }
+
+    [Fact]
     public void AJ7_the_person_rejects_and_the_agents_retry_is_refused()
     {
         // [SCENARIO] AJ7
