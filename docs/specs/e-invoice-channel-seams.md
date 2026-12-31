@@ -1754,8 +1754,11 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
 7. **A connection made at the test service is not shown as one at the live service,** nor the other way round. The page says
    that it was made at the other service, and the company can be connected again.
 8. **A request holds for one registration number, the one the person saw.** If the number in the company details is corrected
-   before the operator is asked, a request to connect fails and the person asks again. So a wrong number never leaves a second
-   agreement behind unseen. An agreement made for the old number is shown with that number and can still be ended.
+   before the operator is asked, a request to connect fails and the person asks again. A connection for the old number is shown
+   with that number and can be ended until the new number is connected. After that New Day no longer shows it, and its agreement
+   may go on and cost money. The page says so before the person connects the new number, but does not stop them. An agreement
+   for the old number is not shown either when the operator's yes to it was lost. The way back in both cases: set the old number
+   in the company details, end the connection, and set the new number again.
 9. **An agreement with the operator may also serve another program.** If the company uses the same operator from another
    program, ending the connection stops that one too, and connecting may change the agreement that is there. New Day cannot
    see this, so the page says it before the person confirms.
@@ -1810,13 +1813,18 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
     disconnect keeps its number whatever the card says, and then the operator is not given the card's VAT number. An event
     without a number fails without a call. The error is `e-invoice.channel-unavailable`.
   - *The state* keeps the number of the last accepted request. When the agreement of another number is ended, the one that is
-    connected stays connected.
+    connected stays connected. An accepted connect for the card's number replaces a connection for another one, whose agreement
+    goes on unseen. A connect whose answer was lost was never recorded as connected, so after the card is corrected its number
+    cannot be named in a disconnect either. In both cases the history has the number, and the way back is to set it on the card,
+    disconnect, and set the new one again.
   - *`e-invoice.channel-status`* has the card's number in the row. `connection.registrationNumber` is the one that is connected
     in the present environment. When they differ, the connection shows as not connected, as in 24f, with
     `connectedForAnotherNumber` true.
   - *The page* names the company and the number in the state and in the dialog, and sends that number. It has "End that
     connection" for one with another number. The disconnect dialog says that the agreement may also serve another program, which
-    then stops too; the connect dialog, that connecting may change an existing agreement.
+    then stops too; the connect dialog, that connecting may change an existing agreement. While a connection for another number
+    is shown, the connect dialog also says, with that number, that it will no longer be shown, that its agreement may go on and
+    cost money, and that it should be ended first. The connect is not blocked.
   - *Personal data.* The company's own number is not personal data, also of a sole trader (ADR 0024). It is not written in error
     or log texts.
 
@@ -1836,4 +1844,6 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
 | ES58d | Connected; the card is then corrected, or emptied | `e-invoice.channel-status`; disconnect with the connected number | Not connected, `connectedForAnotherNumber`; the operator is asked with the connected number |
 | ES58e | Connected for the old number; the card has a new one | Disconnect with the new number, accepted | The old one stays connected |
 | ES58f | A request whose event has no number | The outbound worker | `e-invoice.channel-connection-failed` without a call |
+| ES58g | Connected for the old number; the card has a new one | Connect with the new number, accepted; then the old number on the card, disconnect, the new number on the card | The new one is connected and the old one is not shown; then the operator is asked to end the old one, and the new one stays connected |
+| ES58h | A connect for the old number whose answer was lost, given up; the card has a new one | Disconnect with the old number; the same after the card was set back | `e-invoice.registration-number-not-confirmed`; requested |
 | ES59a | Connected in `test`, with a text and a last day to confirm; the server is now `live` | `e-invoice.channel-status`; connect with `live` | Not connected, `connectedElsewhere`, no text, no last day, nothing missing; then connected |
