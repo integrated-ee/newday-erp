@@ -57,6 +57,7 @@ public sealed class PluginCommandsTests
         "person-data.export",
         "person-data.reapply-erasure",
         "person-data.shred-document-key",
+        "policy.set-second-person",
         "policy.update",
         "release-ring.set",
         "rule-binding.set",

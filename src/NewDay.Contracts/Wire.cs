@@ -520,7 +520,7 @@ public enum QueueItemKind
 /// <param name="DecidedBy">Who approved or rejected it; null while pending.</param>
 /// <param name="RejectionReason">Why it was rejected, or null.</param>
 /// <param name="Note">The rejection's note, or null.</param>
-/// <param name="OwnMayApprove">True when the caller is the person the asking agent acts for and may approve it now (spec docs/specs/agent-journals.md decision 6).</param>
+/// <param name="OwnMayApprove">True when the request is the caller's own or their agent's and they may approve it now: an agent's general journals (spec docs/specs/agent-journals.md decision 6), or any such request while the company needs no second person (spec docs/specs/second-person-setting.md decision 9).</param>
 public sealed record ApprovalResponse(
     string Id,
     ApprovalStatus Status,

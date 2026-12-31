@@ -30,7 +30,7 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         category is Periods.Category or NumberSeries.DefinitionCategory or Schedules.Category or Schedules.RunCategory
             or PersonalDataStreams.SubjectCategory or PersonalDataLedgers.Category
             or FeatureFlags.Category or FeatureFlags.RingCategory or CompanyArchive.Category
-            or Policies.Category or Approvals.Category or Notices.Category
+            or Policies.Category or SecondPerson.Category or Approvals.Category or Notices.Category
             or CustomFields.Category or RuleBindings.Category or Numbering.PrefixesCategory;
 
     public void Register(IModuleBuilder builder) => builder
@@ -105,6 +105,8 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         .ListIndex<QueueItemState>(PolicyIndexes.QueueIndex, PolicyIndexes.QueueCategory, PolicyIndexes.QueueEntries)
         .SyncProjectionByKeys<ApprovalRequested, PendingCommand>(PolicyIndexes.PendingCommandCategory, PolicyIndexes.PendingCommandKeys, (_, _, e) => new PendingCommand(e.ApprovalId))
         .Handle<UpdatePolicy>(_policies.Update)
+        .Record<SecondPersonState>(SecondPerson.Category)
+        .Handle<SetSecondPerson>(PolicyHandlers.SetSecondPerson)
         .Handle<RequestApproval>(PolicyHandlers.RefuseRequest)
         .Handle<ApproveApproval>(PolicyHandlers.Approve)
         .Handle<RejectApproval>(PolicyHandlers.Reject)
@@ -252,6 +254,17 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
                 "record",
                 "policy-changed-by-update",
                 new SuggestedCommand(ContractNameAttribute.Of(typeof(UpdatePolicy))!, "Change the policy to the earlier version's rules.")));
+        }
+
+        if (record is { Category: SecondPerson.Category })
+        {
+            // Spec second-person-setting decision 3: the same, for the company's second-person setting.
+            return Decision.Refuse(new TypedError(
+                PolicyErrorCodes.RestoreThroughUpdate,
+                "Whether a second person is needed is not set back with record.restore-version; a person changes it again with policy.set-second-person.",
+                "record",
+                "policy-changed-by-update",
+                new SuggestedCommand(ContractNameAttribute.Of(typeof(SetSecondPerson))!, "Say again whether the company needs a second person.")));
         }
 
         if (record is { Category: RuleBindings.Category })

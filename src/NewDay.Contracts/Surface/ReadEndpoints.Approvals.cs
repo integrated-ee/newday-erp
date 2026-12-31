@@ -44,6 +44,9 @@ internal static partial class ReadEndpoints
         // The history has the time of the commit, which is a second reading of the clock.
         var row = await states.GetStateAsync(
             context.Tenant, StreamId.For(PolicyIndexes.QueueCategory, record.Key), http.RequestAborted).ConfigureAwait(false);
+
+        // Whether one's own request is one's own to approve, now (spec second-person-setting decisions 5 and 9).
+        var setting = await states.GetStateAsync(context.Tenant, SecondPerson.Record(context.Company), http.RequestAborted).ConfigureAwait(false);
         var catalog = services.GetRequiredService<ModuleCatalog>();
         var reads = services.GetRequiredService<IReadAccessPolicy>();
 
@@ -56,7 +59,7 @@ internal static partial class ReadEndpoints
             (row?.State as QueueItemState)?.OpenedAt,
             ActorOf(approval.RequestedBy),
             approval.OnBehalfOf is { } person ? ActorOf(person) : null,
-            Own: context.Actor == approval.RequestedBy || context.Actor == approval.OnBehalfOf,
+            Own: Approvals.IsOwn(approval, context.Actor),
             [.. approval.Steps.Select(shown.Step)],
             approval.FollowUps is { } along ? [.. along.Select(shown.FollowUp)] : null,
             new ApprovalPolicyResponse(approval.Decision.Rule, approval.Decision.PolicyVersion, approval.Decision.ConsequenceClass, approval.Decision.FollowUp),
@@ -66,7 +69,7 @@ internal static partial class ReadEndpoints
             approval.DecidedBy is { } decider ? ActorOf(decider) : null,
             approval.Reason,
             approval.Note,
-            OwnMayApprove: Approvals.OwnPersonMayApprove(approval, context.Actor)));
+            OwnMayApprove: Approvals.OwnMayApprove(approval, context.Actor, SecondPerson.IsRequired(setting?.State as SecondPersonState))));
     }
 
     private static ApprovalActor ActorOf(Actor actor) => new(actor.Kind, actor.Id);

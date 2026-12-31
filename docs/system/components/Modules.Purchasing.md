@@ -9,7 +9,7 @@
 > Modules.Finance.
 
 **Specs:** [slice-2/purchases](../../specs/slice-2/purchases.md), [slice-3/bank](../../specs/slice-3/bank.md) (B28,
-B80–B95: callback and four-eyes), [slice-4/parties](../../specs/slice-4/parties.md),
+B80–B95: callback and four-eyes), [second-person-setting](../../specs/second-person-setting.md) (#1107), [slice-4/parties](../../specs/slice-4/parties.md),
 [slice-4/custom-fields](../../specs/slice-4/custom-fields.md), [slice-4/personal-data](../../specs/slice-4/personal-data.md),
 [vat-from-item](../../specs/vat-from-item.md), [vat-treatment-person-only](../../specs/vat-treatment-person-only.md),
 [registration-normalisation](../../specs/registration-normalisation.md), [party-snapshot](../../specs/party-snapshot.md),
@@ -32,7 +32,8 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
 - **Callback phone**: the number on file a bank account change is called back on. Only a person signed in now
   sets it.
 - **Four-eyes**: the confirmer is neither the requester, nor the person who recorded the latest callback, nor the
-  person who last set the callback phone.
+  person who last set the callback phone. In a company that needs no second person (#1107) one person may do all of it; the
+  callback to the number on file and its confirmed outcome are still required.
 - **Vendor's document number**: the vendor's own invoice or credit memo number. Unique per vendor while it holds.
 - Invoice (series `PI`), credit memo (series `PC`); a credit memo credits one posted invoice in full, or is
   **standalone** (own lines, the vendor's credit memo number required).
@@ -83,6 +84,12 @@ restore), with these differences:
 | `vendor.record-bank-account-callback` | Appends a callback (who, number, `calledAt` as UTC, outcome `confirmed`/`denied`/`no-answer`, contact name) to the pending change. Only a person signed in now. | `vendor.callback-needs-person`, `vendor.no-pending-bank-account-change` (also when the pending change has no recorded requester), `vendor.callback-number-not-on-file` |
 | `vendor.confirm-bank-account-change` | Pending list becomes the accounts in effect; clears the pending change; updates the IBAN index rows of every IBAN added or removed. Requires a reason and step-up sign-in; only a person signed in now. | `vendor.bank-account-change-needs-person`, `vendor.no-pending-bank-account-change`, `vendor.callback-required`, `vendor.callback-not-confirmed` (latest callback), `vendor.callback-number-not-on-file` (latest callback went to another number than the one on file now), `vendor.four-eyes-same-person` (requester, callback recorder or phone setter) |
 | `vendor.reject-bank-account-change` | Drops the pending change and its four-eyes data (anyone). | `vendor.no-pending-bank-account-change` |
+
+**A company that needs no second person** (#1107, [second-person-setting](../../specs/second-person-setting.md) decisions 7 and 10). While
+`SecondPerson.IsRequired` is false, `vendor.confirm-bank-account-change` and `vendor.set-callback-phone` skip only the rules that
+compare persons (`vendor.four-eyes-same-person`). A phone put on file while a change waits gets the warning
+`vendor.callback-phone-same-person`. The setting is read when the command runs, so a change requested while it was off
+needs a second person again once it is on.
 
 These four-eyes rules are module rules until the policy engine (#32) takes them over (comment on
 `ConfirmVendorBankAccountChange`).
@@ -241,7 +248,7 @@ None.
 | Every entry balances, replay rebuilds state, payables and VAT invariants over random invoices and credit memos | `PurchasePropertyTests.Random_purchase_invoices_and_credit_memos_keep_the_payables_and_VAT_invariants` |
 | Retrying any committed purchase document returns its stored result and changes nothing | `PurchasePropertyTests.Retrying_any_committed_purchase_document_returns_its_stored_result_and_changes_nothing` |
 | A vendor's bank accounts in effect change only through a person's confirmation | `PurchasePropertyTests.A_vendors_bank_accounts_in_effect_change_only_through_a_confirmation_by_a_person` |
-| Callback and four-eyes rules | `VendorFourEyesTests` (B80–B95), `VendorBankAccountTests`, `VendorCallbackPhoneReviewTests` |
+| Callback and four-eyes rules | `VendorFourEyesTests` (B80–B95), the second-person tests of #1107, `VendorBankAccountTests`, `VendorCallbackPhoneReviewTests` |
 | Only a person signed in now sets the callback phone, records a callback or confirms a change, on every route (#859); `vendor.update` keeps its own check | `SetVendorCallbackPhonePersonOnlyTests`, `RecordVendorBankAccountCallbackPersonOnlyTests`, `ConfirmVendorBankAccountChangePersonOnlyTests`, `VendorUpdateNotPersonOnlyTests` |
 | Standalone credit memos keep payables, numbers, reverse charge and reversals consistent | `StandaloneCreditMemoPropertyTests`, `StandaloneCreditMemoTests`, `StandaloneCreditMemoReversalTests`, `StandaloneCreditMemoPostgresTests` |
 | Simulate equals commit | `PurchaseKernelParityTests` |

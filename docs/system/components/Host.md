@@ -11,6 +11,7 @@
 **Specs:** [platform-hooks-invites](../../specs/platform-hooks-invites.md) (hosted modules, invite links),
 [generated-module-routes](../../specs/generated-module-routes.md) (module routes and their drift check),
 [system-modules](../../specs/system-modules.md) (`GET /system/modules`),
+[second-person-setting](../../specs/second-person-setting.md) (#1107),
 [slice-2/identity](../../specs/slice-2/identity.md), [ui-permissions](../../specs/ui-permissions.md) (`GET /me/commands`),
 [home-key-figures](../../specs/home-key-figures.md) (member operations),
 [slice-4/personal-data](../../specs/slice-4/personal-data.md), [slice-2/currencies](../../specs/slice-2/currencies.md)
@@ -135,7 +136,8 @@ Identity has no events of its own; its records are versioned and their history i
   localizations, and for the caller's company its country, country packs and which extension points are provided or
   missing. Composed by `SystemOverview.Build` from the catalog; the Setup page view `system.modules` (nav order 120)
   opens the web page. Each pack row has its status and the notice of its automatic update (#505, spec
-  auto-pack-updates §7).
+  auto-pack-updates §7). `secondPersonRequired` (#1107) says whether the company needs a second person; true without a company
+  or a record. `policy.set-second-person` is in `setup.admin`, beside `policy.update`.
 - **Scopes (#505).** `setup.admin` names `countrypack.apply` and `countrypack.acknowledge-update` explicitly rather
   than `countrypack.*`, so the pack update worker's internal commands (`countrypack.apply-additions`,
   `countrypack.record-additions-refusal`) have no scope and no route. For the same reason it names `year-end.close`,

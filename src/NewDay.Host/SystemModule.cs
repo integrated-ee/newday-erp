@@ -56,8 +56,8 @@ public sealed class SystemModule : IHostedModule
         OperationId,
         "System and modules",
         "Shows the core's version, commit, kernel schema and contract version, the installed modules and localizations with their versions and the "
-            + "extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest) "
-            + "and which extension points are provided or missing.",
+            + "extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest), "
+            + "which extension points are provided or missing, and whether the company needs a second person.",
         null,
         typeof(SystemModulesResponse),
         "The core, the installed modules and extension points, and the company's localization.",
@@ -120,12 +120,20 @@ public sealed class SystemModule : IHostedModule
         var contracts = services.GetRequiredService<ContractSet>();
         CompanyCountryPacks? company = null;
         var bindings = new List<RuleBindingVersion>();
-        if (catalog.CompanyCountryPacks is { } reader
-            && await ContractEndpoints.ReadScopeOfAsync(http, caller).ConfigureAwait(false) is { } scope)
+        var secondPersonRequired = true;
+        if (await ContractEndpoints.ReadScopeOfAsync(http, caller).ConfigureAwait(false) is { } scope)
         {
-            company = await reader.ReadAsync(scope, http.RequestAborted).ConfigureAwait(false);
+            if (catalog.CompanyCountryPacks is { } reader)
+            {
+                company = await reader.ReadAsync(scope, http.RequestAborted).ConfigureAwait(false);
+            }
+
             if (scope.Company.Value != Guid.Empty)
             {
+                // Spec second-person-setting decision 9: required unless the company's record says otherwise.
+                var setting = await scope.State.GetStateAsync(scope.Tenant, SecondPerson.Record(scope.Company), http.RequestAborted).ConfigureAwait(false);
+                secondPersonRequired = SecondPerson.IsRequired(setting?.State as SecondPersonState);
+
                 // The company's binding record of each decision rule (docs/specs/rule-bindings.md §6); none means built-in.
                 foreach (var rule in catalog.DecisionRules)
                 {
@@ -140,7 +148,7 @@ public sealed class SystemModule : IHostedModule
 
         var core = SystemOverview.Core(CoreVersion, KernelSchema.CurrentVersion, contracts.Version);
         var demoData = services.GetService<DemoDataAllowance>()?.Allowed ?? false;
-        return Results.Json(SystemOverview.Build(core, catalog, company, bindings, demoData), ContractJson.Options);
+        return Results.Json(SystemOverview.Build(core, catalog, company, bindings, demoData) with { SecondPersonRequired = secondPersonRequired }, ContractJson.Options);
     }
 
     /// <summary>The <c>NewDay.Kernel</c> assembly's informational version, e.g. <c>1.0.0+3f2a9c1</c>.</summary>

@@ -275,6 +275,8 @@ export class ApprovalCardServer {
   refused: Refusal | null = null;
   /** The same, for the execution only (it changed between the two). */
   refusedOnExecute: Refusal | null = null;
+  /** Whether the company needs a second person (spec second-person-setting). */
+  secondPersonRequired = true;
   /** No request gets an answer. */
   offline = false;
   /** Reads of the request get no answer. */
@@ -392,8 +394,13 @@ export class ApprovalCardServer {
 
   private owns = (r: RequestJson) => [r.requestedBy.id, r.onBehalfOf?.id].includes(this.caller.id);
 
-  /** Spec agent-journals decision 6: it waits, the caller is the person the agent acts for, and the flag is stored. */
-  private ownMayApprove = (r: RequestJson) => r.status === 'pending' && r.onBehalfOf?.id === this.caller.id && r.ownPersonMayApprove === true;
+  /**
+   * Spec agent-journals decision 6: it waits, the caller is the person the agent acts for, and the flag is stored. Spec
+   * second-person-setting decision 9: it waits, it is the caller's own, a person, and the company needs no second one.
+   */
+  private ownMayApprove = (r: RequestJson) =>
+    r.status === 'pending' &&
+    ((r.onBehalfOf?.id === this.caller.id && r.ownPersonMayApprove === true) || (!this.secondPersonRequired && this.caller.kind === 'person' && this.owns(r)));
 
   private queue(): unknown[] {
     const waiting = [...this.requests.values()]

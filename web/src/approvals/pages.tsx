@@ -35,6 +35,10 @@ export function ApprovalPage() {
 /** A request for nothing but to take the company out of the archive: the one that can be answered in there (#885). */
 const asksToUnarchive = ({ steps }: Approval): boolean => steps.length === 1 && steps[0]!.command === 'company.unarchive';
 
+/** An agent's request for nothing but general journals (spec agent-journals decision 8): its person checks the lines. */
+const isAgentsJournal = ({ requestedBy, steps }: Approval): boolean =>
+  requestedBy.kind === 'agent' && steps.length > 0 && steps.every(({ command }) => command === 'journal.post' || command === 'journal.reverse');
+
 function BackToQueue() {
   return <Link to={QUEUE_HREF}>{useI18n().t('card.back')}</Link>;
 }
@@ -113,7 +117,8 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
   const mayReject = permitted?.('approval.reject') ?? true;
   // In an archived company nothing can be changed, so nothing is answered either (decision 19), but for the way out of there.
   const closed = (company.archived === true && !asksToUnarchive(request)) || told === 'archived' || (effect.kind === 'refused' && effect.why === 'archived');
-  // A person's own request, or their agent's, is for another person; a journal their agent prepared they may approve themselves.
+  // A person's own request, or their agent's, is for another person, unless the server says they may approve it:
+  // a journal their agent prepared, or anything of theirs in a company that needs no second person (#1107).
   const mine = own && request.ownMayApprove && mayApprove;
   const forAnother = own && !mine;
   const canApprove = pending && !forAnother && mayApprove && !closed && effect.kind !== 'refused';
@@ -155,7 +160,7 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
               {told && <p className="notice notice-warning">{t(TOLD[told])}</p>}
             </div>
             {told === 'unknown' && retry}
-            {canApprove && mine && <p>{t('card.agentPrepared')}</p>}
+            {canApprove && mine && <p>{t(isAgentsJournal(request) ? 'card.agentPrepared' : 'card.ownCheck')}</p>}
             {others > 0 && <p>{t('card.inner', { count: others })}</p>}
             <div className="button-row">
               {canApprove && (

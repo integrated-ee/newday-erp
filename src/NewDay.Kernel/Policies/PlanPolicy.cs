@@ -207,8 +207,8 @@ internal static class PlanPolicy
 
             // Spec agent-journals decision 5: approving one's own agent's request counts only when it runs at once, so a plan
             // that would wait with it is refused now; nobody could approve it as that person later.
-            case AutonomyLevel.ApprovalRequired when outcome.Succeeded && OwnApproval(context, plan, state) is { } own:
-                return Refusal(own.Approve, [.. reads, own.Read], own.Error) with { Policy = decision };
+            case AutonomyLevel.ApprovalRequired when outcome.Succeeded && OwnApproval(context, plan, state, reads) is { } own:
+                return Refusal(own.Approve, reads, own.Error) with { Policy = decision };
 
             case AutonomyLevel.ApprovalRequired when outcome.Succeeded && outcome.Steps.Count + 1 > maxSteps:
                 // Running the approval adds its approve step: a proposal that could not run then is not stored (spec
@@ -279,17 +279,33 @@ internal static class PlanPolicy
 
     /// <summary>
     /// The first approval among the plan's commands that only a plan which runs at once may give (<see cref="PolicyHandlers.SelfApproval"/>),
-    /// with its refusal and the read it rests on; null when there is none.
+    /// with its refusal; null when there is none. While the company needs no second person there is none (spec
+    /// second-person-setting decision 6). What the answer rests on joins <paramref name="reads"/>, also when it is null: the
+    /// request is stored on it.
     /// </summary>
-    private static (Command Approve, TypedError Error, VersionRead Read)? OwnApproval(CommandContext context, CommandPlan plan, IStateView state)
+    private static (Command Approve, TypedError Error)? OwnApproval(CommandContext context, CommandPlan plan, IStateView state, List<RecordedRead> reads)
     {
+        bool SecondPersonRequired()
+        {
+            var record = SecondPerson.Record(context.Company);
+            var setting = state.Load(record);
+            if (!reads.Any(r => r.Stream == record))
+            {
+                reads.Add(new VersionRead(record, setting.Version));
+            }
+
+            return SecondPerson.IsRequired(setting.State as SecondPersonState);
+        }
+
+        var signedIn = RequiresSignedInPersonAttribute.IsSignedInPerson(context);
         foreach (var approve in plan.Commands.OfType<ApproveApproval>())
         {
             var stream = Approvals.Stream(context.Company, approve.ApprovalId);
             var stored = state.Load(stream);
-            if (stored.State is ApprovalState approval && PolicyHandlers.SelfApproval(approval, context, atOnce: false) is { } error)
+            if (stored.State is ApprovalState approval && PolicyHandlers.SelfApproval(approval, context.Actor, signedIn, atOnce: false, SecondPersonRequired) is { } error)
             {
-                return (approve, error, new VersionRead(stream, stored.Version));
+                reads.Add(new VersionRead(stream, stored.Version));
+                return (approve, error);
             }
         }
 

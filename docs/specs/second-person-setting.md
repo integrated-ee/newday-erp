@@ -55,7 +55,7 @@ same person, also after the change was requested (decision 10).
    holds also when all are one person. Nothing is marked as checked by two people.
 8. **Turning it off warns** (`policy.second-person-off`, the command is still accepted): *One person can now approve their
    own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.* / *Nüüd
-   saab üks inimene oma taotlusi ise kinnitada ja tarnija uue pangakonto üksi kinnitada. Helista tarnijale alati numbril, mis sul juba on.*
+   saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on.*
 9. **Reads and web.**
    - `GET /approvals/{approvalId}` gives `ownMayApprove` true also when the setting is off, for a pending request the caller
      asked for or that was made for them, when the caller is a person. The card then shows the effect, *Approve* and *Withdraw*, with *This is your own request,
@@ -100,7 +100,7 @@ same person, also after the change was requested (decision 10).
 | SP19 | Off; Bot's request of SP6 | Ann, Ben and Bot read it | `ownMayApprove` true, false, false |
 | SP20 | SP19; then the setting is turned on while the card is open | Ann opens the card, at 320 px too, in both languages; presses *Approve* | The text of decision 9, the effect, *Approve*, *Withdraw*. *Approve* works; with the setting on again the refusal is shown and the request waits |
 | SP21 | No record; then SP1 | Ann opens *System and modules* and presses *Change*, in both languages; with a sign-in that is too old; Bot reads `get_system_modules` | *Required*, then *Not needed*; the reason, the warning in the preview, the commit; the sentence about signing in again; the present value |
-| SP22 | SP2 (off, then on) | Bot, Ann and a schedule run `record.restore-version` of the record to version 1 | `policy.restore-through-update`; still on |
+| SP22 | SP2 (off, then on) | Bot, Ann and a schedule run `record.restore-version` of the record to version 1 | `policy.restore-through-update`; still on. A new schedule with that step: `schedule.command-not-schedulable` |
 | SP23 | — | Ann sends the command with `customer.create`, before or after it; with `approval.approve` of Bot's request | `kernel.invalid-plan`; nothing saved, nothing waits |
 | SP24 | Off; rule (person, `customer.create`, *approval-required*) | Ann sends `approval.approve` of Bot's request with `customer.create`, then approves her own plan | It waits; then both run |
 | SP25 | Off, on PostgreSQL; the setting is turned on between decision and commit | Ann approves as SP6 and as SP11; confirms as SP12 | Decided again: `approval.self-approval` twice; `vendor.four-eyes-same-person`; nothing is approved or confirmed |

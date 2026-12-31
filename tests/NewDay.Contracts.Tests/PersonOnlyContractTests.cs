@@ -58,6 +58,7 @@ public sealed class PersonOnlyContractTests
         "e-invoice.disconnect-channel",
         "payment-file.create",
         "payment-file.regenerate",
+        "policy.set-second-person", // second-person-setting decision 3 (#1107)
         "vat.amend-return",
         "vat.file-return",
         "vat.set-first-period",

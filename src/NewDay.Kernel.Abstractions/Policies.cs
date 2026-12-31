@@ -71,7 +71,7 @@ public static class Policies
     public const string ConsequenceClassRule = "consequence-class";
 
     /// <summary>The governance commands no policy checks and no rule may name.</summary>
-    public static IReadOnlyList<string> ExemptCommands { get; } = ["policy.update", "approval.approve", "approval.reject", "notice.dismiss"];
+    public static IReadOnlyList<string> ExemptCommands { get; } = ["policy.update", "policy.set-second-person", "approval.approve", "approval.reject", "notice.dismiss"];
 
     /// <summary>The policy record of a company.</summary>
     /// <param name="company">The company.</param>
@@ -242,11 +242,11 @@ public static class PolicyErrorCodes
     [NextStep("et", "Paranda tingimus; kirjuta summad punktiga, nt 2000.0.")]
     public const string ConditionInvalid = "policy.condition-invalid";
 
-    /// <summary>The generic record set-back named the policy record.</summary>
-    [Text("en", "The policy is set back by changing it again.")]
-    [Text("et", "Poliitika taastatakse seda uuesti muutes.")]
-    [NextStep("en", "Change the policy with the earlier rules.")]
-    [NextStep("et", "Muuda poliitikat varasemate reeglitega.")]
+    /// <summary>The generic record set-back named the policy record or the company's second-person record; it suggests the record's own command.</summary>
+    [Text("en", "This setting is set back by changing it again.")]
+    [Text("et", "See säte taastatakse seda uuesti muutes.")]
+    [NextStep("en", "Change it again to what it was before.")]
+    [NextStep("et", "Muuda see uuesti selliseks, nagu see varem oli.")]
     public const string RestoreThroughUpdate = "policy.restore-through-update";
 
     /// <summary>
@@ -259,6 +259,11 @@ public static class PolicyErrorCodes
     [NextStep("en", "Compare fields directly, without lists, regular expressions or very long conditions.")]
     [NextStep("et", "Võrdle välju otse, ilma loendite, regulaaravaldiste ja väga pikkade tingimusteta.")]
     public const string ConditionNotAllowed = "policy.condition-not-allowed";
+
+    /// <summary>A warning of <c>policy.set-second-person</c> that turns the second person off (spec second-person-setting decision 8). No args.</summary>
+    [Text("en", "One person can now approve their own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.")]
+    [Text("et", "Nüüd saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on.")]
+    public const string SecondPersonOff = "policy.second-person-off";
 }
 
 /// <summary>Pending approvals (spec policy-engine decisions 5, 8–10): one event stream per approval.</summary>
@@ -299,6 +304,28 @@ public static class Approvals
         return approval is { Status: ApprovalStatus.Pending, OwnPersonMayApprove: true }
             && actor.Kind == ActorKind.Person
             && approval.OnBehalfOf == actor;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="actor"/> may approve the waiting request although it is their own or their agent's: always when
+    /// the request itself says so (<see cref="OwnPersonMayApprove(ApprovalState, Actor)"/>), else only while the company needs no
+    /// second person (spec docs/specs/second-person-setting.md decision 9). Only a person may. False for anybody else's request.
+    /// </summary>
+    /// <param name="approval">The request.</param>
+    /// <param name="actor">Who reads it.</param>
+    /// <param name="secondPersonRequired">Whether the company needs a second person (<see cref="SecondPerson.IsRequired(IReadContext, CompanyId)"/>).</param>
+    public static bool OwnMayApprove(ApprovalState approval, Actor actor, bool secondPersonRequired) =>
+        OwnPersonMayApprove(approval, actor)
+        || (!secondPersonRequired && approval.Status == ApprovalStatus.Pending && actor.Kind == ActorKind.Person && IsOwn(approval, actor));
+
+    /// <summary>Whether <paramref name="actor"/> asked for the request or is the person it was made for.</summary>
+    /// <param name="approval">The request.</param>
+    /// <param name="actor">The actor.</param>
+    public static bool IsOwn(ApprovalState approval, Actor actor)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        ArgumentNullException.ThrowIfNull(actor);
+        return approval.RequestedBy == actor || approval.OnBehalfOf == actor;
     }
 }
 

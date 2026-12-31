@@ -16,7 +16,7 @@
 [custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
 [company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
 [system-modules](../../specs/system-modules.md), [company-archive](../../specs/company-archive.md),
-[agent-journals](../../specs/agent-journals.md).
+[agent-journals](../../specs/agent-journals.md), [second-person-setting](../../specs/second-person-setting.md).
 **ADRs:** [0001](../../adr/0001-solution-foundation.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0003 PostgreSQL kernel](../../adr/0003-postgresql-kernel.md), [0006](../../adr/0006-master-data-projections-simulate.md),
 [0013 account names](../../adr/0013-chart-of-accounts-and-account-names.md), [0015 list indexes](../../adr/0015-list-indexes.md),
@@ -129,6 +129,7 @@ them, `KernelModule.OwnsCategory`; anything else is refused `kernel.reserved-str
 | `release-ring` | `{tenant}` | record | `ReleaseRingState` |
 | `company-archive` | `{company}` | record | `CompanyArchiveState` (`Archived`; no record = not archived; #699) |
 | `policy` | `{company}` | record | `PolicyState` (rules per actor kind and command) |
+| `second-person` | `{company}` | record | `SecondPersonState` (`Required`; no record = required; #1107) |
 | `approval` | `{company}:{approvalId}` | events | `ApprovalState` (stored steps and follow-ups, requester, scopes, status) |
 | `notice` | `{company}:{noticeId}` | events | `NoticeState` |
 | `schema.fields` | `{company}:{entity}` | record | `CustomFieldSet` |
@@ -233,7 +234,8 @@ refused `auth.company-required` (field `companyId`). `record.restore-version` on
 `company.archive-restore-not-supported`. `company.archive` reads the company's policy (#994, `UnarchiveRules`): it is
 refused `company.nobody-can-unarchive` while the rules let no person run `company.unarchive`, since an archived company's
 policy cannot be changed, and warns `company.unarchive-depends-on-policy` when they ask for a second person, let only
-persons they name, or have a condition (rule `somebody-can-unarchive`, arg `policyRule`). The kernel does not know who has
+persons they name, or have a condition (rule `somebody-can-unarchive`, arg `policyRule`). In a company that needs no second
+person (#1107) a rule without a condition that asks for approval is not a reason to warn: that person may answer it. The kernel does not know who has
 the right to the command. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
 `company.archived` (rule `company-not-archived`, arg `command`, suggests `company.unarchive`) while that company is
@@ -288,13 +290,34 @@ Spec: [agent-journals](../../specs/agent-journals.md).
   that reads derived facts nobody derived for the agent. The read of the policy record goes with the request, also when there is
   none yet (version 0, for this class only), so a policy saved before the commit decides it again. Rules saved later change nothing (AJ28). Null, on a request stored
   before the flag, means no.
-- **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. It lets that person approve when
+- **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. While the company requires a second
+  person (the next section says what holds otherwise) it lets that person approve when
   the flag is set, their `approval.approve` runs at once and they are signed in now; without a known sign-in time it refuses
   with `kernel.signed-in-person-required`. Inside another request the flag counts neither for whoever asked for that request, as whom the stored
   `approval.approve` runs, nor for whoever approves it now. A plan that
   approves one's own agent's request and would itself have to wait is refused `approval.self-approval` when it is asked for,
   simulated too, so nothing is stored.
 - **The audit** of the journal names the agent, the person it acted for and the approver, who may be the same person.
+
+### Whether a second person is needed (#1107)
+
+Spec: [second-person-setting](../../specs/second-person-setting.md).
+
+- **The command** `policy.set-second-person` (`required`) saves `second-person/{company}`; the same value saves nothing. Turning
+  it off warns `policy.second-person-off`. It is a governance command: no policy rule names it, no defaulter touches it, no
+  schedule, follow-up or plugin runs it, and `record.restore-version` of its record is refused
+  `policy.restore-through-update`. A plan with any other command beside it is refused `kernel.invalid-plan` (rule
+  `second-person-alone`) before the policy is judged.
+- **Four eyes.** `PolicyHandlers.SelfApproval` reads the setting when somebody approves their own or their agent's request that
+  the flag of #1105 does not cover. Required, or no record: `approval.self-approval`. Not needed: a person with a known sign-in
+  time may approve; anybody else is refused `kernel.signed-in-person-required`. Nothing changes for other people's requests.
+- **Requests inside requests.** `PlanRunner.StoredCommands` checks, at every depth, the approver of now and everyone whose stored
+  plan leads there, each with the sign-in they had (a stored step has that of the time it was asked). So a plan stored while
+  the setting was off is refused once it is on again; another person who approves it is told that it approves a request of the
+  plan's own asker, and to reject it. `PlanPolicy.OwnApproval` makes the same check when a plan that would itself
+  wait is asked for, and stores nothing on a refusal.
+- **Reads.** The setting is a recorded read of the step that used it, also when there is no record, so a setting
+  committed between decision and commit decides the plan again.
 
 ### Policy on sync-reactor follow-ups (#562)
 
@@ -305,7 +328,7 @@ Spec: [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md).
   `[ClockDate]`), the step index of its root (the submitted command whose chain added it), whether it is a follow-up,
   and the innermost approval whose run it belongs to. It is not on the result or the wire.
 - **What is judged.** `PlanPolicy.Apply` now decides the plan first, then judges every lineage entry except the
-  governance commands (`policy.update`, `approval.approve`, `approval.reject`, `notice.dismiss`, `approval.request`)
+  governance commands (`policy.update`, `policy.set-second-person`, `approval.approve`, `approval.reject`, `notice.dismiss`, `approval.request`)
   and the steps an approval runs (its stored commands and their follow-ups). Submitted commands after a refused step,
 which the decision never reached, are judged too, after the reached steps, so their policy refusal still comes first.
 Rule matching and consequence classes see
@@ -892,7 +915,7 @@ Decisions: the orchestrator's on #813, the decision lead's and the orchestrator'
 - **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
   `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan
   runner, by contract name for the scheduler). A declared `[InternalCommand]` and a code that is not an error code are
-  catalog problems. Thirteen commands declare it today (the table below); the modules' own person checks for them are
+  catalog problems. Fourteen commands declare it today (the table below); the modules' own person checks for them are
   gone.
 - **Checked per step by `PlanRunner.Decide`** (`PersonOnly`), in simulate and execute alike, after the step-up rule and
   before the reason checks and the step's hooks: a follow-up at any depth is refused `kernel.person-only-in-follow-up`
@@ -921,6 +944,7 @@ Decisions: the orchestrator's on #813, the decision lead's and the orchestrator'
 | `vendor.record-bank-account-callback` (#859) | `vendor.callback-needs-person` | `callback-by-person` | | |
 | `vendor.set-callback-phone` (#859) | `vendor.callback-phone-needs-person` | `callback-phone-by-person` | `phone` | yes |
 | `company.unarchive` (#859) | `company.unarchive-needs-person` | `person-required` | | |
+| `policy.set-second-person` (#1107) | `policy.person-required` | `person-required` | | yes |
 
 `PersonOnlyCommandTests` (Architecture.Tests) pins these commands with their codes, rules and fields, and the commands
 decided to keep their module's or the kernel's own check (listed in the ADR).

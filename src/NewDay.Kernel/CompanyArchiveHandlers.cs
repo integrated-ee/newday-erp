@@ -17,7 +17,14 @@ internal static class CompanyArchiveHandlers
             return decision;
         }
 
-        var (nobody, notEverybody) = UnarchiveRules.Of(reads.Get<PolicyState>(Policies.Record(reads.Context.Company))?.Rules ?? []);
+        var rules = reads.Get<PolicyState>(Policies.Record(reads.Context.Company))?.Rules ?? [];
+        var (nobody, notEverybody) = UnarchiveRules.Of(rules);
+        if (notEverybody is not null && !SecondPerson.IsRequired(reads, reads.Context.Company))
+        {
+            // Spec second-person-setting decision 11: whoever asks may then approve the unarchiving too.
+            (nobody, notEverybody) = UnarchiveRules.Of(rules, secondPersonRequired: false);
+        }
+
         return nobody is not null ? Decision.Refuse(CompanyArchive.NobodyCanUnarchiveError(nobody.Code))
             : notEverybody is not null ? decision.AndWarn(new TypedError(
                 CompanyArchiveErrorCodes.UnarchiveDependsOnPolicy,

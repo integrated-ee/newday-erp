@@ -161,6 +161,14 @@ public static class PurchaseErrors
     [NextStep("et", "Kinnita või lükka kõigepealt ootel pangakonto muudatus tagasi.")]
     public const string VendorCallbackPhoneLockedWhilePending = "vendor.callback-phone-locked-while-pending";
 
+    /// <summary>
+    /// A warning of <c>vendor.set-callback-phone</c> while a bank account change waits in a company that needs no second person
+    /// (spec second-person-setting decision 10). No args.
+    /// </summary>
+    [Text("en", "Use a number from your own records, not from the request or the invoice.")]
+    [Text("et", "Kasuta numbrit oma andmetest, mitte taotlusest ega arvelt.")]
+    public const string VendorCallbackPhoneSamePerson = "vendor.callback-phone-same-person";
+
     /// <summary>A phone number is not an optional '+' and 7 to 15 digits once spaces, dashes and brackets are removed.</summary>
     [Text("en", "The phone number is not valid.")]
     [Text("et", "Telefoninumber ei sobi.")]

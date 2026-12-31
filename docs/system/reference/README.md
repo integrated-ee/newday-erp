@@ -26,7 +26,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [payments](payments.md) | 10 | 8 |
 | [period](period.md) | 2 | 0 |
 | [planning](planning.md) | 6 | 4 |
-| [policy](policy.md) | 1 | 0 |
+| [policy](policy.md) | 2 | 0 |
 | [projects](projects.md) | 19 | 12 |
 | [purchasing](purchasing.md) | 17 | 7 |
 | [release-ring](release-ring.md) | 1 | 0 |

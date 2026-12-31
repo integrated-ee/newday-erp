@@ -75,6 +75,19 @@ public sealed class PlanRunner
         // The queue lists items by when they were raised, by the kernel's clock at PostgreSQL's precision (microseconds).
         var utc = _time.GetUtcNow().ToUniversalTime();
         var now = new DateTimeOffset(utc.Ticks - (utc.Ticks % 10), TimeSpan.Zero);
+        // The second-person setting changes alone (spec second-person-setting decision 3): refused before the policy and any hook,
+        // so it never waits inside another plan's approval and never lets a later step of its own plan through.
+        if (plan.Commands.Count > 1 && plan.Commands.FirstOrDefault(c => c is SetSecondPerson) is { } alone)
+        {
+            return new PlanOutcome(
+                [Refused(alone, [], new TypedError(
+                    KernelErrorCodes.InvalidPlan,
+                    $"{ContractNameAttribute.Of(typeof(SetSecondPerson))} runs alone; send the other commands in a plan of their own.",
+                    rule: "second-person-alone"))],
+                [],
+                new Dictionary<string, NumberSeriesAdvance>());
+        }
+
         var outcome = PlanPolicy.Apply(_catalog, context, plan, state, now, _maxSteps, wanted => Decide(context, plan, state, numbers, mode, checkMarked: agentWithoutReason is null, wanted));
 
         // What the policy adds after the steps (its reads, the approval request and notice) counts too (decision 17): a
@@ -572,10 +585,16 @@ public sealed class PlanRunner
                     // The approval runs exactly the stored commands, with their ids, right after it in this plan. When an
                     // approval's plan approves this one, the step ran as whoever asked for that plan (stepContext), within the
                     // scopes everyone so far agreed to; whoever approves now answers for it too (decision 16).
-                    var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(origin?.Approver ?? context, stepContext.Scopes, nested: origin is not null, approve.ApprovalId, overlay);
+                    var settingReads = new RecordingReadContext(stepContext, overlay, _catalog) { HasErasureLog = _hasErasureLog, Footprint = footprint };
+                    var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(origin?.Approver ?? context, stepContext.Scopes, origin?.Askers ?? [], nested: origin is not null, approve.ApprovalId, overlay, settingReads);
+                    if (settingReads.Reads.Where(r => !steps[^1].Reads.Any(s => s.Stream == r.Stream)).ToArray() is { Length: > 0 } settingRead)
+                    {
+                        steps[^1] = steps[^1] with { Reads = [.. steps[^1].Reads, .. settingRead] };
+                    }
+
                     if (problem is not null)
                     {
-                        steps[^1] = Refused(step.Command, step.Reads, problem);
+                        steps[^1] = Refused(step.Command, [.. step.Reads, .. settingReads.Reads], problem);
                         break;
                     }
 
@@ -841,10 +860,12 @@ public sealed class PlanRunner
     /// the person it acted for, with the stored provenance and correlation id and the scopes its token and
     /// <paramref name="ceiling"/> allow (spec policy-engine decisions 8 and 16: the approver's, and in a nested approval those
     /// of everyone whose plan approves it); the approver's context checks the step-up. Also the follow-ups it stores (null for an
-    /// approval stored before they were recorded). The problem when a stored command can no longer be read.
+    /// approval stored before they were recorded). The problem when a stored command can no longer be read. <paramref name="askers"/>
+    /// are those whose stored plans approve this one, outermost first; <paramref name="reads"/> records the second-person setting
+    /// when the answer rests on it.
     /// </summary>
     private (IReadOnlyList<(Command Command, ApprovedStep Step)> Commands, IReadOnlyList<ProposedStep>? FollowUps, TypedError? Problem, IReadOnlyList<PolicyFactsEntry>? Facts) StoredCommands(
-        CommandContext approver, IReadOnlyCollection<string>? ceiling, bool nested, Guid approvalId, OverlayStateView state)
+        CommandContext approver, IReadOnlyCollection<string>? ceiling, IReadOnlyList<Asker> askers, bool nested, Guid approvalId, OverlayStateView state, RecordingReadContext reads)
     {
         if (state.Load(Approvals.Stream(approver.Company, approvalId)).State is not ApprovalState approval)
         {
@@ -859,10 +880,19 @@ public sealed class PlanRunner
         }
 
         // The step itself checked four eyes for the actor it ran as; in a nested approval that is not the person approving now, and
-        // the person an agent acts for never approves its request this way (spec agent-journals decision 5).
-        if (nested && PolicyHandlers.SelfApproval(approval, approver, atOnce: false) is { } own)
+        // the person an agent acts for never approves its request this way (spec agent-journals decision 5). Everybody whose plan
+        // leads to this approval is held to it too: a plan somebody made while no second person was needed must not approve their
+        // own request once one is needed again, whoever approves that plan (spec second-person-setting decisions 5 and 6).
+        if (nested)
         {
-            return ([], null, own, null);
+            Asker now = new(approver.Actor, RequiresSignedInPersonAttribute.IsSignedInPerson(approver));
+            foreach (var who in askers.Prepend(now))
+            {
+                if (PolicyHandlers.SelfApproval(approval, who.Actor, who.SignedIn, atOnce: false, () => SecondPerson.IsRequired(reads, approver.Company), approvesNow: who.Actor == approver.Actor) is { } own)
+                {
+                    return ([], null, own, null);
+                }
+            }
         }
 
         // The original actor and the person it acted for (the approver is recorded in the policy decision), with the
@@ -886,6 +916,8 @@ public sealed class PlanRunner
             approver.SignedInAt);
         IReadOnlyList<PolicyDecisionRecord> decisions =
             [new PolicyDecisionRecord(approval.Decision.Rule ?? Policies.ConsequenceClassRule, PolicyOutcome.RequireApproval, Approver: approver.Actor)];
+        var signedInAsker = approval.RequestedBySignedInPerson == true;
+        IReadOnlyList<Asker> chain = [.. askers, new Asker(approval.RequestedBy, signedInAsker)];
         var commands = new List<(Command, ApprovedStep)>();
         foreach (var stored in approval.Steps)
         {
@@ -909,7 +941,7 @@ public sealed class PlanRunner
                 return ([], null, new TypedError(KernelErrorCodes.InvalidPlan, $"The stored {stored.Command} is empty."), null);
             }
 
-            commands.Add((command, new ApprovedStep(audit with { Provenance = null }, approver, new StepOrigin(audit, decisions, command), approval.RequestedBySignedInPerson == true)));
+            commands.Add((command, new ApprovedStep(audit with { Provenance = null }, approver, new StepOrigin(audit, decisions, command), signedInAsker, chain)));
         }
 
         return (commands, approval.FollowUps, null, approval.Facts);
@@ -1009,9 +1041,12 @@ public sealed class PlanRunner
     /// <summary>
     /// How a command an approval runs is run: its context, the approver's context for the step-up and the person-only
     /// rule, its audit origin, and whether a person signed in asked for it (#813; false for an approval stored before
-    /// the flag was recorded).
+    /// the flag was recorded). <paramref name="Askers"/> are those who asked for the plans it runs in, outermost first.
     /// </summary>
-    private sealed record ApprovedStep(CommandContext Run, CommandContext Approver, StepOrigin Origin, bool RequestedBySignedInPerson);
+    private sealed record ApprovedStep(CommandContext Run, CommandContext Approver, StepOrigin Origin, bool RequestedBySignedInPerson, IReadOnlyList<Asker> Askers);
+
+    /// <summary>Who asked for a stored plan, and whether they were a person signed in when they did.</summary>
+    private sealed record Asker(Actor Actor, bool SignedIn);
 
     private static StepResult Refused(Command command, IReadOnlyList<RecordedRead> reads, params TypedError[] errors) =>
         new(command, [], [], [], errors, reads);

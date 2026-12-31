@@ -76,7 +76,7 @@ function statusOf(applied: number | null, latest: number, auto: AutoUpdateFixtur
 }
 
 export function systemAnswer(company: { country: string; ee: number | null; eu: number | null; eeLatest?: number; eeAuto?: AutoUpdateFixture | null } | null) {
-  if (company === null) return { core: CORE, modules: MODULES, extensionPoints: POINTS, company: null, demoDataAllowed: false };
+  if (company === null) return { core: CORE, modules: MODULES, extensionPoints: POINTS, company: null, demoDataAllowed: false, secondPersonRequired: true };
   const eeLatest = company.eeLatest ?? 11;
   const estonian = company.country === 'EE';
   const euActive = company.eu !== null || company.ee !== null;
@@ -107,7 +107,7 @@ export function systemAnswer(company: { country: string; ee: number | null; eu: 
     );
     return { point: p.code, status: providers.length > 0 ? 'provided' : 'missing', providers };
   });
-  return { core: CORE, modules: MODULES, extensionPoints: POINTS, company: { country: company.country, localizations, packs, extensionPoints }, demoDataAllowed: false };
+  return { core: CORE, modules: MODULES, extensionPoints: POINTS, company: { country: company.country, localizations, packs, extensionPoints }, demoDataAllowed: false, secondPersonRequired: true };
 }
 
 /** SM36: the demo company after today's upgrade, EE 11/11 and EU 1/1. */

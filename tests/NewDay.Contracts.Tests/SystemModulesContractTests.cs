@@ -125,7 +125,7 @@ public sealed partial class SystemModulesContractTests
         const string root = nameof(SystemModulesResponse);
 
         // Nested records are inlined under the answer's schema, as the endpoint schema generator does (like ReportResult).
-        Assert.Equal(["core", "modules", "extensionPoints", "company", "demoDataAllowed"], Keys(Schema(openApi, root)["properties"]));
+        Assert.Equal(["core", "modules", "extensionPoints", "company", "demoDataAllowed", "secondPersonRequired"], Keys(Schema(openApi, root)["properties"]));
         Assert.Equal(["version", "commit", "kernelSchemaVersion", "contractVersion"], Keys(Inline(openApi, root, "core")["properties"]));
         Assert.Equal(["code", "title", "version", "kind", "description", "countryPacks", "provides"], Keys(Inline(openApi, root, "modules")["properties"]));
         Assert.Equal(["point", "title"], Keys(Inline(openApi, root, "modules", "provides")["properties"]));

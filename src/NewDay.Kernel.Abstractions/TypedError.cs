@@ -277,7 +277,7 @@ public static class KernelErrorCodes
     public const string StepUpInFollowUp = "kernel.step-up-in-follow-up";
 
     /// <summary>
-    /// A sync reactor returned a governance command (<c>policy.update</c>, <c>approval.approve</c>, <c>approval.reject</c>,
+    /// A sync reactor returned a governance command (<c>policy.update</c>, <c>policy.set-second-person</c>, <c>approval.approve</c>, <c>approval.reject</c>,
     /// <c>notice.dismiss</c> or <c>approval.request</c>) as a follow-up: those run only when someone asks for them (spec
     /// docs/specs/reactor-follow-up-policy.md decision 2). Rule <c>governance-not-follow-up</c>; argument <c>command</c>.
     /// </summary>
