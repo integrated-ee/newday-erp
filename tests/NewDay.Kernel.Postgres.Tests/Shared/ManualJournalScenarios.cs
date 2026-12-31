@@ -204,3 +204,62 @@ public sealed class PostgresManualJournalScenarios(PostgresServer server) : Manu
         return new PostgresKernelFactory(server, new PostgresKernelOptions { Time = clock });
     }
 }
+
+/// <summary>
+/// Decision 5 of docs/specs/agent-journals.md on a stored plan the kernel refuses to ask for (AJ23), so it can only come from an older or
+/// damaged log: seeded, on the in-memory kernel, the only one that can seed an event as stored.
+/// </summary>
+public sealed class InMemorySeededManualJournalTests
+{
+    [Theory]
+    [InlineData(false)] // The baseline: a payment, which never has the flag.
+    [InlineData(true)]
+    public async Task The_flag_does_not_count_for_a_stored_plan_of_the_agents_person_that_another_person_approves(bool journal)
+    {
+        // [SCENARIO] decision 5, AJ22 and AJ23 the other way round: Ann asked, Ben approves, and the inner step is still Ann's.
+        await using var kernel = (InMemoryUnderTest)await new InMemoryKernelFactory(new PolicyClock()).StartAsync(new PayTestModule(), new MemoTestModule(), new ManualJournalTestModule());
+        await kernel.GivenAsync(new DefineNumberSeries(Id(), ManualJournalTestModule.Series, "MJ-", 0, 0));
+        await kernel.GivenAsync(ReceiptSeries());
+        await kernel.SetPolicyAsync(
+            Rule("memos", ActorKind.Person, "memo-test.write", AutonomyLevel.ApprovalRequired),
+            Rule("pay", ActorKind.Agent, "pay-test.pay", AutonomyLevel.ApprovalRequired));
+        var inner = await AskAsync(kernel, Bot, journal ? new PostManual(Id(), "accrual") : PayA(5m));
+        Assert.Equal(journal, (await kernel.ApprovalAsync(inner)).OwnPersonMayApprove ?? false);
+        var ofMemo = await AskAsync(kernel, Ann, new WriteMemo(Id(), "t", "template"));
+        var template = (ApprovalRequested)Assert.Single(await kernel.EventsOfAsync<ApprovalRequested>(), e => e.Event is ApprovalRequested r && r.ApprovalId == ofMemo).Event;
+        var (byAnn, byCy) = (Id(), Id());
+        Seed(kernel, template, byAnn, new ApproveApproval(Id(), inner), new WriteMemo(Id(), "a", "memo"));
+        Seed(kernel, template with { RequestedBy = Cy.Actor }, byCy, new ApproveApproval(Id(), inner), new WriteMemo(Id(), "c", "memo"));
+
+        var before = await Canon.StateAsync(kernel);
+        var plan = CommandPlan.Of(new ApproveApproval(Id(), byAnn));
+        var simulated = await kernel.Kernel.SimulateAsync(Ben, plan, Ct);
+        var executed = await kernel.Kernel.ExecuteAsync(Ben, plan, Ct);
+
+        Assert.False(executed.Committed, "Ben approved Ann's plan, and it approved her own agent's request in her name.");
+        var error = Assert.Single(executed.Errors);
+        Assert.Equal((ApprovalErrorCodes.SelfApproval, "four-eyes"), (error.Code, error.Rule));
+        Assert.Equal(Canon.Json(executed.Errors), Canon.Json(simulated.Errors));
+        Assert.Equal(before, await Canon.StateAsync(kernel));
+
+        // The same plan of a third person runs whole: only who asked made the difference.
+        var control = await kernel.ApproveAsync(Ben, byCy);
+        Assert.True(control.Committed && control.Succeeded, Canon.Json(control.Errors));
+        Assert.Equal(ApprovalStatus.Approved, (await kernel.ApprovalAsync(inner)).Status);
+        Assert.Equal(1, (await kernel.EventsOfAsync<ManualPosted>()).Count + (await kernel.EventsOfAsync<Paid>()).Count);
+    }
+
+    private static async Task<Guid> AskAsync(InMemoryUnderTest kernel, CommandContext who, Command command)
+    {
+        var asked = await kernel.Kernel.ExecuteAsync(who, CommandPlan.Of(command), Ct);
+        return asked.Policy?.ApprovalId ?? throw new Xunit.Sdk.XunitException(Canon.Json(asked.Errors));
+    }
+
+    private static void Seed(InMemoryUnderTest kernel, ApprovalRequested template, Guid id, params Command[] commands) =>
+        kernel.Inner.Seed(Approvals.Stream(Ctx.Company, id), template with
+        {
+            ApprovalId = id,
+            PlanId = Id(),
+            Steps = [.. commands.Select(c => new ProposedStep(ContractNameAttribute.Of(c.GetType())!, System.Text.Json.JsonElement.Parse(KernelJson.Canonical((object)c))))],
+        });
+}

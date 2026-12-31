@@ -114,6 +114,23 @@ describe('AJ30: a journal my agent prepared', () => {
     expect(pageText()).not.toContain(T[23]);
   });
 
+  it.each(['en', 'et'] as const)('AJ10: does not promise that it is posted when its period was closed meanwhile, in %s', async (locale) => {
+    const words = WORDS[locale];
+    const server = mine();
+    server.refused = refusal(422, 'period.closed', { from: '2026-11-01', to: '2026-11-30', date: '2026-11-30' }, { command: 'period.reopen', reason: 'Reopen the period.' });
+    open(server, { locale });
+    // The refusal has arrived.
+    expect(await screen.findByRole('button', { name: locale === 'en' ? 'Try again' : 'Proovi uuesti' })).toBeInTheDocument();
+
+    expect(pageText()).not.toContain(PREPARED[locale]);
+    // Another person is not what helps either.
+    expect(pageText()).not.toContain(words.own);
+    noButton(words.approve);
+    noButton(words.reject);
+    expect(button(words.withdraw)).toBeEnabled();
+    expect(server.commits).toEqual([]);
+  });
+
   it('is for another person a request like any other: no such text, and Reject', async () => {
     const server = mine();
     server.caller = PEETER;
