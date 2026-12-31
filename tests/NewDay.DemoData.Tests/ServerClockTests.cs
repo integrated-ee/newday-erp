@@ -39,10 +39,12 @@ public sealed class ServerClockTests(DemoPostgres postgres) : IClassFixture<Demo
     }
 
     [Fact]
-    public void DD27_Program_calls_ServerApp_Build_without_a_clock()
+    public void DD27_Program_only_calls_ServerApp_RunAsync_which_takes_no_clock()
     {
+        // docs/specs/e-invoice-channel-seams.md decision 36: Program.cs only calls RunAsync, which has no clock to pass.
         var program = File.ReadAllText(Path.Combine(Repo.Root, "src", "NewDay.Server", "Program.cs"));
-        Assert.Contains("ServerApp.Build(args)", program, StringComparison.Ordinal);
+        Assert.Contains("ServerApp.RunAsync(args)", program, StringComparison.Ordinal);
+        Assert.DoesNotContain("ServerApp.Build(", program, StringComparison.Ordinal);
         Assert.DoesNotContain("TimeProvider", program, StringComparison.Ordinal);
     }
 
