@@ -82,7 +82,7 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
    - *suggest-only*: refused `policy.suggest-only` (rule = the rule's code, argument `command`) on a step for the
      first suggest-only command; nothing is written; `Policy.Proposal` carries the whole plan as simulated, so the
      agent can show it as a suggestion.
-6. **What is never checked.** Commands of `ActorKind.System`; the governance commands `policy.update`,
+6. **What is never checked.** *(Also `policy.set-second-person`, #1107.)* Commands of `ActorKind.System`; the governance commands `policy.update`,
    `approval.approve`, `approval.reject` and `notice.dismiss` (so a bad rule can always be fixed); follow-up commands of
    sync reactors (they are part of their trigger's decision); and retries of committed commands (they return the stored
    result). A rule naming a governance command exactly is refused `policy.command-exempt`.
@@ -121,7 +121,12 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
 8. **Approving** — `approval.approve(approvalId)`. Only a person (`approval.person-required`), never the request's
    `RequestedBy` **nor its `OnBehalfOf`** (`approval.self-approval`, rule `four-eyes`: nobody approves their own work
    through their own agent; review, 2 Dec; *amended by [agent-journals](../agent-journals.md) decision 3, #1105, for a
+<<<<<<< HEAD
    request of general journals only*), only while
+=======
+   request of general journals only, and by [second-person-setting](../second-person-setting.md), #1107, for a company that
+   says no second person is needed*), only while
+>>>>>>> origin/main
    pending (`approval.not-found`, `approval.not-pending` with argument `status`). If any stored command is marked
    `[RequiresRecentSignIn]`, the approver needs a recent sign-in (`kernel.recent-sign-in-required`). The approval runs
    **exactly the stored commands, with their original command ids**, as one plan after the `approval.approved` event:
@@ -199,7 +204,12 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
       whatever the approver may do. With several levels this holds for every wrapper around the command. An inner command
       runs within the scopes of its asker, of every wrapper and of the approver (decision 8, for all of them). What a person
       asked for themselves is judged as before: by those who approve it, not by the asker's rights at that time.
+<<<<<<< HEAD
     - **Four eyes at every level** (also for an agent's general journals: agent-journals decision 5, #1105)**.** The approver is neither the `RequestedBy` nor the `OnBehalfOf` of any approval the plan
+=======
+    - **Four eyes at every level** (also for an agent's general journals: agent-journals decision 5, #1105; not when the company says no
+      second person is needed: [second-person-setting](../second-person-setting.md), #1107)**.** The approver is neither the `RequestedBy` nor the `OnBehalfOf` of any approval the plan
+>>>>>>> origin/main
       approves: `approval.self-approval` (rule `four-eyes`, field `approvalId`), decided by the kernel, so it holds for
       in-process callers too. A recent sign-in (decision 8) and a person signed in now (#813) are asked of the same person,
       for a command at any depth.
