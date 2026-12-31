@@ -499,6 +499,9 @@ export const en = {
   'reports.tryAgainIn': 'Try again in {seconds} seconds.',
 
   'record.downloadFailed': 'Could not download the file.',
+  'eInvoice.alreadySent': 'The operator already had an invoice with this number. Check that it is this invoice, not one sent from another system.',
+  'eInvoice.operatorSaid': 'The operator said: {detail}',
+  'eInvoice.notChecked': 'The e-invoice could not be checked. Reload the page.',
 
   'each.nothing': 'Nothing to activate.',
   'each.tooMany': 'Activate all can take at most {max} items; this version has {count} to activate. Activate them one by one or ask an agent to split the plan.',
@@ -1404,6 +1407,9 @@ export const et: Messages = {
   'reports.tryAgainIn': 'Proovi uuesti {seconds} sekundi pärast.',
 
   'record.downloadFailed': 'Faili allalaadimine ebaõnnestus.',
+  'eInvoice.alreadySent': 'Operaatoril oli selle numbriga arve juba olemas. Kontrolli, et see on sama arve, mitte teisest süsteemist saadetud.',
+  'eInvoice.operatorSaid': 'Operaatori vastus: {detail}',
+  'eInvoice.notChecked': 'E-arvet ei õnnestunud kontrollida. Laadi leht uuesti.',
 
   'each.nothing': 'Pole midagi aktiveerida.',
   'each.tooMany': 'Kõik korraga saab aktiveerida kuni {max} kaupa; selles versioonis on aktiveerida {count}. Aktiveeri kaubad ükshaaval või lase agendil plaan osadeks jagada.',

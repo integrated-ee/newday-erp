@@ -30,5 +30,5 @@
 | `e-invoice.received` | E-invoice received / Elektrooniline arve saabunud | `inboundId`, `channel`, `messageId`, `contentSha256`, `length`, `format`, `invoice`, `problems`, `pdfSha256`, `vendorId`, `suggestedTaxCategories`, `inboxItemId`? |
 | `e-invoice.send-failed` | E-invoice sending failed / Elektroonilise arve saatmine ebaõnnestus | `documentType`, `documentNo`, `attempt`, `code`, `message`, `field`, `rule` |
 | `e-invoice.send-requested` | E-invoice sending requested / Elektroonilise arve saatmine taotletud | `documentType`, `documentNo`, `attempt`, `channel`, `format`, `reason`, `invoice`, `timeZone`?, `environment`? |
-| `e-invoice.sent` | E-invoice sent / Elektrooniline arve saadetud | `documentType`, `documentNo`, `attempt`, `contentSha256`, `length`, `fileName`, `messageId`, `alreadySent`, `environment`? |
+| `e-invoice.sent` | E-invoice sent / Elektrooniline arve saadetud | `documentType`, `documentNo`, `attempt`, `contentSha256`, `length`, `fileName`, `messageId`, `alreadySent`, `environment`?, `detail`? |
 | `e-invoice.vendor-assigned` | Vendor assigned to inbound e-invoice / Elektroonilisele arvele hankija määratud | `inboundId`, `vendorId` |

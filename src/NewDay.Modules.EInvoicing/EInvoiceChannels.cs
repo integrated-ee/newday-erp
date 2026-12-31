@@ -41,10 +41,17 @@ public sealed record EInvoiceOutboundMessage(
 /// <param name="Error">The refusal, when not accepted; its code is one of <see cref="EInvoiceErrors"/> where one fits. Never that the channel has this message already.</param>
 public sealed record EInvoiceSendResult(bool Accepted, string? MessageId, bool AlreadySent, EInvoiceProblem? Error)
 {
+    /// <summary>
+    /// What the operator said when it accepted the message, in its own words, or null; it matters most when it already had it. Text
+    /// from outside: the worker cleans and cuts it before it is kept.
+    /// </summary>
+    public string? Detail { get; init; }
+
     /// <summary>An acceptance.</summary>
     /// <param name="messageId">The channel's message id.</param>
     /// <param name="alreadySent">True when the channel already had it.</param>
-    public static EInvoiceSendResult Ok(string messageId, bool alreadySent = false) => new(true, messageId, alreadySent, null);
+    /// <param name="detail">What the operator said about it, in its own words, or null.</param>
+    public static EInvoiceSendResult Ok(string messageId, bool alreadySent = false, string? detail = null) => new(true, messageId, alreadySent, null) { Detail = detail };
 
     /// <summary>A refusal for good.</summary>
     /// <param name="error">Why.</param>
@@ -117,7 +124,13 @@ public interface IEInvoiceChannel
     /// <summary>Whether the channel reports deliveries; true unless the channel says otherwise.</summary>
     bool ReportsStatus => true;
 
-    /// <summary>The id the channel wants the document to have in the file, or null for none.</summary>
+    /// <summary>
+    /// The id the channel wants the document to have in the file, or null for none; a blank one counts as none. Asked once per
+    /// attempt, right before its file is written. Pure and without I/O: the answer depends only on the request, so a retry gives
+    /// the same one. A channel that needs the id when it sends reads it from the file, because the stored file is what is sent
+    /// again. An id the format cannot write, such as one with a control character in an XML file, is the channel's error: the
+    /// attempt fails and nothing is sent. So is one longer than the format allows: nothing checks or cuts it (spec e-invoice-channel-seams, decision 27).
+    /// </summary>
     /// <param name="request">The document.</param>
     string? DocumentId(EInvoiceDocumentIdRequest request) => null;
 }

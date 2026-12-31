@@ -6,7 +6,9 @@ namespace NewDay.Modules.EInvoicing;
 /// <summary>What a format is given to serialize deterministically.</summary>
 /// <param name="FileId">The file's id, at most 20 characters (<see cref="EInvoiceOutboundWorker.FileId(TenantId, RecordedEvent)"/>).</param>
 /// <param name="FileDate">The file's date: the send request's commit instant as a date in the company's time zone (the UTC date without one).</param>
-public sealed record EInvoiceSerializeContext(string FileId, DateOnly FileDate);
+/// <param name="DocumentId">The id the channel gave the document (<see cref="IEInvoiceChannel.DocumentId"/>), or null for none. A format without a place for it leaves it out.</param>
+/// <param name="Test">Whether the file is a test: true for a channel in <c>test</c>, false for <c>live</c>, null for <c>local</c>. A format without a place for it leaves it out.</param>
+public sealed record EInvoiceSerializeContext(string FileId, DateOnly FileDate, string? DocumentId = null, bool? Test = null);
 
 /// <summary>What a format read from bytes: the fields, or the problems that stopped it.</summary>
 /// <param name="Invoice">The fields, or null when the bytes could not be read.</param>
@@ -66,7 +68,7 @@ public sealed record EInvoiceChannelInfo(string Code, IReadOnlyList<string> Form
 
 /// <summary>The formats and channels installed modules offer.</summary>
 /// <param name="Formats">The formats, in module order.</param>
-/// <param name="Channels">The channels, in module order.</param>
+/// <param name="Channels">The channels, each code once, in the order they were first described; the last description counts (ADR 0066).</param>
 public sealed record EInvoiceProviderSet(IReadOnlyList<IEInvoiceFormat> Formats, IReadOnlyList<EInvoiceChannelInfo> Channels)
 {
     /// <summary>Nothing installed.</summary>
@@ -87,7 +89,11 @@ public interface IEInvoiceProviderSource
     /// <summary>The formats this module ships.</summary>
     IReadOnlyList<IEInvoiceFormat> EInvoiceFormats();
 
-    /// <summary>The channels this module ships (their pure description; the I/O part is a host service).</summary>
+    /// <summary>
+    /// The channels this module describes (the pure part; the I/O part is a host service). A description of a channel an earlier
+    /// module describes replaces that one, so a module that connects it can name its environment, which it may learn in its
+    /// <c>AddServices</c>; after that the descriptions no longer change (ADR 0066).
+    /// </summary>
     IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels();
 }
 
@@ -123,9 +129,28 @@ public static class EInvoiceProviders
         return modules.OfType<IEInvoiceProviderSource>().Aggregate(EInvoiceProviderSet.Empty, Add);
     }
 
-    /// <summary>The set with <paramref name="source"/>'s formats and channels added after the ones before.</summary>
-    private static EInvoiceProviderSet Add(EInvoiceProviderSet set, IEInvoiceProviderSource source) =>
-        new([.. set.Formats, .. source.EInvoiceFormats()], [.. set.Channels, .. source.EInvoiceChannels()]);
+    /// <summary>
+    /// The set with <paramref name="source"/>'s formats and channels added after the ones before. A description of a channel that
+    /// is there already replaces the earlier one in its place (ADR 0066): the module that connects a channel names its environment.
+    /// </summary>
+    private static EInvoiceProviderSet Add(EInvoiceProviderSet set, IEInvoiceProviderSource source)
+    {
+        var channels = set.Channels.ToList();
+        foreach (var channel in source.EInvoiceChannels())
+        {
+            var earlier = channels.FindIndex(c => string.Equals(c.Code, channel.Code, StringComparison.Ordinal));
+            if (earlier < 0)
+            {
+                channels.Add(channel);
+            }
+            else
+            {
+                channels[earlier] = channel;
+            }
+        }
+
+        return new([.. set.Formats, .. source.EInvoiceFormats()], channels);
+    }
 
     /// <summary>One module's step of <see cref="Slot"/>.</summary>
     private sealed class SourceProvider(IEInvoiceProviderSource source) : IChainedProvider<EInvoiceProvidersRequest, EInvoiceProviderSet>

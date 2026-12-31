@@ -49,11 +49,13 @@ public enum OutboundEInvoiceStatus
 /// <param name="ContentSha256">The sent file's SHA-256, once sent.</param>
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
-/// <param name="Detail">The channel's delivery detail, or null.</param>
+/// <param name="Detail">The latest delivery report's detail; without one, <paramref name="SendDetail"/>.</param>
 /// <param name="Environment">
 /// The environment of the channel it is for (<see cref="EInvoiceEnvironments"/>): the one it was asked in from its request on,
 /// then the one it was sent to; null when recorded before it was kept.
 /// </param>
+/// <param name="AlreadySent">True when the operator already had the message: normally after a crash, but it can also be another system's invoice with the same number.</param>
+/// <param name="SendDetail">What the operator said when it accepted the message, or null; kept apart, so a report without a detail shows it again.</param>
 public sealed record OutboundEInvoiceAttempt(
     int Attempt,
     string Channel,
@@ -64,7 +66,9 @@ public sealed record OutboundEInvoiceAttempt(
     string? MessageId,
     EInvoiceProblem? Error,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
-    string? Environment = null);
+    string? Environment = null,
+    bool AlreadySent = false,
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] string? SendDetail = null);
 
 /// <summary>The e-invoice of one posted document (stream <see cref="EInvoicingStreams.Outbound"/>).</summary>
 /// <param name="DocumentType">The document type.</param>

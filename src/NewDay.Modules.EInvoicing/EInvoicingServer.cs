@@ -136,7 +136,9 @@ public static class EInvoicingServer
             return;
         }
 
-        services.AddSingleton(new InstalledEInvoiceProviders(EInvoiceProviders.Of(modules), modules.Any(m => m.Name == DocumentsModule.ModuleName)));
+        // Read on first use, not here: an additional module learns the environment of its channel in its own AddServices, which
+        // runs after this one (ADR 0066).
+        services.AddSingleton(_ => new InstalledEInvoiceProviders(EInvoiceProviders.Of(modules), modules.Any(m => m.Name == DocumentsModule.ModuleName)));
 
         // The tables are the host's (open question 37): a deployment creates them beforehand (NewDayDatabase.MigrateAsync);
         // locally they are created while the host starts, with the other migrations and before the worker (N103).

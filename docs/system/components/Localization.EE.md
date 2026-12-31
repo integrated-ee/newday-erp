@@ -407,6 +407,10 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
     in each `ItemEntry`; the invoice's `Currency` after `VATSum` in each block of `InvoiceSumGroup` (a line's `VAT` has
     none); `PaymentDescription` "Arve {number}" or "Kreeditarve {number}", never cut; `PayToBIC` after `PayToName` when
     the first account has a BIC; and on a credit note `PaymentTotalSum` is its total, negative.
+  - `Invoice/@invoiceId` is the id the channel gave the document, else the invoice number. `InvoiceNumber`, `PaymentId` and
+    `PaymentDescription` always have the number, and that is what is read back (decision 27, ES61). `Header/Test`, the first
+    element of the header, is `YES` for a channel in `test` and `NO` in `live`, and is left out for `local` (decision 28, ES63).
+    [Modules.EInvoicing](Modules.EInvoicing.md) says where both come from (#84).
   - The payment reference is written as `PaymentRefId` and as `InvoiceInformation/PaymentReferenceNumber` (between
     `InvoiceNumber` and `InvoiceDate`) only when it is 1 to 20 digits, spaces at the ends not counted or written;
     otherwise in neither place (the PDF still shows it).
@@ -436,6 +440,8 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
     `e-invoice.send` is refused and an automatic send records the refusal.
 - `EstonianOperator.Info`: channel `ee-operator`, carries `e-arve-1.2`, sends and receives, 10 MB message limit, environment
   `local` (the stand-in operator; `EInvoiceChannelInfo.Environment` has no default since #971, so the module says it).
+  A later module that connects this channel to an operator describes it again with its own environment, and that description
+  counts ([ADR 0066](../../adr/0066-connected-channel-names-its-environment.md)).
   `LocalOperatorChannel` is its in-memory stand-in (receiver register, a mailbox per tenant and registry code,
   "already sent" for a repeated message key); the server uses it in Development or with
   `EInvoicing:UseLocalOperator=true`, with the demo company and its customers registered as receivers.
@@ -523,6 +529,7 @@ with `countrypack.already-applied`.
 | An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveBuyerAddressTests` (from the customer's record to the received invoice), `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
 | In the file a party's street and city are cut to 100 characters and its post code to 10, never leaving half a character; the model and the printed invoice keep the full address (ES76b, #900) | `EArveAddressLengthTests` |
 | Names, descriptions, notes and `PayToName` are cut; quantities and prices have 4 decimals and never move a total by a cent; a payment reference that is not 1 to 20 digits is left out; the fields of decision 33; E-ARVE-03, 04, 06 and 07 on their fields; a credit note's quantities are negative in the file and read with the sign of their amounts (decisions 31 to 33, ES72 to ES76c, #963) | `EArveFieldTests`, `EArveTests` (N66, N67, N68a) |
+| The channel's id and the test mark change nothing else in the file, which reads back the same (decisions 27 and 28) | `EArveDocumentIdTests` |
 | The whole e-arve file of the ES80 models (among them an invoice and a credit note at ES76's limits), and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
 | Templates print what the law requires | `EstonianDocumentTemplateTests`, `EstonianPdfATests` |
 | Party number and VAT-number rules | `EstonianPartyNumberTests`, Sales/Purchasing `VatTreatmentPersonOnlyTests` |
