@@ -182,7 +182,10 @@ public sealed class MonthEndReviewTests
 
     private static readonly CommandContext PlainAgent = TestContexts.Default with { Actor = new Actor("test-agent", ActorKind.Agent), OnBehalfOf = null };
 
-    public static TheoryData<string> AgentCommands() => ["journal.post", "journal.reverse", "journal.post-recurring", "journal.create-recurring", "journal.update-recurring"];
+    /// <summary>What an agent is refused. Spec agent-journals (#1105): journal.post and journal.reverse wait for a person instead (AgentJournalTests).</summary>
+    public static TheoryData<string> AgentCommands() => ["journal.post-recurring", "journal.create-recurring", "journal.update-recurring"];
+
+    public static TheoryData<string> PersonCommands() => ["journal.post", "journal.reverse", "journal.post-recurring", "journal.create-recurring", "journal.update-recurring"];
 
     private static Command AgentCommand(string contract) => contract switch
     {
@@ -196,7 +199,7 @@ public sealed class MonthEndReviewTests
 
     [Theory]
     [MemberData(nameof(AgentCommands))]
-    public void G52_an_agent_cannot_post_or_reverse_a_journal_even_for_a_person(string contract)
+    public void G52_an_agent_cannot_post_a_recurring_journal_or_shape_its_template_even_for_a_person(string contract)
     {
         // [SCENARIO] G52: simulate runs the same path, so it refuses too.
         foreach (var context in new[] { TestContexts.AgentForUser, PlainAgent })
@@ -219,7 +222,7 @@ public sealed class MonthEndReviewTests
     }
 
     [Theory]
-    [MemberData(nameof(AgentCommands))]
+    [MemberData(nameof(PersonCommands))]
     public void G52_a_person_can(string contract)
     {
         var kernel = NewKernel(RentTemplate(), RentAccrual());

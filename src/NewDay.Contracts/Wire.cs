@@ -287,7 +287,7 @@ public sealed record CommandResult(
 /// <param name="Level">The plan's ladder level: suggest-only, approval-required, auto-run-with-notice or auto-run-silent.</param>
 /// <param name="Rule">The code of the rule that set the level; <c>consequence-class</c> when only a consequence class did.</param>
 /// <param name="PolicyVersion">The version of the company's policy the decision read, or null when it has none.</param>
-/// <param name="ConsequenceClass">True when a document-sourced change of a bank account, payment terms, VAT number, price or address raised the level to approval required.</param>
+/// <param name="ConsequenceClass">True when a consequence class raised the level to approval required: a document-sourced change of a bank account, payment terms, VAT number, price or address, or an agent's general journal.</param>
 /// <param name="ApprovalId">The pending approval the plan waits in (previewed in a simulation), or null.</param>
 /// <param name="NoticeId">The notice the plan raised (previewed in a simulation), or null.</param>
 /// <param name="FollowUp">
@@ -520,6 +520,7 @@ public enum QueueItemKind
 /// <param name="DecidedBy">Who approved or rejected it; null while pending.</param>
 /// <param name="RejectionReason">Why it was rejected, or null.</param>
 /// <param name="Note">The rejection's note, or null.</param>
+/// <param name="OwnMayApprove">True when the caller is the person the asking agent acts for and may approve it now (spec docs/specs/agent-journals.md decision 6).</param>
 public sealed record ApprovalResponse(
     string Id,
     ApprovalStatus Status,
@@ -536,7 +537,8 @@ public sealed record ApprovalResponse(
     bool Vouched,
     ApprovalActor? DecidedBy,
     RejectionReason? RejectionReason,
-    [AgentVisible(TrustReasons.CompanyText)] string? Note);
+    [AgentVisible(TrustReasons.CompanyText)] string? Note,
+    bool OwnMayApprove = false);
 
 /// <summary>An actor of a request.</summary>
 /// <param name="Kind">Person, agent, plugin or system.</param>

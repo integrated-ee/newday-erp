@@ -108,6 +108,7 @@ public sealed class ApprovalContentsTests
               "requestedBy": { "kind": "agent", "id": "agent-7" },
               "onBehalfOf": { "kind": "person", "id": "mari" },
               "own": true,
+              "ownMayApprove": false,
               "steps": [
                 {
                   "command": "letters.record",

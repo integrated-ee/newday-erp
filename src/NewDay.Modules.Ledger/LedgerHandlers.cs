@@ -11,11 +11,6 @@ internal static class LedgerHandlers
 {
     public static Decision PostJournal(PostJournal c, IReadContext reads)
     {
-        if (LedgerRules.PersonOnly(reads) is { } personOnly)
-        {
-            return Decision.Refuse(personOnly);
-        }
-
         var company = reads.Context.Company;
         if (LedgerRules.AccountingCurrency(company, reads) is not { } accounting)
         {
@@ -47,11 +42,6 @@ internal static class LedgerHandlers
 
     public static Decision ReverseJournal(ReverseJournal c, IReadContext reads)
     {
-        if (LedgerRules.PersonOnly(reads) is { } personOnly)
-        {
-            return Decision.Refuse(personOnly);
-        }
-
         var company = reads.Context.Company;
         if (LedgerRules.AccountingCurrency(company, reads) is not { } accounting)
         {

@@ -41,7 +41,7 @@ public sealed class ApprovalReadTests
     private static readonly string[] Members =
     [
         "id", "status", "labels", "openedAt", "requestedBy", "onBehalfOf", "own", "steps", "followUps", "policy", "reason", "sources", "vouched",
-        "decidedBy", "rejectionReason", "note",
+        "decidedBy", "rejectionReason", "note", "ownMayApprove",
     ];
 
     /// <summary>

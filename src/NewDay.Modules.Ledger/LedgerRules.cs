@@ -33,12 +33,14 @@ internal static partial class LedgerRules
         suggestion: new SuggestedCommand(Name<CreateCompany>(), "Create the company first."));
 
     /// <summary>
-    /// Manual journals are a person's decision (spec decision 16, G52): an agent, also one acting for a person, is
-    /// refused. A schedule runs as its owner, so a person's schedule still posts.
+    /// Recurring journals are a person's to post and to shape (spec decision 16, G52; agent-journals decision 9): an agent,
+    /// also one acting for a person, is refused, since a template is posted later with nobody looking. A schedule runs as
+    /// its owner, so a person's schedule still posts. An agent's <c>journal.post</c> and <c>journal.reverse</c> are not refused:
+    /// their class <see cref="ConsequenceClass.ManualJournal"/> makes them wait for a person.
     /// </summary>
     public static TypedError? PersonOnly(IReadContext reads) =>
         reads.Context.Actor.Kind == ActorKind.Agent
-            ? new TypedError(LedgerErrors.PersonOnly, "Only a person can post or reverse a general journal.", rule: "journal-by-a-person")
+            ? new TypedError(LedgerErrors.PersonOnly, "Only a person can post a recurring journal or change its template.", rule: "journal-by-a-person")
             : null;
 
     /// <summary>True for a recurring journal code: 1–20 upper-case letters, digits and hyphens.</summary>

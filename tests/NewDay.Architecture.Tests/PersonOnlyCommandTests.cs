@@ -40,8 +40,9 @@ public sealed class PersonOnlyCommandTests
     /// </summary>
     private static readonly string[] KeepTheirOwnCheck =
     [
-        // Recurring journals run from schedules.
-        "journal.post", "journal.reverse", "journal.create-recurring", "journal.update-recurring", "journal.post-recurring",
+        // Recurring journals run from schedules. journal.post and journal.reverse have no check of their own any more (spec
+        // agent-journals decision 1, #1105): the kernel holds an agent's for a person's approval.
+        "journal.create-recurring", "journal.update-recurring", "journal.post-recurring",
 
         // The check is about some values only (an unblock, a VAT treatment, a series of a family), or lets an agent through
         // for a person; a declaration covers the whole command.

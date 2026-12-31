@@ -39,6 +39,12 @@ public sealed class RecordingReadContext : IReadContext
     public bool HasErasureLog { get; init; }
 
     /// <summary>
+    /// True for a step that an approval runs, not one submitted in the plan itself: an <c>approval.approve</c> in it runs as
+    /// whoever asked for the stored plan, not as the person approving now (spec agent-journals decision 5).
+    /// </summary>
+    internal bool FromStoredPlan { get; init; }
+
+    /// <summary>
     /// The plan's footprint counter (docs/specs/slice-4/period-close.md decision 17, #318), shared by every read context the
     /// runner creates for one plan; null outside a plan (no limit). A read that would take the plan over its limit is not
     /// served: it throws <see cref="PlanFootprintExceededException"/>.
