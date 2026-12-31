@@ -75,12 +75,18 @@ public enum EInvoiceOutcomeKind
     /// unconfirmed (spec e-invoice-channel-seams, decision 53).
     /// </summary>
     DeliveryUnconfirmed,
+
+    /// <summary>The operator accepted that the company is connected; recorded (spec e-invoice-channel-seams, decision 24).</summary>
+    Connected,
+
+    /// <summary>The operator ended the company's connection; recorded.</summary>
+    Disconnected,
 }
 
 /// <summary>The result of one worker step.</summary>
 /// <param name="Kind">What happened.</param>
-/// <param name="DocumentType">The document type, for outbound steps.</param>
-/// <param name="DocumentNo">The document number, for outbound steps.</param>
+/// <param name="DocumentType">The document type, for outbound steps; <c>connection</c> for a connection request.</param>
+/// <param name="DocumentNo">The document number, for outbound steps; the channel for a connection request.</param>
 /// <param name="MessageId">The channel's message id, for inbound steps.</param>
 /// <param name="InboundId">The inbound e-invoice, for inbound steps.</param>
 /// <param name="Errors">The refusal's errors, when refused.</param>
@@ -147,11 +153,12 @@ public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempt
 /// Sends e-invoices (spec §4, §5, §5a): reacts to <c>e-invoice.send-requested</c> (serialize, store, attach the PDF, call
 /// the channel, record), to <c>sales.invoice-posted</c> and <c>sales.credit-memo-posted</c> that carry the auto-send
 /// marker <c>e-invoice.auto-send-requested</c> (auto-send; the marker event itself is not a trigger), and polls delivery
-/// status. Runs as the system actor <see cref="Actor"/>; every command it issues has an id derived from its trigger, so
+/// status. It also connects a company to its channel's operator and disconnects it, when a person asked (decision 24 of spec
+/// e-invoice-channel-seams). Runs as the system actor <see cref="Actor"/>; every command it issues has an id derived from its trigger, so
 /// a redelivery is a retry. A marked posting ends as a send request, as "not a receiver" or as a refusal on the document. On a
 /// channel with a receiver register the register's copy decides, never a call (spec e-invoice-channel-seams, decision 9).
 /// </summary>
-public sealed class EInvoiceOutboundWorker
+public sealed partial class EInvoiceOutboundWorker
 {
     private readonly IKernel _kernel;
     private readonly IStateStore _state;
@@ -335,6 +342,11 @@ public sealed class EInvoiceOutboundWorker
             return new EInvoiceOutcome(EInvoiceOutcomeKind.Ignored);
         }
 
+        if (ConnectionOf(recorded) is { } connection)
+        {
+            return await ConnectionAsync(company, recorded, connection, mayCall, cancellationToken).ConfigureAwait(false);
+        }
+
         if (RequestOf(recorded) is { } request)
         {
             return await SendAsync(company, recorded, request, mayCall, madeFor, mayAskForPdf, cancellationToken).ConfigureAwait(false);
@@ -362,6 +374,11 @@ public sealed class EInvoiceOutboundWorker
         // send again. A PDF that is not there never comes here: it waits (decision 14a).
         var unreachable = reason is EInvoiceChannelUnavailableException;
         var code = unreachable ? EInvoiceErrors.ChannelUnavailable : EInvoiceErrors.ChannelRejected;
+        if (ConnectionOf(recorded) is { } connection)
+        {
+            return await GiveUpConnectionAsync(recorded, connection, code, unreachable ? "The channel could not be reached" : "Asking the operator failed", EInvoiceCause.Of(reason), cancellationToken).ConfigureAwait(false);
+        }
+
         var what = unreachable ? "The channel could not be reached" : $"Sending the e-invoice failed ({EInvoiceCause.Of(reason)})";
         var arrival = unreachable ? ArrivalUnknown : await ArrivalAsync(recorded, cancellationToken).ConfigureAwait(false);
         var last = unreachable ? $" Last error: {EInvoiceCause.Of(reason)}" : "";
@@ -375,7 +392,18 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="recorded">The event.</param>
     /// <param name="cause">Why the last try failed (<see cref="EInvoiceCause"/>).</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken) => GiveUpAsync(
+    /// <param name="answered">For a connection request: whether the operator had answered, and that could not be recorded.</param>
+    internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken, bool answered = false) => ConnectionOf(recorded) is { } connection
+        ? GiveUpConnectionAsync(
+            recorded,
+            connection,
+            EInvoiceErrors.ChannelUnavailable,
+            answered
+                ? "The operator answered, but the answer could not be stored within 24 hours, so the request was given up"
+                : "The request could not be completed within 24 hours, so it was given up",
+            cause,
+            cancellationToken)
+        : GiveUpAsync(
         recorded,
         new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up{ArrivalUnknown} Last error: {cause}"),
         new EInvoiceProblem(EInvoiceErrors.ReceiverCheckUnavailable, $"{EInvoiceTexts.ReceiverCheckUnavailable} Last error: {cause}"),
@@ -415,19 +443,26 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="cancellationToken">Cancels the step.</param>
     internal Task<EInvoiceOutcome> GiveUpLostRowAsync(RecordedEvent recorded, CancellationToken cancellationToken)
     {
+        if (ConnectionOf(recorded) is { } connection)
+        {
+            return GiveUpConnectionAsync(recorded, connection, EInvoiceErrors.ChannelUnavailable, "The request was made more than 24 hours ago and could not be completed, so it was given up", null, cancellationToken);
+        }
+
         var problem = new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, LostRow);
         return GiveUpAsync(recorded, problem, problem, cancellationToken);
     }
 
     /// <summary>
     /// Whether a try of a send request's attempt may have reached the channel: the bytes of the attempt are pinned right before
-    /// its first call (<see cref="PinOf"/>), so without the pin it has not. Thrown when the content store cannot say.
+    /// its first call (<see cref="PinOf"/>), so without the pin it has not. Thrown when the content store cannot say. A connection
+    /// request leaves no pin, so nobody can say that it has not.
     /// </summary>
     /// <param name="recorded">The request.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<bool> MayHaveBeenCalledAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
-        && await _content.PinnedAsync(_tenant, company, PinOf(RecordCommandId(_tenant, recorded)), cancellationToken).ConfigureAwait(false) is not null;
+        ConnectionOf(recorded) is not null
+        || (EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
+        && await _content.PinnedAsync(_tenant, company, PinOf(RecordCommandId(_tenant, recorded)), cancellationToken).ConfigureAwait(false) is not null);
 
     private async Task<EInvoiceOutcome> GiveUpAsync(RecordedEvent recorded, EInvoiceProblem failure, EInvoiceProblem refusal, CancellationToken cancellationToken)
     {
@@ -457,28 +492,42 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<string?> ChannelOfAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        RequestOf(recorded) is { } request ? request.Channel
+        ConnectionOf(recorded)?.Channel is { } connected ? connected
+        : RequestOf(recorded) is { } request ? request.Channel
         : EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
             ? (await EInvoiceStates.GetAsync<EInvoicingSetup>(_state, _tenant, EInvoicingStreams.Setup(company), cancellationToken).ConfigureAwait(false))?.Channel
         : null;
 
     /// <summary>
-    /// The environment an event that has to wait is kept for: the one a send request was asked in (decision 11, #925), else the
-    /// one its channel has now.
+    /// The environment an event that has to wait is kept for: the one a send request or a connection request was made in
+    /// (decisions 11 and 24, #925), else the one its channel has now.
     /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<string> EnvironmentOfAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        RequestOf(recorded)?.Environment
+        MadeIn(recorded)
         ?? (await ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false) is { } code && Channel(code) is { } channel ? channel.Environment : EInvoiceEnvironments.Local);
 
     /// <summary>
     /// Every send request of the tenant that is still pending, as its stream and its attempt, page by page to the end (spec
-    /// e-invoice-channel-seams, decision 11a).
+    /// e-invoice-channel-seams, decision 11a), and every connection request, as its stream and its version.
     /// </summary>
     /// <param name="cancellationToken">Cancels the read.</param>
-    internal Task<IReadOnlyList<(StreamId Stream, int Attempt)>> PendingRequestsAsync(CancellationToken cancellationToken) =>
-        EInvoiceStates.KeepAsync<(StreamId Stream, int Attempt)>(
+    internal async Task<IReadOnlyList<(StreamId Stream, long Number)>> PendingRequestsAsync(CancellationToken cancellationToken) =>
+        [.. await PendingSendsAsync(cancellationToken).ConfigureAwait(false), .. await PendingConnectionsAsync(cancellationToken).ConfigureAwait(false)];
+
+    /// <summary>Whether an event is the pending request that <see cref="PendingRequestsAsync"/> named by its number.</summary>
+    /// <param name="recorded">An event of the request's stream.</param>
+    /// <param name="number">The number.</param>
+    internal static bool IsRequest(RecordedEvent recorded, long number) =>
+        ConnectionOf(recorded) is not null ? recorded.Version == number : RequestOf(recorded) is { } request && request.Attempt == number;
+
+    /// <summary>The environment a pending request says it was made in, or null when it does not (decision 11a).</summary>
+    /// <param name="recorded">The request.</param>
+    internal static string? MadeIn(RecordedEvent recorded) => ConnectionOf(recorded)?.Environment ?? RequestOf(recorded)?.Environment;
+
+    private Task<IReadOnlyList<(StreamId Stream, long Number)>> PendingSendsAsync(CancellationToken cancellationToken) =>
+        EInvoiceStates.KeepAsync<(StreamId Stream, long Number)>(
             _state,
             _tenant,
             EInvoicingStreams.OutboundCategory,
@@ -488,13 +537,19 @@ public sealed class EInvoiceOutboundWorker
                     : null,
             cancellationToken);
 
-    /// <summary>Whether a send request's attempt is still pending; false for any other event.</summary>
+    /// <summary>Whether the event is a connection request (decision 24).</summary>
+    /// <param name="recorded">The event.</param>
+    internal static bool IsConnectionRequest(RecordedEvent recorded) => ConnectionOf(recorded) is not null;
+
+    /// <summary>Whether a send request's attempt or a connection request is still pending; false for any other event.</summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<bool> IsPendingAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        RequestOf(recorded) is { } request
-        && EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
-        && await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false);
+        ConnectionOf(recorded) is not null
+            ? await IsPendingConnectionAsync(recorded, cancellationToken).ConfigureAwait(false)
+            : RequestOf(recorded) is { } request
+                && EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
+                && await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Logs a pending send request that could not get its waiting row now, for a reason that may pass: once, at the first such
@@ -506,7 +561,7 @@ public sealed class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.NotRecovered(logger, stream, cause);
+            EInvoiceWorkerLog.NotRecovered(logger, RequestIn(stream), stream, cause);
         }
     }
 
@@ -520,14 +575,18 @@ public sealed class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.LeftOut(logger, stream, cause);
+            EInvoiceWorkerLog.LeftOut(logger, RequestIn(stream), stream, cause);
         }
     }
 
-    /// <summary>The document an event is about; nulls when it is not about sending one.</summary>
+    /// <summary>What a stream's pending request is called in the log.</summary>
+    private static string RequestIn(StreamId stream) => stream.Category == EInvoicingStreams.ConnectionCategory ? "connection request" : "send request";
+
+    /// <summary>The document an event is about, or the channel of a connection request; nulls when the worker has nothing to do with it.</summary>
     /// <param name="recorded">The event.</param>
     internal static (string? Type, string? No) DocumentOf(RecordedEvent recorded) =>
-        RequestOf(recorded) is { } request ? (request.DocumentType, request.DocumentNo)
+        ConnectionOf(recorded) is { } connection ? (ConnectionType, connection.Channel)
+        : RequestOf(recorded) is { } request ? (request.DocumentType, request.DocumentNo)
         : PostingOf(recorded) is { } posting ? (posting.DocumentType, posting.DocumentNo)
         : default;
 
@@ -547,7 +606,7 @@ public sealed class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.StillWaiting(logger, stream, version, next, cause);
+            EInvoiceWorkerLog.StillWaiting(logger, stream, version, stream.Category == EInvoicingStreams.ConnectionCategory ? "completed" : "sent", next, cause);
         }
     }
 
@@ -1574,8 +1633,8 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4909, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) could not be reached; it is not called for a minute, and what was to be sent waits: {Cause}")]
     public static partial void ChannelUnreachable(ILogger logger, string channel, string environment, string cause);
 
-    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
-    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
+    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be {Done} now; it is tried again at {NextAt}: {Cause}")]
+    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, string done, DateTimeOffset nextAt, string cause);
 
     [LoggerMessage(EventId = 4926, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} has waited {Hours} h and has not ended, on the document or otherwise: {Cause}")]
     public static partial void WaitsTooLong(ILogger logger, StreamId stream, long version, int hours, string cause);
@@ -1589,14 +1648,17 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4916, Level = LogLevel.Error, Message = "E-invoicing: the channel {Channel} ({Environment}) {Answered} {DocumentType} {DocumentNo} and that could not be recorded; it is asked again under the same key: {Cause}")]
     public static partial void AnswerNotRecorded(ILogger logger, string channel, string environment, string answered, string documentType, string documentNo, string cause);
 
-    [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours to be sent and is not in the event log; nothing is sent, and no document shows it")]
+    [LoggerMessage(EventId = 4934, Level = LogLevel.Error, Message = "E-invoicing: the operator of {Channel} ({Environment}) {Answered} the connection request to {Operation} and that could not be recorded; it is asked again until 24 hours after the first try, and then the request ends: {Cause}")]
+    public static partial void ConnectionAnswerNotRecorded(ILogger logger, string channel, string environment, string answered, string operation, string cause);
+
+    [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours and is not in the event log; nothing is sent, and no document shows it")]
     public static partial void EventMissing(ILogger logger, StreamId stream, long version);
 
-    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and could not be given one now; it is looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until it has been looked at: {Cause}")]
-    public static partial void NotRecovered(ILogger logger, StreamId stream, string cause);
+    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending {Request} in {Stream} has no waiting row and could not be given one now; it is looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until it has been looked at: {Cause}")]
+    public static partial void NotRecovered(ILogger logger, string request, StreamId stream, string cause);
 
-    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and cannot be looked at until the server starts again; it is left out until then: {Cause}")]
-    public static partial void LeftOut(ILogger logger, StreamId stream, string cause);
+    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending {Request} in {Stream} has no waiting row and cannot be looked at until the server starts again; it is left out until then: {Cause}")]
+    public static partial void LeftOut(ILogger logger, string request, StreamId stream, string cause);
 }
 
 /// <summary>The kernel refused to record what became of a document. Only the codes are named: another module may have written the texts.</summary>
@@ -1611,8 +1673,9 @@ internal sealed class EInvoiceNotRecordedException(string what, IReadOnlyList<Ty
 /// </summary>
 /// <param name="accepted">Whether it took the document.</param>
 /// <param name="cause">Why its answer could not be recorded.</param>
-internal sealed class EInvoiceAnswerNotRecordedException(bool accepted, Exception cause)
-    : Exception($"The channel {(accepted ? "accepted" : "refused")} the e-invoice, but that could not be recorded: {EInvoiceCause.Of(cause)}", cause);
+/// <param name="what">What it answered to: an e-invoice, or a connection request.</param>
+internal sealed class EInvoiceAnswerNotRecordedException(bool accepted, Exception cause, string what = "e-invoice")
+    : Exception($"The channel {(accepted ? "accepted" : "refused")} the {what}, but that could not be recorded: {EInvoiceCause.Of(cause)}", cause);
 
 /// <summary>
 /// A channel's call failed with something that would pass if our own database had said it, such as a time limit that ran out. It is
@@ -2188,16 +2251,17 @@ internal static class EInvoiceStates
     /// </summary>
     public static async Task<EInvoiceChannelAccount> AccountAsync(IStateStore state, TenantId tenant, CompanyId company, CancellationToken cancellationToken)
     {
-        if (await GetAsync<CompanyDetails>(state, tenant, FinanceStreams.CompanyDetails(company), cancellationToken).ConfigureAwait(false) is { } details)
-        {
-            return new EInvoiceChannelAccount(tenant, company, Text(details.RegistrationNumber), Text(details.VatNumber));
-        }
-
-        var companyState = await GetAsync<CompanyState>(state, tenant, FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false);
-        return new EInvoiceChannelAccount(tenant, company, Text(companyState?.RegistrationNo), null);
+        var details = await GetAsync<CompanyDetails>(state, tenant, FinanceStreams.CompanyDetails(company), cancellationToken).ConfigureAwait(false);
+        var companyState = details is null ? await GetAsync<CompanyState>(state, tenant, FinanceStreams.Company(company), cancellationToken).ConfigureAwait(false) : null;
+        return new EInvoiceChannelAccount(tenant, company, RegistrationNumber(details, companyState), Text(details?.VatNumber));
     }
 
-    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    /// <summary>The registration number of the company card, the same for a call to the channel and for a connection request (24i).</summary>
+    /// <param name="details">The company details, or null when nobody entered any.</param>
+    /// <param name="company">The company, for one without details.</param>
+    public static string? RegistrationNumber(CompanyDetails? details, CompanyState? company) => Text(details is null ? company?.RegistrationNo : details.RegistrationNumber);
+
+    private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 /// <summary>Ids the workers derive from what triggered them, so a redelivery is a retry.</summary>

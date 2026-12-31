@@ -735,6 +735,11 @@ kbd {
   z-index: 50;
 }
 
+.dialog-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .dialog-title {
   margin: 0;
   font-size: var(--font-size-lg);

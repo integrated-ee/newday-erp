@@ -650,10 +650,10 @@ public static class EstonianOperator
     public const int MaxMessageBytes = 10 * 1024 * 1024;
 
     /// <summary>
-    /// The channel's description: carries e-arve 1.2, sends and receives. Its environment is the local stand-in's
+    /// The channel's description: carries e-arve 1.2, sends and receives, and a company makes an agreement with the operator. Its environment is the local stand-in's
     /// (<see cref="LocalOperatorChannel"/>), the only connection there is.
     /// </summary>
-    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [EArveFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local };
+    public static EInvoiceChannelInfo Info { get; } = new(ChannelCode, [EArveFormat.FormatCode], Sends: true, Receives: true) { Environment = EInvoiceEnvironments.Local, Onboards = true };
 
     /// <summary>The operator's file id of a message: at most 20 characters, unique per message key, the same on every retry.</summary>
     /// <param name="messageKey">The message key (<see cref="EInvoiceOutboundMessage.MessageKey"/>).</param>
@@ -665,9 +665,10 @@ public static class EstonianOperator
 /// receiver register and one mailbox per tenant and registry code in memory (decision: tenants of one server never see
 /// each other's mail): a message to a registered receiver lands in that receiver's mailbox in the sender's tenant;
 /// <see cref="FetchAsync"/> lists a mailbox's messages every time (the real service has no "mark as read"). The same
-/// message key twice is answered "already sent" with the first message id.
+/// message key twice is answered "already sent" with the first message id. It agrees to every connection and keeps none: it
+/// sends and receives without one (spec e-invoice-channel-seams, decisions 1 and 24).
 /// </summary>
-public sealed class LocalOperatorChannel : IEInvoiceChannel
+public sealed class LocalOperatorChannel : IEInvoiceChannel, IEInvoiceOnboarding
 {
     private readonly Lock _gate = new();
     private readonly HashSet<string> _receivers = new(StringComparer.Ordinal);
@@ -804,6 +805,12 @@ public sealed class LocalOperatorChannel : IEInvoiceChannel
         }
     }
 
+    /// <inheritdoc />
+    public Task<EInvoiceConnectionResult> ConnectAsync(EInvoiceChannelAccount account, bool sendOnly, CancellationToken cancellationToken = default) => Agree();
+
+    /// <inheritdoc />
+    public Task<EInvoiceConnectionResult> DisconnectAsync(EInvoiceChannelAccount account, CancellationToken cancellationToken = default) => Agree();
+
     /// <summary>Why the operator refuses a message for good, or null when it accepts it.</summary>
     private EInvoiceProblem? Refusal(EInvoiceOutboundMessage message)
     {
@@ -843,6 +850,10 @@ public sealed class LocalOperatorChannel : IEInvoiceChannel
     private static ReadOnlyMemory<byte>? Copy(ReadOnlyMemory<byte>? bytes) => bytes is { Length: > 0 } value ? new ReadOnlyMemory<byte>(value.ToArray()) : (ReadOnlyMemory<byte>?)null;
 
     private string NextId() => string.Create(CultureInfo.InvariantCulture, $"local-{++_next:D8}");
+
+    private Task<EInvoiceConnectionResult> Agree() => Unavailable
+        ? Task.FromException<EInvoiceConnectionResult>(new EInvoiceChannelUnavailableException("The local e-invoice operator is unavailable."))
+        : Task.FromResult(new EInvoiceConnectionResult(true, null, null));
 
     private void ThrowIfUnavailable()
     {

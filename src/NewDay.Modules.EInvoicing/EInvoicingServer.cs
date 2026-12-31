@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NewDay.Host;
@@ -146,6 +147,10 @@ public static class EInvoicingServer
         {
             services.AddHostedService<EInvoicePollLeaseTableStartup>();
         }
+
+        // What the query e-invoice.channel-status reads besides state (spec e-invoice-channel-seams, ES91).
+        services.TryAddSingleton<IEInvoiceReceiverStore>(sp => new PostgresEInvoiceReceiverStore(sp.GetRequiredService<NpgsqlDataSource>()));
+        services.TryAddSingleton<IEInvoiceWaitStore>(sp => new PostgresEInvoiceWaitStore(sp.GetRequiredService<NpgsqlDataSource>()));
 
         services.AddHostedService<EInvoicingWorker>();
 
@@ -389,7 +394,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        if (recorded.Event is not (EInvoiceSendRequested or NewDay.Modules.Sales.SalesInvoicePosted or NewDay.Modules.Sales.SalesCreditMemoPosted))
+        if (recorded.Event is not (EInvoiceSendRequested or EInvoiceChannelConnectRequested or EInvoiceChannelDisconnectRequested or NewDay.Modules.Sales.SalesInvoicePosted or NewDay.Modules.Sales.SalesCreditMemoPosted))
         {
             return;
         }

@@ -156,6 +156,9 @@ public static class EInvoicingStreams
     /// <summary>The synchronous projection of received sellers' invoice numbers.</summary>
     public const string InboundByNumberCategory = "e-invoicing.inbound-by-number";
 
+    /// <summary>The category of a company's connections to channels (<see cref="Connection"/>).</summary>
+    public const string ConnectionCategory = "e-invoicing.connection";
+
     /// <summary>The company's setup record.</summary>
     /// <param name="company">The company.</param>
     public static StreamId Setup(CompanyId company) => StreamId.For(SetupCategory, company.Value.ToString("D"));
@@ -178,6 +181,11 @@ public static class EInvoicingStreams
     /// <param name="company">The company.</param>
     /// <param name="inboundId">Its id.</param>
     public static StreamId Inbound(CompanyId company, Guid inboundId) => StreamId.For(InboundCategory, $"{company.Value:D}:{inboundId:D}");
+
+    /// <summary><c>e-invoicing.connection/{company}:{channel}</c>: the company's connection to a channel's operator (decision 24).</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="channel">The channel's code.</param>
+    public static StreamId Connection(CompanyId company, string channel) => StreamId.For(ConnectionCategory, $"{company.Value:D}:{channel}");
 
     /// <summary>The duplicate-index row of a received file's hash.</summary>
     /// <param name="company">The company.</param>
@@ -255,6 +263,12 @@ public static class EInvoicingReadNames
     /// attempts without a report and the recorded reports, each with its time (<see cref="EInvoiceOpenDelivery"/>).
     /// </summary>
     public const string OpenDeliveries = "e-invoicing.open-deliveries";
+
+    /// <summary>The query of the company's e-invoice channel: its connection, its receiver list and what waits (ES91).</summary>
+    public const string ChannelStatus = "e-invoice.channel-status";
+
+    /// <summary>The entity of <see cref="ChannelStatus"/>.</summary>
+    public const string Channel = "e-invoice-channel";
 }
 
 /// <summary>The document types e-invoices are made from.</summary>
@@ -556,8 +570,8 @@ public static class EInvoiceErrors
     public const string PdfRequired = "e-invoice.pdf-required";
 
     /// <summary>The channel stayed unreachable; the attempt was given up.</summary>
-    [Text("en", "The channel could not be reached; sending was given up.")]
-    [Text("et", "Kanalit ei õnnestunud tabada; saatmisest loobuti.")]
+    [Text("en", "The channel could not be reached; the request was given up.")]
+    [Text("et", "Kanalit ei õnnestunud tabada; taotlusest loobuti.")]
     public const string ChannelUnavailable = "e-invoice.channel-unavailable";
 
     /// <summary>
@@ -569,8 +583,8 @@ public static class EInvoiceErrors
     public const string AttemptContentMissing = "e-invoice.attempt-content-missing";
 
     /// <summary>The channel refused for another reason.</summary>
-    [Text("en", "The channel refused the electronic invoice.")]
-    [Text("et", "Kanal keeldus elektroonilisest arvest.")]
+    [Text("en", "The channel refused the request.")]
+    [Text("et", "Kanal lükkas taotluse tagasi.")]
     public const string ChannelRejected = "e-invoice.channel-rejected";
 
     /// <summary>
@@ -611,6 +625,45 @@ public static class EInvoiceErrors
     [Text("en", "The channel's receiver list could not be stored; the earlier list is kept.")]
     [Text("et", "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles.")]
     public const string RegisterNotStored = "e-invoice.register-not-stored";
+
+    /// <summary>The channel has no agreement to make (spec e-invoice-channel-seams, ES54).</summary>
+    [Text("en", "This channel needs no connection.")]
+    [Text("et", "See kanal ei vaja ühendamist.")]
+    public const string ConnectionNotNeeded = "e-invoice.connection-not-needed";
+
+    /// <summary>The company's last connection request has no answer yet (ES54).</summary>
+    [Text("en", "A connection request is still pending.")]
+    [Text("et", "Ühendamise taotlus on veel pooleli.")]
+    public const string ConnectionPending = "e-invoice.connection-pending";
+
+    /// <summary>An answer to a connection request that nobody waits for (ES57).</summary>
+    [Text("en", "No connection request is pending.")]
+    [Text("et", "Ühtegi ühendamise taotlust pole pooleli.")]
+    public const string ConnectionNotPending = "e-invoice.connection-not-pending";
+
+    /// <summary>A connection request names another environment than the channel has, or none on a live channel (spec e-invoice-channel-seams, 24a).</summary>
+    [Text("en", "The request does not name the environment that the channel has now.")]
+    [Text("et", "Taotlus ei nimeta keskkonda, mis kanalil praegu on.")]
+    public const string EnvironmentNotConfirmed = "e-invoice.environment-not-confirmed";
+
+    /// <summary>A connection request names another registration number than the company card has, or none on a live channel (24i).</summary>
+    [Text("en", "The request does not name the registration number that the company has now.")]
+    [Text("et", "Taotlus ei nimeta registrikoodi, mis ettevõttel praegu on.")]
+    public const string RegistrationNumberNotConfirmed = "e-invoice.registration-number-not-confirmed";
+
+    /// <summary>A connection request of a company without a registration number (24i).</summary>
+    [Text("en", "The company has no registration number.")]
+    [Text("et", "Ettevõttel pole registrikoodi.")]
+    [NextStep("en", "Enter the registration number in the company details.")]
+    [NextStep("et", "Sisesta registrikood ettevõtte andmetesse.")]
+    public const string RegistrationNumberMissing = "e-invoice.registration-number-missing";
+
+    /// <summary>A connection for receiving on a channel that cannot receive (24g).</summary>
+    [Text("en", "This channel cannot receive e-invoices.")]
+    [Text("et", "Selle kanali kaudu ei saa elektroonilisi arveid vastu võtta.")]
+    [NextStep("en", "Connect the company for sending only.")]
+    [NextStep("et", "Ühenda ettevõte ainult saatmiseks.")]
+    public const string ReceivingNotSupported = "e-invoice.receiving-not-supported";
 }
 
 /// <summary>The approved English texts of codes that are also recorded with a document or a sync, said once.</summary>

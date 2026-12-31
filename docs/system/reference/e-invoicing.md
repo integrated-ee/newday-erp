@@ -7,7 +7,9 @@
 |---|---|---|
 | `e-invoice.accept-duplicate` | Receive duplicate anyway / Võta topelt arve siiski vastu | `inboundId`, `reason`, `commandId` |
 | `e-invoice.assign-vendor` | Assign vendor / Määra hankija | `inboundId`, `vendorId`, `commandId` |
+| `e-invoice.connect-channel` | Connect to the operator / Ühenda operaatoriga | `sendOnly`?, `environment`?, `registrationNumber`?, `commandId` |
 | `e-invoice.discard-inbound` | Discard inbound e-invoice / Jäta saabunud elektrooniline arve kõrvale | `inboundId`, `reason`, `commandId` |
+| `e-invoice.disconnect-channel` | Disconnect from the operator / Lõpeta ühendus operaatoriga | `environment`?, `registrationNumber`?, `commandId` |
 | `e-invoice.propose-purchase-invoice` | Propose purchase invoice / Paku ostuarve | `inboundId`, `lines`, `commandId` |
 | `e-invoice.reopen-inbound` | Reopen inbound e-invoice / Ava saabunud elektrooniline arve uuesti | `inboundId`, `reason`, `commandId` |
 | `e-invoice.send` | Send e-invoice / Saada elektrooniline arve | `documentType`, `documentNo`, `reason`?, `commandId` |
@@ -19,6 +21,11 @@
 |---|---|---|
 | `e-invoice.auto-send-refused` | E-invoice automatic send refused / Elektroonilise arve automaatne saatmine keelatud | `documentType`, `documentNo`, `problems` |
 | `e-invoice.auto-send-requested` | E-invoice automatic send requested / Elektroonilise arve automaatne saatmine tellitud | `documentType`, `documentNo`, `setupVersion` |
+| `e-invoice.channel-connect-requested` | Connection to the operator requested / Operaatoriga ühendamist taotletud | `channel`, `sendOnly`, `environment`?, `registrationNumber`? |
+| `e-invoice.channel-connected` | Connected to the operator / Operaatoriga ühendatud | `channel`, `environment`, `sendOnly`, `detail`, `confirmBy` |
+| `e-invoice.channel-connection-failed` | Connection request to the operator failed / Taotlus operaatorile ebaõnnestus | `channel`, `operation`, `code`, `message` |
+| `e-invoice.channel-disconnect-requested` | Disconnection from the operator requested / Operaatoriga ühenduse lõpetamist taotletud | `channel`, `environment`?, `registrationNumber`? |
+| `e-invoice.channel-disconnected` | Disconnected from the operator / Operaatoriga ühendus lõpetatud | `channel`, `environment`, `detail` |
 | `e-invoice.delivery-status-recorded` | E-invoice delivery status recorded / Elektroonilise arve kohaletoimetamise olek registreeritud | `documentType`, `documentNo`, `attempt`, `status`, `detail` |
 | `e-invoice.delivery-unconfirmed` | E-invoice delivery not confirmed / Elektroonilise arve kohaletoimetamine kinnitamata | `documentType`, `documentNo`, `attempt`, `days` |
 | `e-invoice.duplicate-accepted` | Duplicate inbound e-invoice accepted / Topelt elektrooniline arve siiski vastu võetud | `inboundId`, `reason`, `numberRow`? |

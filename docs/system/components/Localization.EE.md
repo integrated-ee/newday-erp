@@ -444,7 +444,8 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
   counts ([ADR 0066](../../adr/0066-connected-channel-names-its-environment.md)).
   `LocalOperatorChannel` is its in-memory stand-in (receiver register, a mailbox per tenant and registry code,
   "already sent" for a repeated message key); the server uses it in Development or with
-  `EInvoicing:UseLocalOperator=true`, with the demo company and its customers registered as receivers.
+  `EInvoicing:UseLocalOperator=true`. The channel `Onboards`: the stand-in agrees to every connect and disconnect
+  (`IEInvoiceOnboarding`), keeps nothing of it, and sends and receives without. It starts with the demo company and its customers registered as receivers.
 - Slot answers: `e-invoicing.vat-code` (`EU-GOODS` → K / VATEX-EU-IC, `EXPORT` → G / VATEX-EU-G, `EU-SERVICES` → AE /
   VATEX-EU-AE), `e-invoicing.electronic-address` (an `EE` party with a registration number → scheme `0191` and the
   number), `e-invoicing.purchase-tax-category` (received S 24/22 → `STANDARD`, S 13 → `ACCOMMODATION`, S 9 →

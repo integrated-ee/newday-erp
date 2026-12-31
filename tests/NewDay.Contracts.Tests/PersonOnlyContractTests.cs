@@ -54,6 +54,8 @@ public sealed class PersonOnlyContractTests
         "annual-report.record-filing",
         "bank-import.confirm",
         "company.unarchive",
+        "e-invoice.connect-channel",
+        "e-invoice.disconnect-channel",
         "payment-file.create",
         "payment-file.regenerate",
         "policy.set-second-person", // second-person-setting decision 3 (#1107)

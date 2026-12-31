@@ -64,6 +64,12 @@ public sealed record EInvoiceChannelInfo(string Code, IReadOnlyList<string> Form
     /// is no default, so a module cannot send to an environment it did not name (review of #971).
     /// </summary>
     public required string Environment { get; init; }
+
+    /// <summary>
+    /// Whether a company can be connected to and disconnected from the operator behind the channel
+    /// (<see cref="IEInvoiceOnboarding"/>); false unless the module says so (spec e-invoice-channel-seams, decision 24).
+    /// </summary>
+    public bool Onboards { get; init; }
 }
 
 /// <summary>The formats and channels installed modules offer.</summary>
