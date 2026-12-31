@@ -50,7 +50,7 @@ const WORDS = {
     reason: /^Põhjus/,
     simulate: 'Simuleeri',
     apply: 'Rakenda',
-    warning: 'Nüüd saab üks inimene oma taotlusi ise kinnitada ja tarnija uue pangakonto üksi kinnitada. Helista tarnijale alati numbril, mis sul juba on.',
+    warning: 'Nüüd saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on.',
     signIn: 'Logi välja ja uuesti sisse, siis proovi uuesti.',
   },
 } as const;

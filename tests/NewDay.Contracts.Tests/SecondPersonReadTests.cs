@@ -132,7 +132,7 @@ public sealed class SecondPersonReadTests
     [InlineData(
         "policy.second-person-off",
         "One person can now approve their own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.",
-        "Nüüd saab üks inimene oma taotlusi ise kinnitada ja tarnija uue pangakonto üksi kinnitada. Helista tarnijale alati numbril, mis sul juba on.")]
+        "Nüüd saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on.")]
     [InlineData(
         "vendor.callback-phone-same-person",
         "Use a number from your own records, not from the request or the invoice.",

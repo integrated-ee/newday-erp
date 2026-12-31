@@ -55,7 +55,7 @@ same person, also after the change was requested (decision 10).
    holds also when all are one person. Nothing is marked as checked by two people.
 8. **Turning it off warns** (`policy.second-person-off`, the command is still accepted): *One person can now approve their
    own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.* / *Nüüd
-   saab üks inimene oma taotlusi ise kinnitada ja tarnija uue pangakonto üksi kinnitada. Helista tarnijale alati numbril, mis sul juba on.*
+   saab üks inimene oma taotlusi ise kinnitada ja hankija uue pangakonto üksi kinnitada. Helista hankijale alati numbril, mis sul juba on.*
 9. **Reads and web.**
    - `GET /approvals/{approvalId}` gives `ownMayApprove` true also when the setting is off, for a pending request the caller
      asked for or that was made for them, when the caller is a person. The card then shows the effect, *Approve* and *Withdraw*, with *This is your own request,
