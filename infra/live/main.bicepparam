@@ -14,6 +14,9 @@ param alertEmail = readEnvironmentVariable('NEWDAY_ALERT_EMAIL')
 // Both empty leaves it off.
 param entraClientId = readEnvironmentVariable('NEWDAY_ENTRA_CLIENT_ID', '')
 param entraTenantId = readEnvironmentVariable('NEWDAY_ENTRA_TENANT_ID', '')
+// Villem's decision (31 Dec 2026): people sign in with Microsoft only. A new environment needs `true` until its first
+// person is invited (infra/README.md, "The first person").
+param passwordSignIn = false
 // A hoster's own server (infra/README.md, "A server with modules of your own"): the e-invoice channels it must have, and
 // more settings and secret references. infra/env.sh gathers the last two from infra/.env, one `<setting>=<value>` a line,
 // and server-settings.sh has checked them. Secrets are here by name only.
