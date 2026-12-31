@@ -109,14 +109,26 @@ server without starting it, for tests. `migrate` never calls an additional modul
 not need the module's settings or secrets.
 
 A module with commands of its own also needs a permission for them: a command that no scope covers is refused to everybody over
-REST and MCP, and in a schedule. In `AddServices` the module replaces the registered `ScopeCatalog` with
-`catalog.WithScopes([...])` and adds the scope's name to `OpenIddictServerOptions.Scopes`, so the token service and the web app
-know it. The catalog is there only when the server has a database.
+REST and MCP, and in a schedule. In `AddServices` the module extends the catalog that is **already registered** (not
+`ScopeCatalog.Default`, or the scopes of another additional module are lost) and tells the token service the scope's name:
+
+```csharp
+// No catalog is registered when the server has no database.
+if (services.LastOrDefault(d => d.ServiceType == typeof(ScopeCatalog))?.ImplementationInstance is ScopeCatalog catalog)
+{
+    services.Replace(ServiceDescriptor.Singleton(catalog.WithScopes([/* the module's scope and its command patterns */])));
+    services.Configure<OpenIddictServerOptions>(o => o.Scopes.Add("my-module.write"));
+}
+```
+
+`WithScopes` refuses reserved prefixes and patterns that overlap a shipped scope. The person also needs a role whose permission
+set covers the commands: of the shipped roles only one with `*` does, so define a permission set and a role for the others.
 
 **A module that stores something ties the database to it.** The kernel refuses to read a stored event or command whose type no
 installed module registers. Once such a module was used, every later server on that database must contain it. A module that
 only connects something, such as an e-invoice channel, should therefore store no events of its own; it can then be added
-and removed freely.
+and removed freely as far as the database goes. A company set up for a removed channel can no longer send or receive e-invoices,
+and nothing checks this at start yet.
 
 ## Workers and integrations
 

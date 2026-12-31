@@ -258,7 +258,8 @@ two-state `NewDay.Kernel.MembershipStatus` in files that import both. `IdentityM
 other module or extension can answer this slot ([inventory](../../specs/inventory.md) erratum #945).
 
 **Scopes** are a fixed table in `ScopeCatalog.Default`, not a provider slot: a new module's commands stay closed until a
-scope pattern covers them. Commands deliberately without a scope (only workers run them): `documents.record-rendering`,
+scope pattern covers them. A module a hoster adds in code extends the registered catalog itself
+([Server](Server.md)). Commands deliberately without a scope (only workers run them): `documents.record-rendering`,
 `documents.record-render-failure`, `email.record-*`, `e-invoice.record-*`, `e-invoice.receive`, `inbox.receive`,
 `vat.record-filing-result`, `approval.request`. Tenant-level patterns: `company.create`, `identity.*`, `feature.*`,
 `release-ring.*`, `person-data.*`, `extensions.*` (`setup.admin` covers `extensions.*`, #35). Inventory (#140): `inventory.setup` covers `item.*`, `location.*` and `inventory.*`;
