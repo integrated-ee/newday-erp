@@ -136,6 +136,11 @@ export interface FieldMeta {
   help?: LocalizedText;
   maxLength?: number;
   /**
+   * For `text`: the member takes any JSON value (kind `any` in the metadata, e.g. the arguments of a schedule's step). The
+   * box shows and takes JSON text; what reads as JSON is sent as that value, anything else as text (#1102).
+   */
+  json?: true;
+  /**
    * The member is optional in the contract (`required` false) but must be filled while none of these members of the
    * same record has a value (`requiredUnless` in the metadata, from `[RequiredUnless]`): a purchase line's account
    * unless the line names a receipt, a return or a charge (#468). A form marks it required on each line that lacks them.
