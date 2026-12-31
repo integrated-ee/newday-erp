@@ -309,7 +309,8 @@ projection), DW (web).
     dimension) and against the *account's* value postings. A line whose new set equals its current set is refused,
     so the person sees the line was already right.
 15. **[orchestrator] Persons only, reason required, ledger scope; an agent builds the payload (review M5).** Like
-    `journal.post`, the correction and its reversal refuse agents with `journal.person-only` (rule
+    `journal.post-recurring` (an agent's `journal.post` waits for a person since
+    [agent-journals](agent-journals.md), #1105), the correction and its reversal refuse agents with `journal.person-only` (rule
     `journal-by-a-person`) before any other check, executed or simulated (month-end G52): nothing is posted, no number
     is drawn, and no error about the lines is returned. An agent's part is to find the lines
     (`journal.dimension-line-list` is agent-visible) and build the payload. It hands the payload to a person as a link to the correction screen with
