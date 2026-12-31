@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { agentJournal, ApprovalCardServer, journalStep, LABELS, MARI, PEETER, R1, r1, stored } from '../test/approvalCardServer';
+import { agentJournal, ApprovalCardServer, journalStep, LABELS, MARI, PEETER, R1, r1, refusal, stored } from '../test/approvalCardServer';
 import { before, button, H, location, noButton, open, pageText, part, ready, T } from '../test/approvalCardPage';
 import { givenPhone } from '../test/phone';
 
@@ -93,6 +93,25 @@ describe('AJ30: a journal my agent prepared', () => {
     await waitFor(() => expect(location()).toBe('/'));
     expect(server.rejections().map((s) => s.body?.reason)).toEqual(['not-needed']);
     expect(server.commits).toEqual([]);
+  });
+
+  it('AJ6: says to sign in again when my sign-in is not known, and after a new one shows the effect', async () => {
+    const server = mine();
+    server.refused = refusal(422, 'kernel.signed-in-person-required');
+    const { unmount } = open(server);
+    expect(await screen.findByText(T[23])).toBeInTheDocument();
+    expect(part(H.effect)).toHaveTextContent('Only a person who is signed in can do this.');
+    // Another person is not what helps (decision 4).
+    expect(pageText()).not.toContain(T[20]);
+    noButton('Approve');
+    expect(button('Withdraw')).toBeEnabled();
+    expect(server.commits).toEqual([]);
+    unmount();
+
+    server.refused = null;
+    open(server);
+    await ready();
+    expect(pageText()).not.toContain(T[23]);
   });
 
   it('is for another person a request like any other: no such text, and Reject', async () => {

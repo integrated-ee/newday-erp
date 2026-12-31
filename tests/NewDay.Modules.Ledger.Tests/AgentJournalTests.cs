@@ -420,16 +420,28 @@ public sealed class AgentJournalTests
     }
 
     [Theory]
-    [InlineData(ActorKind.Agent, "'file' in sources", true, false)]
-    [InlineData(ActorKind.Agent, "'file' in sources", false, true)]
-    [InlineData(ActorKind.Agent, "!('file' in sources)", true, false)] // a claimed source cannot loosen: without it the rule holds
-    [InlineData(ActorKind.Person, "'file' in sources", true, false)] // the person, with the same sources
-    [InlineData(ActorKind.Person, "'file' in sources", false, true)]
-    public void AJ14_AJ20_the_agents_sources_count_and_a_claimed_one_loosens_nothing(ActorKind kind, string condition, bool claims, bool may)
+    [InlineData(ActorKind.Agent, "'file' in claimedSources", "claimed", false)] // the claim is named
+    [InlineData(ActorKind.Agent, "'file' in claimedSources", "none", true)]
+    [InlineData(ActorKind.Agent, "'file' in claimedSources", "vouched", true)] // a vouched source is no claim
+    [InlineData(ActorKind.Agent, "!('file' in claimedSources)", "claimed", false)] // only the pass without the claims holds it: claiming cannot switch the rule off
+    [InlineData(ActorKind.Agent, "'file' in sources", "claimed", true)] // a claim is not a source, so the rule is no candidate
+    [InlineData(ActorKind.Agent, "!('file' in sources)", "claimed", false)] // nor does it switch off a rule on the vouched ones
+    [InlineData(ActorKind.Agent, "'file' in sources", "vouched", false)]
+    [InlineData(ActorKind.Agent, "!('file' in sources)", "vouched", true)]
+    [InlineData(ActorKind.Person, "'file' in claimedSources", "claimed", false)]
+    [InlineData(ActorKind.Person, "'file' in claimedSources", "none", true)]
+    [InlineData(ActorKind.Person, "'file' in claimedSources", "vouched", true)]
+    [InlineData(ActorKind.Person, "!('file' in claimedSources)", "claimed", false)]
+    [InlineData(ActorKind.Person, "'file' in sources", "claimed", true)]
+    [InlineData(ActorKind.Person, "!('file' in sources)", "claimed", false)]
+    [InlineData(ActorKind.Person, "'file' in sources", "vouched", false)]
+    [InlineData(ActorKind.Person, "!('file' in sources)", "vouched", true)]
+    public void AJ14_AJ20_sources_count_when_vouched_and_claims_only_tighten(ActorKind kind, string condition, string file, bool may)
     {
-        // Decision 3: with and without claimed sources, the stricter holding.
+        // Decision 3: with and without claimed sources, the stricter holding, for the agent's rule and, with the same sources, for the
+        // person's. `sources` holds vouched kinds only, `claimedSources` the others (provenance-and-activity-log section 7, PV90, PV91, PV100).
         var kernel = Start(Rule(kind, "journal.post", AutonomyLevel.ApprovalRequired, condition));
-        var bot = claims ? Bot with { Provenance = new Provenance("From the lease", [new SourceReference("file", "file-1")]) } : Bot;
+        var bot = file == "none" ? Bot : Bot with { Provenance = new Provenance("From the lease", [new SourceReference("file", "file-1")]) { Vouched = file == "vouched" } };
 
         Assert.Equal(may, OwnPersonMayApprove(kernel, Waits(kernel, bot, J()).Approval));
     }
