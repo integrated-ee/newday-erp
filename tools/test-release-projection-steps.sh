@@ -174,6 +174,11 @@ if [ ! -f moments ] || ! grep -qFx -- "$(tail -n 1 calls)" moments; then exit 0;
 for _ in $(seq 1 600); do if [ -f signalled ]; then break; fi; /bin/sleep 0.1; done
 EOF
 chmod +x "$tmp/bin/az" "$tmp/bin/curl" "$tmp/bin/sleep" "$tmp/bin/pause"
+# The fakes must be what runs. If not, for whatever reason, stop here; and a real az would find nobody signed in.
+export AZURE_CONFIG_DIR="$tmp/no-azure-profile"
+for fake in az curl sleep; do
+  if [ "$(PATH="$tmp/bin:$PATH" command -v "$fake")" != "$tmp/bin/$fake" ]; then echo "The fake $fake is not the one that would run. Nothing was run." >&2; exit 2; fi
+done
 
 # ---- running a case ---------------------------------------------------------------------------------------------------
 
