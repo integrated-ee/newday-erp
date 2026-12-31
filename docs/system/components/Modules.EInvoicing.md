@@ -709,7 +709,11 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
   recorded, the operator is asked again within the 24 hours, and after them the request ends as failed although the operator may
   have said yes.
 - There is one connection state per channel. Connecting at the operator's other service, or for another registration number,
-  replaces what the page shows of an earlier agreement; the history keeps it.
+  replaces what the page shows of an earlier agreement, which may go on and cost money; the history keeps its number. For another
+  number the page warns first and does not block. To end that agreement afterwards: set the old number in the company details, end
+  the connection, and set the new number again. The new number stays connected meanwhile.
+- A connect whose answer was lost was never recorded as connected. After the number is corrected, an agreement it may have made
+  can only be ended the same way.
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.

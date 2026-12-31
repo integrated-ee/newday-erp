@@ -135,6 +135,49 @@ describe('the service a request is for', () => {
   });
 });
 
+describe('a connection for another number', () => {
+  const OTHER = connection({ registrationNumber: '12345678', connectedForAnotherNumber: true });
+
+  it.each([
+    ['en', 'Connect', 'The connection for the registration number 12345678 will no longer be shown here. Its agreement may go on and cost money. End that connection first.'],
+    ['et', 'Ühenda operaatoriga', 'Registrikoodi 12345678 ühendust siin enam ei näidata. Selle leping võib edasi kehtida ja raha maksta. Lõpeta enne see ühendus.'],
+  ] as const)('connecting the present number says what becomes of it, and is not blocked (%s)', async (locale, name, text) => {
+    const client = given([status(OTHER, { registrationNumber: '87654321' })]);
+    const { user } = open(locale);
+    await user.click(await screen.findByRole('button', { name }));
+    expect(screen.getByText(text)).toBeInTheDocument();
+
+    await send(user, name, 'We start', locale === 'en' ? 'Reason' : 'Põhjus');
+
+    await waitFor(() => expect(client.execute).toHaveBeenCalledTimes(1));
+    expect(client.execute.mock.calls[0]![1]).toMatchObject({ registrationNumber: '87654321' });
+  });
+
+  it.each([
+    ['Connect', connection({ connected: true, registrationNumber: '87654321' })],
+    ['Disconnect', OTHER],
+    ['End that connection', OTHER],
+  ])('"%s" does not say it when nothing goes out of sight', async (name, conn) => {
+    given([status(conn, { registrationNumber: '87654321' })]);
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByText(/will no longer be shown/)).toBeNull();
+  });
+
+  it.each(['Connect', 'Disconnect'])('"%s" of a company without a number names an empty one, never none', async (name) => {
+    const client = given([status(connection(), { registrationNumber: null })]);
+    const { user } = open();
+    await screen.findByRole('button', { name });
+
+    await send(user, name, 'We start');
+
+    await waitFor(() => expect(client.execute).toHaveBeenCalledTimes(1));
+    expect(client.execute.mock.calls[0]![1].registrationNumber).toBe('');
+  });
+});
+
 describe('a channel that cannot receive', () => {
   it('is connected for sending only', async () => {
     const client = given([status(connection(), { receives: false })]);

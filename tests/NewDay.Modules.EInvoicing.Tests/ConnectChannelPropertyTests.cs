@@ -18,6 +18,7 @@ public sealed class ConnectChannelPropertyTests
         Connect,
         ConnectSendOnly,
         Disconnect,
+        DisconnectCard,
         CardOld,
         CardNew,
         CardNone,
@@ -51,7 +52,11 @@ public sealed class ConnectChannelPropertyTests
                     break;
                 case EInvoiceChannelDisconnected:
                     Assert.Equal(EInvoiceConnectionOperation.Disconnect, state.Pending);
-                    state = (false, false, null, state.PendingNumber, null);
+
+                    // Another number's agreement was ended: the connected one still runs (24i, ES58e).
+                    state = state.Connected && state.Number != state.PendingNumber
+                        ? (true, state.SendOnly, null, state.Number, null)
+                        : (false, false, null, state.PendingNumber, null);
                     break;
                 case EInvoiceChannelConnectionFailed failed:
                     Assert.Equal(failed.Operation, state.Pending);
@@ -104,8 +109,10 @@ public sealed class ConnectChannelPropertyTests
                     var before = Model(rig.Events());
                     switch (step)
                     {
-                        case Step.Connect or Step.ConnectSendOnly or Step.Disconnect:
-                            Command command = step == Step.Disconnect ? new DisconnectEInvoiceChannel(Id(), RegistrationNumber: before.Connected ? before.Number : null) : new ConnectEInvoiceChannel(Id(), step == Step.ConnectSendOnly);
+                        case Step.Connect or Step.ConnectSendOnly or Step.Disconnect or Step.DisconnectCard:
+                            Command command = step == Step.Disconnect ? new DisconnectEInvoiceChannel(Id(), RegistrationNumber: before.Connected ? before.Number : null)
+                                : step == Step.DisconnectCard ? new DisconnectEInvoiceChannel(Id(), RegistrationNumber: card)
+                                : new ConnectEInvoiceChannel(Id(), step == Step.ConnectSendOnly);
                             string[] refusal = card is null && !(step == Step.Disconnect && before.Connected) ? ["e-invoice.registration-number-missing"] : before.Pending is not null ? ["e-invoice.connection-pending"] : [];
                             var simulated = rig.Kernel.Simulate(SignIn(rig.Kernel, Person), CommandPlan.Of(command));
                             var executed = Run(rig.Kernel, command);

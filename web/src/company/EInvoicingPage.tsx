@@ -331,6 +331,8 @@ function RequestForm({
   const connects = command === CONNECT;
   // The one to end stays the one the person chose, also when the state was read again meanwhile.
   const number = asking.number ?? row.registrationNumber;
+  // There is one connection per channel: connecting takes the place of one for another number, whose agreement goes on.
+  const replaced = connects && row.connection?.connectedForAnotherNumber ? row.connection.registrationNumber : null;
   const { channel, environment } = row;
   const service = SERVICES[environment];
   const sendOnly = wantsSendOnly || row.receives === false;
@@ -374,6 +376,7 @@ function RequestForm({
         {t('eInvoicing.company')}: {named(company.name, number)}
       </p>
       <p>{service ? t(service) : `${t('eInvoicing.environment')}: ${environment}`}</p>
+      {replaced && <p className="notice notice-warning">{t('eInvoicing.connectReplaces', { number: replaced })}</p>}
       {connects && (
         <label>
           <input {...NO_AUTOFILL} type="checkbox" checked={sendOnly} disabled={busy || row.receives === false} onChange={(e) => setSendOnly(e.target.checked)} /> {t('eInvoicing.sendOnly')}
