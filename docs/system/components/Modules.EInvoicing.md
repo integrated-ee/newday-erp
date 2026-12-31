@@ -681,9 +681,10 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
   recovery of a lost row (a request of more than 24 hours without a row is not asked again). A request that is given up fails
   with `e-invoice.channel-unavailable` or `e-invoice.channel-rejected`, and the text says that it is not known whether the
   operator carried it out.
-- **Unlike a send, it ends after 24 hours also when the operator has answered** and that could not be recorded, for a pending
-  request blocks the next one. Within the 24 hours the operator is asked again after each pause, without a key to know a repeat
-  by. After them it is never called: only the recording of the end is tried again, until the database takes it.
+- **Unlike a send, it ends after 24 hours without another call,** also when the operator has answered and that could not be
+  recorded, for a pending request blocks the next one. Within the 24 hours the operator is asked again after each pause, without
+  a key to know a repeat by. After them only the recording of the end is tried again, until the database takes it. The text says
+  whether the operator had answered.
 - **The row is written before the first call,** because a call leaves no other trace.
 - **Never in another environment than the one it was made in.** The request event names the environment the channel is described
   in (`Environment`). The worker calls the operator only when its connection has the same one; otherwise, or when an event has
@@ -700,6 +701,8 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
 - The operator's answer to a connection request is not kept with the waiting row (#1090, needs a migration). When it cannot be
   recorded, the operator is asked again within the 24 hours, and after them the request ends as failed although the operator may
   have said yes.
+- There is one connection state per channel. Connecting at the operator's other service replaces what the page shows of an earlier
+  agreement; the history keeps it.
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.

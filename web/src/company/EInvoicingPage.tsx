@@ -318,13 +318,14 @@ function RequestForm({
     try {
       const result = await client.execute(command, { commandId: ids.send(key), ...content }, company.id);
       ids.settle(key, outcomeOf(result), result.approvalId);
-      busyRef.current = false;
       if (result.status !== 'refused') {
+        busyRef.current = false;
         onAccepted(result);
         return;
       }
+      // What the page shows may be why it was refused: it is read again before the person can send again.
       setErrors(result.errors);
-      void onReread();
+      await onReread();
     } catch {
       // It may have arrived: the page shows what the server knows before the person can send again.
       await onReread();

@@ -392,8 +392,17 @@ public sealed partial class EInvoiceOutboundWorker
     /// <param name="recorded">The event.</param>
     /// <param name="cause">Why the last try failed (<see cref="EInvoiceCause"/>).</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken) => ConnectionOf(recorded) is { } connection
-        ? GiveUpConnectionAsync(recorded, connection, EInvoiceErrors.ChannelUnavailable, "The request could not be completed within 24 hours, so it was given up", cause, cancellationToken)
+    /// <param name="answered">For a connection request: whether the operator had answered, and that could not be recorded.</param>
+    internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken, bool answered = false) => ConnectionOf(recorded) is { } connection
+        ? GiveUpConnectionAsync(
+            recorded,
+            connection,
+            EInvoiceErrors.ChannelUnavailable,
+            answered
+                ? "The operator answered, but the answer could not be stored within 24 hours, so the request was given up"
+                : "The request could not be completed within 24 hours, so it was given up",
+            cause,
+            cancellationToken)
         : GiveUpAsync(
         recorded,
         new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up{ArrivalUnknown} Last error: {cause}"),

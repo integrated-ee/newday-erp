@@ -487,11 +487,11 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 return await MoveAsync(row, null, Missing, Missing, null, cancellationToken).ConfigureAwait(false);
             }
 
-            if (waitedLong && row.Answered && EInvoiceOutboundWorker.IsConnectionRequest(recorded))
+            if (waitedLong && EInvoiceOutboundWorker.IsConnectionRequest(recorded))
             {
-                // It blocks the next request, so it ends also when the operator has answered (24b, ES56a). The operator is not
-                // asked again: it has no key to know a repeat by. When the end cannot be recorded, only that is tried again.
-                var ended = await worker.GiveUpWaitingAsync(recorded, row.LastError, cancellationToken).ConfigureAwait(false);
+                // It blocks the next request, so it ends, also when the operator has answered (24b, ES56a, ES56d). The operator is
+                // not asked again: it has no key to know a repeat by. When the end cannot be recorded, only that is tried again.
+                var ended = await worker.GiveUpWaitingAsync(recorded, row.LastError, cancellationToken, row.Answered).ConfigureAwait(false);
                 retries.Forget(recorded);
                 await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
                 return ended;

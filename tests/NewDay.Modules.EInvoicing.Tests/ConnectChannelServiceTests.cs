@@ -41,7 +41,33 @@ public sealed class ConnectChannelServiceTests
         await rig.Send.RoundsUntilAsync(Start.AddHours(73));
         Assert.Equal(calls.Length, rig.Channel.Asked.Count);
         Assert.Equal((false, null, EInvoiceErrors.ChannelUnavailable), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
+        Assert.StartsWith("The operator answered, but the answer could not be stored", rig.State()!.Error!.Message, StringComparison.Ordinal);
         Assert.Contains("not known whether the operator carried it out", rig.State()!.Error!.Message, StringComparison.Ordinal);
+        Assert.Empty(await rig.Send.RowsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ES56d_a_request_that_was_never_answered_ends_after_a_day_without_another_call(bool disconnect)
+    {
+        // The server was off for three days, and the operator would answer now. Nobody waits for a request that old.
+        var rig = ConnectRig.Create();
+        rig.Channel.Fault = () => new EInvoiceChannelUnavailableException("connection refused");
+        await rig.Send.DeliverAsync(disconnect ? rig.AskDisconnect() : rig.AskConnect());
+        Assert.False(Assert.Single(await rig.Send.RowsAsync()).Answered);
+        Assert.Single(rig.Channel.Asked);
+        rig.Channel.Fault = null;
+        rig.Clock.Now = Start.AddHours(72);
+        rig.Send.Restart();
+
+        await rig.Send.RoundsUntilAsync(Start.AddHours(73));
+
+        Assert.Single(rig.Channel.Asked);
+        Assert.Equal((false, null, EInvoiceErrors.ChannelUnavailable), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
+        Assert.StartsWith("The request could not be completed within 24 hours", rig.State()!.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("not known whether the operator carried it out", rig.State()!.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("connection refused", rig.State()!.Error!.Message, StringComparison.Ordinal);
         Assert.Empty(await rig.Send.RowsAsync());
     }
 

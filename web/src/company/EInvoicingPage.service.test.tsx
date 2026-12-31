@@ -172,6 +172,25 @@ describe('readings after a request', () => {
     expect(screen.getByText(/waiting for the operator/i)).toBeInTheDocument();
   });
 
+  it('after a refusal the state is read before the request can be sent again', async () => {
+    const client = given([status(connection())]);
+    client.execute.mockResolvedValue(refused({ code: 'e-invoice.environment-not-confirmed', message: 'Another environment.', field: 'environment' } as TypedError));
+    const { user } = open();
+    await screen.findByRole('button', { name: 'Connect' });
+    let answer: (rows: Row[]) => void = () => {};
+    client.query.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+
+    await send(user, 'Connect', 'We start');
+
+    expect(await screen.findByText(/Another environment\./)).toBeInTheDocument();
+    const again = () => screen.getAllByRole('button', { name: 'Connect' }).at(-1)!;
+    expect(again()).toBeDisabled();
+    await act(async () => answer([status(connection(), { environment: 'live' })]));
+    await waitFor(() => expect(again()).toBeEnabled());
+    expect(screen.getByText('The request goes to the operator’s live service.')).toBeInTheDocument();
+    expect(screen.getByText(/Another environment\./)).toBeInTheDocument();
+  });
+
   it.each(['refused', 'no answer'])('a reading that fails keeps the last state and the error in the dialog (%s)', async (how) => {
     const client = given([status(connection())]);
     if (how === 'refused') client.execute.mockResolvedValue(refused({ code: 'e-invoice.connection-pending', message: 'Still pending.', field: 'channel' } as TypedError));
