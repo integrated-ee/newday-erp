@@ -386,7 +386,8 @@ expect "another item of a list of the template" says "  Cors__AllowedOrigins__7"
 expect "and nothing that somebody names" test "$(grep -c '^  [A-Za-z]*__\|^  PG' "$out")" -eq 2
 rm "$tmp/all-settings"
 deploy
-expect "no warning without one" silent WARNING
+expect "no such warning without one" silent "takes away"
+expect "without Entra and without a password: it says that nobody can sign in" says "WARNING: neither Entra nor password sign-in is on"
 done_
 
 case_ "the first deployment with a required channel: the migration job sees it before any server exists"

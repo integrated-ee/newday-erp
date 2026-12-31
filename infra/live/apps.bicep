@@ -56,6 +56,9 @@ param appRole string = 'newday_app'
 @description('Client (application) id of the Entra app registration people sign in through (infra/live/entra.sh); empty leaves Entra sign-in off.')
 param entraClientId string = ''
 
+@description('Whether admin@dev may sign in with a password. Only for inviting the first person of a new environment; off after that.')
+param passwordSignIn bool = false
+
 @description('Id of the one Entra directory (tenant) whose users may sign in. Needed with entraClientId.')
 param entraTenantId string = ''
 
@@ -174,10 +177,10 @@ var serverEnv = concat([
   { name: 'PGPASSWORD', secretRef: 'db-app-password' }
   { name: 'Database__MigrateOnStartup', value: 'false' }
   { name: 'Identity__Issuer', value: '${apiOrigin}/' }
-  // admin@dev signs in with the password in Key Vault (identity-dev-password-admin): the way in before
+  // On: admin@dev signs in with the password in Key Vault (identity-dev-password-admin), the way in before
   // anyone with a Microsoft account is a member, because a new member comes in by invitation only.
-  // accountant@dev is seeded too but has no password here, so it cannot sign in.
-  { name: 'Identity__DevPasswordSignIn', value: 'true' }
+  // accountant@dev is seeded then too but has no password here, so it cannot sign in. Off: Microsoft only.
+  { name: 'Identity__DevPasswordSignIn', value: passwordSignIn ? 'true' : 'false' }
   // Real books: no demo company and no demo documents.
   { name: 'Seed__DemoData', value: 'false' }
   { name: 'ExchangeRates__Ecb__Url', value: 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml' }

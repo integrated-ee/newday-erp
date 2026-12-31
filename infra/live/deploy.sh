@@ -239,6 +239,10 @@ fi
 if ! retry az keyvault certificate list --vault-name "$vault" --query "[?name=='identity-entra-client'].name" -o tsv > "$work/found"; then
   echo "Cannot list certificates in $vault" >&2; exit 1
 fi
+if [ -z "$NEWDAY_ENTRA_CLIENT_ID" ] && ! grep -qE '^param passwordSignIn = true' "$here/main.bicepparam"; then
+  echo "WARNING: neither Entra nor password sign-in is on, so nobody can sign in after this deployment" >&2
+  echo "(infra/README.md, \"The first person\")." >&2
+fi
 if [ -n "$NEWDAY_ENTRA_CLIENT_ID" ]; then
   if [ ! -s "$work/found" ]; then
     echo "NEWDAY_ENTRA_CLIENT_ID is set, but $vault has no certificate identity-entra-client: run infra/live/entra.sh first." >&2
