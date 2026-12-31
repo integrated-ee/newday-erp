@@ -30,10 +30,29 @@ public class SeamChannel(TestClock clock, string environment = EInvoiceEnvironme
     private readonly ConcurrentDictionary<Guid, string> _accepted = new();
     private readonly ConcurrentQueue<(string DocumentNo, Guid Key)> _delivered = new();
     private readonly ConcurrentQueue<string> _asked = new();
+    private readonly ConcurrentQueue<EInvoiceDocumentIdRequest> _named = new();
 
     public string Code => code;
 
     public string Environment => environment;
+
+    /// <summary>The id the channel wants a document to have in its file (decision 27); null for none.</summary>
+    public Func<EInvoiceDocumentIdRequest, string?>? Names { get; set; }
+
+    /// <summary>Every request for a document's id, in order.</summary>
+    public IReadOnlyList<EInvoiceDocumentIdRequest> NameRequests => [.. _named];
+
+    /// <summary>
+    /// The operator has an invoice with this number already, whoever sent it: every send is answered "already sent" with this
+    /// text (null when it says nothing). Null when the operator knows only the keys it accepted itself.
+    /// </summary>
+    public Func<string, string?>? AlreadyThere { get; set; }
+
+    public string? DocumentId(EInvoiceDocumentIdRequest request)
+    {
+        _named.Enqueue(request);
+        return Names?.Invoke(request);
+    }
 
     /// <summary>What a send of this document throws; null when it gets through.</summary>
     public Func<string, Exception?>? SendFault { get; set; }
@@ -127,7 +146,7 @@ public class SeamChannel(TestClock clock, string environment = EInvoiceEnvironme
         }
 
         Noted(null);
-        return EInvoiceSendResult.Ok(id!, already);
+        return AlreadyThere is { } there ? EInvoiceSendResult.Ok(id!, alreadySent: true, there(message.DocumentNo)) : EInvoiceSendResult.Ok(id!, already);
     }
 
     public Task<EInvoiceDeliveryReport?> GetStatusAsync(EInvoiceChannelAccount account, string messageId, CancellationToken cancellationToken = default)

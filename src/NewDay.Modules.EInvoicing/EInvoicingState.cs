@@ -54,6 +54,7 @@ public enum OutboundEInvoiceStatus
 /// The environment of the channel it is for (<see cref="EInvoiceEnvironments"/>): the one it was asked in from its request on,
 /// then the one it was sent to; null when recorded before it was kept.
 /// </param>
+/// <param name="AlreadySent">True when the operator already had the message: normally after a crash, but it can also be another system's invoice with the same number.</param>
 public sealed record OutboundEInvoiceAttempt(
     int Attempt,
     string Channel,
@@ -64,7 +65,8 @@ public sealed record OutboundEInvoiceAttempt(
     string? MessageId,
     EInvoiceProblem? Error,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
-    string? Environment = null);
+    string? Environment = null,
+    bool AlreadySent = false);
 
 /// <summary>The e-invoice of one posted document (stream <see cref="EInvoicingStreams.Outbound"/>).</summary>
 /// <param name="DocumentType">The document type.</param>

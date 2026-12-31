@@ -6,7 +6,9 @@ namespace NewDay.Modules.EInvoicing;
 /// <summary>What a format is given to serialize deterministically.</summary>
 /// <param name="FileId">The file's id, at most 20 characters (<see cref="EInvoiceOutboundWorker.FileId(TenantId, RecordedEvent)"/>).</param>
 /// <param name="FileDate">The file's date: the send request's commit instant as a date in the company's time zone (the UTC date without one).</param>
-public sealed record EInvoiceSerializeContext(string FileId, DateOnly FileDate);
+/// <param name="DocumentId">The id the channel gave the document (<see cref="IEInvoiceChannel.DocumentId"/>), or null for none. A format without a place for it leaves it out.</param>
+/// <param name="Test">Whether the file is a test: true for a channel in <c>test</c>, false for <c>live</c>, null for <c>local</c>. A format without a place for it leaves it out.</param>
+public sealed record EInvoiceSerializeContext(string FileId, DateOnly FileDate, string? DocumentId = null, bool? Test = null);
 
 /// <summary>What a format read from bytes: the fields, or the problems that stopped it.</summary>
 /// <param name="Invoice">The fields, or null when the bytes could not be read.</param>

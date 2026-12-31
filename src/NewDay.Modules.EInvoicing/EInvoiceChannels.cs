@@ -41,10 +41,14 @@ public sealed record EInvoiceOutboundMessage(
 /// <param name="Error">The refusal, when not accepted; its code is one of <see cref="EInvoiceErrors"/> where one fits. Never that the channel has this message already.</param>
 public sealed record EInvoiceSendResult(bool Accepted, string? MessageId, bool AlreadySent, EInvoiceProblem? Error)
 {
+    /// <summary>What the operator said about a message it already had, in its own words, or null. Text from outside.</summary>
+    public string? Detail { get; init; }
+
     /// <summary>An acceptance.</summary>
     /// <param name="messageId">The channel's message id.</param>
     /// <param name="alreadySent">True when the channel already had it.</param>
-    public static EInvoiceSendResult Ok(string messageId, bool alreadySent = false) => new(true, messageId, alreadySent, null);
+    /// <param name="detail">What the operator said about it, in its own words, or null.</param>
+    public static EInvoiceSendResult Ok(string messageId, bool alreadySent = false, string? detail = null) => new(true, messageId, alreadySent, null) { Detail = detail };
 
     /// <summary>A refusal for good.</summary>
     /// <param name="error">Why.</param>

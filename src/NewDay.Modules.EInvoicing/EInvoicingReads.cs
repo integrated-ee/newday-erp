@@ -156,6 +156,7 @@ public sealed record InboundOrderRow(
 /// The environment of the channel it is for: the one it was asked in, also while pending and after a failure, then the one it
 /// was sent to; null when recorded before it was kept.
 /// </param>
+/// <param name="AlreadySent">True when the operator already had the message: normally after a crash, but it can also be another system's invoice with the same number.</param>
 [Label("en", "Attempt")]
 [Label("et", "Katse")]
 public sealed record OutboundEInvoiceAttemptView(
@@ -167,7 +168,8 @@ public sealed record OutboundEInvoiceAttemptView(
     [AgentVisible("the operator's message id of the company's own sent invoice, a code")] [Label("en", "Message id"), Label("et", "Sõnumi tunnus")] string? MessageId,
     [UntrustedText("an e-invoice operator's or mail server's response to a send")] [Label("en", "Error"), Label("et", "Viga")] string? Error,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null);
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null,
+    [Label("en", "Already sent"), Label("et", "Juba saadetud")] bool AlreadySent = false);
 
 /// <summary>The e-invoice of a posted document as its record shows it (<c>GET /records/outbound-e-invoice/{type}:{number}</c>).</summary>
 /// <param name="Id">The document type and escaped number.</param>
