@@ -311,7 +311,8 @@ closed, as the read names it. Journals and recurring journals use the kernel's k
   posting date with the occurrence's date in the schedule's time zone. A schedule is created with `schedule.create` and
   the step `journal.post-recurring {"code": …}`; it runs as its owner, so a person's schedule posts and an agent's is
   refused `journal.person-only` (G53, G54). An agent's schedule with a step `journal.post` or `journal.reverse` waits when it
-  runs and needs another person than the one the agent acts for, since the run's own record is part of the request (AJ26). The module has no worker of its own and no external integration.
+  runs and, while the company requires a second person (#1107), needs another person than the one the agent acts for, since the
+  run's own record is part of the request (AJ26). The module has no worker of its own and no external integration.
 
 ## Invariants
 

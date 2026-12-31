@@ -888,7 +888,7 @@ public sealed class PlanRunner
             Asker now = new(approver.Actor, RequiresSignedInPersonAttribute.IsSignedInPerson(approver));
             foreach (var who in askers.Prepend(now))
             {
-                if (PolicyHandlers.SelfApproval(approval, who.Actor, who.SignedIn, atOnce: false, () => SecondPerson.IsRequired(reads, approver.Company)) is { } own)
+                if (PolicyHandlers.SelfApproval(approval, who.Actor, who.SignedIn, atOnce: false, () => SecondPerson.IsRequired(reads, approver.Company), approvesNow: who.Actor == approver.Actor) is { } own)
                 {
                     return ([], null, own, null);
                 }

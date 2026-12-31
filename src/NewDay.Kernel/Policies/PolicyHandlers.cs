@@ -193,7 +193,7 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         // kernel from what it stored); whoever approves now is held to it as well (PlanRunner.StoredCommands).
         var stored = reads is RecordingReadContext { FromStoredPlan: true };
         var signedIn = stored || RequiresSignedInPersonAttribute.IsSignedInPerson(reads.Context);
-        return SelfApproval(approval!, actor, signedIn, atOnce: !stored, () => SecondPerson.IsRequired(reads, reads.Context.Company)) is { } own
+        return SelfApproval(approval!, actor, signedIn, atOnce: !stored, () => SecondPerson.IsRequired(reads, reads.Context.Company), approvesNow: !stored) is { } own
             ? Decision.Refuse(own)
             : Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
     }
@@ -219,7 +219,11 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
     /// Reads whether the company needs a second person, and records the read. Asked only when the answer depends on it, so nobody
     /// else's approval gains a read.
     /// </param>
-    internal static TypedError? SelfApproval(ApprovalState approval, Actor approver, bool signedIn, bool atOnce, Func<bool> secondPersonRequired)
+    /// <param name="approvesNow">
+    /// False when <paramref name="approver"/> only asked for the stored plan that approves the request: whoever approves that plan
+    /// now gets the refusal, so it speaks of the asker, and the plan can only be rejected.
+    /// </param>
+    internal static TypedError? SelfApproval(ApprovalState approval, Actor approver, bool signedIn, bool atOnce, Func<bool> secondPersonRequired, bool approvesNow = true)
     {
         if (!Approvals.IsOwn(approval, approver))
         {
@@ -228,6 +232,16 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
 
         if (!(atOnce && Approvals.OwnPersonMayApprove(approval, approver)) && secondPersonRequired())
         {
+            if (!approvesNow)
+            {
+                return new TypedError(
+                    ApprovalErrorCodes.SelfApproval,
+                    "This plan approves a request of the person who asked for the plan, or one their agent made for them; another person has to approve that request itself.",
+                    "approvalId",
+                    "four-eyes",
+                    new SuggestedCommand(Name<RejectApproval>(), "Reject this plan; what else it holds can be asked for again without that request."));
+            }
+
             return new TypedError(
                 ApprovalErrorCodes.SelfApproval,
                 "You cannot approve your own request, nor one your agent made for you; another person has to.",

@@ -56,7 +56,7 @@ public sealed class SystemModule : IHostedModule
         OperationId,
         "System and modules",
         "Shows the core's version, commit, kernel schema and contract version, the installed modules and localizations with their versions and the "
-            + "extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest) "
+            + "extension points they provide, and for the caller's company its country, active localizations, country packs (applied against latest), "
             + "which extension points are provided or missing, and whether the company needs a second person.",
         null,
         typeof(SystemModulesResponse),

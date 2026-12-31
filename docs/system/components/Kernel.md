@@ -290,7 +290,8 @@ Spec: [agent-journals](../../specs/agent-journals.md).
   that reads derived facts nobody derived for the agent. The read of the policy record goes with the request, also when there is
   none yet (version 0, for this class only), so a policy saved before the commit decides it again. Rules saved later change nothing (AJ28). Null, on a request stored
   before the flag, means no.
-- **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. It lets that person approve when
+- **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. While the company requires a second
+  person (the next section says what holds otherwise) it lets that person approve when
   the flag is set, their `approval.approve` runs at once and they are signed in now; without a known sign-in time it refuses
   with `kernel.signed-in-person-required`. Inside another request the flag counts neither for whoever asked for that request, as whom the stored
   `approval.approve` runs, nor for whoever approves it now. A plan that
@@ -312,7 +313,8 @@ Spec: [second-person-setting](../../specs/second-person-setting.md).
   time may approve; anybody else is refused `kernel.signed-in-person-required`. Nothing changes for other people's requests.
 - **Requests inside requests.** `PlanRunner.StoredCommands` checks, at every depth, the approver of now and everyone whose stored
   plan leads there, each with the sign-in they had (a stored step has that of the time it was asked). So a plan stored while
-  the setting was off is refused once it is on again. `PlanPolicy.OwnApproval` makes the same check when a plan that would itself
+  the setting was off is refused once it is on again; another person who approves it is told that it approves a request of the
+  plan's own asker, and to reject it. `PlanPolicy.OwnApproval` makes the same check when a plan that would itself
   wait is asked for, and stores nothing on a refusal.
 - **Reads.** The setting is a recorded read of the step that used it, also when there is no record, so a setting
   committed between decision and commit decides the plan again.
