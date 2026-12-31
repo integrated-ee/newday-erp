@@ -67,7 +67,7 @@ function replyOf(result: CommandResult, archived: boolean): NotDone | { kind: 'd
   const has = (code: string) => errors.some((error) => error.code === code);
   if (result.status !== 'refused') return { kind: 'done', result };
   if (gatewayStatus >= 500 || gatewayStatus === 429) return { kind: 'no-answer' };
-  const why = has('company.archived') ? 'archived' : has('kernel.recent-sign-in-required') ? 'sign-in' : gatewayStatus === 403 ? 'right' : 'now';
+  const why = has('company.archived') ? 'archived' : has('kernel.recent-sign-in-required') || has('kernel.signed-in-person-required') ? 'sign-in' : gatewayStatus === 403 ? 'right' : 'now';
   const refusal: Refused = { kind: 'refused', why, errors, result };
   return has('approval.not-pending') || (why === 'archived' && !archived) ? { kind: 'look', refusal } : refusal;
 }
@@ -171,7 +171,7 @@ export function useApproval(client: ApiClient & ApprovalsClient, approvalId: str
   };
 
   // Whoever may approve sees the effect: the simulation is the approver's (decision 5).
-  const approves = request?.status === 'pending' && !request.own && (permitted?.('approval.approve') ?? true);
+  const approves = request?.status === 'pending' && (!request.own || request.ownMayApprove) && (permitted?.('approval.approve') ?? true);
 
   /** Reads where the request stands and says it. `refusal` is what the answer was refused with, when it was. */
   const look = async (here: () => boolean, refusal?: Refused): Promise<Outcome | undefined> => {

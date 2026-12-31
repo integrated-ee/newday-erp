@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { ApiError } from '../api/http';
 import type { RecordData, RecordMeta } from '../contracts/types';
 import { fakeClient } from '../test/fixtures';
@@ -20,11 +20,20 @@ const data = (entity: string, id: string, values: Record<string, unknown>) => ({
 
 const eInvoice = (attempts: Attempt[]) => data('outbound-e-invoice', 'sales-invoice:SI-1', { attempts });
 
+/**
+ * Waits until every read made so far has its answer and the page shows it. Called straight after a render, before anything
+ * else is awaited: the answers then come inside `act`, which draws the page before it returns, however slow the machine is.
+ */
+const answered = (client: ReturnType<typeof fakeClient>) =>
+  act(async () => {
+    await Promise.allSettled(client.getRecord.mock.results.map((read) => read.value));
+  });
+
 async function open(entity: string, record: RecordData, attempts: Attempt[]) {
   const client = fakeClient();
   client.getRecord.mockResolvedValue(eInvoice(attempts));
   renderIn(<EInvoiceWarning entity={entity} record={record} records={records} client={client} companyId="co-1" refreshed={0} />, 'en');
-  await new Promise((done) => setTimeout(done, 20));
+  await answered(client);
   return client;
 }
 
@@ -37,8 +46,9 @@ describe('the warning that the operator already had an invoice with this number'
     ['nothing was sent', [attempt(1, 'failed', false)], false],
     ['an ordinary acceptance has a text', [attempt(1, 'sent', false, 'queued')], false],
   ])('goes by the latest attempt that was sent: %s', async (_, attempts, warns) => {
-    await open('sales-invoice', data('sales-invoice', 'SI-1', {}), attempts);
+    const client = await open('sales-invoice', data('sales-invoice', 'SI-1', {}), attempts);
 
+    expect(client.getRecord).toHaveBeenCalledTimes(1);
     expect(screen.queryAllByText(WARNING)).toHaveLength(warns ? 1 : 0);
   });
 
@@ -54,8 +64,9 @@ describe('the warning that the operator already had an invoice with this number'
     const client = fakeClient();
     client.getRecord.mockRejectedValue(new ApiError('no', status));
     const { container } = renderIn(<EInvoiceWarning entity="sales-invoice" record={data('sales-invoice', 'SI-1', {})} records={records} client={client} companyId="co-1" refreshed={0} />, 'en');
-    await new Promise((done) => setTimeout(done, 20));
+    await answered(client);
 
+    expect(client.getRecord).toHaveBeenCalledTimes(1);
     expect(container.textContent).toBe('');
   });
 
@@ -80,8 +91,8 @@ describe('the warning that the operator already had an invoice with this number'
     expect(await screen.findByText(WARNING)).toBeInTheDocument();
 
     rerender(page('SI-1', 1));
-    await waitFor(() => expect(client.getRecord).toHaveBeenCalledTimes(2));
-    await new Promise((done) => setTimeout(done, 20));
+    await answered(client);
+    expect(client.getRecord).toHaveBeenCalledTimes(2);
     expect(screen.getByText(WARNING)).toBeInTheDocument();
 
     rerender(page('SI-2', 1));

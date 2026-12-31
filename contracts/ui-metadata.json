@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f6ab6082d81175eb",
+  "version": "sha256:307f9b4a8d17dbf0",
   "languages": [
     "en",
     "et"
@@ -147256,12 +147256,12 @@
       },
       "journal.person-only": {
         "message": {
-          "en": "Only a person can post or reverse a general journal.",
-          "et": "Pearaamatu kannet saab kirjendada või storneerida ainult inimene."
+          "en": "Only a person can post a recurring journal or change its template.",
+          "et": "Püsikannet saab postitada ja selle malli muuta ainult inimene."
         },
         "nextStep": {
-          "en": "Ask a person to review and post the journal.",
-          "et": "Palu inimesel kanne üle vaadata ja kirjendada."
+          "en": "Ask a person to do it, or send a general journal, which waits for approval.",
+          "et": "Palu seda teha inimesel või saada pearaamatu kanne, mis ootab kinnitamist."
         }
       },
       "journal.recurring-already-posted": {

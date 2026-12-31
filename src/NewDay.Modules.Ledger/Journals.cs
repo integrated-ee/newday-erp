@@ -27,6 +27,7 @@ public sealed record JournalLineInput(
 /// <param name="ReverseOn">When set, the date the automatic reversal posts on: after the posting date, in an open period.</param>
 [ContractName("journal.post")]
 [RequiresReason]
+[ConsequenceClass(ConsequenceClass.ManualJournal)]
 [Keywords("en", "general journal", "manual entry", "accrual")]
 [Keywords("et", "päevik", "käsitsi kanne", "viitkulu")]
 [Label("en", "Post general journal")]
@@ -49,6 +50,7 @@ public sealed record PostJournal(
 /// <param name="PostingDate">The reversal's date: not before the journal, in an open period.</param>
 [ContractName("journal.reverse")]
 [RequiresReason]
+[ConsequenceClass(ConsequenceClass.ManualJournal)]
 [Label("en", "Reverse general journal")]
 [Label("et", "Storneeri pearaamatu kanne")]
 public sealed record ReverseJournal(

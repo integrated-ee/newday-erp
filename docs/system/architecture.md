@@ -406,11 +406,11 @@ the database at start: outside Development and Testing it refuses to start until
 
 In Azure there are two small environments, both built from `infra/` and described in
 [`infra/README.md`](../../infra/README.md): `dev` (capped, for trying things out) and `live` (our own books, #668).
-Both run the server in `Staging` with the seeded dev tenant and password sign-in, the migrations as a job under the
-owner role, and the server under the app role. `live` signs people in through Entra ID as well (an app registration
-made by `infra/live/entra.sh`, to which the server proves itself with a certificate kept in Key Vault). Its password
-sign-in is meant only for inviting the first person, but until it is switched off `admin@dev` remains an
-administrator who signs in with a password alone. `live` adds what the server needs beyond the database: the key database
+Both run the server in `Staging` on the dev tenant (seeded only while password sign-in is on), the migrations as a job under the
+owner role, and the server under the app role. `dev` signs people in with a password, `live` through Entra ID (an app registration
+made by `infra/live/entra.sh`, to which the server proves itself with a certificate kept in Key Vault). Password
+sign-in there is only for inviting the first person of a new environment (`passwordSignIn` in
+`infra/live/main.bicepparam`), and is off since 31 Dec 2026. `live` adds what the server needs beyond the database: the key database
 (`<db>_keys`, with the app role's rights given by a second job), Gotenberg, and file shares for the blob root and the
 erasure log, backed up daily. Its first deployment migrates the database before the server is created: the
 server does not start while its database role is missing, and the migration creates the role. A release of `live` lets the

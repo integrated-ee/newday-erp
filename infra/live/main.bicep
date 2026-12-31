@@ -59,6 +59,9 @@ param startApps bool = true
 @description('Client (application) id of the Entra app registration people sign in through (infra/live/entra.sh makes it); empty leaves Entra sign-in off. Not in the repository: main.bicepparam reads it from the environment.')
 param entraClientId string = ''
 
+@description('Whether admin@dev may sign in with a password. Only for inviting the first person of a new environment; off after that.')
+param passwordSignIn bool = false
+
 @description('Id of the one Entra directory (tenant) whose users may sign in. Needed with entraClientId.')
 param entraTenantId string = ''
 
@@ -170,6 +173,7 @@ module apps 'apps.bicep' = if (deployApps) {
     startApps: startApps
     serverMinReplicas: serverMinReplicas
     allowedIpRanges: allowedIpRanges
+    passwordSignIn: passwordSignIn
     entraClientId: entraClientId
     entraTenantId: entraTenantId
     requiredChannels: requiredChannels

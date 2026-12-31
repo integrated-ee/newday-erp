@@ -43,8 +43,8 @@ Notation as in `docs/specs/slice-1.md`. Ids start with **AJ**. Ann and Ben are p
    that applies to the agent at *approval required* names the decision for this class: `rule` is its code and
    `consequenceClass` is false. (For the other classes the class still names it.) With several commands the decision names
    the first, as today; the flag does not depend on which one is named.
-4. **The approver of such a request** must be a person signed in now (`IsSignedInPerson`, ADR 0063), as well as hold the rights
-   approving needs today. The person the agent acts for, without a known sign-in time, is refused
+4. **The person the agent acts for, approving such a request,** must be signed in now (`IsSignedInPerson`, ADR 0063), as well
+   as hold the rights approving needs today; for anybody else approving nothing changes. Without a known sign-in time that person is refused
    `kernel.signed-in-person-required` (rule `signed-in-person`): signing in again is what helps, not another person.
 5. **Everything else about four eyes stays.** A person's own request, an agent's request for anything else (a vendor, a
    bank account, a payment) and a request that mixes a journal with anything else still need another person. No agent

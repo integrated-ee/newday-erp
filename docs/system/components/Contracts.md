@@ -14,7 +14,8 @@
 [slice-4/custom-fields](../../specs/slice-4/custom-fields.md) (CF48–CF53), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md) (FF26–FF31),
 [paged-read-models](../../specs/paged-read-models.md), [filter-pickers](../../specs/filter-pickers.md),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (*Contracts*: a custom-values member of a record view),
-[approval-review-card](../../specs/approval-review-card.md) (A1: one request, and what the queue says of its items).
+[approval-review-card](../../specs/approval-review-card.md) (A1: one request, and what the queue says of its items),
+[agent-journals](../../specs/agent-journals.md) (`ownMayApprove`).
 **ADRs:** [0002 contract surfaces](../../adr/0002-contract-surfaces.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0008 read surface](../../adr/0008-slice1-read-surface.md), [0016 UI texts](../../adr/0016-ui-texts-as-code-attributes.md),
 [0026 list usability](../../adr/0026-list-usability-on-every-list.md), [0028 provenance envelope](../../adr/0028-provenance-envelope-and-activity-log.md).
@@ -498,7 +499,10 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
 - **Who may read it:** whoever may read the company's books (`IReadAccessPolicy.CheckRead`), as for the queue. An unknown
   id, one that is not a UUID and another company's request get the same 404 `approval.not-found` (field `approvalId`).
 - **`own`** is true when the caller is the actor that asked or the person it acted for: the two the kernel refuses as
-  approvers (`approval.self-approval`).
+  approvers (`approval.self-approval`), but for the next member.
+- **`ownMayApprove`** (#1105) is true when the request waits, the caller is the person the asking agent acts for, and the
+  request says that this person may approve it (`Approvals.OwnPersonMayApprove`): an agent's general journals that nothing
+  else holds. The agent itself gets false.
 - **`openedAt`** is the time in the request's queue row, which stays after the answer, so the queue and the request show
   the same time. A request without such a row has null.
 - **Inputs** are shown as stored, with these exceptions. A command about access or personal data, and one that carries such
