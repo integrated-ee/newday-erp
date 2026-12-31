@@ -38,10 +38,7 @@ Notation as in `docs/specs/slice-1.md`. Ids start with **AJ**. Ann and Ben are p
      `onBehalfOf` and the same sources, none is at *approval required* or *suggest-only*. A condition that cannot be evaluated
      means no.
 
-<<<<<<< HEAD
-=======
    *(While the company requires a second person; otherwise [second-person-setting](second-person-setting.md), #1107, decides.)*
->>>>>>> origin/main
    So a company that wants a second person writes a rule, for agents or for people, and four eyes hold as today. A rule
    that applies to the agent at *approval required* names the decision for this class: `rule` is its code and
    `consequenceClass` is false. (For the other classes the class still names it.) With several commands the decision names
