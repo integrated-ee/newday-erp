@@ -202,6 +202,11 @@ export interface components {
             rejectionReason: "incorrect" | "duplicate" | "not-needed" | "suspicious" | "other" | null;
             /** Note */
             note: string | null;
+            /**
+             * Own may approve
+             * @default false
+             */
+            ownMayApprove: boolean;
         };
     };
     responses: never;

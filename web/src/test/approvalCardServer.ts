@@ -57,6 +57,8 @@ export interface RequestJson {
   decidedBy: ActorJson | null;
   rejectionReason: string | null;
   note: string | null;
+  /** Stored with the request (spec agent-journals decision 6): the person the agent acts for may approve it. No member of the answer. */
+  ownPersonMayApprove?: boolean;
 }
 
 export const LABELS = {
@@ -64,6 +66,8 @@ export const LABELS = {
   createCustomer: { en: 'Create customer', et: 'Loo klient' },
   updateCustomer: { en: 'Update customer', et: 'Muuda klienti' },
   approve: { en: 'Approve', et: 'Kinnita' },
+  journal: { en: 'Post general journal', et: 'Kirjenda pearaamatu kanne' },
+  createVendor: { en: 'Create vendor', et: 'Loo hankija' },
 };
 
 export const stored = (command: string, labels: { en: string; et: string }, input: Record<string, unknown>, commandId: string = crypto.randomUUID()): StoredCommand => ({
@@ -113,6 +117,35 @@ export const r1 = (fields: Partial<RequestJson> = {}): RequestJson => ({
   note: null,
   ...fields,
 });
+
+export const JOURNAL_COMMAND = 'cccccccc-0000-4000-8000-000000001105';
+
+/** AJ1's request (docs/specs/agent-journals.md, #1105): Billing agent asks for Mari to post a general journal of 500.00. */
+export const agentJournal = (fields: Partial<RequestJson> = {}): RequestJson =>
+  r1({
+    labels: LABELS.journal,
+    steps: [
+      stored(
+        'journal.post',
+        LABELS.journal,
+        {
+          postingDate: '2026-11-30',
+          description: 'November rent accrual',
+          lines: [
+            { account: '4100', amount: 500, description: 'Office rent', dimensions: null },
+            { account: '2000', amount: -500, description: 'Rent owed', dimensions: null },
+          ],
+          reverseOn: null,
+        },
+        JOURNAL_COMMAND,
+      ),
+    ],
+    policy: { rule: 'consequence-class', policyVersion: null, consequenceClass: true, followUp: null },
+    reason: 'The rent of November is not invoiced yet',
+    sources: [],
+    ownPersonMayApprove: true,
+    ...fields,
+  });
 
 /** One step of an answer. */
 export const effectStep = (fields: Partial<EffectStep> & { command: string }): EffectStep => ({
@@ -173,6 +206,33 @@ export function invoiceStep(no = 'SI-1', { dueDate = '2027-01-05', account = '12
     warnings,
   });
 }
+
+/** What posting the journal of `agentJournal` does. */
+export const journalStep = (): EffectStep =>
+  effectStep({
+    command: 'journal.post',
+    commandId: JOURNAL_COMMAND,
+    numbers: [{ series: 'GJ', sequence: 1, value: 'GJ-1' }],
+    events: [
+      {
+        stream: `ledger.journal/${DEMO_ID}:GJ-1`,
+        type: 'ledger.journal-posted',
+        data: { no: 'GJ-1', postingDate: '2026-11-30', description: 'November rent accrual', lines: [{ account: '4100', amount: 500, description: 'Office rent', dimensions: null }, { account: '2000', amount: -500, description: 'Rent owed', dimensions: null }], reverseOn: null, recurringCode: null },
+      },
+    ],
+    journalEntries: [
+      {
+        postingDate: '2026-11-30',
+        documentNo: 'GJ-1',
+        description: 'November rent accrual',
+        currency: 'EUR',
+        lines: [
+          { account: '4100', amount: 500, dimensions: {}, description: 'Office rent', accountName: 'Other operating expenses' },
+          { account: '2000', amount: -500, dimensions: {}, description: 'Rent owed', accountName: 'Short-term loans' },
+        ],
+      },
+    ],
+  });
 
 export interface Refusal {
   status: number;
@@ -307,7 +367,9 @@ export class ApprovalCardServer {
     const read = /^\/approvals\/([^/?]+)$/.exec(path);
     if (method === 'GET' && read) {
       const request = company === DEMO_ID ? this.requests.get(decodeURIComponent(read[1]!)) : undefined;
-      return request ? { status: 200, body: { ...request, own: this.owns(request) } } : notFound;
+      if (!request) return notFound;
+      const { ownPersonMayApprove: _, ...answer } = request;
+      return { status: 200, body: { ...answer, own: this.owns(request), ownMayApprove: this.ownMayApprove(request) } };
     }
     if (path.startsWith('/queue')) return { status: 200, body: this.queue() };
     if (path.startsWith('/home/key-figures')) {
@@ -329,6 +391,9 @@ export class ApprovalCardServer {
   }
 
   private owns = (r: RequestJson) => [r.requestedBy.id, r.onBehalfOf?.id].includes(this.caller.id);
+
+  /** Spec agent-journals decision 6: it waits, the caller is the person the agent acts for, and the flag is stored. */
+  private ownMayApprove = (r: RequestJson) => r.status === 'pending' && r.onBehalfOf?.id === this.caller.id && r.ownPersonMayApprove === true;
 
   private queue(): unknown[] {
     const waiting = [...this.requests.values()]
@@ -376,7 +441,7 @@ export class ApprovalCardServer {
     const request = this.requests.get(approvalId);
     if (!request) return this.refuse(commandId, command, refusal(422, 'approval.not-found'));
     if (request.status !== 'pending') return this.refuse(commandId, command, refusal(422, 'approval.not-pending', { status: request.status }));
-    if (this.owns(request)) return this.refuse(commandId, command, refusal(422, 'approval.self-approval'));
+    if (this.owns(request) && !this.ownMayApprove(request)) return this.refuse(commandId, command, refusal(422, 'approval.self-approval'));
     const refused = this.refused ?? (simulate ? null : this.refusedOnExecute);
     if (refused) return this.refuse(commandId, command, refused);
     if (simulate) return { status: 200, body: this.result(commandId, [this.own(approvalId, commandId, this.caller), ...this.effect(approvalId)], { mode: 'simulate' }) };

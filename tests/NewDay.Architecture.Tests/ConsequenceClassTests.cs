@@ -33,6 +33,10 @@ public sealed class ConsequenceClassTests
 
         // Integration of 2 Dec: #323 moved the seller (and its printed IBANs) from the document profile to the company details.
         ["company.set-details"] = [ConsequenceClass.BankAccount, ConsequenceClass.VatNumber, ConsequenceClass.Address],
+
+        // Spec agent-journals decision 1 (#1105): an agent's general journal always waits for a person.
+        ["journal.post"] = [ConsequenceClass.ManualJournal],
+        ["journal.reverse"] = [ConsequenceClass.ManualJournal],
     };
 
     /// <summary>The structural rule: a top-level member with one of these JSON names means the class.</summary>
@@ -82,6 +86,17 @@ public sealed class ConsequenceClassTests
         }
 
         Assert.True(wrong.Count == 0, "Wrong consequence classes:" + Environment.NewLine + string.Join(Environment.NewLine, wrong));
+    }
+
+    [Fact]
+    public void AJ_only_posting_and_reversing_a_general_journal_carry_the_class_manual_journal()
+    {
+        // Spec docs/specs/agent-journals.md decisions 1 and 9: whoever an agent acts for may approve a request of this class alone, so
+        // no other command may carry it; the recurring journals stay refused to an agent.
+        var marked = ShippedCommands().Where(c => ConsequenceClasses.Of(c.Value).Contains(ConsequenceClass.ManualJournal)).Select(c => c.Key).Order(StringComparer.Ordinal);
+
+        Assert.Equal(["journal.post", "journal.reverse"], marked);
+        Assert.Equal("\"manual-journal\"", KernelJson.Canonical(ConsequenceClass.ManualJournal));
     }
 
     [Fact]

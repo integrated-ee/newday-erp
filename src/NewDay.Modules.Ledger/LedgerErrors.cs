@@ -154,11 +154,11 @@ public static class LedgerErrors
     [Text("et", "Ümberhindlus on juba storneeritud.")]
     public const string RevaluationAlreadyReversed = "revaluation.already-reversed";
 
-    /// <summary>The command was issued by an agent; manual journals are a person's decision (spec month-end G52).</summary>
-    [Text("en", "Only a person can post or reverse a general journal.")]
-    [Text("et", "Pearaamatu kannet saab kirjendada või storneerida ainult inimene.")]
-    [NextStep("en", "Ask a person to review and post the journal.")]
-    [NextStep("et", "Palu inimesel kanne üle vaadata ja kirjendada.")]
+    /// <summary>A command on a recurring journal was issued by an agent (spec month-end G52, agent-journals decision 9).</summary>
+    [Text("en", "Only a person can post a recurring journal or change its template.")]
+    [Text("et", "Püsikannet saab postitada ja selle malli muuta ainult inimene.")]
+    [NextStep("en", "Ask a person to do it, or send a general journal, which waits for approval.")]
+    [NextStep("et", "Palu seda teha inimesel või saada pearaamatu kanne, mis ootab kinnitamist.")]
     public const string PersonOnly = "journal.person-only";
 
     /// <summary>

@@ -15,7 +15,8 @@
 [policy-engine](../../specs/slice-4/policy-engine.md), [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md), [policy-order-totals](../../specs/policy-order-totals.md), [feature-flags](../../specs/slice-4/feature-flags.md),
 [custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
 [company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
-[system-modules](../../specs/system-modules.md), [company-archive](../../specs/company-archive.md).
+[system-modules](../../specs/system-modules.md), [company-archive](../../specs/company-archive.md),
+[agent-journals](../../specs/agent-journals.md).
 **ADRs:** [0001](../../adr/0001-solution-foundation.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0003 PostgreSQL kernel](../../adr/0003-postgresql-kernel.md), [0006](../../adr/0006-master-data-projections-simulate.md),
 [0013 account names](../../adr/0013-chart-of-accounts-and-account-names.md), [0015 list indexes](../../adr/0015-list-indexes.md),
@@ -269,6 +270,31 @@ or answered inner approval refuses the whole plan and the outer one keeps waitin
 judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
 records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
 approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.
+
+### An agent's general journals (#1105)
+
+Spec: [agent-journals](../../specs/agent-journals.md).
+
+- **The class `manual-journal`** (`ConsequenceClass.ManualJournal`; the ledger's `journal.post` and `journal.reverse`) raises a
+  command that runs as an agent to *approval required*, whatever its sources, vouched or not, and with or without a policy
+  record. It raises nobody else's. A follow-up and a scheduled step of an agent count too. No rule loosens it; *suggest-only*
+  stays stricter. A rule that itself asks for approval names the decision (`rule` its code, `consequenceClass` false); the
+  other classes name the decision before such a rule (PV90).
+- **`approval.requested.ownPersonMayApprove`** says whether the person the asking agent acts for may approve the request.
+  `PlanPolicy` works it out once, when the request is made, over every command: the asker is an agent acting for a person;
+  every submitted command carries this class and no other; no follow-up was added; no rule for the agent holds any of them
+  at *approval required*; and the rules for people, matched for that person with the same sources (with and without the claimed
+  ones), would let them run each alone. A condition that cannot be evaluated means no, and so does a rule for the person
+  that reads derived facts nobody derived for the agent. The read of the policy record goes with the request, also when there is
+  none yet (version 0, for this class only), so a policy saved before the commit decides it again. Rules saved later change nothing (AJ28). Null, on a request stored
+  before the flag, means no.
+- **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. It lets that person approve when
+  the flag is set, their `approval.approve` runs at once and they are signed in now; without a known sign-in time it refuses
+  with `kernel.signed-in-person-required`. Inside another request the flag counts neither for whoever asked for that request, as whom the stored
+  `approval.approve` runs, nor for whoever approves it now. A plan that
+  approves one's own agent's request and would itself have to wait is refused `approval.self-approval` when it is asked for,
+  simulated too, so nothing is stored.
+- **The audit** of the journal names the agent, the person it acted for and the approver, who may be the same person.
 
 ### Policy on sync-reactor follow-ups (#562)
 
