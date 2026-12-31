@@ -1743,12 +1743,13 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
    The page always says which service it shows, in the dialog and in the request. When the channel has another service by the
    time the request runs, for example after an approval, it is refused.
 3. **While the operator does not answer, New Day repeats the request to connect by itself for up to 24 hours,** and the
-   operator gets no key to recognise a repeat. It may therefore get the same request more than once.
+   operator gets no key to recognise a repeat. It may therefore get the same request more than once. After the 24 hours it is
+   not asked again, also when New Day was switched off in between.
 4. **After 24 hours the request is given up, although the operator may have said yes.** This is an exception to decision 12,
    by which a send that the operator answered is never given up. A pending request blocks the next one, so it must end. The
    text says that it is not known whether the operator carried it out: ask the operator before trying again.
-5. **"Send only" is ticked on the page, while the command's own default stays false.** An agent that leaves it out asks for
-   receiving as well. The page also says that the operator may charge for a connected company.
+5. **"Send only" is ticked on the page, while the command's own default stays false.** A person who runs the
+   command outside the page and leaves it out asks for receiving as well. The page also says that the operator may charge for a connected company.
 6. **A channel that cannot receive refuses a connection with receiving.** The page keeps "Send only" ticked for it.
 7. **A connection made at the test service is not shown as one at the live service,** nor the other way round. The page says
    that it was made at the other service, and the company can be connected again.
@@ -1764,11 +1765,12 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
   one, also when an approval runs the stored command later. Without it the command is refused in the same way on a `live`
   channel, so nothing is agreed there by default; on `test` and `local` it may be left out.
 - **24b. Waiting and giving up** are as for a send request (decision 11): the pauses, 24 hours, five tries for another failure
-  and the lost row (11a). There are three differences. The row is written before the first call. A request without a row
+  and the lost row (11a). There are four differences. The row is written before the first call. A request without a row
   counts as one the operator may have been asked, so after 24 hours it fails without a call. And it ends after 24 hours also
   when the operator had answered and the answer could not be stored, because a pending request blocks the next one. That is an
   exception to decision 12. Within the 24 hours the operator is asked again after each pause, for the answer itself is not
-  kept (#1090). After them it is never called again: only the recording of the end is tried, for as long as that takes.
+  kept (#1090). After them it is never called again, whether it had answered or not, and there is no last try as for a send:
+  only the recording of the end is tried, for as long as that takes. The text says so when the operator had answered.
 - **24c. Who and which errors.** Both commands require a signed-in person (`e-invoice.needs-person`, rule
   `connected-by-person`), so no schedule can run them. Both have the errors of ES54, and `e-invoice.channel-unknown` when the
   channel of the setup is not installed.
@@ -1799,4 +1801,5 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
 | ES56a | ES50; the operator answers yes, or no; the answer cannot be stored, for 24 or for 72 hours | Rounds; then the answer can be stored | No call after 24 hours; `e-invoice.channel-connection-failed` with `e-invoice.channel-unavailable`; nothing pending |
 | ES56b | A connect, or a disconnect, requested in `test`, without a waiting row | A server whose connection is `test`; `live`; before and after a restart | Carried out once; failed with `e-invoice.channel-unavailable` without a call |
 | ES56c | A request whose event has no environment | The outbound worker | Failed with `e-invoice.channel-unavailable` without a call |
+| ES56d | A request whose operator never answered; the server is then off for 72 hours, and the operator would answer again | Rounds | No further call; `e-invoice.channel-connection-failed` with `e-invoice.channel-unavailable`, not known whether it was carried out |
 | ES59a | Connected in `test`, with a text and a last day to confirm; the server is now `live` | `e-invoice.channel-status`; connect with `live` | Not connected, `connectedElsewhere`, no text, no last day, nothing missing; then connected |
