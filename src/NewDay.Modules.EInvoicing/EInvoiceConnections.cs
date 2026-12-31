@@ -94,20 +94,24 @@ public sealed record RecordEInvoiceConnectionResult(
 /// <summary>A person asked to connect the company (stream <see cref="EInvoicingStreams.Connection"/>).</summary>
 /// <param name="Channel">The channel.</param>
 /// <param name="SendOnly">True to send only.</param>
+/// <param name="Environment">The environment the channel was described in when it was asked, the only one it is carried out in.</param>
 [ContractName("e-invoice.channel-connect-requested")]
 [Label("en", "Connection to the operator requested")]
 [Label("et", "Operaatoriga ühendamist taotletud")]
 public sealed record EInvoiceChannelConnectRequested(
     [Label("en", "Channel"), Label("et", "Kanal")] string Channel,
-    [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly) : Event;
+    [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>A person asked to disconnect the company.</summary>
 /// <param name="Channel">The channel.</param>
+/// <param name="Environment">The environment the channel was described in when it was asked, the only one it is carried out in.</param>
 [ContractName("e-invoice.channel-disconnect-requested")]
 [Label("en", "Disconnection from the operator requested")]
 [Label("et", "Operaatoriga ühenduse lõpetamist taotletud")]
 public sealed record EInvoiceChannelDisconnectRequested(
-    [Label("en", "Channel"), Label("et", "Kanal")] string Channel) : Event;
+    [Label("en", "Channel"), Label("et", "Kanal")] string Channel,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Event;
 
 /// <summary>The operator accepted the connection.</summary>
 /// <param name="Channel">The channel.</param>

@@ -3,8 +3,8 @@ using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
 namespace NewDay.Modules.EInvoicing.Tests;
 
 /// <summary>
-/// The implementer's tests of what decision 24 of docs/specs/e-invoice-channel-seams.md leaves open (#84): how a connection
-/// request, whose event does not name its environment, is never carried out in another one, and a connection that cannot do
+/// The implementer's tests of what decision 24 of docs/specs/e-invoice-channel-seams.md leaves open (#84): that a connection
+/// request made just before a restart is carried out after it, and a connection that cannot do
 /// what its module says.
 /// </summary>
 public sealed class ConnectChannelEnvironmentTests
@@ -14,7 +14,7 @@ public sealed class ConnectChannelEnvironmentTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_request_from_before_the_server_started_without_a_row_is_not_carried_out(bool recovered)
+    public async Task A_request_from_before_the_server_started_without_a_row_is_carried_out(bool recovered)
     {
         var rig = ConnectRig.Create();
         var request = rig.AskConnect();
@@ -30,8 +30,10 @@ public sealed class ConnectChannelEnvironmentTests
             await rig.Send.DeliverAsync(request);
         }
 
-        Assert.Empty(rig.Channel.Asked);
-        Assert.Equal((false, null, EInvoiceErrors.ChannelUnavailable), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
+        await rig.Send.RoundsUntilAsync(rig.Clock.Now.AddMinutes(5));
+
+        Assert.Single(rig.Channel.Asked);
+        Assert.Equal((true, null, null), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
         Assert.Empty(await rig.Send.Waiting.ListAsync(Tenant, Ct));
     }
 

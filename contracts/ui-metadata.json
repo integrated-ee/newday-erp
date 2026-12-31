@@ -1,5 +1,5 @@
 {
-  "version": "sha256:65ac2c4d7f3e7e1f",
+  "version": "sha256:e101874b1476c9bc",
   "languages": [
     "en",
     "et"
@@ -68479,6 +68479,18 @@
               "en": "Send only",
               "et": "Ainult saatmine"
             }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
+            }
           }
         },
         "required": [
@@ -68651,6 +68663,18 @@
             "x-labels": {
               "en": "Channel",
               "et": "Kanal"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
             }
           }
         },

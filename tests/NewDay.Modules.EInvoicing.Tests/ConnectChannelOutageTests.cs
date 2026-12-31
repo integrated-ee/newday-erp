@@ -47,6 +47,33 @@ public sealed class ConnectChannelOutageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ES56_a_request_whose_answer_was_not_stored_ends_after_a_day_too(bool accepted)
+    {
+        // [SCENARIO] ES56 and ES57a together: the operator answered, the answer was not stored, and then the operator is out for
+        // good. A pending request blocks every other one, so it must end, also when the operator may have said yes.
+        var rig = ConnectRig.Create();
+        if (!accepted)
+        {
+            rig.Channel.Refuse("fake.no", "Another operator is active");
+        }
+
+        var request = rig.AskConnect();
+        rig.Dead = true;
+        await Record.ExceptionAsync(() => rig.Send.DeliverAsync(request));
+        rig.Dead = false;
+        rig.Channel.Fault = () => new EInvoiceChannelUnavailableException("connection refused");
+        rig.Send.Restart();
+        await rig.Send.DeliverAsync(request);
+
+        await rig.Send.RoundsUntilAsync(Start.AddHours(25));
+
+        Assert.Equal((false, null, "e-invoice.channel-unavailable"), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
+        Assert.Empty(await rig.Send.RowsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ES56_an_operator_that_comes_back_answers_the_waiting_request(bool restarted)
     {
         // [SCENARIO] ES56, ending well: the row survives a restart.
@@ -153,6 +180,64 @@ public sealed class ConnectChannelOutageTests
         Assert.Empty(now.Asked);
         Assert.Equal((false, null, "e-invoice.channel-unavailable"), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error?.Code));
         Assert.Empty(await rig.Send.RowsAsync());
+    }
+
+    public static MatrixTheoryData<bool, bool, bool> Rowless => new([false, true], [false, true], [false, true]);
+
+    [Theory]
+    [MemberData(nameof(Rowless))]
+    public async Task A_request_without_a_row_is_carried_out_in_its_own_environment(bool disconnect, bool beforeTheRestart, bool recovered)
+    {
+        // [SCENARIO] Decision 24 as clarified for #84: the event names the environment, so neither a missing row nor a restart
+        // in between keeps it from being carried out.
+        var rig = new ConnectRig("test", more: [SetUp()]);
+        var channel = await RowlessAsync(rig, new OnboardingChannel(rig.Clock, "test"), disconnect, beforeTheRestart, recovered);
+
+        Assert.Equal(disconnect ? EInvoiceConnectionOperation.Disconnect : EInvoiceConnectionOperation.Connect, Assert.Single(channel.Asked).Operation);
+        Assert.Equal((!disconnect, null, null), (rig.State()!.Connected, rig.State()!.Pending, rig.State()!.Error));
+        Assert.Equal("test", rig.State()!.Environment);
+        Assert.Empty(await rig.Send.RowsAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Rowless))]
+    public async Task A_request_without_a_row_is_not_carried_out_in_another_environment(bool disconnect, bool beforeTheRestart, bool recovered)
+    {
+        // [SCENARIO] The same clarification. Not before the restart: an instance that still describes the test service took the
+        // request while one that talks to the live service runs already, so the time of the request says nothing.
+        var rig = new ConnectRig("test", more: [SetUp()]);
+        var live = await RowlessAsync(rig, new OnboardingChannel(rig.Clock, "live"), disconnect, beforeTheRestart, recovered);
+
+        Assert.Empty(live.Asked);
+        Assert.Empty(rig.Channel.Asked);
+        var failed = Assert.IsType<EInvoiceChannelConnectionFailed>(rig.Events()[^1]);
+        Assert.Equal((disconnect ? EInvoiceConnectionOperation.Disconnect : EInvoiceConnectionOperation.Connect, "e-invoice.channel-unavailable"), (failed.Operation, failed.Code));
+        Assert.Equal((false, null), (rig.State()!.Connected, rig.State()!.Pending));
+        Assert.Empty(await rig.Send.RowsAsync());
+    }
+
+    /// <summary>A request that never had a row reaches a server that talks to <paramref name="channel"/>: from the log, or found when the send loop starts.</summary>
+    private static async Task<OnboardingChannel> RowlessAsync(ConnectRig rig, OnboardingChannel channel, bool disconnect, bool beforeTheRestart, bool recovered)
+    {
+        RecordedEvent Ask() => disconnect ? rig.AskDisconnect() : rig.AskConnect();
+        var request = beforeTheRestart ? Ask() : null;
+        rig.Clock.Advance(Minute);
+        rig.Send.Restart([channel]);
+        rig.Clock.Advance(Minute);
+        request ??= Ask();
+        Assert.Empty(await rig.Send.RowsAsync()); // Test setup: no row says where it belongs.
+
+        if (recovered)
+        {
+            await rig.Send.Deliveries.RecoverAsync(Ct);
+        }
+        else
+        {
+            await rig.Send.DeliverAsync(request);
+        }
+
+        await rig.Send.RoundsUntilAsync(rig.Clock.Now.AddMinutes(20));
+        return channel;
     }
 
     [Fact]

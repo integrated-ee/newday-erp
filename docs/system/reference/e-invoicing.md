@@ -21,10 +21,10 @@
 |---|---|---|
 | `e-invoice.auto-send-refused` | E-invoice automatic send refused / Elektroonilise arve automaatne saatmine keelatud | `documentType`, `documentNo`, `problems` |
 | `e-invoice.auto-send-requested` | E-invoice automatic send requested / Elektroonilise arve automaatne saatmine tellitud | `documentType`, `documentNo`, `setupVersion` |
-| `e-invoice.channel-connect-requested` | Connection to the operator requested / Operaatoriga ühendamist taotletud | `channel`, `sendOnly` |
+| `e-invoice.channel-connect-requested` | Connection to the operator requested / Operaatoriga ühendamist taotletud | `channel`, `sendOnly`, `environment`? |
 | `e-invoice.channel-connected` | Connected to the operator / Operaatoriga ühendatud | `channel`, `environment`, `sendOnly`, `detail`, `confirmBy` |
 | `e-invoice.channel-connection-failed` | Connection request to the operator failed / Taotlus operaatorile ebaõnnestus | `channel`, `operation`, `code`, `message` |
-| `e-invoice.channel-disconnect-requested` | Disconnection from the operator requested / Operaatoriga ühenduse lõpetamist taotletud | `channel` |
+| `e-invoice.channel-disconnect-requested` | Disconnection from the operator requested / Operaatoriga ühenduse lõpetamist taotletud | `channel`, `environment`? |
 | `e-invoice.channel-disconnected` | Disconnected from the operator / Operaatoriga ühendus lõpetatud | `channel`, `environment`, `detail` |
 | `e-invoice.delivery-status-recorded` | E-invoice delivery status recorded / Elektroonilise arve kohaletoimetamise olek registreeritud | `documentType`, `documentNo`, `attempt`, `status`, `detail` |
 | `e-invoice.delivery-unconfirmed` | E-invoice delivery not confirmed / Elektroonilise arve kohaletoimetamine kinnitamata | `documentType`, `documentNo`, `attempt`, `days` |

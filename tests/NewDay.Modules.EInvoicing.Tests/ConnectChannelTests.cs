@@ -17,12 +17,15 @@ public sealed class ConnectChannelTests
     // ---- The commands --------------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ES50_a_person_connects_and_the_request_is_pending(bool sendOnly)
+    [InlineData(false, "local")]
+    [InlineData(true, "local")]
+    [InlineData(true, "test")]
+    [InlineData(false, "live")]
+    public void ES50_a_person_connects_and_the_request_is_pending(bool sendOnly, string environment)
     {
         // [SCENARIO] ES50, simulated and executed: the same event, nothing written by the dry run, the operator not called.
-        var rig = ConnectRig.Create();
+        // The event names the environment the channel is described in, as a send request does.
+        var rig = new ConnectRig(environment, more: [SetUp()]);
         var command = new ConnectEInvoiceChannel(Id(), sendOnly);
         var log = rig.Kernel.Log.Count;
 
@@ -35,7 +38,7 @@ public sealed class ConnectChannelTests
         var executed = RunOk(rig.Kernel, command);
 
         Assert.Equal(Json(simulated.Events.Select(e => e.Event)), Json(executed.Events.Select(e => e.Event)));
-        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, sendOnly)], rig.Events());
+        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, sendOnly, environment)], rig.Events());
         Assert.Single(executed.Events);
         var state = rig.State();
         Assert.Equal((Fake, false, EInvoiceConnectionOperation.Connect), (state?.Channel, state!.Connected, state.Pending));
@@ -99,15 +102,18 @@ public sealed class ConnectChannelTests
         Assert.Equal(log, rig.Kernel.Log.Count);
     }
 
-    [Fact]
-    public void ES55_a_company_never_connected_may_disconnect()
+    [Theory]
+    [InlineData("local")]
+    [InlineData("test")]
+    [InlineData("live")]
+    public void ES55_a_company_never_connected_may_disconnect(string environment)
     {
         // [SCENARIO] ES55: an agreement may exist from before New Day.
-        var rig = ConnectRig.Create();
+        var rig = new ConnectRig(environment, more: [SetUp()]);
 
         rig.AskDisconnect();
 
-        Assert.Equal([new EInvoiceChannelDisconnectRequested(Fake)], rig.Events());
+        Assert.Equal([new EInvoiceChannelDisconnectRequested(Fake, environment)], rig.Events());
         Assert.Equal((false, EInvoiceConnectionOperation.Disconnect), (rig.State()!.Connected, rig.State()!.Pending));
     }
 
@@ -141,7 +147,7 @@ public sealed class ConnectChannelTests
         await rig.Send.DeliverAsync(request);
 
         Assert.Equal([new OnboardingCall(Start, EInvoiceConnectionOperation.Connect, new EInvoiceChannelAccount(Tenant, Company, CompanyRegNo, CompanyVatNo), sendOnly)], rig.Channel.Asked);
-        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, sendOnly), new EInvoiceChannelConnected(Fake, environment, sendOnly, "Confirm it at the register", ConfirmBy)], rig.Events());
+        Assert.Equal([new EInvoiceChannelConnectRequested(Fake, sendOnly, environment), new EInvoiceChannelConnected(Fake, environment, sendOnly, "Confirm it at the register", ConfirmBy)], rig.Events());
         Assert.Equal(new EInvoiceConnectionState(Fake, true, sendOnly, environment, null, "Confirm it at the register", ConfirmBy, null), rig.State());
         var audit = Assert.Single(rig.Kernel.Audit, a => a.CommandName == "e-invoice.record-connection-result");
         Assert.Equal(EInvoiceOutboundWorker.Actor, audit.Actor);
