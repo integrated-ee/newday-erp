@@ -155,7 +155,7 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
               {told && <p className="notice notice-warning">{t(TOLD[told])}</p>}
             </div>
             {told === 'unknown' && retry}
-            {pending && mine && !closed && <p>{t('card.agentPrepared')}</p>}
+            {canApprove && mine && <p>{t('card.agentPrepared')}</p>}
             {others > 0 && <p>{t('card.inner', { count: others })}</p>}
             <div className="button-row">
               {canApprove && (

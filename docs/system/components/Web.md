@@ -959,7 +959,7 @@ approved, the session reads again what the commands changed: the companies and t
 **Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its
 own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`. The exception is a request with
 `ownMayApprove` (#1105): a general journal that one's own agent prepared. The card then shows the effect and *Approve* beside
-*Withdraw*, and says above them that the agent prepared it and that it is posted when it is approved
+*Withdraw*, and, while it can be approved, says above them that the agent prepared it and that it is posted when it is approved
 (`ApprovalPage.agentJournal.test.tsx`).
 
 **Held always**: for any order of answers, lost and late answers, repeats and other people, the stored commands commit at most

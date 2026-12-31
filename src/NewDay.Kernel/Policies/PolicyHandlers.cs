@@ -167,7 +167,8 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         }
 
         var stream = Approvals.Stream(reads.Context.Company, c.ApprovalId);
-        return SelfApproval(approval!, reads.Context, atOnce: true) is { } own
+        var atOnce = reads is not RecordingReadContext { FromStoredPlan: true };
+        return SelfApproval(approval!, reads.Context, atOnce) is { } own
             ? Decision.Refuse(own)
             : Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
     }
@@ -183,7 +184,7 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
     /// </summary>
     /// <param name="approval">The request.</param>
     /// <param name="approver">Who approves it.</param>
-    /// <param name="atOnce">False inside another request, and for a plan that would itself have to wait.</param>
+    /// <param name="atOnce">False for a step of a stored plan, for whoever approves such a plan, and for a plan that would itself have to wait.</param>
     internal static TypedError? SelfApproval(ApprovalState approval, CommandContext approver, bool atOnce)
     {
         if (!Same(approval.RequestedBy, approver.Actor) && !(approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, approver.Actor)))

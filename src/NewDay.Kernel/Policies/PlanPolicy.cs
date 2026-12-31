@@ -71,7 +71,8 @@ internal static class PlanPolicy
         }
 
         // Without a policy record (and no consequence class) the plan runs as it always did, and nothing more is read:
-        // no approval can exist for it. A record saved concurrently with such a plan applies from the next plan on.
+        // no approval can exist for it. A record saved concurrently with such a plan applies from the next plan on, but for a
+        // command of the class manual-journal (below).
         var record = Policies.Record(context.Company);
         var policy = rulesApply ? state.Load(record) : StreamSnapshot.Empty;
         if (policy.Version == 0 && marked.Count == 0)
@@ -83,6 +84,13 @@ internal static class PlanPolicy
         if (policy.Version > 0)
         {
             reads.Add(new VersionRead(record, policy.Version));
+        }
+        else if (raisedBy.ContainsValue(RaisedBy.ManualJournal))
+        {
+            // That there is no record is what lets the person the agent acts for approve (spec agent-journals decision 3), and it
+            // is stored with the request: a first policy saved before the commit decides the plan again. Other plans' reads stay
+            // as they are.
+            reads.Add(new VersionRead(record, 0));
         }
 
         var rules = (policy.State as PolicyState)?.Rules ?? [];
@@ -239,7 +247,7 @@ internal static class PlanPolicy
     /// no rule for the agent holds any of its commands (the caller's to check): the asker is an agent acting for a person,
     /// every submitted command carries only the class manual-journal, no follow-up was added, and the company's rules would
     /// let that person run each command alone. A condition that cannot be evaluated means no. The rules are those the plan's
-    /// decision read, so their read is recorded already.
+    /// decision read; their read is recorded with it, also when the company has no policy record.
     /// </summary>
     private static bool OwnPersonMayApprove(
         ModuleCatalog catalog, CommandContext context, CommandPlan plan, PlanOutcome outcome, IReadOnlyList<Judged> judged, IReadOnlyList<PolicyRule> rules, IReadOnlyList<string> sources, IReadOnlyList<string> claimedSources)

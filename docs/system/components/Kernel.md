@@ -285,11 +285,13 @@ Spec: [agent-journals](../../specs/agent-journals.md).
   every submitted command carries this class and no other; no follow-up was added; no rule for the agent holds any of them
   at *approval required*; and the rules for people, matched for that person with the same sources (with and without the claimed
   ones), would let them run each alone. A condition that cannot be evaluated means no, and so does a rule for the person
-  that reads derived facts nobody derived for the agent. Rules saved later change nothing (AJ28). Null, on a request stored
+  that reads derived facts nobody derived for the agent. The read of the policy record goes with the request, also when there is
+  none yet (version 0, for this class only), so a policy saved before the commit decides it again. Rules saved later change nothing (AJ28). Null, on a request stored
   before the flag, means no.
 - **Who approves.** `PolicyHandlers.SelfApproval` is the only place that decides four eyes. It lets that person approve when
   the flag is set, their `approval.approve` runs at once and they are signed in now; without a known sign-in time it refuses
-  with `kernel.signed-in-person-required`. The kernel's check inside another request ignores the flag, and a plan that
+  with `kernel.signed-in-person-required`. Inside another request the flag counts neither for whoever asked for that request, as whom the stored
+  `approval.approve` runs, nor for whoever approves it now. A plan that
   approves one's own agent's request and would itself have to wait is refused `approval.self-approval` when it is asked for,
   simulated too, so nothing is stored.
 - **The audit** of the journal names the agent, the person it acted for and the approver, who may be the same person.

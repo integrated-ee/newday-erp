@@ -1,5 +1,5 @@
 {
-  "version": "sha256:03f9cebf3f4c3c90",
+  "version": "sha256:349507d6d5d60ab8",
   "languages": [
     "en",
     "et"
@@ -146394,8 +146394,8 @@
           "et": "Püsikannet saab postitada ja selle malli muuta ainult inimene."
         },
         "nextStep": {
-          "en": "Ask a person to review and post the journal.",
-          "et": "Palu inimesel kanne üle vaadata ja kirjendada."
+          "en": "Ask a person to do it, or send a general journal, which waits for approval.",
+          "et": "Palu seda teha inimesel või saada pearaamatu kanne, mis ootab kinnitamist."
         }
       },
       "journal.recurring-already-posted": {

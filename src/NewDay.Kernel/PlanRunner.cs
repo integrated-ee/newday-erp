@@ -322,7 +322,7 @@ public sealed class PlanRunner
                 // A schedule keeps the reason it was saved with, so each occurrence is audited with it (review M3 of #368).
                 // A schedule an approval runs keeps the approval's stored reason.
                 var run = ReasonRules.WithScheduleReason(origin?.Origin.Context ?? reasonContext, command) is { } withReason ? withReason : command;
-                var step = RunStep(stepContext, run, overlay, numbers, drawn, today, RequiresRecentSignInAttribute.IsRecent(origin?.Approver ?? context, now), footprint, compare);
+                var step = RunStep(stepContext, run, overlay, numbers, drawn, today, RequiresRecentSignInAttribute.IsRecent(origin?.Approver ?? context, now), footprint, compare, fromStoredPlan: origin is not null);
                 if (difference is { } changed)
                 {
                     RefuseApproval(comparing!, changed.Command, changed.Change);
@@ -1123,9 +1123,9 @@ public sealed class PlanRunner
     }
 
     private StepResult RunStep(
-        CommandContext context, Command original, IStateView state, INumberSeriesView numbers, Dictionary<string, long> drawn, DateOnly today, bool recentSignIn, PlanFootprint footprint, Func<Command, TypedError?>? compare = null)
+        CommandContext context, Command original, IStateView state, INumberSeriesView numbers, Dictionary<string, long> drawn, DateOnly today, bool recentSignIn, PlanFootprint footprint, Func<Command, TypedError?>? compare = null, bool fromStoredPlan = false)
     {
-        var reads = new RecordingReadContext(context, state, _catalog, recentSignIn) { HasErasureLog = _hasErasureLog, Footprint = footprint };
+        var reads = new RecordingReadContext(context, state, _catalog, recentSignIn) { HasErasureLog = _hasErasureLog, Footprint = footprint, FromStoredPlan = fromStoredPlan };
         var type = original.GetType();
         var partnerName = original is PartnerCommand partnerCmd ? partnerCmd.ContractName : null;
         var found = partnerName is not null

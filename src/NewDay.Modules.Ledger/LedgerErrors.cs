@@ -157,8 +157,8 @@ public static class LedgerErrors
     /// <summary>A command on a recurring journal was issued by an agent (spec month-end G52, agent-journals decision 9).</summary>
     [Text("en", "Only a person can post a recurring journal or change its template.")]
     [Text("et", "Püsikannet saab postitada ja selle malli muuta ainult inimene.")]
-    [NextStep("en", "Ask a person to review and post the journal.")]
-    [NextStep("et", "Palu inimesel kanne üle vaadata ja kirjendada.")]
+    [NextStep("en", "Ask a person to do it, or send a general journal, which waits for approval.")]
+    [NextStep("et", "Palu seda teha inimesel või saada pearaamatu kanne, mis ootab kinnitamist.")]
     public const string PersonOnly = "journal.person-only";
 
     /// <summary>
