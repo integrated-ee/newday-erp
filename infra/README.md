@@ -190,7 +190,7 @@ Where it differs from the design doc, each on purpose:
 | General Purpose PostgreSQL, zone-redundant, geo-redundant backup, "no Burstable" | Burstable B1ms, one zone, local backups with 35 days of point-in-time restore | Cost; one small company |
 | Database and storage reachable only inside a private network | No private network (Villem, 9 Dec 2026): the database admits Azure addresses only, over TLS, with long random passwords; `privateNetwork = true` would give the environment a network of its own | The network costs about 21 a month more (see "Private network or not") |
 | At least 2 replicas of each app | One replica that sleeps when unused and wakes on a request and once a night | Cost |
-| Sign-in through Entra ID only | Environment `Staging` and the seeded dev tenant. People sign in through Entra ID; `admin@dev` can still sign in with a password, which is how the first person gets invited | The product cannot yet create a tenant or a first administrator in `Production` (spec tenancy, decision 5) |
+| Sign-in through Entra ID only | Environment `Staging` and the seeded dev tenant. People sign in through Entra ID only (since 31 Dec 2026); a new environment lets `admin@dev` in with a password until its first person is invited | The product cannot yet create a tenant or a first administrator in `Production` (spec tenancy, decision 5) |
 | Blob storage (GZRS), a container per tenant | The local-folder blob store on an Azure Files share (ZRS), backed up daily | No Azure Blob implementation of `IBlobStore` yet |
 | Key store on its own server with short backups | `newday_keys` on the same server | Cost |
 | Front Door Premium with WAF | The Container Apps ingress, with an optional IP allow-list | Deferred in the design doc too |
@@ -277,7 +277,8 @@ server has the app registration's client id, the one allowed directory and the r
   (`az keyvault certificate show ... --query x509ThumbprintHex`). Then sign in again straight away.
 
 **The first person.** A new environment has no member with a Microsoft account, so the seeded `admin@dev`
-(Admin, every company) signs in with a password and invites that person. The password is generated at the
+(Admin, every company) signs in with a password and invites that person. For that, deploy with
+`passwordSignIn = true` in `infra/live/main.bicepparam`. The password is generated at the
 first deployment and kept only in Key Vault:
 
 ```
@@ -296,9 +297,11 @@ the invitation is accepted at that sign-in, because the email matches and its do
 directory. No email is sent here. `accountant@dev` is seeded too but has no password, so it cannot sign
 in.
 
-Password sign-in stays on for now (`Identity:DevPasswordSignIn`), so `admin@dev` remains an administrator
-with a password and nothing else. It is switched off once the first person is in and it is tried that the
-server keeps its clients and permission sets up to date without it.
+Then close that way in: set `passwordSignIn = false` and deploy, save again every schedule that runs as
+`admin@dev` (the EU pack's `ecb-rates` does; a schedule runs as whoever saved it, and stops when that person
+is no longer a member), and revoke the memberships of `admin@dev` and `accountant@dev`. In our own `live` this
+was done on 31 Dec 2026. The server registers its web and MCP clients at every start with password sign-in
+off too; it no longer refreshes the dev tenant's seed.
 
 MCP clients connect to `https://api.live.newdayerp.com/mcp` (client id `newday-mcp`), sign in the same
 way and approve the consent page.
@@ -313,7 +316,7 @@ watch the expiry dates, and lift the list for the renewal if it does not happen 
 
 Known weaknesses of running on the dev tenant, accepted until the product can run a real tenant:
 
-- While password sign-in is on, `admin@dev` has one factor, a password of 32 random characters: no second
+- While password sign-in is on (a new environment, before its first person is in), `admin@dev` has one factor, a password of 32 random characters: no second
   factor, no lockout. People who sign in through Entra are under their directory's own rules (second
   factor, conditional access).
 - Wherever the dev tenant is seeded, the web client also accepts the local redirect addresses
