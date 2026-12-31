@@ -833,6 +833,14 @@ neutral sentence), its code, a button for the suggested command when the person 
 prefill when it offers one), and the member's other values by their labels (the refused period, first and latest
 billing date). Nothing when the member is null. Proven by `RecordView.billingProblem.test.tsx`.
 
+**The operator already had this invoice (#84, e-invoice-channel-seams decision 29, ES64a).** `EInvoiceWarning`
+(`records/EInvoiceWarning.tsx`) shows one amber warning above the details of a sales invoice, a sales credit memo and an
+`outbound-e-invoice` record when the latest attempt that was sent has `alreadySent`: another system may have sent the number, and
+then the customer never got this one. The operator's own words, or a later delivery report's, are under it as plain text. A sales
+document's record does not have the attempts, so its page also reads `outbound-e-invoice/{type}:{number}`, the number escaped as
+the server does; no e-invoice (404), or one the person may not read, shows nothing. Proven by
+`RecordView.eInvoiceAlreadySent.test.tsx` and `EInvoiceWarning.test.tsx`.
+
 **A tenant without a company (#698).** `SessionProvider` no longer treats an empty `GET /companies` as a load failure: it
 shows `FirstCompany` (`shell/FirstCompany.tsx`) outside the app frame. A person whose scopes cover `company.create`
 (there is no company to ask `GET /me/commands` about; the server still decides) gets its generated form, run without a

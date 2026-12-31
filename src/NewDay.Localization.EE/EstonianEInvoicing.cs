@@ -228,13 +228,18 @@ public sealed class EArveFormat : IEInvoiceFormat
             Root,
             new XElement(
                 "Header",
+
+                // First, as the schema orders it; left out where the channel is a stand-in (e-invoice-channel-seams, decision 28).
+                context.Test is { } test ? new XElement("Test", test ? "YES" : "NO") : null,
                 new XElement("Date", Date(context.FileDate)),
                 new XElement("FileId", context.FileId),
                 new XElement("AppId", AppId),
                 new XElement("Version", "1.2")),
             new XElement(
                 "Invoice",
-                new XAttribute("invoiceId", invoice.Number),
+
+                // The channel's id when it gave one; the number stays everywhere else (decision 27).
+                new XAttribute("invoiceId", context.DocumentId ?? invoice.Number),
                 new XAttribute("regNumber", WithoutSpaces(invoice.Buyer.RegistrationNumber) ?? WithoutSpaces(invoice.Buyer.VatNumber) ?? ""),
                 new XAttribute("sellerRegnumber", WithoutSpaces(invoice.Seller.RegistrationNumber) ?? ""),
                 new XElement(

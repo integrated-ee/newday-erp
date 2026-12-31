@@ -41,7 +41,7 @@ public sealed record EInvoiceSendRequested(
 /// <param name="MessageId">The channel's message id.</param>
 /// <param name="AlreadySent">True when the channel already had it.</param>
 /// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>); null when recorded before it was kept.</param>
-/// <param name="Detail">What the operator said when it already had the message, cleaned and cut; null when it said nothing and when recorded before it was kept.</param>
+/// <param name="Detail">What the operator said when it accepted the message, cleaned and cut; null when it said nothing and when recorded before it was kept.</param>
 [ContractName("e-invoice.sent")]
 [Label("en", "E-invoice sent")]
 [Label("et", "Elektrooniline arve saadetud")]

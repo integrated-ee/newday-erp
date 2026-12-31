@@ -124,6 +124,41 @@ if (services.LastOrDefault(d => d.ServiceType == typeof(ScopeCatalog))?.Implemen
 `WithScopes` refuses reserved prefixes and patterns that overlap a shipped scope. The person also needs a role whose permission
 set covers the commands: of the shipped roles only one with `*` does, so define a permission set and a role for the others.
 
+**A module that connects an e-invoice channel names its environment** ([ADR 0066](../../adr/0066-connected-channel-names-its-environment.md)).
+The Estonian pack describes the channel `ee-operator` as `local`, the environment of its stand-in. A module that connects a channel
+to an operator's service implements `IEInvoiceProviderSource` and describes it again, with the same code and `test` or `live`:
+
+```csharp
+public sealed class MyOperatorModule : IHostedModule, IEInvoiceProviderSource
+{
+    private string? _environment;
+
+    public string Name => "my-company.operator";
+
+    public void Register(IModuleBuilder builder) => EInvoiceProviders.Register(builder, this);
+
+    public IReadOnlyList<IEInvoiceFormat> EInvoiceFormats() => [];
+
+    // Empty until AddServices: `migrate` never calls it, and there the pack's description stands.
+    public IReadOnlyList<EInvoiceChannelInfo> EInvoiceChannels() => _environment is null
+        ? []
+        : [new("ee-operator", ["e-arve-1.2"], Sends: true, Receives: true) { Environment = _environment }];
+
+    public void AddServices(IServiceCollection services, HostedModuleContext context)
+    {
+        _environment = context.Configuration["MyOperator:Environment"] // test or live
+            ?? throw new InvalidOperationException("MyOperator:Environment is missing.");
+        services.AddSingleton<IEInvoiceChannel>(new MyOperatorChannel(_environment)); // its Environment is the same
+    }
+
+    public void MapRoutes(IEndpointRouteBuilder routes) { }
+}
+```
+
+The later description replaces the pack's, for handlers and workers. It must not change after `AddServices`. The server does not
+start when the description and the connection name different environments, when a channel has two connections (the stand-in, on
+in Development and with `EInvoicing:UseLocalOperator=true`, is one), or when one is `live` without `EInvoicing:AllowLive=true`.
+
 **A module that stores something ties the database to it.** The kernel refuses to read a stored event or command whose type no
 installed module registers. Once such a module was used, every later server on that database must contain it. A module that
 only connects something, such as an e-invoice channel, should therefore store no events of its own; it can then be added

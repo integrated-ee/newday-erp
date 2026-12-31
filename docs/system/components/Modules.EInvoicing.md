@@ -18,7 +18,8 @@
 23 Dec 2026 (decisions 50–56, ES160–ES174, the open deliveries, #1028).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
 [0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md),
-[0045](../../adr/0045-state-aware-projection-keys.md) (state-aware keys of the open set, #773).
+[0045](../../adr/0045-state-aware-projection-keys.md) (state-aware keys of the open set, #773),
+[0066](../../adr/0066-connected-channel-names-its-environment.md) (whose description of a channel counts, #84).
 **Reference:** [commands and events](../reference/e-invoicing.md) (generated; the internal commands below are not listed there).
 
 ## Concepts
@@ -89,10 +90,10 @@ the status refresh reads (#1028, "Open deliveries" below).
 |---|---|---|---|
 | `e-invoice.set-up` | anyone (reason required) | Saves the setup; same values: no-op. | `e-invoice.channel-unknown`, `e-invoice.format-unknown`, `e-invoice.format-not-supported` (channel does not carry the format) |
 | `e-invoice.send` | anyone; the outbound worker for auto-send | Builds the EN 16931 model from the posted document **as issued** (`documents.document-issued` seller and tax texts, else the current seller), runs `EInvoiceRules.Check` and the format's `Validate`, and emits `e-invoice.send-requested` (attempt n+1, channel, format, reason, model, the company's time zone). A resend needs a reason. When nobody knows the buyer's country, a person gets the warning `e-invoice.buyer-country-missing` (field `documentNo`) and an agent or a plugin is refused. | `e-invoice.unknown-document-type`, `e-invoice.not-set-up`, `e-invoice.credit-memo-not-issued`, `e-invoice.internal-correction-marked`, `e-invoice.unknown-document`, `e-invoice.issued-elsewhere`, `e-invoice.send-pending`, `e-invoice.reason-required`, `e-invoice.business-rule` (one per broken rule id, e.g. `BR-CO-15`), last `e-invoice.needs-person` (buyer's country unknown, not a person) |
-| `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent, the channel's environment). | `e-invoice.attempt-not-pending` |
+| `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent, the channel's environment, what the operator said). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-send-failure` | internal | Records a failed attempt (code, message, field, rule). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-auto-send-refusal` | internal | Records why a marked posting was not sent automatically (status `refused`): the broken rules, or one problem from the table below. | `e-invoice.send-pending` if an attempt exists |
-| `e-invoice.record-delivery-status` | internal | `delivered` or `receiver-rejected` for a sent attempt, also one marked `unconfirmed` (the report clears its error); same status and detail: no-op. | `e-invoice.attempt-not-sent` |
+| `e-invoice.record-delivery-status` | internal | `delivered` or `receiver-rejected` for a sent attempt, also one marked `unconfirmed` (the report clears its error); same status and detail, or the same status without a detail when the attempt shows no earlier report's: no-op. | `e-invoice.attempt-not-sent` |
 | `e-invoice.record-delivery-unconfirmed` | internal, outbound worker (#1028) | Marks the latest attempt, sent without a report, `unconfirmed` (event `e-invoice.delivery-unconfirmed`, attempt and days); the attempt's error `e-invoice.delivery-unconfirmed` says to ask the customer and to send it again with a reason if it did not arrive. Marked already: no-op. | `e-invoice.attempt-not-awaiting-report` (field `attempt`: not the latest attempt, or not `sent`) |
 | `e-invoice.receive` | internal, inbound worker or inbox hand-on | Records a received file. Invoice notes are dropped (design rule 7). Computes problems and per-line suggested tax categories. A hand-on from the inbox uses channel `inbox`, the item's id as message id and a derived inbound id, and completes the inbox item in the same commit; an item whose sender is not authenticated gets no vendor and a `e-invoice.sender-not-authenticated` problem. | `e-invoice.field-invalid`, `e-invoice.inbound-exists`, `e-invoice.duplicate-file`, `e-invoice.duplicate-number`, `e-invoice.vendor-not-found`, `e-invoice.vendor-mismatch`, `e-invoice.sender-not-authenticated`, inbox hand-on mismatches |
 | `e-invoice.record-duplicate` | internal | Records a file whose seller number another open inbound holds, status `duplicate`, `DuplicateOf` = the holder. | `e-invoice.not-a-duplicate`, `e-invoice.duplicate-file`, `e-invoice.inbound-exists` |
@@ -156,7 +157,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 |---|---|---|
 | `inbound-e-invoice` | record | Received e-invoice with history and attachments; actions: create purchase invoice (prefilled vendor, number, dates, currency, lines), assign vendor, propose, discard (while not converted), reopen (when discarded), receive duplicate anyway (when duplicate). |
 | `e-invoice.inbound-list` | query + grid view | Newest or oldest received first, filter by status; from the `e-invoicing.inbound-order` read model, status checked on each row. |
-| `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was asked in from its request on, so also while it is pending and after it failed, and then the one it was sent in (ES7a, #971); one recorded before #84 has none. Status `unconfirmed` reads "Delivery not confirmed" ("Kohaletoimetamine kinnitamata"), with the attempt's error as the error (#1028). |
+| `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was asked in from its request on, so also while it is pending and after it failed, and then the one it was sent in (ES7a, #971); one recorded before #84 has none. `alreadySent` and `detail` say that the operator already had the message, and what it said (decision 29, below). Status `unconfirmed` reads "Delivery not confirmed" ("Kohaletoimetamine kinnitamata"), with the attempt's error as the error (#1028). |
 | `e-invoice.outbound-list` | query | Outbound e-invoices of the company (in-memory filter over at most 5000 states). |
 | Sales record extensions | `sales-invoice`, `sales-credit-memo` | Related list "E-invoice" and a "Send e-invoice" action (for a credit memo only when it credits an invoice). |
 
@@ -170,7 +171,7 @@ Declared extension point `e-invoicing.format` (for the System and modules page).
 
 | Slot | Request → answer | Default | Filled by |
 |---|---|---|---|
-| `e-invoicing.providers` | → `EInvoiceProviderSet` (formats, channel descriptions) | empty | `EInvoiceProviders.Register` from any `IEInvoiceProviderSource` module: `Localization.EE` (format e-arve, channel `ee-operator`), `Localization.EU` (format Peppol BIS Billing 3.0, no channel) |
+| `e-invoicing.providers` | → `EInvoiceProviderSet` (formats, channel descriptions) | empty | `EInvoiceProviders.Register` from any `IEInvoiceProviderSource` module: `Localization.EE` (format e-arve, channel `ee-operator`), `Localization.EU` (format Peppol BIS Billing 3.0, no channel); a later module's description of a channel replaces an earlier one with the same code (ADR 0066, below) |
 | `e-invoicing.vat-code` | tax category, treatment, rate → UNCL5305 code and VATEX reason | S/Z by rate, AE, Z, E, O | `Localization.EE` (K, G, AE with VATEX codes) |
 | `e-invoicing.electronic-address` | country, registration, VAT number → electronic address | none | `Localization.EE` |
 | `e-invoicing.purchase-tax-category` | received VAT code and rate → tax category suggestion | none | `Localization.EE` |
@@ -191,12 +192,41 @@ What a channel can say about itself, all with a default, so a channel written be
 |---|---|---|
 | `IEInvoiceChannel.Environment` | `local` | see "Channels" below; fixed while the server runs |
 | `IEInvoiceChannel.ReportsStatus` | true | nothing reads it yet (ES60, next increment of #84) |
-| `IEInvoiceChannel.DocumentId(request)` | null | nothing reads it yet (ES61, next increment of #84) |
+| `IEInvoiceChannel.DocumentId(request)` | null | the document's id in the file (decision 27, below) |
 | `IEInvoiceReceiverRegister` (a second interface on the channel) | not implemented | `ListReceiversAsync`: every number the channel reaches; `NumberOf(buyer)`: the number the list would have for this buyer, or null when the register cannot reach the buyer (pure) |
 
 A channel's module describes it with `EInvoiceChannelInfo`, whose `Environment` is required and has no default (#971): a
 request records it and is sent only there, so a module has to say it and cannot have a channel taken for a `local` one by
 leaving it out.
+
+**Whose description counts ([ADR 0066](../../adr/0066-connected-channel-names-its-environment.md)).** Each code is in the set
+once, where it was described first, as it was described last, for handlers and workers alike. So a module that connects a channel
+a localization already describes can name its environment. The workers read the descriptions when the server's services are first
+used, so the module may learn the environment in its own `AddServices`; after that its descriptions do not change. How a
+hoster's module does it is in [Server](Server.md).
+
+**The document's id and the test mark (decisions 27 and 28, ES61 to ES63, ES65).** Right before the file of an attempt is written,
+the worker asks the channel for an id (`DocumentId`: the account, kind, type, number and attempt) and gives it to the format in
+`EInvoiceSerializeContext.DocumentId`, with `Test`: true for a channel in `test`, false for `live`, null for `local`. A format
+writes them where it has a place: e-arve does, Peppol does not. The stored file is what every later delivery of the attempt sends,
+so the channel is not asked again and its id stays; the next attempt asks anew. A channel that needs the id when it sends reads it
+from the file.
+
+- *Note on decision 27:* a blank id counts as none. An id the format cannot write, for example one with a control character in XML,
+  is the channel's error, as is an exception from `DocumentId`: nothing is sent, and after `EInvoicing:MaxAttempts` tries the
+  attempt fails with `e-invoice.channel-rejected`. It never holds up the log, not even when the exception looks like one of our own
+  database. Only `EInvoiceChannelUnavailableException` waits, as for a send.
+
+**"The operator already had it" (decision 29, ES64, ES64a).** It normally follows a crash, but it can also mean that another system
+sent the same number, and then the customer never got this invoice. `EInvoiceSendResult.AlreadySent` and `Detail`, the operator's
+own words, are kept in `e-invoice.sent` and with the attempt. The words are text from outside: cleaned and cut like a delivery
+detail (`EInvoiceCause.Part`), marked untrusted, and shown as plain text. The web warns ([Web](Web.md)). Notes on the decision:
+
+- The warning is on the page of the sales invoice or credit memo and on the `outbound-e-invoice` record.
+- With several attempts, the latest one that was sent decides; a failed or pending one after it changes nothing.
+- The detail of a later delivery report replaces the operator's words, and a report without one leaves them (the state keeps them
+  apart in `SendDetail`, so an earlier report's detail never stays beside a later status). `AlreadySent` stays in any case.
+- What an operator says on an ordinary acceptance is kept too, without a warning. It is not shown as the record's error.
 
 A channel throws `EInvoiceChannelUnavailableException` when it cannot be reached (nothing is recorded, the call is
 repeated) and `EInvoiceChannelRefusedException` with the operator's code and text when the operator answered no. Their
@@ -481,6 +511,9 @@ log cannot be read, such as "run the migration first".
 | An outage ends a round for its own channel only; a redelivered event leaves its row as it is; companies and tenants wait apart | `ChannelOutageTests` (ES26a, ES29, ES29i, ES29j), `SendWaitStoreTests`, `ChannelSeamPostgresTests` (ES29b) |
 | The copy of a register is exactly the last accepted list and is never seen half replaced; a failed sync changes nothing and is always recorded | `ReceiverRegisterTests.The_register_is_always_exactly_the_last_accepted_list`, `RegisterListingFaultTests` (ES12a, ES13b), `RegisterStorageFaultTests` (ES29t, ES29t1), `RegisterOpenPointTests` (ES29q2, ES29t2–ES29t4), `ChannelSeamPostgresTests.A_replaced_copy_is_never_seen_half_way` |
 | No stranger: on a channel with a register no automatic send, and on any channel no agent's send, goes to a buyer whose country is unknown | `AutoSendFromRegisterTests.No_stranger_an_automatic_send_or_an_agents_send_never_goes_to_a_buyer_whose_country_is_unknown` |
+| A file has the channel's id and the test mark, the same bytes at every delivery of the attempt; an id that cannot be used ends as a failed attempt | `ChannelDocumentIdTests` (ES61–ES63), `ChannelAnswerNotesTests`, `EArveDocumentIdTests`, `PeppolDocumentIdTests` (ES65) |
+| An attempt says whether the operator already had it and what it said, through reports and replay | `AlreadySentDetailTests` (ES64), `ChannelAnswerNotesTests` |
+| Each channel code is described once, where it came first, as it was said last | `ChannelDescriptionTests`, `ConnectedChannelEnvironmentTests` (Host.Tests, ADR 0066) |
 | A test message never hides a live one; an attempt shows where it was sent | `ChannelEnvironmentTests` (ES1–ES7) |
 | What is kept of a cause or of a channel's answer is one short line without secrets; nothing the server logs has one | `FailureCauseTests` (ES28b), `OperatorAnswerTests` (ES29o, ES29o1), `EInvoiceChannelSeamHostTests` (ES29u) |
 | An automatic send that is refused shows on the document, whoever refuses it, and in the log with its code | `SendReviewTests` (ES29n), `EInvoiceChannelSeamHostTests` (ES29n1) |

@@ -214,7 +214,7 @@ internal static class EInvoicingHandlers
             return Decision.Refuse(AttemptNotPending(c.DocumentNo, c.Attempt));
         }
 
-        return Decision.Emit(stream, new EInvoiceSent(c.DocumentType, c.DocumentNo, c.Attempt, c.ContentSha256, c.Length, c.FileName, c.MessageId, c.AlreadySent, c.Environment));
+        return Decision.Emit(stream, new EInvoiceSent(c.DocumentType, c.DocumentNo, c.Attempt, c.ContentSha256, c.Length, c.FileName, c.MessageId, c.AlreadySent, c.Environment, string.IsNullOrWhiteSpace(c.Detail) ? null : c.Detail));
     }
 
     public static Decision RecordFailure(RecordEInvoiceSendFailure c, IReadContext reads)
@@ -258,7 +258,7 @@ internal static class EInvoicingHandlers
 
         var status = Status(c.Status);
         var detail = string.IsNullOrWhiteSpace(c.Detail) ? null : c.Detail;
-        if (attempt.Status == status && attempt.Detail == detail)
+        if (attempt.Status == status && attempt.Detail == (detail ?? attempt.SendDetail))
         {
             return Decision.None;
         }
@@ -1204,12 +1204,13 @@ internal static class EInvoicingHandlers
                 var attempt = new OutboundEInvoiceAttempt(requested.Attempt, requested.Channel, requested.Format, requested.Reason, OutboundEInvoiceStatus.Requested, null, null, null, null, requested.Environment);
                 return asked with { Status = OutboundEInvoiceStatus.Requested, Attempts = [.. asked.Attempts, attempt], Refusal = [], Invoice = requested.Invoice };
             case EInvoiceSent sent when state is not null:
-                return Update(state, sent.Attempt, a => a with { Status = OutboundEInvoiceStatus.Sent, ContentSha256 = sent.ContentSha256, MessageId = sent.MessageId, Environment = sent.Environment });
+                return Update(state, sent.Attempt, a => a with { Status = OutboundEInvoiceStatus.Sent, ContentSha256 = sent.ContentSha256, MessageId = sent.MessageId, Environment = sent.Environment, AlreadySent = sent.AlreadySent, Detail = sent.Detail, SendDetail = sent.Detail });
             case EInvoiceSendFailed failed when state is not null:
                 return Update(state, failed.Attempt, a => a with { Status = OutboundEInvoiceStatus.Failed, Error = new EInvoiceProblem(failed.Code, failed.Message, failed.Field, failed.Rule) });
             case EInvoiceDeliveryStatusRecorded delivery when state is not null:
-                // A report clears the error an unconfirmed attempt had (decision 53); a sent attempt has none.
-                return Update(state, delivery.Attempt, a => a with { Status = Status(delivery.Status), Detail = delivery.Detail, Error = null });
+                // A report clears the error an unconfirmed attempt had (decision 53); a sent attempt has none. One without a detail
+                // leaves the operator's words of the send, not those of an earlier report.
+                return Update(state, delivery.Attempt, a => a with { Status = Status(delivery.Status), Detail = delivery.Detail ?? a.SendDetail, Error = null });
             case EInvoiceDeliveryUnconfirmed unconfirmed when state is not null:
                 return Update(
                     state,

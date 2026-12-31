@@ -20,6 +20,7 @@ import { usePagedQuery } from '../views/usePagedQuery';
 import { HistoryTable } from './HistoryTable';
 import { actionsFor, explainTargetFor, formatFieldValue, prefillFor, recordHref, recordTitle, rowRecord } from './recordModel';
 import { EachAction } from './EachAction';
+import { EInvoiceWarning } from './EInvoiceWarning';
 import { isProblemField, RecordProblem } from './RecordProblem';
 import type { RecordViewProps } from './types';
 
@@ -363,6 +364,7 @@ function LoadedRecord({
             />
           )),
         )}
+        <EInvoiceWarning entity={meta.entity} record={record} records={records} client={client} companyId={companyId} refreshed={refreshed} />
         {problemFields.map((field) => (
           <RecordProblem key={field.name} field={field} value={values[field.name]} onSuggestion={runSuggested} />
         ))}

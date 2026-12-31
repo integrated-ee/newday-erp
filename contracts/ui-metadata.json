@@ -1,5 +1,5 @@
 {
-  "version": "sha256:9d31d2d81c25d2fc",
+  "version": "sha256:33060dae39c0462d",
   "languages": [
     "en",
     "et"
@@ -71658,6 +71658,18 @@
               "en": "Environment",
               "et": "Keskkond"
             }
+          },
+          "detail": {
+            "title": "Detail",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Detail",
+              "et": "Täpsustus"
+            }
           }
         },
         "required": [
@@ -133292,6 +133304,15 @@
               "label": {
                 "en": "Environment",
                 "et": "Keskkond"
+              }
+            },
+            {
+              "name": "alreadySent",
+              "type": "boolean",
+              "required": true,
+              "label": {
+                "en": "Already sent",
+                "et": "Juba saadetud"
               }
             }
           ]

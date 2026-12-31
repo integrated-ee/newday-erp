@@ -1043,7 +1043,8 @@ public sealed class EInvoiceOutboundWorker
         var fileId = FileIdOf(key);
         var attempt = await PinnedAttemptAsync(company, key, cancellationToken).ConfigureAwait(false);
         var pdf = attempt is { Bytes: null } ? null : await PdfAsync(company, recorded, request.DocumentType, request.DocumentNo, mayAskForPdf, cancellationToken).ConfigureAwait(false);
-        attempt ??= await PinAttemptAsync(company, key, fileId, format, recorded, request, cancellationToken).ConfigureAwait(false);
+        var account = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
+        attempt ??= await PinAttemptAsync(account, channel, key, fileId, format, recorded, request, cancellationToken).ConfigureAwait(false);
         if (attempt.Bytes is not { } bytes)
         {
             // The attempt's pinned bytes are gone from the content store. Rebuilding them could send something other than
@@ -1056,7 +1057,6 @@ public sealed class EInvoiceOutboundWorker
             return await FailAsync(company, recorded, request, missing, cancellationToken).ConfigureAwait(false);
         }
 
-        var account = await EInvoiceStates.AccountAsync(_state, _tenant, company, cancellationToken).ConfigureAwait(false);
         var fileName = FileName(request.DocumentNo) + format.FileExtension;
         var message = new EInvoiceOutboundMessage(
             account,
@@ -1076,7 +1076,7 @@ public sealed class EInvoiceOutboundWorker
         // stored (decision 12). The environment stands beside the id, so an e-invoice a test service accepted never looks like
         // one the buyer got (decision 2).
         Command answer = result.Accepted
-            ? new RecordEInvoiceSent(key, request.DocumentType, request.DocumentNo, request.Attempt, attempt.Stored.Sha256, attempt.Stored.Length, fileName, EInvoiceCause.MessageId(result.MessageId), result.AlreadySent, channel.Environment)
+            ? new RecordEInvoiceSent(key, request.DocumentType, request.DocumentNo, request.Attempt, attempt.Stored.Sha256, attempt.Stored.Length, fileName, EInvoiceCause.MessageId(result.MessageId), result.AlreadySent, channel.Environment, EInvoiceCause.Part(result.Detail))
             : Failure(recorded, request, EInvoiceCause.Clean(result.Error ?? new EInvoiceProblem(EInvoiceErrors.ChannelRejected, $"{channel.Code} refused the e-invoice without a reason.")));
         try
         {
@@ -1184,15 +1184,19 @@ public sealed class EInvoiceOutboundWorker
     /// The bytes of a send attempt (#508 ILE2, ILE3). The first delivery that can send serializes the request with each line's
     /// item name (BT-153) as it reads on the invoice: the line's sealed person text unless erased, else the plain description;
     /// the format never sees the sealed value. The bytes are stored and pinned under the attempt's key before sending, so
-    /// a redelivery of the same attempt sends exactly those bytes again, even after the subject's erasure.
+    /// a redelivery of the same attempt sends exactly those bytes again, even after the subject's erasure. The channel's id of the
+    /// document and the test mark are in them, so the channel is asked for an id only here (spec e-invoice-channel-seams,
+    /// decisions 27 and 28).
     /// </summary>
-    private async Task<AttemptContent> PinAttemptAsync(CompanyId company, Guid key, string fileId, IEInvoiceFormat format, RecordedEvent recorded, EInvoiceSendRequested request, CancellationToken cancellationToken)
+    private async Task<AttemptContent> PinAttemptAsync(EInvoiceChannelAccount account, IEInvoiceChannel channel, Guid key, string fileId, IEInvoiceFormat format, RecordedEvent recorded, EInvoiceSendRequested request, CancellationToken cancellationToken)
     {
+        var company = account.Company;
         var invoice = request.Invoice with
         {
             Lines = [.. request.Invoice.Lines.Select(l => l.PersonItemName is null ? l : l with { ItemName = SalesLineText.Display(l.ItemName, l.PersonItemName), PersonItemName = null })],
         };
-        var bytes = format.Serialize(invoice, new EInvoiceSerializeContext(fileId, FileDateOf(recorded, request)));
+        var documentId = DocumentIdOf(channel, new EInvoiceDocumentIdRequest(account, request.Invoice.Kind, request.DocumentType, request.DocumentNo, request.Attempt));
+        var bytes = format.Serialize(invoice, new EInvoiceSerializeContext(fileId, FileDateOf(recorded, request), documentId, TestMark(channel.Environment)));
         var stored = await _content.PutAsync(_tenant, company, bytes, cancellationToken).ConfigureAwait(false);
         var winner = await _content.PinAsync(_tenant, company, PinOf(key), stored, cancellationToken).ConfigureAwait(false);
         return winner.Sha256 == stored.Sha256
@@ -1201,6 +1205,30 @@ public sealed class EInvoiceOutboundWorker
             // Another delivery of the same attempt pinned first: send what it pinned.
             : new AttemptContent(winner, await _content.ReadAsync(_tenant, company, winner.Sha256, cancellationToken).ConfigureAwait(false));
     }
+
+    /// <summary>
+    /// The id the channel gives the document, or null for none; a blank one is none. What it throws is the channel's, so it counts
+    /// as a try and never holds up the log as a failure of our own database would (<see cref="EInvoiceCallFailedException"/>).
+    /// </summary>
+    private static string? DocumentIdOf(IEInvoiceChannel channel, EInvoiceDocumentIdRequest request)
+    {
+        try
+        {
+            return channel.DocumentId(request) is { } id && !string.IsNullOrWhiteSpace(id) ? id : null;
+        }
+        catch (Exception e) when (SubscriberFailures.Passes(e))
+        {
+            throw new EInvoiceCallFailedException(channel.Code, e);
+        }
+    }
+
+    /// <summary>Whether a file for this environment is a test; null, so that the file does not say, for a stand-in that delivers nothing.</summary>
+    private static bool? TestMark(string environment) => environment switch
+    {
+        EInvoiceEnvironments.Test => true,
+        EInvoiceEnvironments.Live => false,
+        _ => null,
+    };
 
     /// <summary>Records the attempt of a send request as failed for good.</summary>
     private Task<EInvoiceOutcome> FailAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, EInvoiceProblem problem, CancellationToken cancellationToken) =>

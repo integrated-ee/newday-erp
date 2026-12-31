@@ -151,7 +151,7 @@ public sealed record InboundOrderRow(
 /// <param name="Reason">Why it was sent again, or null.</param>
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
-/// <param name="Detail">The channel's delivery detail, or null.</param>
+/// <param name="Detail">The latest delivery report's detail; without one, what the operator said when it accepted the message; or null.</param>
 /// <param name="Environment">
 /// The environment of the channel it is for: the one it was asked in, also while pending and after a failure, then the one it
 /// was sent to; null when recorded before it was kept.
@@ -559,7 +559,7 @@ internal static class EInvoicingReads
             state.DocumentNo,
             Status(state.Status),
             Error(state),
-            [.. state.Attempts.Reverse().Select(a => new OutboundEInvoiceAttemptView(a.Attempt, Status(a.Status), a.Channel, a.Format, a.Reason, a.MessageId, a.Error?.Message, a.Detail, a.Environment))],
+            [.. state.Attempts.Reverse().Select(a => new OutboundEInvoiceAttemptView(a.Attempt, Status(a.Status), a.Channel, a.Format, a.Reason, a.MessageId, a.Error?.Message, a.Detail, a.Environment, a.AlreadySent))],
             [.. state.Refusal.Select(p => new EInvoiceProblemView(p.Code, p.Message, p.Field, p.Rule))]));
     }
 
@@ -585,9 +585,10 @@ internal static class EInvoicingReads
         return QueryPaging.Page(rows, r => r.Id, request);
     }
 
+    /// <summary>What went wrong, or what the latest delivery report said. The operator's words on accepting the message are no error.</summary>
     private static string? Error(OutboundEInvoiceState state) =>
         state.Attempts.Count > 0
-            ? state.Attempts[^1].Error?.Message ?? state.Attempts[^1].Detail
+            ? state.Attempts[^1].Error?.Message ?? (state.Attempts[^1].Detail == state.Attempts[^1].SendDetail ? null : state.Attempts[^1].Detail)
             : state.Refusal.Count > 0 ? string.Join("; ", state.Refusal.Select(p => p.Message)) : null;
 
     private static async Task<RecordRef?> VendorAsync(ReadScope scope, Guid? vendorId, CancellationToken cancellationToken) =>
