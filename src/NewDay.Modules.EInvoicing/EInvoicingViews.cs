@@ -33,6 +33,24 @@ internal static class EInvoicingViews
         }
         """;
 
+    /// <summary>The Setup page of the company's e-invoice channel: its state, connecting and disconnecting (spec e-invoice-channel-seams, ES94).</summary>
+    internal const string ChannelPage = """
+        {
+          "id": "e-invoice.channel",
+          "version": 1,
+          "kind": "page",
+          "title": { "en": "E-invoicing", "et": "Elektroonilised arved" },
+          "page": "e-invoicing",
+          "section": { "id": "setup", "title": { "en": "Setup", "et": "Seadistus" }, "order": 90 },
+          "navOrder": 86,
+          "scope": "setup.admin",
+          "keywords": {
+            "en": ["e-invoice", "operator", "connect", "channel"],
+            "et": ["arve", "operaator", "ühenda", "kanal"]
+          }
+        }
+        """;
+
     /// <summary>Every view, in navigation order.</summary>
-    internal static IReadOnlyList<string> All { get; } = [InboundList];
+    internal static IReadOnlyList<string> All { get; } = [InboundList, ChannelPage];
 }

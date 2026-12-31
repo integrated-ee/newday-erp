@@ -40,6 +40,8 @@ public sealed class ProvenanceContractTests
         "company.unarchive", // company-archive (#699)
         "dimension.set-global",
         "documents.set-company-profile",
+        "e-invoice.connect-channel", // e-invoice-channel-seams decision 24 (#84)
+        "e-invoice.disconnect-channel",
         "e-invoice.set-up",
         "feature.disable",
         "feature.enable",

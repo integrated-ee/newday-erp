@@ -399,6 +399,7 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 ### Connecting a company
 
 24. **Two commands with a reason, for a person only:** `e-invoice.connect-channel` and `e-invoice.disconnect-channel`.
+    *(See the Amendment of 31 Dec 2026 at the end.)*
     They compensate each other. Each emits a request; the outbound worker calls the channel and records the answer. An
     agent is refused, because the command makes or ends an agreement in the company's name.
     - **A failure keeps the state as it was** and stores the error. One request at a time.
@@ -913,7 +914,7 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| ES50 | Set up with an onboarding channel | A person: `e-invoice.connect-channel` | `e-invoice.channel-connect-requested` (channel, `sendOnly` false) on `e-invoicing.connection/{company}:{channel}`; pending `connect`, not connected |
+| ES50 | Set up with an onboarding channel | A person: `e-invoice.connect-channel` | `e-invoice.channel-connect-requested` (channel, `sendOnly` false, the described environment) on `e-invoicing.connection/{company}:{channel}`; pending `connect`, not connected |
 | ES51 | ES50 | The outbound worker; the channel accepts with detail "Confirm it at the register" and `ConfirmBy` 12 Nov 10:00Z | `e-invoice.channel-connected` (environment, detail, `confirmBy`) through `e-invoice.record-connection-result`; connected, nothing pending, the detail and the day shown |
 | ES52 | ES50 | The channel refuses "Another operator is active" | `e-invoice.channel-connection-failed` (operation `connect`, code, message); not connected, the error shown; connecting again is allowed and clears the error when it succeeds |
 | ES53 | Connected | A person: `e-invoice.disconnect-channel`; the channel accepts; refuses | `…-disconnect-requested`, then `e-invoice.channel-disconnected`; still connected, with the error |
@@ -1059,8 +1060,8 @@ public static class EInvoiceLiveGuard
 // NewDay.Modules.Documents (needs #503): SellerSnapshot and DocumentCompany gain: DocumentAddress? AddressParts = null (trailing)
 
 // Commands
-[ContractName("e-invoice.connect-channel")]    record ConnectEInvoiceChannel(Guid CommandId, bool SendOnly = false);
-[ContractName("e-invoice.disconnect-channel")] record DisconnectEInvoiceChannel(Guid CommandId);
+[ContractName("e-invoice.connect-channel")]    record ConnectEInvoiceChannel(Guid CommandId, bool SendOnly = false, string? Environment = null, string? RegistrationNumber = null);   // 24a, 24i
+[ContractName("e-invoice.disconnect-channel")] record DisconnectEInvoiceChannel(Guid CommandId, string? Environment = null, string? RegistrationNumber = null);   // 24a, 24i
 [ContractName("e-invoice.retry-message")]      record RetryEInvoiceMessage(Guid CommandId, Guid InboundId);
 [ContractName("e-invoice.record-connection-result"), InternalCommand]
 record RecordEInvoiceConnectionResult(Guid CommandId, string Channel, string Environment, bool Accepted, string? Detail, DateTimeOffset? ConfirmBy, string? Code, string? Message);
@@ -1071,13 +1072,13 @@ record RecordEInvoiceMessageSetAside(Guid CommandId, Guid InboundId, string Chan
 [ContractName("e-invoice.record-message-settled"), InternalCommand]
 record RecordEInvoiceMessageSettled(Guid CommandId, Guid InboundId);                    // a file we already have; nothing when it was never set aside
 
-// Events: e-invoice.channel-connect-requested (Channel, SendOnly), e-invoice.channel-disconnect-requested (Channel),
+// Events: e-invoice.channel-connect-requested (Channel, SendOnly, Environment, RegistrationNumber), e-invoice.channel-disconnect-requested (Channel, Environment, RegistrationNumber),
 // e-invoice.channel-connected (Channel, Environment, SendOnly, Detail, ConfirmBy), e-invoice.channel-disconnected (Channel, Environment, Detail),
 // e-invoice.channel-connection-failed (Channel, Operation, Code, Message),
 // e-invoice.message-set-aside (InboundId, Channel, Environment, MessageId, OfferedOn, Attempts, Code, Message),
 // e-invoice.message-retry-requested (InboundId), e-invoice.message-settled (InboundId)
 public enum EInvoiceConnectionOperation { Connect, Disconnect }
-public sealed record EInvoiceConnectionState(string Channel, bool Connected, bool SendOnly, string? Environment, EInvoiceConnectionOperation? Pending, string? Detail, DateTimeOffset? ConfirmBy, EInvoiceProblem? Error);
+public sealed record EInvoiceConnectionState(string Channel, bool Connected, bool SendOnly, string? Environment, EInvoiceConnectionOperation? Pending, string? Detail, DateTimeOffset? ConfirmBy, EInvoiceProblem? Error, bool? PendingSendOnly = null, string? RegistrationNumber = null, string? PendingRegistrationNumber = null);
 public sealed record EInvoiceSetAsideState(Guid InboundId, string Channel, string Environment, string MessageId, DateOnly OfferedOn, int Attempts, EInvoiceProblem Error, bool RetryRequested, bool Settled);
 // Streams: EInvoicingStreams.Connection(company, channel) = e-invoicing.connection/{company:D}:{channel}
 //          EInvoicingStreams.SetAside(company, inboundId) = e-invoicing.set-aside/{company:D}:{inboundId:D}
@@ -1729,3 +1730,120 @@ public sealed record EInvoiceOpenDelivery(string DocumentType, string DocumentNo
 - **Documentation:** `Modules.EInvoicing.md` and the generated reference.
 - **Not in this amendment:** a way for a person to ask about an `unconfirmed` e-invoice again; a warning at the period
   close for `unconfirmed` e-invoices; decision 26.
+
+## Amendment of 31 Dec 2026: what connecting a company left open (#84)
+
+### For Villem
+
+**Status.** Proposed, 31 Dec 2026 (#84), and built with it. It completes decision 24 and changes nothing about sending.
+
+1. **A request to connect is carried out only at the service it was made for.** One made while New Day used the operator's
+   test service never becomes an agreement at the live one. It fails, and the person asks again.
+2. **Live needs the environment named.** A request to connect or disconnect at the operator's live service must say `live`.
+   The page always says which service it shows, in the dialog and in the request. When the channel has another service by the
+   time the request runs, for example after an approval, it is refused.
+3. **While the operator does not answer, New Day repeats the request to connect by itself for up to 24 hours,** and the
+   operator gets no key to recognise a repeat. It may therefore get the same request more than once. After the 24 hours it is
+   not asked again, also when New Day was switched off in between.
+4. **After 24 hours the request is given up, although the operator may have said yes.** This is an exception to decision 12,
+   by which a send that the operator answered is never given up. A pending request blocks the next one, so it must end. The
+   text says that it is not known whether the operator carried it out: ask the operator before trying again.
+5. **"Send only" is ticked on the page, while the command's own default stays false.** A person who runs the
+   command outside the page and leaves it out asks for receiving as well. The page also says that the operator may charge for a connected company.
+6. **A channel that cannot receive refuses a connection with receiving.** The page keeps "Send only" ticked for it.
+7. **A connection made at the test service is not shown as one at the live service,** nor the other way round. The page says
+   that it was made at the other service, and the company can be connected again.
+8. **A request holds for one registration number, the one the person saw.** If the number in the company details is corrected
+   before the operator is asked, a request to connect fails and the person asks again. A connection for the old number is shown
+   with that number and can be ended until the new number is connected. After that New Day no longer shows it, and its agreement
+   may go on and cost money. The page says so before the person connects the new number, but does not stop them. An agreement
+   for the old number is not shown either when the operator's yes to it was lost. The way back in both cases: set the old number
+   in the company details, end the connection, and set the new number again.
+9. **An agreement with the operator may also serve another program.** If the company uses the same operator from another
+   program, ending the connection stops that one too, and connecting may change the agreement that is there. New Day cannot
+   see this, so the page says it before the person confirms.
+
+### Decisions: connecting a company
+
+- **24a. The environment.** Both requested events carry `Environment`: the one the channel's module describes when the request
+  is made. The worker calls the operator only when its connection has the same one, with or without a waiting row and also
+  after a restart. Otherwise, or when an event has none, the request fails with `e-invoice.channel-unavailable`, without a
+  call.
+  Both commands have an optional trailing `Environment`: the one the person decided about. The handler refuses with
+  `e-invoice.environment-not-confirmed` (field `environment`, rule `environment-as-described`) when it is not the described
+  one, also when an approval runs the stored command later. Without it the command is refused in the same way on a `live`
+  channel, so nothing is agreed there by default; on `test` and `local` it may be left out.
+- **24b. Waiting and giving up** are as for a send request (decision 11): the pauses, 24 hours, five tries for another failure
+  and the lost row (11a). There are four differences. The row is written before the first call. A request without a row
+  counts as one the operator may have been asked, so after 24 hours it fails without a call. And it ends after 24 hours also
+  when the operator had answered and the answer could not be stored, because a pending request blocks the next one. That is an
+  exception to decision 12. Within the 24 hours the operator is asked again after each pause, for the answer itself is not
+  kept (#1090). After them it is never called again, whether it had answered or not, and there is no last try as for a send:
+  only the recording of the end is tried, for as long as that takes. The text says so when the operator had answered.
+- **24c. Who and which errors.** Both commands require a signed-in person (`e-invoice.needs-person`, rule
+  `connected-by-person`), so no schedule can run them. Both have the errors of ES54, and `e-invoice.channel-unknown` when the
+  channel of the setup is not installed.
+- **24d. The state.** `PendingSendOnly` keeps what a pending connect asks for; `SendOnly` changes only when the operator
+  accepts. After a disconnect there is no `ConfirmBy`, so `confirmationMissing` is false.
+- **24e. A channel described with `Onboards` whose connection does not implement `IEInvoiceOnboarding`** fails the request at
+  once, and the text says so.
+- **24f. `e-invoice.channel-status`** gains `receives`, from the channel's description. `waitingCount` counts documents only,
+  not a connection request. When the state's environment is not the channel's present one, or the state has none, `connection`
+  says not connected, without `sendOnly`, `detail` and `confirmBy`, and `confirmationMissing` is false. If the company was
+  connected there, `connection.connectedElsewhere` is true. `pending` and `error` are shown as they are.
+- **24g. The page and receiving.** A channel described with `Receives` false refuses a connect with `sendOnly` false:
+  `e-invoice.receiving-not-supported` (field `sendOnly`, rule `channel-receives`), which suggests `sendOnly` true. "Send only"
+  is on by default on the page, and locked for such a channel, while the command's default stays false. The dialog says that the
+  operator may charge, and names the service in words: the operator's test service, its live service, or the local stand-in.
+  The page always sends the environment it shows. It says in one line when an earlier connection was made at the other service.
+  After no answer it reads the state again before the request can be sent again, and a reading that fails keeps the last state
+  and the open dialog with its error.
+- **24h. The general texts** of `e-invoice.channel-unavailable` and `e-invoice.channel-rejected` speak of a request, not of
+  sending, so that they fit both.
+- **24i. The registration number.** A request is for one registration number, which both requested events always record.
+  - *The commands* have an optional trailing `RegistrationNumber`: the one the person saw. A connect must name the one on the
+    company card, that is, the one the channel account has. A disconnect may also name the one that is connected in the channel's
+    present environment, also when the card has none now. When none is named, the card's is taken; on a `live` channel one must be
+    named. Otherwise `e-invoice.registration-number-not-confirmed` (field `registrationNumber`, rule
+    `registration-number-as-on-card`). A company without a number gets `e-invoice.registration-number-missing`, which suggests
+    `company.set-details`. Spaces around a number are no part of it, on the card or in the command; spaces inside are. An empty
+    text names a number that is not the card's.
+  - *The order of the checks:* environment, number, receiving, pending.
+  - *The worker* asks with exactly the recorded number. A connect whose number is not the card's any more fails without a call. A
+    disconnect keeps its number whatever the card says, and then the operator is not given the card's VAT number. An event
+    without a number fails without a call. The error is `e-invoice.channel-unavailable`.
+  - *The state* keeps the number of the last accepted request. When the agreement of another number is ended, the one that is
+    connected stays connected. An accepted connect for the card's number replaces a connection for another one, whose agreement
+    goes on unseen. A connect whose answer was lost was never recorded as connected, so after the card is corrected its number
+    cannot be named in a disconnect either. In both cases the history has the number, and the way back is to set it on the card,
+    disconnect, and set the new one again.
+  - *`e-invoice.channel-status`* has the card's number in the row. `connection.registrationNumber` is the one that is connected
+    in the present environment. When they differ, the connection shows as not connected, as in 24f, with
+    `connectedForAnotherNumber` true.
+  - *The page* names the company and the number in the state and in the dialog, and sends that number. It has "End that
+    connection" for one with another number. The disconnect dialog says that the agreement may also serve another program, which
+    then stops too; the connect dialog, that connecting may change an existing agreement. While a connection for another number
+    is shown, the connect dialog also says, with that number, that it will no longer be shown, that its agreement may go on and
+    cost money, and that it should be ended first. The connect is not blocked.
+  - *Personal data.* The company's own number is not personal data, also of a sole trader (ADR 0024). It is not written in error
+    or log texts.
+
+### Scenarios
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| ES54a | A channel described as `test` or `live` | Connect or disconnect with another environment; without one on `live`; a command stored under `test` and run under `live` | `e-invoice.environment-not-confirmed`; no event |
+| ES54b | A channel with `Receives` false | Connect with `sendOnly` false; with `sendOnly` true | `e-invoice.receiving-not-supported`, suggests `sendOnly` true; requested |
+| ES56a | ES50; the operator answers yes, or no; the answer cannot be stored, for 24 or for 72 hours | Rounds; then the answer can be stored | No call after 24 hours; `e-invoice.channel-connection-failed` with `e-invoice.channel-unavailable`; nothing pending |
+| ES56b | A connect, or a disconnect, requested in `test`, without a waiting row | A server whose connection is `test`; `live`; before and after a restart | Carried out once; failed with `e-invoice.channel-unavailable` without a call |
+| ES56c | A request whose event has no environment | The outbound worker | Failed with `e-invoice.channel-unavailable` without a call |
+| ES56d | A request whose operator never answered; the server is then off for 72 hours, and the operator would answer again | Rounds | No further call; `e-invoice.channel-connection-failed` with `e-invoice.channel-unavailable`, not known whether it was carried out |
+| ES58a | A company with a number | Connect or disconnect with another number, or an empty one; without one on `live`; a stored command after the card was corrected | `e-invoice.registration-number-not-confirmed`; no event |
+| ES58b | A company without a number | Connect or disconnect | `e-invoice.registration-number-missing`, suggests `company.set-details` |
+| ES58c | A connect requested; the card is then corrected, before the first call or between two tries | The outbound worker | No further call; `e-invoice.channel-connection-failed`, says that the number was changed |
+| ES58d | Connected; the card is then corrected, or emptied | `e-invoice.channel-status`; disconnect with the connected number | Not connected, `connectedForAnotherNumber`; the operator is asked with the connected number |
+| ES58e | Connected for the old number; the card has a new one | Disconnect with the new number, accepted | The old one stays connected |
+| ES58f | A request whose event has no number | The outbound worker | `e-invoice.channel-connection-failed` without a call |
+| ES58g | Connected for the old number; the card has a new one | Connect with the new number, accepted; then the old number on the card, disconnect, the new number on the card | The new one is connected and the old one is not shown; then the operator is asked to end the old one, and the new one stays connected |
+| ES58h | A connect for the old number whose answer was lost, given up; the card has a new one | Disconnect with the old number; the same after the card was set back | `e-invoice.registration-number-not-confirmed`; requested |
+| ES59a | Connected in `test`, with a text and a last day to confirm; the server is now `live` | `e-invoice.channel-status`; connect with `live` | Not connected, `connectedElsewhere`, no text, no last day, nothing missing; then connected |

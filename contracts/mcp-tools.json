@@ -13007,6 +13007,158 @@
       }
     },
     {
+      "name": "e_invoice_connect_channel",
+      "title": "Connect to the operator",
+      "description": "Connect to the operator. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
+      "inputSchema": {
+        "title": "Connect to the operator",
+        "type": "object",
+        "properties": {
+          "sendOnly": {
+            "title": "Send only",
+            "type": "boolean",
+            "default": false
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "annual-report-year",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-invoice-draft",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "e_invoice_discard_inbound",
       "title": "Discard inbound e-invoice",
       "description": "Discard inbound e-invoice. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
@@ -13139,6 +13291,153 @@
         "required": [
           "inboundId",
           "reason",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "e_invoice_disconnect_channel",
+      "title": "Disconnect from the operator",
+      "description": "Disconnect from the operator. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
+      "inputSchema": {
+        "title": "Disconnect from the operator",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "annual-report-year",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-invoice-draft",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
           "commandId"
         ],
         "additionalProperties": false
@@ -50596,7 +50895,9 @@
                     "documents.set-template-for-party",
                     "e-invoice.accept-duplicate",
                     "e-invoice.assign-vendor",
+                    "e-invoice.connect-channel",
                     "e-invoice.discard-inbound",
+                    "e-invoice.disconnect-channel",
                     "e-invoice.propose-purchase-invoice",
                     "e-invoice.reopen-inbound",
                     "e-invoice.send",
@@ -51157,7 +51458,9 @@
                     "documents.set-template-for-party",
                     "e-invoice.accept-duplicate",
                     "e-invoice.assign-vendor",
+                    "e-invoice.connect-channel",
                     "e-invoice.discard-inbound",
+                    "e-invoice.disconnect-channel",
                     "e-invoice.propose-purchase-invoice",
                     "e-invoice.reopen-inbound",
                     "e-invoice.send",
@@ -53099,6 +53402,7 @@
               "inbox.items",
               "e-invoice.inbound-list",
               "e-invoice.outbound-list",
+              "e-invoice.channel-status",
               "schedule.list",
               "schedule.run-list",
               "item.list",

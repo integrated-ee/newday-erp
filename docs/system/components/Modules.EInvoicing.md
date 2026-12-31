@@ -44,6 +44,8 @@
 - **Environment** of a channel: `local` (a stand-in that delivers nothing), `test` (an operator's test service) or `live`.
 - **Receiver register**: the operator's list of the registration numbers a channel reaches. The server keeps a copy, and
   automatic sending asks the copy, not the operator.
+- **Connection**: a company's agreement with its channel's operator, for a channel that needs one (`Onboards`). A person
+  asks for it or ends it; the operator's answer is recorded. It is no gate: sending and receiving never look at it.
 - **Waiting send**: a send request or a marked posting that could not be handled now: its channel could not be reached,
   its receiver register was never read, or the document's PDF could not be made (#907). It has a row in
   `e_invoicing.send_wait` until it ends, at most about 24 hours. An automatic send can wait that long twice, first as a
@@ -54,6 +56,7 @@
 | Stream / row | Id pattern | State |
 |---|---|---|
 | Setup record | `e-invoicing.setup/{company}` | `EInvoicingSetup(Channel, Format, AutoSend, Receive, Version)` |
+| Connection | `e-invoicing.connection/{company}:{channel}` | `EInvoiceConnectionState` (connected, send only, environment, the pending request and its `PendingSendOnly`, the operator's detail, last day to confirm, error) |
 | Outbound | `e-invoicing.outbound/{company}:{documentType}:{escaped no}` | `OutboundEInvoiceState` (status, attempts, auto-send refusal problems, the model last requested), folded by `FoldOutbound` |
 | Auto-send marker | `e-invoicing.auto-send/{company}:{documentType}:{escaped no}` | the `EInvoiceAutoSendRequested` event itself |
 | Inbound | `e-invoicing.inbound/{company}:{inboundId}` | `InboundEInvoiceState` (status, received event, vendor, proposal, purchase invoice no., discard reason, `DuplicateOf`), folded by `FoldInbound` |
@@ -89,6 +92,8 @@ the status refresh reads (#1028, "Open deliveries" below).
 | Command | Who | What it does | Main refusals |
 |---|---|---|---|
 | `e-invoice.set-up` | anyone (reason required) | Saves the setup; same values: no-op. | `e-invoice.channel-unknown`, `e-invoice.format-unknown`, `e-invoice.format-not-supported` (channel does not carry the format) |
+| `e-invoice.connect-channel`, `e-invoice.disconnect-channel` | a signed-in person (`[RequiresSignedInPerson]`), reason; `setup.admin` | Record a request to the operator of the setup's channel; see "Connecting a company". | `e-invoice.needs-person`, `e-invoice.not-set-up`, `e-invoice.channel-unknown`, `e-invoice.connection-not-needed`, `e-invoice.connection-pending` |
+| `e-invoice.record-connection-result` | internal, outbound worker | Records the operator's answer, or that the request was given up. | `e-invoice.connection-not-pending` |
 | `e-invoice.send` | anyone; the outbound worker for auto-send | Builds the EN 16931 model from the posted document **as issued** (`documents.document-issued` seller and tax texts, else the current seller), runs `EInvoiceRules.Check` and the format's `Validate`, and emits `e-invoice.send-requested` (attempt n+1, channel, format, reason, model, the company's time zone). A resend needs a reason. When nobody knows the buyer's country, a person gets the warning `e-invoice.buyer-country-missing` (field `documentNo`) and an agent or a plugin is refused. | `e-invoice.unknown-document-type`, `e-invoice.not-set-up`, `e-invoice.credit-memo-not-issued`, `e-invoice.internal-correction-marked`, `e-invoice.unknown-document`, `e-invoice.issued-elsewhere`, `e-invoice.send-pending`, `e-invoice.reason-required`, `e-invoice.business-rule` (one per broken rule id, e.g. `BR-CO-15`), last `e-invoice.needs-person` (buyer's country unknown, not a person) |
 | `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent, the channel's environment, what the operator said). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-send-failure` | internal | Records a failed attempt (code, message, field, rule). | `e-invoice.attempt-not-pending` |
@@ -143,6 +148,8 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | Event | Consumers |
 |---|---|
 | `e-invoice.send-requested` | outbound worker (serialize, store, attach PDF, call the channel). Since #925 it records the environment the channel's module names (`Environment`; null on older requests) |
+| `e-invoice.channel-connect-requested`, `e-invoice.channel-disconnect-requested` | outbound worker (asks the operator); connection state |
+| `e-invoice.channel-connected`, `e-invoice.channel-disconnected`, `e-invoice.channel-connection-failed` | connection state |
 | `sales.invoice-posted`, `sales.credit-memo-posted` (Sales) | outbound worker: auto-send when marked |
 | `e-invoice.received`, `e-invoice.duplicate-received` | hash, number and month rows; the open set (with a parsed invoice); inbound order read model |
 | `e-invoice.duplicate-accepted` | number row (names the row key it takes); not folded into the open set (an e-invoice with a parsed invoice is open before and after, one without is open neither time) |
@@ -159,6 +166,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | `e-invoice.inbound-list` | query + grid view | Newest or oldest received first, filter by status; from the `e-invoicing.inbound-order` read model, status checked on each row. |
 | `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was asked in from its request on, so also while it is pending and after it failed, and then the one it was sent in (ES7a, #971); one recorded before #84 has none. `alreadySent` and `detail` say that the operator already had the message, and what it said (decision 29, below). Status `unconfirmed` reads "Delivery not confirmed" ("Kohaletoimetamine kinnitamata"), with the attempt's error as the error (#1028). |
 | `e-invoice.outbound-list` | query | Outbound e-invoices of the company (in-memory filter over at most 5000 states). |
+| `e-invoice.channel-status` | query + page view `e-invoice.channel` (`/setup/e-invoicing`, `setup.admin`) | One row for the channel of the company's setup, none without a setup (ES91, ES93): environment, connection, whether the confirmation is missing after its last day (ES59), whether the channel can receive and reports deliveries, how its receiver register's copy stands and whether the company is in it, and how many documents wait, since when and why. A waiting connection request is not counted. The operator's texts are untrusted, so an agent does not get them (ES92). The members about the mailbox are null until it is built. |
 | Sales record extensions | `sales-invoice`, `sales-credit-memo` | Related list "E-invoice" and a "Send e-invoice" action (for a credit memo only when it credits an invoice). |
 
 **Record existence probe (#745).** `inbound-e-invoice` says `GuidIds`: its read parses the id as a GUID and keys it in
@@ -191,7 +199,8 @@ What a channel can say about itself, all with a default, so a channel written be
 | Member | Default | Use |
 |---|---|---|
 | `IEInvoiceChannel.Environment` | `local` | see "Channels" below; fixed while the server runs |
-| `IEInvoiceChannel.ReportsStatus` | true | nothing reads it yet (ES60, next increment of #84) |
+| `IEInvoiceChannel.ReportsStatus` | true | shown in `e-invoice.channel-status`; the refresh does not read it yet (ES60, next increment of #84) |
+| `IEInvoiceOnboarding` (a second interface on the channel) | not implemented | `ConnectAsync`, `DisconnectAsync`: see "Connecting a company"; the channel's description says `Onboards` |
 | `IEInvoiceChannel.DocumentId(request)` | null | the document's id in the file (decision 27, below) |
 | `IEInvoiceReceiverRegister` (a second interface on the channel) | not implemented | `ListReceiversAsync`: every number the channel reaches; `NumberOf(buyer)`: the number the list would have for this buyer, or null when the register cannot reach the buyer (pure) |
 
@@ -656,13 +665,59 @@ redelivery sends under the same derived id. An operator's answer to a send that 
 that wait"). The other workers already throw on any unexpected refusal (receiving an inbound message, recording a duplicate)
 or record nothing (delivery status), so they need no change.
 
+## Connecting a company (#84)
+
+Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision 24 (ES50-ES59, ES90-ES94).
+
+- **The command only records a request.** The handler checks that the company has a setup, that its channel is installed and
+  `Onboards`, that the command's `Environment` is the described one (it must be given on a `live` channel, else
+  `e-invoice.environment-not-confirmed`), that a channel which cannot receive is asked for sending only
+  (`e-invoice.receiving-not-supported`), and that no request is pending. Whether the company is connected does not matter: an agreement may exist from
+  before New Day.
+- **The outbound worker asks the operator** (`EInvoiceOutboundWorker.Connections.cs`), outside any transaction, and records the
+  answer with a command id that comes from the request. After a crash the operator may be asked again. Only the pending request
+  itself is asked: the stream's version must be the request's, so an old one never answers a newer one.
+- **It waits like a send request:** a row in `send_wait`, the same pauses, 24 hours, 5 tries for another failure, and the
+  recovery of a lost row (a request of more than 24 hours without a row is not asked again). A request that is given up fails
+  with `e-invoice.channel-unavailable` or `e-invoice.channel-rejected`, and the text says that it is not known whether the
+  operator carried it out.
+- **Unlike a send, it ends after 24 hours without another call,** also when the operator has answered and that could not be
+  recorded, for a pending request blocks the next one. Within the 24 hours the operator is asked again after each pause, without
+  a key to know a repeat by. After them only the recording of the end is tried again, until the database takes it. The text says
+  whether the operator had answered.
+- **The row is written before the first call,** because a call leaves no other trace.
+- **Never in another environment than the one it was made in.** The request event names the environment the channel is described
+  in (`Environment`). The worker calls the operator only when its connection has the same one; otherwise, or when an event has
+  none, the request fails without a call.
+- **A connection counts only in the environment it was made in.** When the state has another one than the channel has now, or
+  none, `e-invoice.channel-status` says not connected, without the operator's text and last day, and `connectedElsewhere` tells
+  that the company was connected there. Connecting again is an ordinary request.
+- **A channel described as `Onboards` whose connection does not implement `IEInvoiceOnboarding`** fails the request at once.
+- A failure changes only the error, which stays until a request succeeds. After a disconnect there is no last day to confirm.
+- **A request holds for one registration number** (24i), which its event records and the operator is asked with. The command
+  names the company card's; on a `live` channel it must. A disconnect may also name the one that is connected in the present
+  environment, so an agreement can be ended after the card was corrected. The refusals are
+  `e-invoice.registration-number-not-confirmed` and `e-invoice.registration-number-missing`. A connect whose card has another
+  number by the time of the call fails without a call; a disconnect keeps its number, and the card's VAT number is then not given.
+- **The state keeps the number.** `e-invoice.channel-status` shows a connection for another number than the card's as not
+  connected, with `connectedForAnotherNumber`. Ending the agreement of another number leaves the one that is connected.
+- What the operator says is cleaned and cut like its other answers.
+
 ## Known limits and follow-ups
 
+- The operator's answer to a connection request is not kept with the waiting row (#1090, needs a migration). When it cannot be
+  recorded, the operator is asked again within the 24 hours, and after them the request ends as failed although the operator may
+  have said yes.
+- There is one connection state per channel. Connecting at the operator's other service, or for another registration number,
+  replaces what the page shows of an earlier agreement, which may go on and cost money; the history keeps its number. For another
+  number the page warns first and does not block. To end that agreement afterwards: set the old number in the company details, end
+  the connection, and set the new number again. The new number stays connected meanwhile.
+- A connect whose answer was lost was never recorded as connected. After the number is corrected, an agreement it may have made
+  can only be ended the same way.
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.
-- Where a register's copy stands and what waits is in the tables and the log; no screen or query shows it. Received messages
-  do not show the channel's own message id and environment yet (next increment of #84).
+- Received messages do not show the channel's own message id and environment yet (next increment of #84).
 - The pause after an unreachable answer is per server process, in memory: an instance that takes the lease over may call the
   channel before the minute is over. So are the short waits for a PDF: an instance that takes over tries such a row at its
   next round, within a minute.

@@ -116,6 +116,7 @@ public sealed class NavigationSectionsContractTests
         ("number-series.list", "setup", 70, "setup.admin"),
         ("calendar.list", "setup", 80, "setup.admin"),
         ("documents.company-logo", "setup", 85, "documents.admin"), // invoice-logo-and-address CL34 (#503): the page Company logo
+        ("e-invoice.channel", "setup", 86, "setup.admin"), // e-invoice-channel-seams ES94 (#84): the page E-invoicing
         ("identity.people", "setup", 90, "identity.admin"),
         ("schedule.list", "setup", 100, "setup.admin"),
         ("activity.list", "setup", 110, null),
