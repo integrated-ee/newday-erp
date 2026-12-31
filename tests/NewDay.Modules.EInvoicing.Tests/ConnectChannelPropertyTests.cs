@@ -135,10 +135,12 @@ public sealed class ConnectChannelPropertyTests
                 // The database is back; the operator is as it is. Within a day and an hour every request has ended.
                 rig.Dead = false;
                 rig.Send.Restart();
-                while (next < rig.Kernel.Log.Count)
+                for (var tries = 0; next < rig.Kernel.Log.Count && tries < 200; tries++)
                 {
                     Deliver(rig, ref next);
                 }
+
+                Assert.True(next == rig.Kernel.Log.Count, "An event blocks the log.");
 
                 Wait(rig.Send.RoundsUntilAsync(rig.Clock.Now.AddHours(25)));
                 AssertModel(rig);
