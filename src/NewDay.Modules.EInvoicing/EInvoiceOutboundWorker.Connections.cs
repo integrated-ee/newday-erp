@@ -18,27 +18,16 @@ public sealed partial class EInvoiceOutboundWorker
     /// </summary>
     private const string CarriedOutUnknown = ". It is not known whether the operator carried it out. Ask the operator before trying again.";
 
-    /// <summary>When this server started: a connection request committed before that may have been made in another environment.</summary>
-    private readonly DateTimeOffset _startedAt;
-
     /// <summary>
-    /// The environment a connection request without a waiting row was made in, or null when nothing says it (or for any other
-    /// event). The request event does not name it (the spec gives it two members), so it is known only of a request made since this
-    /// server started: a server's environment does not change while it runs. From its first try on, the request's row says it.
-    /// </summary>
-    /// <param name="recorded">The event.</param>
-    internal string? ConnectionEnvironment(RecordedEvent recorded) =>
-        ConnectionOf(recorded) is { } request && recorded.CommittedAt >= _startedAt ? Channel(request.Channel)?.Environment : null;
-
-    /// <summary>
-    /// Whether the event is a connection request that is about to be asked: pending, of a known environment, on a channel whose
-    /// connection can do it. It gets its row before the call, so that a server that dies in the call leaves the environment behind.
+    /// Whether the event is a connection request that is about to be asked: pending, made in its channel's environment, on a
+    /// channel whose connection can do it. It gets its row before the call, so no call is made that a restart does not find.
     /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<bool> WillAskForConnectionAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        ConnectionEnvironment(recorded) is not null
-        && Channel(ConnectionOf(recorded)!.Channel) is IEInvoiceOnboarding
+        ConnectionOf(recorded) is { Environment: { } environment } request
+        && Channel(request.Channel) is IEInvoiceOnboarding and IEInvoiceChannel channel
+        && channel.Environment == environment
         && await IsPendingConnectionAsync(recorded, cancellationToken).ConfigureAwait(false);
 
     /// <summary>Every connection request of the tenant that has no answer, as its stream and its version in it (decision 11a).</summary>
@@ -55,8 +44,8 @@ public sealed partial class EInvoiceOutboundWorker
         recorded.Stream.Category != EInvoicingStreams.ConnectionCategory ? null
         : recorded.Event switch
         {
-            EInvoiceChannelConnectRequested connect => new ConnectionRequest(connect.Channel, EInvoiceConnectionOperation.Connect, connect.SendOnly),
-            EInvoiceChannelDisconnectRequested disconnect => new ConnectionRequest(disconnect.Channel, EInvoiceConnectionOperation.Disconnect, false),
+            EInvoiceChannelConnectRequested connect => new ConnectionRequest(connect.Channel, EInvoiceConnectionOperation.Connect, connect.SendOnly, connect.Environment),
+            EInvoiceChannelDisconnectRequested disconnect => new ConnectionRequest(disconnect.Channel, EInvoiceConnectionOperation.Disconnect, false, disconnect.Environment),
             _ => null,
         };
 
@@ -68,7 +57,7 @@ public sealed partial class EInvoiceOutboundWorker
         await _state.GetStateAsync(_tenant, recorded.Stream, cancellationToken).ConfigureAwait(false) is { State: EInvoiceConnectionState { Pending: not null } } row
         && row.Version == recorded.Version;
 
-    private async Task<EInvoiceOutcome> ConnectionAsync(CompanyId company, RecordedEvent recorded, ConnectionRequest request, bool mayCall, string? madeFor, CancellationToken cancellationToken)
+    private async Task<EInvoiceOutcome> ConnectionAsync(CompanyId company, RecordedEvent recorded, ConnectionRequest request, bool mayCall, CancellationToken cancellationToken)
     {
         if (!await IsPendingConnectionAsync(recorded, cancellationToken).ConfigureAwait(false))
         {
@@ -84,10 +73,10 @@ public sealed partial class EInvoiceOutboundWorker
         }
 
         // Never in another environment than the one it was made in: an agreement asked for at a test service must not be made at
-        // the live one (decision 11).
-        if ((madeFor ?? ConnectionEnvironment(recorded)) is not { } environment)
+        // the live one (decision 24).
+        if (request.Environment is not { } environment)
         {
-            return await Fail("The request was made before this server started, and nothing says in which environment of the channel, so the operator was not asked by this server" + CarriedOutUnknown).ConfigureAwait(false);
+            return await Fail("The request does not say for which environment of the channel it was made, so the operator was not asked.").ConfigureAwait(false);
         }
 
         if (environment != channel.Environment)
@@ -187,7 +176,8 @@ public sealed partial class EInvoiceOutboundWorker
     /// <param name="Channel">The channel.</param>
     /// <param name="Operation">Connect or disconnect.</param>
     /// <param name="SendOnly">For a connect: to send only.</param>
-    private sealed record ConnectionRequest(string Channel, EInvoiceConnectionOperation Operation, bool SendOnly)
+    /// <param name="Environment">The environment it was made in, the only one it is carried out in; null when the event does not say.</param>
+    private sealed record ConnectionRequest(string Channel, EInvoiceConnectionOperation Operation, bool SendOnly, string? Environment)
     {
         public EInvoiceOutcome Ends(EInvoiceOutcomeKind kind) => new(kind, ConnectionType, Channel);
     }

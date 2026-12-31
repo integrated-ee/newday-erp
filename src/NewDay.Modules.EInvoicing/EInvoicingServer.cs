@@ -209,9 +209,6 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>This instance's name in the poll leases (for diagnostics).</summary>
     private readonly string _holder = $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";
 
-    /// <summary>When this server started, before it takes any command: its channels' environments are the same from here on (decision 24).</summary>
-    private readonly DateTimeOffset _startedAt = ClockOf(services).GetUtcNow();
-
     /// <summary>The pause after an unreachable answer: the channel is the same for every tenant, so there is one per process.</summary>
     private readonly EInvoiceCallPause _pause = new(ClockOf(services));
 
@@ -731,8 +728,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 AttachPdf: installed.Documents && services.GetService<IPdfRenderer>() is not null,
                 Time: clock,
                 StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(_poll),
-                Logger: logger,
-                StartedAt: _startedAt);
+                Logger: logger);
             var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
             var outbound = new EInvoiceOutboundWorker(
                 kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder, new PostgresEInvoiceReceiverStore(dataSource), _pause)

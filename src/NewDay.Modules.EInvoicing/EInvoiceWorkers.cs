@@ -131,11 +131,7 @@ public sealed record EInvoiceOutcome(
 /// How long the delivery status refresh waits, in real time, to read the open deliveries of a company (spec
 /// e-invoice-channel-seams, decision 51); null for <see cref="DefaultIndexReadTimeout"/>.
 /// </param>
-/// <param name="StartedAt">
-/// When the server started, by <paramref name="Time"/>; null for when the worker was made. A connection request from before it that
-/// has no waiting row does not say its environment, and is not carried out (spec e-invoice-channel-seams, decision 24).
-/// </param>
-public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null, TimeSpan? SentWindow = null, TimeSpan? IndexReadTimeout = null, DateTimeOffset? StartedAt = null)
+public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null, TimeSpan? SentWindow = null, TimeSpan? IndexReadTimeout = null)
 {
     /// <summary>The status window when none is given: 30 days.</summary>
     public static TimeSpan DefaultStatusWindow { get; } = TimeSpan.FromDays(30);
@@ -241,7 +237,6 @@ public sealed partial class EInvoiceOutboundWorker
         _channels = channels ?? throw new ArgumentNullException(nameof(channels));
         _tenant = tenant;
         _options = options ?? new EInvoiceWorkerOptions();
-        _startedAt = _options.StartedAt ?? Now();
         _receivers = receivers ?? new InMemoryEInvoiceReceiverStore();
         _pause = pause;
     }
@@ -349,7 +344,7 @@ public sealed partial class EInvoiceOutboundWorker
 
         if (ConnectionOf(recorded) is { } connection)
         {
-            return await ConnectionAsync(company, recorded, connection, mayCall, madeFor, cancellationToken).ConfigureAwait(false);
+            return await ConnectionAsync(company, recorded, connection, mayCall, cancellationToken).ConfigureAwait(false);
         }
 
         if (RequestOf(recorded) is { } request)
@@ -398,7 +393,7 @@ public sealed partial class EInvoiceOutboundWorker
     /// <param name="cause">Why the last try failed (<see cref="EInvoiceCause"/>).</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     internal Task<EInvoiceOutcome> GiveUpWaitingAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken) => ConnectionOf(recorded) is { } connection
-        ? GiveUpConnectionAsync(recorded, connection, EInvoiceErrors.ChannelUnavailable, "The operator did not answer the request within 24 hours, so it was given up", cause, cancellationToken)
+        ? GiveUpConnectionAsync(recorded, connection, EInvoiceErrors.ChannelUnavailable, "The request could not be completed within 24 hours, so it was given up", cause, cancellationToken)
         : GiveUpAsync(
         recorded,
         new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up{ArrivalUnknown} Last error: {cause}"),
@@ -495,8 +490,8 @@ public sealed partial class EInvoiceOutboundWorker
         : null;
 
     /// <summary>
-    /// The environment an event that has to wait is kept for: the one a send request was asked in (decision 11, #925), else the
-    /// one its channel has now (a connection request that comes this far was made in it, or it would have ended).
+    /// The environment an event that has to wait is kept for: the one a send request or a connection request was made in
+    /// (decisions 11 and 24, #925), else the one its channel has now.
     /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -520,7 +515,7 @@ public sealed partial class EInvoiceOutboundWorker
 
     /// <summary>The environment a pending request says it was made in, or null when it does not (decision 11a).</summary>
     /// <param name="recorded">The request.</param>
-    internal string? MadeIn(RecordedEvent recorded) => ConnectionEnvironment(recorded) ?? RequestOf(recorded)?.Environment;
+    internal static string? MadeIn(RecordedEvent recorded) => ConnectionOf(recorded)?.Environment ?? RequestOf(recorded)?.Environment;
 
     private Task<IReadOnlyList<(StreamId Stream, long Number)>> PendingSendsAsync(CancellationToken cancellationToken) =>
         EInvoiceStates.KeepAsync<(StreamId Stream, long Number)>(
@@ -532,6 +527,10 @@ public sealed partial class EInvoiceOutboundWorker
                     ? (row.Stream, attempt.Attempt)
                     : null,
             cancellationToken);
+
+    /// <summary>Whether the event is a connection request (decision 24).</summary>
+    /// <param name="recorded">The event.</param>
+    internal static bool IsConnectionRequest(RecordedEvent recorded) => ConnectionOf(recorded) is not null;
 
     /// <summary>Whether a send request's attempt or a connection request is still pending; false for any other event.</summary>
     /// <param name="recorded">The event.</param>

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:e101874b1476c9bc",
+  "version": "sha256:e9109e6b5ff293b5",
   "languages": [
     "en",
     "et"
@@ -145411,14 +145411,14 @@
       },
       "e-invoice.channel-rejected": {
         "message": {
-          "en": "The channel refused the electronic invoice.",
-          "et": "Kanal keeldus elektroonilisest arvest."
+          "en": "The channel refused the request.",
+          "et": "Kanal lükkas taotluse tagasi."
         }
       },
       "e-invoice.channel-unavailable": {
         "message": {
-          "en": "The channel could not be reached; sending was given up.",
-          "et": "Kanalit ei õnnestunud tabada; saatmisest loobuti."
+          "en": "The channel could not be reached; the request was given up.",
+          "et": "Kanalit ei õnnestunud tabada; taotlusest loobuti."
         }
       },
       "e-invoice.channel-unknown": {

@@ -570,8 +570,8 @@ public static class EInvoiceErrors
     public const string PdfRequired = "e-invoice.pdf-required";
 
     /// <summary>The channel stayed unreachable; the attempt was given up.</summary>
-    [Text("en", "The channel could not be reached; sending was given up.")]
-    [Text("et", "Kanalit ei õnnestunud tabada; saatmisest loobuti.")]
+    [Text("en", "The channel could not be reached; the request was given up.")]
+    [Text("et", "Kanalit ei õnnestunud tabada; taotlusest loobuti.")]
     public const string ChannelUnavailable = "e-invoice.channel-unavailable";
 
     /// <summary>
@@ -583,8 +583,8 @@ public static class EInvoiceErrors
     public const string AttemptContentMissing = "e-invoice.attempt-content-missing";
 
     /// <summary>The channel refused for another reason.</summary>
-    [Text("en", "The channel refused the electronic invoice.")]
-    [Text("et", "Kanal keeldus elektroonilisest arvest.")]
+    [Text("en", "The channel refused the request.")]
+    [Text("et", "Kanal lükkas taotluse tagasi.")]
     public const string ChannelRejected = "e-invoice.channel-rejected";
 
     /// <summary>

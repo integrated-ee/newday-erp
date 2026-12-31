@@ -672,19 +672,18 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
   recovery of a lost row (a request of more than 24 hours without a row is not asked again). A request that is given up fails
   with `e-invoice.channel-unavailable` or `e-invoice.channel-rejected`, and the text says that it is not known whether the
   operator carried it out.
-- **Never in another environment than the one it was made in.** The request event does not name its environment. So the row is
-  written *before* the first call and says it. A request without a row counts as made in this server's environment only when
-  it was committed after the server started (`EInvoiceWorkerOptions.StartedAt`); an older one fails without a call, and the
-  person asks again.
+- **Unlike a send, it ends after 24 hours also when the operator has answered** and that could not be recorded, for a pending
+  request blocks the next one. Only while the database cannot take the end does it wait longer.
+- **The row is written before the first call,** because a call leaves no other trace.
+- **Never in another environment than the one it was made in.** The request event names the environment the channel is described
+  in (`Environment`). The worker calls the operator only when its connection has the same one; otherwise, or when an event has
+  none, the request fails without a call.
 - **A channel described as `Onboards` whose connection does not implement `IEInvoiceOnboarding`** fails the request at once.
 - A failure changes only the error, which stays until a request succeeds. After a disconnect there is no last day to confirm.
 - What the operator says is cleaned and cut like its other answers.
 
 ## Known limits and follow-ups
 
-- A connection request committed just before a server stops, and not yet taken up, fails when the next server starts: its
-  environment is not known. Two servers with different environments on one database at the same time could still mix them up;
-  the environment on the request event would settle both.
 
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec

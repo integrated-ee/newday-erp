@@ -253,16 +253,16 @@ internal static class EInvoiceConnections
         .Query(QueryDefinition.For<EInvoiceChannelStatusRow>(EInvoicingReadNames.ChannelStatus, EInvoicingReadNames.Channel, StatusAsync));
 
     private static Decision Connect(ConnectEInvoiceChannel c, IReadContext reads) =>
-        Request(reads, channel => new EInvoiceChannelConnectRequested(channel, c.SendOnly));
+        Request(reads, channel => new EInvoiceChannelConnectRequested(channel.Code, c.SendOnly, channel.Environment));
 
     private static Decision Disconnect(DisconnectEInvoiceChannel c, IReadContext reads) =>
-        Request(reads, channel => new EInvoiceChannelDisconnectRequested(channel));
+        Request(reads, channel => new EInvoiceChannelDisconnectRequested(channel.Code, channel.Environment));
 
     /// <summary>
     /// A request to the operator of the channel in the company's setup. Whether the company is connected does not matter: an
     /// agreement may exist from before New Day, and the operator refuses by itself. That a person asks is the kernel's to check.
     /// </summary>
-    private static Decision Request(IReadContext reads, Func<string, Event> request)
+    private static Decision Request(IReadContext reads, Func<EInvoiceChannelInfo, Event> request)
     {
         var company = reads.Context.Company;
         if (reads.Get<EInvoicingSetup>(EInvoicingStreams.Setup(company)) is not { } setup)
@@ -295,7 +295,7 @@ internal static class EInvoiceConnections
                 "one-request-at-a-time"));
         }
 
-        return Decision.Emit(stream, request(channel.Code));
+        return Decision.Emit(stream, request(channel));
     }
 
     private static Decision RecordResult(RecordEInvoiceConnectionResult c, IReadContext reads)

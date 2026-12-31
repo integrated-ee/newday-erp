@@ -416,13 +416,13 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return outcome;
         }
 
-        // The event of a connection request does not name its environment, so its row says it before the operator is asked: a
-        // server that dies in the call, or is started again for another environment, finds it there (decision 24).
+        // A connection request gets its row before the operator is asked, for a call leaves no other trace: its 24 hours count
+        // from the first one, also when the server dies in it (decision 24).
         var askedNow = row is null && await worker.WillAskForConnectionAsync(recorded, cancellationToken).ConfigureAwait(false);
         if (askedNow)
         {
             var now = time.GetUtcNow();
-            row = new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, FirstFailure(calledBefore, recorded, now), now + Pause(1), 1, NoAnswerYet, worker.ConnectionEnvironment(recorded)!);
+            row = new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, FirstFailure(calledBefore, recorded, now), now + Pause(1), 1, NoAnswerYet, EInvoiceOutboundWorker.MadeIn(recorded)!);
             await waiting.AddAsync(row, cancellationToken).ConfigureAwait(false);
         }
 
@@ -489,7 +489,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
             channel = await worker.ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false);
             var isOver = channel is not null && over.ContainsKey(channel);
-            if (waitedLong && !row.Answered)
+            // A connection request ends after its 24 hours even when the operator has answered: it blocks the next one, and
+            // nobody may ever answer it again (decision 24, ES56).
+            if (waitedLong && (!row.Answered || EInvoiceOutboundWorker.IsConnectionRequest(recorded)))
             {
                 return await LastTryAsync(row, recorded, channel, isOver, over, cancellationToken).ConfigureAwait(false);
             }
@@ -597,10 +599,10 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return null;
         }
 
-        if (worker.MadeIn(recorded) is not { } environment)
+        if (EInvoiceOutboundWorker.MadeIn(recorded) is not { } environment)
         {
-            // An older request, or a connection request from before this server started: the worker records it as failed without a
-            // call, as when the log delivers it (decision 11a).
+            // It does not say where it was made: the worker records it as failed without a call, as when the log delivers it
+            // (decisions 11a and 24).
             var outcome = await worker.HandleAsync(recorded, mayCall: false, madeFor: null, mayAskForPdf: false, cancellationToken).ConfigureAwait(false);
             return outcome.Kind == EInvoiceOutcomeKind.AlreadyRecorded ? null : outcome;
         }
