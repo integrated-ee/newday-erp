@@ -585,10 +585,10 @@ internal static class EInvoicingReads
         return QueryPaging.Page(rows, r => r.Id, request);
     }
 
-    /// <summary>What went wrong, or what the latest delivery report said. The operator's words on accepting the message are no error.</summary>
+    /// <summary>What went wrong, or what the latest delivery report said. The operator's words on accepting the message are no error, unless the receiver rejected it.</summary>
     private static string? Error(OutboundEInvoiceState state) =>
-        state.Attempts.Count > 0
-            ? state.Attempts[^1].Error?.Message ?? (state.Attempts[^1].Detail == state.Attempts[^1].SendDetail ? null : state.Attempts[^1].Detail)
+        state.Attempts is [.., var latest]
+            ? latest.Error?.Message ?? (latest.Status != OutboundEInvoiceStatus.ReceiverRejected && latest.Detail == latest.SendDetail ? null : latest.Detail)
             : state.Refusal.Count > 0 ? string.Join("; ", state.Refusal.Select(p => p.Message)) : null;
 
     private static async Task<RecordRef?> VendorAsync(ReadScope scope, Guid? vendorId, CancellationToken cancellationToken) =>

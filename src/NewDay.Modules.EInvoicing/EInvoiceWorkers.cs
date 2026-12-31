@@ -1208,7 +1208,8 @@ public sealed class EInvoiceOutboundWorker
 
     /// <summary>
     /// The id the channel gives the document, or null for none; a blank one is none. What it throws is the channel's, so it counts
-    /// as a try and never holds up the log as a failure of our own database would (<see cref="EInvoiceCallFailedException"/>).
+    /// as a try and never holds up the log as a failure of our own database would (<see cref="EInvoiceCallFailedException"/>). One
+    /// that says "not now" (<see cref="EInvoiceDeliveries.MustWait"/>) stays what it is, also with a time limit inside it.
     /// </summary>
     private static string? DocumentIdOf(IEInvoiceChannel channel, EInvoiceDocumentIdRequest request)
     {
@@ -1216,7 +1217,7 @@ public sealed class EInvoiceOutboundWorker
         {
             return channel.DocumentId(request) is { } id && !string.IsNullOrWhiteSpace(id) ? id : null;
         }
-        catch (Exception e) when (SubscriberFailures.Passes(e))
+        catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && SubscriberFailures.Passes(e))
         {
             throw new EInvoiceCallFailedException(channel.Code, e);
         }

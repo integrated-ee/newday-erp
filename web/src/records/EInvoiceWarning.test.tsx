@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { ApiError } from '../api/http';
 import type { RecordData, RecordMeta } from '../contracts/types';
 import { fakeClient } from '../test/fixtures';
 import { renderIn } from '../test/render';
@@ -47,6 +48,45 @@ describe('the warning that the operator already had an invoice with this number'
     expect(screen.getByText(WARNING)).toBeInTheDocument();
     expect(screen.getByText('The operator said: sent on 1 Nov')).toBeInTheDocument();
     expect(client.getRecord).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404])('shows nothing when the read answers %d', async (status) => {
+    const client = fakeClient();
+    client.getRecord.mockRejectedValue(new ApiError('no', status));
+    const { container } = renderIn(<EInvoiceWarning entity="sales-invoice" record={data('sales-invoice', 'SI-1', {})} records={records} client={client} companyId="co-1" refreshed={0} />, 'en');
+    await new Promise((done) => setTimeout(done, 20));
+
+    expect(container.textContent).toBe('');
+  });
+
+  it.each<['en' | 'et', string]>([
+    ['en', 'The e-invoice could not be checked. Reload the page.'],
+    ['et', 'E-arvet ei õnnestunud kontrollida. Laadi leht uuesti.'],
+  ])('%s: says that it could not be checked when the read fails otherwise', async (locale, text) => {
+    const client = fakeClient();
+    client.getRecord.mockRejectedValue(new ApiError('down', 500));
+    renderIn(<EInvoiceWarning entity="sales-invoice" record={data('sales-invoice', 'SI-1', {})} records={records} client={client} companyId="co-1" refreshed={0} />, locale);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('keeps the warning when a later read of the same document fails, but not for another document', async () => {
+    const client = fakeClient();
+    client.getRecord.mockResolvedValueOnce(eInvoice([attempt(1, 'sent', true)])).mockRejectedValue(new TypeError('network'));
+    const page = (no: string, refreshed: number) => (
+      <EInvoiceWarning entity="sales-invoice" record={data('sales-invoice', no, {})} records={records} client={client} companyId="co-1" refreshed={refreshed} />
+    );
+    const { rerender } = renderIn(page('SI-1', 0));
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+
+    rerender(page('SI-1', 1));
+    await waitFor(() => expect(client.getRecord).toHaveBeenCalledTimes(2));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.getByText(WARNING)).toBeInTheDocument();
+
+    rerender(page('SI-2', 1));
+    expect(await screen.findByText(/could not be checked/)).toBeInTheDocument();
+    expect(screen.queryByText(WARNING)).toBeNull();
   });
 
   it('asks for the e-invoice by the number as the server escapes it, and only for sales documents', async () => {

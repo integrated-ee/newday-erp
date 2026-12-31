@@ -129,7 +129,7 @@ public interface IEInvoiceChannel
     /// attempt, right before its file is written. Pure and without I/O: the answer depends only on the request, so a retry gives
     /// the same one. A channel that needs the id when it sends reads it from the file, because the stored file is what is sent
     /// again. An id the format cannot write, such as one with a control character in an XML file, is the channel's error: the
-    /// attempt fails and nothing is sent (spec e-invoice-channel-seams, decision 27).
+    /// attempt fails and nothing is sent. So is one longer than the format allows: nothing checks or cuts it (spec e-invoice-channel-seams, decision 27).
     /// </summary>
     /// <param name="request">The document.</param>
     string? DocumentId(EInvoiceDocumentIdRequest request) => null;

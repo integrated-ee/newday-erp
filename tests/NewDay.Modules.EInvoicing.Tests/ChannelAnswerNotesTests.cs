@@ -79,6 +79,30 @@ public sealed class ChannelAnswerNotesTests
         Assert.Null(view.Error);
     }
 
+    [Fact]
+    public async Task A_rejection_with_the_same_text_as_the_acceptance_shows_it_as_the_error()
+    {
+        var rig = Rig();
+        RunOk(rig.Kernel, SetupAndSendTests.Sent(1) with { Detail = "see the portal" });
+        RunOk(rig.Kernel, Report(EInvoiceDeliveryState.ReceiverRejected, "see the portal"));
+
+        var view = await ViewAsync(rig.Kernel);
+
+        Assert.Equal(("receiver-rejected", "see the portal"), (view.Status, view.Error));
+    }
+
+    [Fact]
+    public async Task A_channel_that_cannot_be_reached_for_an_id_waits_also_when_a_time_limit_was_the_cause()
+    {
+        var rig = EArveRig(_ => throw new EInvoiceChannelUnavailableException("timeout after 20 s", new TimeoutException()));
+        var retries = new EInvoiceRetries(maxAttempts: 1);
+
+        await Assert.ThrowsAsync<EInvoiceChannelUnavailableException>(() => retries.HandleAsync(rig.Worker, Request(rig.Kernel), Ct));
+
+        Assert.Equal(OutboundEInvoiceStatus.Requested, Attempt(rig.Kernel).Status);
+        Assert.Empty(rig.Channel.Sends);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" \t")]

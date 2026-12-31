@@ -838,7 +838,9 @@ billing date). Nothing when the member is null. Proven by `RecordView.billingPro
 `outbound-e-invoice` record when the latest attempt that was sent has `alreadySent`: another system may have sent the number, and
 then the customer never got this one. The operator's own words, or a later delivery report's, are under it as plain text. A sales
 document's record does not have the attempts, so its page also reads `outbound-e-invoice/{type}:{number}`, the number escaped as
-the server does; no e-invoice (404), or one the person may not read, shows nothing. Proven by
+the server does; no e-invoice (404), or one the person may not read (403), shows
+nothing. When the read fails otherwise, the page keeps what it last read for the same record, or says that the e-invoice could not
+be checked. Proven by
 `RecordView.eInvoiceAlreadySent.test.tsx` and `EInvoiceWarning.test.tsx`.
 
 **A tenant without a company (#698).** `SessionProvider` no longer treats an empty `GET /companies` as a load failure: it

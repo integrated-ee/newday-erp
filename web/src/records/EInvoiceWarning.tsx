@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ApiClient } from '../api/client';
+import { ApiError } from '../api/http';
 import type { RecordData, RecordMeta } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { WarningList } from '../widgets/WarningList';
@@ -28,7 +29,8 @@ function alreadySent(eInvoice: RecordData | null): { detail: string | null } | n
 /**
  * The warning on a sales invoice's or credit memo's page, and on its outgoing e-invoice's own, with the operator's words as plain
  * text. The document's record does not have the attempts, so they are read from its e-invoice. Nothing is shown for a document
- * that has none, or whose e-invoice this person may not read.
+ * that has none (404), or whose e-invoice this person may not read (403). Any other failure keeps what was last read for the same
+ * document, or says that it could not be checked, since a missing warning would look like all is well.
  */
 export function EInvoiceWarning({
   entity,
@@ -48,21 +50,34 @@ export function EInvoiceWarning({
 }) {
   const { t } = useI18n();
   const reads = DOCUMENTS.has(entity) && records.some((r) => r.entity === OUTBOUND);
-  const [found, setFound] = useState<RecordData | null>(null);
+  const id = `${entity}:${escaped(record.id)}`;
+  const key = `${companyId}/${id}`;
+  const [read, setRead] = useState<{ key: string; found: RecordData | null | 'failed' } | null>(null);
   useEffect(() => {
     if (!reads) return;
     let live = true;
-    setFound(null);
-    client.getRecord(OUTBOUND, `${entity}:${escaped(record.id)}`, companyId).then(
-      (eInvoice) => live && setFound(eInvoice),
-      () => {},
+    client.getRecord(OUTBOUND, id, companyId).then(
+      (found) => live && setRead({ key, found }),
+      (error: unknown) => {
+        if (!live) return;
+        const nothing = error instanceof ApiError && (error.status === 403 || error.status === 404);
+        setRead((last) => (nothing ? { key, found: null } : last?.key === key ? last : { key, found: 'failed' }));
+      },
     );
     return () => {
       live = false;
     };
-  }, [reads, client, entity, record.id, companyId, refreshed]);
+  }, [reads, client, id, key, companyId, refreshed]);
 
-  const already = alreadySent(entity === OUTBOUND ? record : reads ? found : null);
+  const found = reads && read?.key === key ? read.found : null;
+  if (found === 'failed') {
+    return (
+      <p className="notice notice-warning" role="status">
+        {t('eInvoice.notChecked')}
+      </p>
+    );
+  }
+  const already = alreadySent(entity === OUTBOUND ? record : found);
   if (!already) return null;
   const { detail } = already;
   return (

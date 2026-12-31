@@ -215,7 +215,8 @@ from the file.
 - *Note on decision 27:* a blank id counts as none. An id the format cannot write, for example one with a control character in XML,
   is the channel's error, as is an exception from `DocumentId`: nothing is sent, and after `EInvoicing:MaxAttempts` tries the
   attempt fails with `e-invoice.channel-rejected`. It never holds up the log, not even when the exception looks like one of our own
-  database. Only `EInvoiceChannelUnavailableException` waits, as for a send.
+  database. Only `EInvoiceChannelUnavailableException` waits, as for a send. The channel keeps
+  to the format's length limit itself: nothing here checks or cuts an id.
 
 **"The operator already had it" (decision 29, ES64, ES64a).** It normally follows a crash, but it can also mean that another system
 sent the same number, and then the customer never got this invoice. `EInvoiceSendResult.AlreadySent` and `Detail`, the operator's
@@ -226,7 +227,9 @@ detail (`EInvoiceCause.Part`), marked untrusted, and shown as plain text. The we
 - With several attempts, the latest one that was sent decides; a failed or pending one after it changes nothing.
 - The detail of a later delivery report replaces the operator's words, and a report without one leaves them (the state keeps them
   apart in `SendDetail`, so an earlier report's detail never stays beside a later status). `AlreadySent` stays in any case.
-- What an operator says on an ordinary acceptance is kept too, without a warning. It is not shown as the record's error.
+- What an operator says on an ordinary acceptance is kept too, without a warning. It is not shown as the record's error,
+  unless the receiver rejected the e-invoice.
+- Attempts sent before this change show no mark until the projections are rebuilt, although their events have it.
 
 A channel throws `EInvoiceChannelUnavailableException` when it cannot be reached (nothing is recorded, the call is
 repeated) and `EInvoiceChannelRefusedException` with the operator's code and text when the operator answered no. Their
