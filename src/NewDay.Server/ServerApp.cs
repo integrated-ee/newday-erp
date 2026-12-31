@@ -10,6 +10,7 @@ using NewDay.Modules.Finance;
 using NewDay.Modules.Ledger;
 using NewDay.Modules.Planning;
 using NewDay.Modules.SalesAssistant;
+using Npgsql;
 
 namespace NewDay.Server;
 
@@ -26,9 +27,10 @@ public static class ServerApp
     /// The clock the kernel commits with; null for <see cref="TimeProvider.System"/>. Only code can pass one (the demo data
     /// generator's embedded host, docs/specs/demo-data.md 2.3); no configuration key changes it (DD27).
     /// </param>
-    public static WebApplication Build(string[] args, TimeProvider? timeProvider = null)
+    /// <param name="additional">Trusted modules built into the program besides the shipped ones, after them in hook order; null for none.</param>
+    public static WebApplication Build(string[] args, TimeProvider? timeProvider = null, IReadOnlyList<IModule>? additional = null)
     {
-        var builder = NewDayHost.CreateBuilder(args, Distribution.Modules());
+        var builder = NewDayHost.CreateBuilder(args, Modules(additional));
         if (timeProvider is not null)
         {
             builder.Services.RemoveAll<TimeProvider>();
@@ -84,6 +86,82 @@ public static class ServerApp
         app.MapNewDay();
         return app;
     }
+
+    /// <summary>
+    /// Everything the server's program does, for this program and for a hoster's own with additional modules
+    /// (docs/specs/e-invoice-channel-seams.md, decisions 35 and 36): <c>migrate</c>, <c>check-new-projections</c>,
+    /// <c>rebuild-projections</c>, and otherwise the server until it is stopped.
+    /// </summary>
+    /// <param name="args">Command-line arguments; the first may name one of the modes.</param>
+    /// <param name="additional">Trusted modules built into the program besides the shipped ones, after them in hook order; null for none.</param>
+    public static async Task RunAsync(string[] args, IReadOnlyList<IModule>? additional = null)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (args is ["migrate", ..])
+        {
+            await MigrateAsync(args[1..]).ConfigureAwait(false);
+            return;
+        }
+
+        // `check-new-projections` and `rebuild-projections` (#826, see ProjectionModes): whether starting this version would
+        // build a projection the old server does not keep, which a release asks before it lets the two run side by side, and
+        // the rebuild an operator runs by hand. Both sign in as the server's role (ConnectionStrings:newday).
+        if (args is [ProjectionModes.Check or ProjectionModes.Rebuild, ..])
+        {
+            var configuration = new ConfigurationBuilder().AddEnvironmentVariables().AddCommandLine(args[1..]).Build();
+            Environment.ExitCode = await ProjectionModes.RunAsync(args[0], configuration, Modules(additional), Console.Out, Console.Error).ConfigureAwait(false);
+            return;
+        }
+
+        var app = Build(args, additional: additional);
+        await app.RunAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>migrate</c>: the deployment step that runs as the database owner before the server starts (the dev environment's
+    /// <c>migrate</c> job). It needs ConnectionStrings:newday (the owner) and, to create or update the role the server runs as,
+    /// Database:AppRole and Secrets:db-app-password. The personal-data key store is migrated too: Migrate:KeysConnectionString
+    /// is the owner's connection to the key database (the job's own key, never the server's PersonalData:KeysConnectionString,
+    /// which signs in as the app role); empty means {database}_keys on the owner's server (docs/specs/migration-off.md decision
+    /// 7). Database:MaxTransactionCatchUp limits how far the kernel's migration moves the database server's transaction counter
+    /// after a restore onto another server (#430). No module is asked for its services: the job has none of their settings.
+    /// </summary>
+    private static async Task MigrateAsync(string[] args)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddEnvironmentVariables()
+            .AddCommandLine(args)
+            .Build();
+        var connectionString = configuration.GetConnectionString(NewDayHost.DatabaseName)
+            ?? throw new InvalidOperationException($"migrate needs ConnectionStrings:{NewDayHost.DatabaseName} (the owner role).");
+        DatabaseAppRole? appRole = configuration["Database:AppRole"] is { Length: > 0 } role
+            ? new DatabaseAppRole(role, configuration["Secrets:db-app-password"]
+                ?? throw new InvalidOperationException("migrate needs Secrets:db-app-password for Database:AppRole."))
+            : null;
+        var keysConnectionString = configuration["Migrate:KeysConnectionString"] is { Length: > 0 } keys ? keys : null;
+        if (keysConnectionString is not null && string.IsNullOrEmpty(new NpgsqlConnectionStringBuilder(keysConnectionString).Username))
+        {
+            throw new InvalidOperationException("migrate refuses: Migrate:KeysConnectionString names no user; name the owner role explicitly.");
+        }
+
+        if (keysConnectionString is not null
+            && configuration["Database:AppRole"] is { Length: > 0 } appRoleName
+            && string.Equals(new NpgsqlConnectionStringBuilder(keysConnectionString).Username, appRoleName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "migrate refuses: Migrate:KeysConnectionString signs in as Database:AppRole. It must be the owner's connection to the key database (the server's PersonalData:KeysConnectionString is the app role's).");
+        }
+
+        var maxTransactionCatchUp = NewDayHost.MaxTransactionCatchUp(configuration);
+        await using var owner = NpgsqlDataSource.Create(connectionString);
+
+        await NewDayDatabase.WaitUntilReachableAsync(owner, Console.Out).ConfigureAwait(false);
+        await NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString, maxTransactionCatchUp).ConfigureAwait(false);
+        Console.WriteLine(appRole is null ? "Migrated." : $"Migrated; role {appRole.Name} is up to date.");
+    }
+
+    /// <summary>The shipped modules, then the additional ones.</summary>
+    private static IReadOnlyList<IModule> Modules(IReadOnlyList<IModule>? additional) => [.. Distribution.Modules(), .. additional ?? []];
 
     /// <summary>
     /// The read scope of a scheduled occurrence's company for <see cref="PlanningProposalsInput"/> and

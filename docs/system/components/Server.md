@@ -12,7 +12,8 @@ schedule), [slice-3/tax-returns](../../specs/slice-3/tax-returns.md) (K56 filing
 [slice-3/e-invoicing](../../specs/slice-3/e-invoicing.md) (local operator),
 [slice-4/contracts](../../specs/slice-4/contracts.md) (C32 scheduled billing),
 [slice-2/purchases](../../specs/slice-2/purchases.md) (P59, P60 demo vendors and pack upgrade),
-[vat-from-item](../../specs/vat-from-item.md), [vat-treatment-person-only](../../specs/vat-treatment-person-only.md).
+[vat-from-item](../../specs/vat-from-item.md), [vat-treatment-person-only](../../specs/vat-treatment-person-only.md),
+[e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 35, 36 and 38: a server with additional modules).
 **ADRs:** [0001 solution foundation](../../adr/0001-solution-foundation.md),
 [0008 slice 1 read surface](../../adr/0008-slice1-read-surface.md) (item 9: demo seed environments).
 **Reference:** none of its own; the commands are the modules' (see [reference](../reference/README.md)).
@@ -21,7 +22,8 @@ schedule), [slice-3/tax-returns](../../specs/slice-3/tax-returns.md) (K56 filing
 
 - **Distribution**: the list of modules one server build ships, in hook order (`Distribution.Modules()`). The contract
   drift test generates `contracts/` from the same list, so the checked-in contracts are the shipped ones.
-- **Composition root**: `ServerApp.Build` — the host builder plus what only the executable may decide.
+- **Composition root**: `ServerApp.Build` — the host builder plus what only the executable may decide. `ServerApp.RunAsync`
+  is everything the program does, the modes below included; `Program.cs` only calls it.
 - **Demo company**: the Estonian company `DevTenant.DemoCompanyId` in the dev tenant, created through ordinary kernel
   plans.
 - **Local stand-ins**: the e-invoice operator (`LocalOperatorChannel`), the tax authority channel
@@ -79,9 +81,54 @@ FeatureFlags, Policy, ActivityLog, CustomFields, Extensions (#35), Inventory (#1
 
 **Clock (#406, [demo data spec](../../specs/demo-data.md) 2.3, DD27).** `ServerApp.Build(args, TimeProvider? timeProvider = null)`:
 null keeps `TimeProvider.System`; a clock passed in code replaces the host's `TimeProvider` service, which the kernel
-commits with. Only code can pass one (the demo data generator's embedded host); `Program.cs` calls `ServerApp.Build(args)`
-and no configuration key changes the clock. The demo company seed now asks the host's `DemoDataAllowance` (the rule
+commits with. Only code can pass one (the demo data generator's embedded host); `ServerApp.RunAsync` has no parameter for
+it and no configuration key changes the clock. The demo company seed now asks the host's `DemoDataAllowance` (the rule
 `DemoData.Allowed` moved to Host) whether to seed.
+
+### A server with modules of your own
+
+Whoever runs New Day can build a server with trusted modules besides the shipped ones, without changing this repository
+([e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decisions 35 and 36). They are compiled into the program; a
+running server never loads code from a folder or a setting.
+
+1. Take this repository at one commit into your own, for example as a git submodule.
+2. Write the module: a class library that references the `NewDay.*` projects it needs, with a class that implements `IModule`,
+   or `IHostedModule` when it also has services or routes.
+3. Write the program: a `Microsoft.NET.Sdk.Web` project that references `NewDay.Server` and the module, with one line:
+
+   ```csharp
+   await NewDay.Server.ServerApp.RunAsync(args, [new MyModule()]);
+   ```
+
+4. Build its image as `src/NewDay.Server/Dockerfile` does, with your program as the entry point. It takes the same arguments
+   (`migrate`, `check-new-projections`, `rebuild-projections`) and settings as ours.
+
+The additional modules come after the shipped ones, in the given order. They have the same hooks and pass the same checks at
+start, and *System and modules* lists them with their version. `ServerApp.Build(args, timeProvider, additional)` builds the same
+server without starting it, for tests. `migrate` never calls an additional module's `AddServices`, so the migration job does
+not need the module's settings or secrets.
+
+A module with commands of its own also needs a permission for them: a command that no scope covers is refused to everybody over
+REST and MCP, and in a schedule. In `AddServices` the module extends the catalog that is **already registered** (not
+`ScopeCatalog.Default`, or the scopes of another additional module are lost) and tells the token service the scope's name:
+
+```csharp
+// No catalog is registered when the server has no database.
+if (services.LastOrDefault(d => d.ServiceType == typeof(ScopeCatalog))?.ImplementationInstance is ScopeCatalog catalog)
+{
+    services.Replace(ServiceDescriptor.Singleton(catalog.WithScopes([/* the module's scope and its command patterns */])));
+    services.Configure<OpenIddictServerOptions>(o => o.Scopes.Add("my-module.write"));
+}
+```
+
+`WithScopes` refuses reserved prefixes and patterns that overlap a shipped scope. The person also needs a role whose permission
+set covers the commands: of the shipped roles only one with `*` does, so define a permission set and a role for the others.
+
+**A module that stores something ties the database to it.** The kernel refuses to read a stored event or command whose type no
+installed module registers. Once such a module was used, every later server on that database must contain it. A module that
+only connects something, such as an e-invoice channel, should therefore store no events of its own; it can then be added
+and removed freely as far as the database goes. A company set up for a removed channel can no longer send or receive e-invoices,
+and nothing checks this at start yet.
 
 ## Workers and integrations
 
@@ -93,7 +140,7 @@ and no configuration key changes the clock. The demo company seed now asks the h
   `Identity:SeedDevTenant` is on (default on); Staging only with `Seed:DemoData=true`; never elsewhere. The demo
   parties, projects and treatments are skipped when `Seed:DemoData=false`. Retries 5 times with a growing delay (the
   database may still be starting), then logs and gives up without stopping the server. Log events 5701–5712.
-- **`migrate` mode** (`Program.cs`): `NewDay.Server migrate` reads only environment variables and the command line,
+- **`migrate` mode** (`ServerApp.RunAsync`): `NewDay.Server migrate` reads only environment variables and the command line,
   needs `ConnectionStrings:newday` as the owner role and, for the app role, `Database:AppRole` and
   `Secrets:db-app-password`. It waits up to about three minutes for the database (36 × 5 s, also on PostgreSQL
   `57P03`), runs `NewDayDatabase.MigrateAsync` (see [Host](Host.md)) and exits. A deployment runs it before the server,
@@ -106,9 +153,9 @@ and no configuration key changes the clock. The demo company seed now asks the h
   empty transactions the kernel's migration may run to move the database server's transaction counter past the
   restored transaction ids after a restore onto another server (#430, see [Kernel](Kernel.md)); further behind, the job
   fails with `TransactionCounterBehindException` and changes nothing.
-- **`check-new-projections` and `rebuild-projections` modes** (`Program.cs`, #826): like `migrate` they run instead of
+- **`check-new-projections` and `rebuild-projections` modes** (`ServerApp.RunAsync`, #826): like `migrate` they run instead of
   the server, before `ServerApp.Build`, so without a web host, workers or the token service's certificates, and read only
-  environment variables and the command line. They use `Distribution.Modules()` and sign in as the app role
+  environment variables and the command line. They use `Distribution.Modules()` and the program's additional modules, and sign in as the app role
   (`ConnectionStrings:newday`). The first says whether the first start of this version would build a projection or a list
   index on the database: exit code 0 no, 3 yes (with the names), anything else it cannot tell. The second builds all of
   them again from the books, and refuses to delete one that its version does not know. What they print and which other
