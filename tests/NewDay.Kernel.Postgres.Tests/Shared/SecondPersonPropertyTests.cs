@@ -194,9 +194,11 @@ public sealed class InMemorySecondPersonPropertyTests() : SecondPersonPropertyTe
     }
 }
 
+// 80 samples: the rarest case (approved alone, without a change of the setting) is in about one of five, so 12 samples missed one
+// of the cases in every seventh run or so.
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class PostgresSecondPersonPropertyTests(PostgresServer server)
-    : SecondPersonPropertyTests(Build(server, out var clock), clock, new PropertyBudget(Iterations: 12, MaxLength: 25, Threads: 1))
+    : SecondPersonPropertyTests(Build(server, out var clock), clock, new PropertyBudget(Iterations: 80, MaxLength: 25, Threads: 1))
 {
     private static PostgresKernelFactory Build(PostgresServer server, out PolicyClock clock)
     {
