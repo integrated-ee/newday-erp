@@ -45,8 +45,20 @@ function isBlankLine(fields: readonly FieldMeta[], line: unknown): boolean {
   });
 }
 
+/** True for text that reads as JSON. */
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function serializeValue(field: FieldMeta | undefined, value: unknown): string {
   if (!field) return JSON.stringify(value ?? null);
+  // Any JSON value, typed as JSON text: it goes out as typed, so its numbers do not pass through a binary float (#1102).
+  if (field.json && typeof value === 'string' && isJson(value)) return value.trim();
   if (field.type === 'reference' && field.multiple && (value === '' || value === null || value === undefined)) return '[]';
   if (field.type === 'lines') {
     if (!Array.isArray(value)) return '[]';
@@ -177,6 +189,7 @@ function serializeRecord(fields: readonly FieldMeta[], record: Record<string, un
  *   (including null) becomes [];
  * - `reference` values may be a lookup option `{ id, label }`; only the id is written; a `multiple` reference is
  *   written as an array of ids (empty: []);
+ * - a `json` text (any JSON value) is written as the JSON that was typed; text that is not JSON as a string;
  * - other types and keys not in the metadata are written with JSON.stringify;
  * - a company's custom fields (`custom.<name>`) go inside one `custom` object, empty ones left out (or null on a
  *   change command, where it clears);

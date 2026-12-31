@@ -320,6 +320,9 @@ production screens need, generic for every command and record:
    *Lists on change forms* above). An optional member the metadata marks `nullable: false` (a server
    default, e.g. a production order's cost sharing) is adapted with `omitWhenEmpty` and left out when empty, as null
    would be refused as missing (found by PW136).
+   A member that takes any JSON value (metadata kind `any`, e.g. the arguments of a schedule's step) is a text field with
+   `json`: it shows the value as JSON text and `serializeCommand` sends what was typed as that JSON, number literals as
+   typed; text that is not JSON goes out as a string, so the server refuses it at the field (#1102).
 4. *Record warnings*: a record member with `hints.warnings` (C# `[Hidden, Warnings]`) shows as one amber notice per
    warning above the details through the shared `WarningList` (#324), with the suggestion as a button when the person
    may run the command (the record's own action's prefill when it offers one), else the next step as text.

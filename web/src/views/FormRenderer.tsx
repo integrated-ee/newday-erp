@@ -1236,7 +1236,7 @@ export function FormRenderer({
         void settled.finally(() => resolving.current.delete(settled));
       },
     };
-    const str = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+    const str = typeof value === 'string' ? value : value === null || value === undefined ? '' : field.json ? JSON.stringify(value) : String(value);
     if (!cell && lockedFields?.includes(path)) {
       // The record's own reference (or the version a restore sets back) is shown, never offered for change:
       // an Edit of one record can never be saved onto another (spec slice-1-hardening H15, H17).

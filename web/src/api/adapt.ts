@@ -215,6 +215,7 @@ function fromServerField(raw: Json, name: string): FieldMeta {
     required,
     label,
     ...(help ? { help } : {}),
+    ...(kind === 'any' && type === 'text' ? { json: true as const } : {}),
     // Money shows at least two decimals and never rounds what was typed: the client model carries no scale for it.
     ...(!money && metaNumber(raw.scale) !== undefined ? { scale: metaNumber(raw.scale) } : {}),
     ...(money && str(raw.currencyField) ? { currencyField: str(raw.currencyField) } : {}),
