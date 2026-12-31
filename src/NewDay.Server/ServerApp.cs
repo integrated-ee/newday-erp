@@ -19,7 +19,7 @@ namespace NewDay.Server;
 /// seed and the mapped surfaces. Public so the end-to-end host (tools/NewDay.E2EHost) runs exactly the
 /// server that ships, on a throwaway database.
 /// </summary>
-public static class ServerApp
+public static partial class ServerApp
 {
     /// <summary>Builds the server.</summary>
     /// <param name="args">Command-line arguments (configuration overrides such as <c>--urls</c>).</param>
@@ -28,6 +28,7 @@ public static class ServerApp
     /// generator's embedded host, docs/specs/demo-data.md 2.3); no configuration key changes it (DD27).
     /// </param>
     /// <param name="additional">Trusted modules built into the program besides the shipped ones, after them in hook order; null for none.</param>
+    /// <exception cref="InvalidOperationException">A setting is wrong, or a channel of <see cref="EInvoiceRequiredChannels.Key"/> has no connection that counts.</exception>
     public static WebApplication Build(string[] args, TimeProvider? timeProvider = null, IReadOnlyList<IModule>? additional = null)
     {
         var builder = NewDayHost.CreateBuilder(args, Modules(additional));
@@ -83,9 +84,54 @@ public static class ServerApp
         builder.Services.AddSingleton<IScheduledInput>(services => new FollowUpRecordInput(request => PlanningReadScope(services, request)));
 
         var app = builder.Build();
-        app.MapNewDay();
-        return app;
+        try
+        {
+            // Mapping first: it proves that the log is redacted before the check writes to it. It starts nothing.
+            app.MapNewDay();
+            CheckRequiredChannels(app);
+            return app;
+        }
+        catch
+        {
+            DisposeRefused(app);
+            throw;
+        }
     }
+
+    /// <summary>
+    /// Disposes a server that is not going to start, which also writes out what the console logger still holds: the line with
+    /// the connected channels. A failure here is dropped, so that the reason of the refusal is what the caller sees.
+    /// </summary>
+    private static void DisposeRefused(WebApplication app)
+    {
+        try
+        {
+            ((IDisposable)app).Dispose();
+        }
+        catch (Exception)
+        {
+            // The caller rethrows why the server does not start.
+        }
+    }
+
+    /// <summary>
+    /// Logs the required and the connected e-invoice channels, and throws when a required one has no connection that counts
+    /// (docs/specs/e-invoice-channel-seams.md, decision 37). Here and not in a hosted service: nothing of the server has
+    /// started, whatever a module registers and in which order. Calls no channel.
+    /// </summary>
+    private static void CheckRequiredChannels(WebApplication app)
+    {
+        var required = EInvoiceRequiredChannels.From(app.Configuration);
+        IEInvoiceChannel[] channels = [.. app.Services.GetServices<IEInvoiceChannel>()];
+        var requiredText = required.Count == 0 ? "none" : string.Join(", ", required);
+        var connectedText = channels.Length == 0 ? "none" : string.Join(", ", channels.Select(c => $"{c.Code} ({c.Environment})"));
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ServerApp));
+        LogChannels(logger, EInvoiceRequiredChannels.Key, requiredText, connectedText);
+        EInvoiceRequiredChannels.CheckStart(required, channels, app.Configuration.GetValue<bool?>(EInvoiceLiveGuard.AllowLiveKey) ?? false);
+    }
+
+    [LoggerMessage(EventId = 5714, Level = LogLevel.Information, Message = "Required e-invoice channels ({Setting}): {Required}. Connected: {Connected}.")]
+    private static partial void LogChannels(ILogger logger, string setting, string required, string connected);
 
     /// <summary>
     /// Everything the server's program does, for this program and for a hoster's own with additional modules
@@ -99,7 +145,7 @@ public static class ServerApp
         ArgumentNullException.ThrowIfNull(args);
         if (args is ["migrate", ..])
         {
-            await MigrateAsync(args[1..]).ConfigureAwait(false);
+            await MigrateAsync(args[1..], Modules(additional)).ConfigureAwait(false);
             return;
         }
 
@@ -125,13 +171,16 @@ public static class ServerApp
     /// which signs in as the app role); empty means {database}_keys on the owner's server (docs/specs/migration-off.md decision
     /// 7). Database:MaxTransactionCatchUp limits how far the kernel's migration moves the database server's transaction counter
     /// after a restore onto another server (#430). No module is asked for its services: the job has none of their settings.
+    /// It refuses first of all when no module of this build connects a channel of EInvoicing:RequiredChannels
+    /// (docs/specs/e-invoice-channel-seams.md decision 37), so a wrong image never changes the schema.
     /// </summary>
-    private static async Task MigrateAsync(string[] args)
+    private static async Task MigrateAsync(string[] args, IReadOnlyList<IModule> modules)
     {
         var configuration = new ConfigurationBuilder()
             .AddEnvironmentVariables()
             .AddCommandLine(args)
             .Build();
+        EInvoiceRequiredChannels.CheckBuild(EInvoiceRequiredChannels.From(configuration), modules);
         var connectionString = configuration.GetConnectionString(NewDayHost.DatabaseName)
             ?? throw new InvalidOperationException($"migrate needs ConnectionStrings:{NewDayHost.DatabaseName} (the owner role).");
         DatabaseAppRole? appRole = configuration["Database:AppRole"] is { Length: > 0 } role
