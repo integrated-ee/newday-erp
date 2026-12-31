@@ -173,14 +173,19 @@ describe('RV-P1: any order of answers, losses and people (property)', () => {
       const found = screen.queryByRole('button', { name });
       return found && !(found as HTMLButtonElement).disabled ? found : null;
     };
-    /** Nothing is under way any more. */
+    /** The card stays and names the other person who answered. */
+    const answeredByAnne = () => /Anne Aas has (approved|rejected) this request/.test(pageText());
+    /**
+     * Nothing is under way any more. The person's own answer may stand on the card for a moment before the queue opens, so
+     * only another person's ends the wait on the card.
+     */
     const still = () =>
       waitFor(() => {
         if (location() === '/') return;
         expect(screen.queryByText(T[17])).toBeNull();
         expect(screen.queryByText(T[32])).toBeNull();
         expect(screen.queryByRole('button', { name: T[25] })).toBeNull();
-        expect(['Approve', 'Reject', 'Try again', 'Reject request'].some((n) => enabled(n)) || /has (approved|rejected) this request/.test(pageText())).toBe(true);
+        expect(['Approve', 'Reject', 'Try again', 'Reject request'].some((n) => enabled(n)) || answeredByAnne()).toBe(true);
       });
     const reject = async (button: HTMLElement) => {
       await user.click(button);
@@ -214,7 +219,7 @@ describe('RV-P1: any order of answers, losses and people (property)', () => {
     // The network is back, and what was late has come: one more press brings the card to what the server knows.
     server.readsFail = false;
     server.deliverLate();
-    for (let turn = 0; turn < 3 && location() !== '/' && !/has (approved|rejected) this request/.test(pageText()); turn++) {
+    for (let turn = 0; turn < 3 && location() !== '/' && !answeredByAnne(); turn++) {
       const go = enabled('Try again') ?? enabled('Approve') ?? enabled('Reject request');
       if (go) await user.click(go);
       await still();

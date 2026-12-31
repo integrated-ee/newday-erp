@@ -80,47 +80,60 @@ async function answered(name: string) {
 }
 const sentField = (client: Client, field: string) => client.execute.mock.calls.map(([, p]) => (p as Record<string, unknown>)[field]);
 
+const CONFLICT = /version-conflict|reload it and try again/;
+
+/** Opens Edit customer on version 1 of a customer, on a server that checks the version a change was made to. */
+async function editCustomer() {
+  const client = fakeClient();
+  let version = 1;
+  let name = 'Old name';
+  const customer = (): RecordData => ({
+    id: 'cust-1',
+    entity: 'customer',
+    stream: 'sales.customer/c1:cust-1',
+    version,
+    values: { id: 'cust-1', name, postingGroup: 'DOMESTIC', paymentTermsDays: 14, blocked: false },
+  });
+  client.getRecord.mockImplementation(async (entity) => (entity === 'customer' ? customer() : null));
+  // The server's version check (customer.version-conflict), before and after the kernel's id check.
+  const conflict = (p: CommandPayload): CommandResult | null =>
+    Number(p.expectedVersion) === version
+      ? null
+      : result({ status: 'refused', errors: [{ code: 'customer.version-conflict', message: `The customer is at version ${version}; reload it and try again.`, field: 'expectedVersion' }] });
+  const server = approvalServer(client, {
+    hold: () => false,
+    simulated: (_n, p) => conflict(p) ?? result({ status: 'simulated', commandId: String(p.commandId) }),
+    committed: (_n, p) => {
+      const refused = conflict(p);
+      if (refused) return refused;
+      version += 1;
+      name = String(p.name);
+      return result({ status: 'committed', commandId: String(p.commandId), events: [{ type: 'customer.updated', stream: 'sales.customer/c1:cust-1', data: {} }] });
+    },
+  });
+  const { user, router } = open(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}?expected=1`, client);
+  await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue('Old name'), patiently);
+  const rename = async (text: string) => {
+    await user.clear(screen.getByLabelText(/^Name/));
+    await user.type(screen.getByLabelText(/^Name/), text);
+    await user.tab();
+    await settle();
+  };
+  const save = async () => {
+    await user.click(await screen.findByRole('button', { name: label(UPDATE_CUSTOMER) }));
+    await answered(label(UPDATE_CUSTOMER));
+  };
+  return { client, server, user, router, rename, save, savedName: () => name };
+}
+
 describe('#812 a corrected change after a lost answer whose send was committed (third review of #871)', () => {
   it('Edit customer: the form takes the new version and says so; the next press saves the correction', async () => {
-    const client = fakeClient();
-    let version = 1;
-    let name = 'Old name';
-    const customer = (): RecordData => ({
-      id: 'cust-1',
-      entity: 'customer',
-      stream: 'sales.customer/c1:cust-1',
-      version,
-      values: { id: 'cust-1', name, postingGroup: 'DOMESTIC', paymentTermsDays: 14, blocked: false },
-    });
-    client.getRecord.mockImplementation(async (entity) => (entity === 'customer' ? customer() : null));
-    // The server's version check (customer.version-conflict), before and after the kernel's id check.
-    const conflict = (p: CommandPayload): CommandResult | null =>
-      Number(p.expectedVersion) === version
-        ? null
-        : result({ status: 'refused', errors: [{ code: 'customer.version-conflict', message: `The customer is at version ${version}; reload it and try again.`, field: 'expectedVersion' }] });
-    const server = approvalServer(client, {
-      hold: () => false,
-      simulated: (_n, p) => conflict(p) ?? result({ status: 'simulated', commandId: String(p.commandId) }),
-      committed: (_n, p) => {
-        const refused = conflict(p);
-        if (refused) return refused;
-        version += 1;
-        name = String(p.name);
-        return result({ status: 'committed', commandId: String(p.commandId), events: [{ type: 'customer.updated', stream: 'sales.customer/c1:cust-1', data: {} }] });
-      },
-    });
-    const { user, router } = open(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}?expected=1`, client);
-    await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue('Old name'), patiently);
-    const rename = async (text: string) => {
-      await user.clear(screen.getByLabelText(/^Name/));
-      await user.type(screen.getByLabelText(/^Name/), text);
-      await user.tab();
-      await settle();
-    };
-    const save = async () => {
-      await user.click(await screen.findByRole('button', { name: label(UPDATE_CUSTOMER) }));
-      await answered(label(UPDATE_CUSTOMER));
-    };
+    const { client, server, router, rename, save, savedName } = await editCustomer();
+    // The press comes before the preview of the correction is answered; the next test has the press after it.
+    const simulate = client.simulate.getMockImplementation()!;
+    client.simulate.mockImplementation((command, payload, ...rest) =>
+      payload.name === 'Acme Holding' && Number(payload.expectedVersion) === 1 ? new Promise<CommandResult>(() => {}) : simulate(command, payload, ...rest),
+    );
     await rename('Acme');
     server.loseNextAnswer();
     await save();
@@ -135,7 +148,7 @@ describe('#812 a corrected change after a lost answer whose send was committed (
       'What you sent before was saved. Your changes since then were not. They are still on the form, with the record as it is now: send it again to save them.',
     );
     expect(screen.getByLabelText(/^Name/)).toHaveValue('Acme Holding');
-    expect(screen.queryByText(/version-conflict|reload it and try again/)).not.toBeInTheDocument();
+    expect(screen.queryByText(CONFLICT)).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}`);
 
     await save();
@@ -143,8 +156,34 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     await waitFor(() => expect(router.state.location.pathname).toBe('/records/customer/cust-1'), patiently);
     expect(sentField(client, 'name')).toEqual(['Acme', 'Acme Holding']);
     expect(sentField(client, 'expectedVersion')).toEqual([1, 2]);
-    expect(name).toBe('Acme Holding');
-    expect(screen.getByLabelText('Landed')).toHaveTextContent('"en":"Saved"');
+    expect(savedName()).toBe('Acme Holding');
+    expect(await screen.findByLabelText('Landed', {}, patiently)).toHaveTextContent('"en":"Saved"');
+  });
+
+  it.each([
+    ['the new preview answers', false],
+    ['the new preview gets no answer', true],
+  ])('Edit customer: a version conflict the preview showed before the press is gone once the form took the new version: %s', async (_, lost) => {
+    const { client, server, rename, save } = await editCustomer();
+    const answer = client.simulate.getMockImplementation()!;
+    client.simulate.mockImplementation((...sent) => (lost && Number((sent[1] as CommandPayload).expectedVersion) === 2 ? Promise.reject(new Error('no network')) : answer(...sent)));
+    await rename('Acme');
+    server.loseNextAnswer();
+    await save();
+    await screen.findByText(NO_ANSWER, {}, patiently);
+    await rename('Acme Holding');
+    // The earlier send moved the customer to version 2, so the preview of the correction, still of version 1, is refused.
+    expect(await screen.findAllByText(CONFLICT, {}, patiently)).not.toHaveLength(0);
+
+    await save();
+
+    const notice = await screen.findByText('What you sent before was saved. Your changes since then were not.', {}, patiently);
+    expect(notice).toHaveTextContent('send it again to save them');
+    expect(sentField(client, 'name')).toEqual(['Acme']);
+    // The notice says to send it again; the form must not also say to reload.
+    await waitFor(() => expect(client.simulate.mock.lastCall![1]).toMatchObject({ expectedVersion: 2, name: 'Acme Holding' }), patiently);
+    await settle();
+    expect(screen.queryAllByText(CONFLICT)).toHaveLength(0);
   });
 
   it('a posted invoice: the correction is not posted; the form says it was posted as SI-1, links it, and asks before it is left', async () => {

@@ -101,7 +101,8 @@ running server never loads code from a folder or a setting.
    ```
 
 4. Build its image as `src/NewDay.Server/Dockerfile` does, with your program as the entry point. It takes the same arguments
-   (`migrate`, `check-new-projections`, `rebuild-projections`) and settings as ours.
+   (`migrate`, `check-new-projections`, `rebuild-projections`) and settings as ours. `infra/live/build-images.sh` builds it
+   from your Dockerfile and context when `infra/.env` names them.
 
 The additional modules come after the shipped ones, in the given order. They have the same hooks and pass the same checks at
 start, and *System and modules* lists them with their version. `ServerApp.Build(args, timeProvider, additional)` builds the same
@@ -165,7 +166,9 @@ logs that no channel is configured.
 
 - **Give the setting to the server and to the migration job**, in the deployment's template. `migrate` reads only environment
   variables (`EInvoicing__RequiredChannels`) and the command line, not the settings files. A value set by hand on a running
-  server is lost at the next deployment, and the check with it. The templates in `infra/` do not have the setting yet.
+  server is lost at the next deployment, and the check with it. The live template gives it to both from
+  `NEWDAY_REQUIRED_CHANNELS` in the hoster's `infra/.env` (#819), and the module's other settings and secrets to the server
+  ([infra/README.md](../../../infra/README.md), live, "A server with modules of your own"). dev's template does not.
 - **`migrate`** refuses, before it contacts the database, when no module of the build names the code in
   `IEInvoiceChannelModule.ConnectsChannels`. So the module that connects the channel implements that interface too:
 
@@ -284,8 +287,8 @@ two archive commands.
 
 ## Known limits and follow-ups
 
-- No real e-invoice operator or tax authority channel is registered yet; outside development both are absent. Until the templates
-  in `infra/` give `EInvoicing:RequiredChannels` to the server and the migration job, nothing checks a deployment for it.
+- No real e-invoice operator or tax authority channel is registered yet; outside development both are absent. A deployment is
+  checked for one only when the hoster sets `NEWDAY_REQUIRED_CHANNELS` (live; dev's template does not have it).
 - `check-new-projections` does not see a projection that a version removes, and neither going back a version nor the dev
   release asks it (#877).
 - The demo seed is Estonian only (`EstonianDemoCompany`).

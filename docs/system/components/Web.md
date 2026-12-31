@@ -735,6 +735,8 @@ the commits it found together with the payloads that may still wait:
   server's version check refuses the next press and says to reload, so what someone else changed is never saved over or
   confirmed unseen. Files on the form are not attached to the document found (*The files on the form were not attached:
   {names}.*). *Already posted as …* stays for a retry of the same content (below).
+  When a form with a preview took the record's new version, the preview is emptied and simulated again, so a conflict it
+  showed for the version before does not stay beside *send it again* (#1111).
 - Any other answer of the kernel, a refusal by a rule included, means nothing committed under the ids: the payload may
   still wait for approval. A 400 before the kernel (the contract does not take the payload now) tells nothing either
   way, as the gateway checks the contract before the kernel looks up the id, and a server upgraded since may have taken
