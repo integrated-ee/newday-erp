@@ -62,7 +62,7 @@ steps and writes nothing (design rule 3).
    - **approval-run steps**. They are the plan a person approved, and they are not judged again (policy-engine
      decision 8). The other commands of a plan that also approves something are judged as usual (FP39);
    - retries of committed commands.
-2. **A governance command is never a follow-up (M4).** A follow-up whose contract name is a governance command is
+2. **A governance command is never a follow-up (M4).** *(Also `policy.set-second-person`, #1107.)* A follow-up whose contract name is a governance command is
    refused `kernel.governance-not-follow-up` (rule `governance-not-follow-up`, arg `command`), on a step for it. This
    check runs before any hook of the step, in simulate and execute alike, in the same way as
    `kernel.step-up-in-follow-up`. Nothing of the plan is written. A reactor could otherwise approve, reject or change
