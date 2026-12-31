@@ -8,7 +8,8 @@
 #
 # Lasting choices (region and resource group, private network, database size and name, always-on server,
 # IP allow-list) go in main.bicepparam, not on the command line: the next deploy would silently undo a
-# one-off override.
+# one-off override. For the same reason a hoster's own settings of the server go in infra/.env, not on the
+# running server (infra/README.md, "A server with modules of your own").
 #
 # Steps: base resources (vault, registry, storage and its backup) -> secrets in Key Vault (generated once,
 # never printed) -> on the very first deployment the database and the jobs, and the migration -> everything
@@ -54,6 +55,48 @@ if [ -n "$NEWDAY_ENTRA_CLIENT_ID" ]; then
     exit 1
   fi
 fi
+
+# What a hoster added to the server; main.bicepparam reads it as well.
+. "$here/server-settings.sh"
+if ! check_server_settings; then
+  echo "Nothing was deployed. Correct infra/.env (infra/env.example shows how these lines look)." >&2
+  exit 1
+fi
+export NEWDAY_REQUIRED_CHANNELS="${NEWDAY_REQUIRED_CHANNELS:-}" NEWDAY_SERVER_SETTINGS="${NEWDAY_SERVER_SETTINGS:-}" NEWDAY_SERVER_SECRETS="${NEWDAY_SERVER_SECRETS:-}"
+
+# What the running server has of it. A new requirement and a new image do not go in one run: this script gives the
+# running image the settings first, and an image without the channel would then not start. And a deployment from a
+# computer whose infra/.env lacks these lines would take them, and the check with them, from the server.
+running_server="" required_now=""
+deployed="$(az_ group exists -n "$rg" | tr -d '\r')"  # on a line of its own: a failure stops here and is not a "no"
+if [ "$deployed" = "true" ]; then
+  server_app() { az_ containerapp list -g "$rg" --query "[?name=='server'].properties.$1" -o tsv | tr -d '\r'; }
+  running_server="$(server_app "template.containers[0].image | [0]")"
+  required_now="$(server_app "template.containers[0].env[] | [?name=='EInvoicing__RequiredChannels'].value | [0]")"
+  case "$required_now" in None|null) required_now="" ;; esac
+  named_now="$(server_app "template.containers[0].env[] | [?starts_with(secretRef || '', 'ext-')].name")"
+  lost="$(comm -23 <(sort <<< "$named_now") <(sed 's/=.*//' <<< "$NEWDAY_SERVER_SECRETS" | sort) | sed '/^$/d')"
+  if [ -n "$required_now" ] && [ -z "$NEWDAY_REQUIRED_CHANNELS" ]; then lost="EInvoicing__RequiredChannels"$'\n'"$lost"; fi
+  if [ -n "$lost" ] && [ "${NEWDAY_SETTINGS_OFF:-}" != "1" ]; then
+    echo "The running server has these settings, and infra/.env does not name them:" >&2
+    sed '/^$/d; s/^/  /' <<< "$lost" >&2
+    echo "Deploying would take them away. Nothing was deployed. If that is meant, run with NEWDAY_SETTINGS_OFF=1." >&2
+    exit 1
+  fi
+fi
+new_requirement=false
+if [ -n "$running_server" ] && [ -n "$NEWDAY_REQUIRED_CHANNELS" ] && [ "$NEWDAY_REQUIRED_CHANNELS" != "$required_now" ]; then
+  new_requirement=true
+  if [ -n "${SERVER_IMAGE:-}" ] && [ "$SERVER_IMAGE" != "$running_server" ]; then
+    echo "NEWDAY_REQUIRED_CHANNELS is new for the running server, and so is SERVER_IMAGE. Nothing was deployed. Take two steps:" >&2
+    if [ -n "$required_now" ]; then echo "  1. set NEWDAY_REQUIRED_CHANNELS=$required_now in infra/.env, as the server has it now," >&2
+    else echo "  1. leave NEWDAY_REQUIRED_CHANNELS out of infra/.env," >&2; fi
+    echo "     keep the settings that the channel needs, and run this same command;" >&2
+    echo "  2. set NEWDAY_REQUIRED_CHANNELS as it is now and run: bash infra/live/deploy.sh" >&2
+    exit 1
+  fi
+fi
+
 me="$(az ad signed-in-user show --query id -o tsv)"
 
 deploy() {
@@ -204,6 +247,21 @@ elif [ -s "$work/found" ] && [ "${NEWDAY_ENTRA_OFF:-}" != "1" ]; then
   exit 1
 fi
 
+# A hoster's own secrets: made by a person, because only they know the values. Names only are read here.
+if [ -n "$NEWDAY_SERVER_SECRETS" ]; then
+  if ! retry az keyvault secret list --vault-name "$vault" --query "[?attributes.enabled].name" -o tsv > "$work/found"; then
+    echo "Cannot list secrets in $vault" >&2; exit 1
+  fi
+  missing="$(settings_without_secret < "$work/found")"
+  if [ -n "$missing" ]; then
+    echo "$vault has no enabled secret with the name that infra/.env gives for:" >&2
+    sed 's/^/  /' <<< "$missing" >&2
+    echo "Put each value in a file and make the secret, then run this again:" >&2
+    echo "  az keyvault secret set --vault-name $vault -n <name> --file <file> --encoding utf-8 -o none" >&2
+    exit 1
+  fi
+fi
+
 # 3. Images. Bicep keeps the running ones (the server must not run new code before its migration);
 # release.sh then migrates and switches to SERVER_IMAGE/WEB_IMAGE if given. On the first deploy nothing
 # runs yet: build the images from this checkout.
@@ -287,6 +345,14 @@ if $first_deployment; then
   echo "== database and jobs (first deployment)" >&2
   deploy -p startApps=false -p serverImage="$server_image" -p webImage="$web_image" "${images[@]}"
   "$here/release.sh" --database-only "$server_image"
+fi
+
+# A requirement that is new: the migration job gets it first and runs with the image that runs now. It refuses, before
+# the database changes, when that image lacks the channel, and the server is as it was.
+if $new_requirement; then
+  echo "== jobs (does the running image connect the channels that are now required?)" >&2
+  deploy -p startApps=false -p serverImage="$running_server" -p webImage="$running_web" "${images[@]}"
+  "$here/release.sh" --database-only "$running_server"
 fi
 
 # 5. Everything. Managed certificates are issued once; later deployments bind the existing ones.

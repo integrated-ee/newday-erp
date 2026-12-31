@@ -62,6 +62,15 @@ param entraClientId string = ''
 @description('Id of the one Entra directory (tenant) whose users may sign in. Needed with entraClientId.')
 param entraTenantId string = ''
 
+@description('Codes of the e-invoice channels the server must have a connection for, separated by commas; empty requires none. The server and the migration job both get it.')
+param requiredChannels string = ''
+
+@description('More settings of the server: { name, value }. No secrets: the values are kept in the deployment history. deploy.sh refuses one that the template sets itself.')
+param extraSettings array = []
+
+@description('More settings of the server whose value is a secret: { name, vaultSecret }, where vaultSecret is the name of a secret in the vault, never its value.')
+param extraSecrets array = []
+
 @description('0: the server sleeps when unused and wakes on a request and once a night. 1: always on (costs more).')
 @allowed([ 0, 1 ])
 param serverMinReplicas int = 0
@@ -130,6 +139,7 @@ module secretAccess 'secret-access.bicep' = if (deployApps) {
     migratePrincipalId: base.outputs.migratePrincipalId
     dbinitPrincipalId: base.outputs.dbinitPrincipalId
     entraSignIn: !empty(entraClientId)
+    extraServerSecrets: map(extraSecrets, setting => setting.vaultSecret)
   }
 }
 
@@ -162,6 +172,9 @@ module apps 'apps.bicep' = if (deployApps) {
     allowedIpRanges: allowedIpRanges
     entraClientId: entraClientId
     entraTenantId: entraTenantId
+    requiredChannels: requiredChannels
+    extraSettings: extraSettings
+    extraSecrets: extraSecrets
   }
   dependsOn: [ secretAccess ]
 }
