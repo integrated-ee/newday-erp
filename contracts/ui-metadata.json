@@ -1,5 +1,5 @@
 {
-  "version": "sha256:33060dae39c0462d",
+  "version": "sha256:19967f8e1cf2f9cf",
   "languages": [
     "en",
     "et"
@@ -13863,6 +13863,72 @@
       ]
     },
     {
+      "name": "e-invoice.connect-channel",
+      "module": "e-invoicing",
+      "tool": "e_invoice_connect_channel",
+      "labels": {
+        "en": "Connect to the operator",
+        "et": "Ühenda operaatoriga"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Connect to the operator",
+        "x-contract": "e-invoice.connect-channel",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "sendOnly": {
+            "title": "Send only",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Send only",
+              "et": "Ainult saatmine"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Connect to the operator",
+          "et": "Ühenda operaatoriga"
+        }
+      },
+      "fields": [
+        {
+          "path": "sendOnly",
+          "kind": "boolean",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Send only",
+            "et": "Ainult saatmine"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ],
+      "requiresReason": true
+    },
+    {
       "name": "e-invoice.discard-inbound",
       "module": "e-invoicing",
       "tool": "e_invoice_discard_inbound",
@@ -13951,6 +14017,49 @@
       "scopes": [
         "e-invoice.inbound"
       ]
+    },
+    {
+      "name": "e-invoice.disconnect-channel",
+      "module": "e-invoicing",
+      "tool": "e_invoice_disconnect_channel",
+      "labels": {
+        "en": "Disconnect from the operator",
+        "et": "Lõpeta ühendus operaatoriga"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Disconnect from the operator",
+        "x-contract": "e-invoice.disconnect-channel",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Disconnect from the operator",
+          "et": "Lõpeta ühendus operaatoriga"
+        }
+      },
+      "fields": [],
+      "scopes": [
+        "setup.admin"
+      ],
+      "requiresReason": true
     },
     {
       "name": "e-invoice.propose-purchase-invoice",
@@ -68340,6 +68449,274 @@
       }
     },
     {
+      "name": "e-invoice.channel-connect-requested",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "Connection to the operator requested",
+        "et": "Operaatoriga ühendamist taotletud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Connection to the operator requested",
+        "x-contract": "e-invoice.channel-connect-requested",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string",
+            "x-labels": {
+              "en": "Channel",
+              "et": "Kanal"
+            }
+          },
+          "sendOnly": {
+            "title": "Send only",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Send only",
+              "et": "Ainult saatmine"
+            }
+          }
+        },
+        "required": [
+          "channel",
+          "sendOnly"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Connection to the operator requested",
+          "et": "Operaatoriga ühendamist taotletud"
+        }
+      }
+    },
+    {
+      "name": "e-invoice.channel-connected",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "Connected to the operator",
+        "et": "Operaatoriga ühendatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Connected to the operator",
+        "x-contract": "e-invoice.channel-connected",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string",
+            "x-labels": {
+              "en": "Channel",
+              "et": "Kanal"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string",
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
+            }
+          },
+          "sendOnly": {
+            "title": "Send only",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Send only",
+              "et": "Ainult saatmine"
+            }
+          },
+          "detail": {
+            "title": "Detail",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Detail",
+              "et": "Täpsustus"
+            }
+          },
+          "confirmBy": {
+            "title": "Confirm by",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "x-labels": {
+              "en": "Confirm by",
+              "et": "Kinnitamise tähtaeg"
+            }
+          }
+        },
+        "required": [
+          "channel",
+          "environment",
+          "sendOnly",
+          "detail",
+          "confirmBy"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Connected to the operator",
+          "et": "Operaatoriga ühendatud"
+        }
+      }
+    },
+    {
+      "name": "e-invoice.channel-connection-failed",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "Connection request to the operator failed",
+        "et": "Taotlus operaatorile ebaõnnestus"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Connection request to the operator failed",
+        "x-contract": "e-invoice.channel-connection-failed",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string",
+            "x-labels": {
+              "en": "Channel",
+              "et": "Kanal"
+            }
+          },
+          "operation": {
+            "title": "Operation",
+            "enum": [
+              "connect",
+              "disconnect"
+            ],
+            "x-labels": {
+              "en": "Operation",
+              "et": "Toiming"
+            }
+          },
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            }
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "x-labels": {
+              "en": "Message",
+              "et": "Teade"
+            }
+          }
+        },
+        "required": [
+          "channel",
+          "operation",
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Connection request to the operator failed",
+          "et": "Taotlus operaatorile ebaõnnestus"
+        }
+      }
+    },
+    {
+      "name": "e-invoice.channel-disconnect-requested",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "Disconnection from the operator requested",
+        "et": "Operaatoriga ühenduse lõpetamist taotletud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Disconnection from the operator requested",
+        "x-contract": "e-invoice.channel-disconnect-requested",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string",
+            "x-labels": {
+              "en": "Channel",
+              "et": "Kanal"
+            }
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Disconnection from the operator requested",
+          "et": "Operaatoriga ühenduse lõpetamist taotletud"
+        }
+      }
+    },
+    {
+      "name": "e-invoice.channel-disconnected",
+      "module": "e-invoicing",
+      "labels": {
+        "en": "Disconnected from the operator",
+        "et": "Operaatoriga ühendus lõpetatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Disconnected from the operator",
+        "x-contract": "e-invoice.channel-disconnected",
+        "x-module": "e-invoicing",
+        "type": "object",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string",
+            "x-labels": {
+              "en": "Channel",
+              "et": "Kanal"
+            }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string",
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
+            }
+          },
+          "detail": {
+            "title": "Detail",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Detail",
+              "et": "Täpsustus"
+            }
+          }
+        },
+        "required": [
+          "channel",
+          "environment",
+          "detail"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Disconnected from the operator",
+          "et": "Operaatoriga ühendus lõpetatud"
+        }
+      }
+    },
+    {
       "name": "e-invoice.delivery-status-recorded",
       "module": "e-invoicing",
       "labels": {
@@ -110943,6 +111320,235 @@
       "filterLookups": {}
     },
     {
+      "name": "e-invoice.channel-status",
+      "label": {
+        "en": "E-invoice channel",
+        "et": "Elektrooniliste arvete kanal"
+      },
+      "entity": "e-invoice-channel",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Channel",
+            "et": "Kanal"
+          }
+        },
+        {
+          "name": "environment",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Environment",
+            "et": "Keskkond"
+          }
+        },
+        {
+          "name": "connection",
+          "type": "object",
+          "required": false,
+          "label": {
+            "en": "Connection",
+            "et": "Ühendus"
+          },
+          "fields": [
+            {
+              "name": "connected",
+              "type": "boolean",
+              "required": true,
+              "label": {
+                "en": "Connected",
+                "et": "Ühendatud"
+              }
+            },
+            {
+              "name": "sendOnly",
+              "type": "boolean",
+              "required": true,
+              "label": {
+                "en": "Send only",
+                "et": "Ainult saatmine"
+              }
+            },
+            {
+              "name": "pending",
+              "type": "enum",
+              "required": false,
+              "label": {
+                "en": "Pending request",
+                "et": "Pooleliolev taotlus"
+              },
+              "options": [
+                {
+                  "value": "connect",
+                  "label": {
+                    "en": "Connect",
+                    "et": "Ühendamine"
+                  }
+                },
+                {
+                  "value": "disconnect",
+                  "label": {
+                    "en": "Disconnect",
+                    "et": "Ühenduse lõpetamine"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "detail",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Detail",
+                "et": "Täpsustus"
+              },
+              "untrusted": true
+            },
+            {
+              "name": "confirmBy",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Confirm by",
+                "et": "Kinnitamise tähtaeg"
+              }
+            },
+            {
+              "name": "error",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Error",
+                "et": "Viga"
+              },
+              "untrusted": true
+            }
+          ]
+        },
+        {
+          "name": "confirmationMissing",
+          "type": "boolean",
+          "required": false,
+          "label": {
+            "en": "Confirmation missing",
+            "et": "Kinnitus puudub"
+          }
+        },
+        {
+          "name": "reportsStatus",
+          "type": "boolean",
+          "required": false,
+          "label": {
+            "en": "Reports deliveries",
+            "et": "Teatab kohaletoimetamisest"
+          }
+        },
+        {
+          "name": "lastReceiveAt",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Last received",
+            "et": "Viimati vastu võetud"
+          }
+        },
+        {
+          "name": "lastReceiveError",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Receiving error",
+            "et": "Vastuvõtu viga"
+          },
+          "untrusted": true
+        },
+        {
+          "name": "registerSyncedAt",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Receiver list read",
+            "et": "Vastuvõtjate nimekiri loetud"
+          }
+        },
+        {
+          "name": "registerCount",
+          "type": "integer",
+          "required": false,
+          "label": {
+            "en": "Receivers",
+            "et": "Vastuvõtjaid"
+          }
+        },
+        {
+          "name": "registerError",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Receiver list error",
+            "et": "Vastuvõtjate nimekirja viga"
+          },
+          "untrusted": true
+        },
+        {
+          "name": "ownCompanyListed",
+          "type": "boolean",
+          "required": false,
+          "label": {
+            "en": "Company is in the receiver list",
+            "et": "Ettevõte on vastuvõtjate nimekirjas"
+          }
+        },
+        {
+          "name": "waitingCount",
+          "type": "integer",
+          "required": true,
+          "label": {
+            "en": "Waiting documents",
+            "et": "Ootel dokumente"
+          }
+        },
+        {
+          "name": "waitingSince",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Waiting since",
+            "et": "Ootel alates"
+          }
+        },
+        {
+          "name": "waitingError",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Waiting because",
+            "et": "Ootamise põhjus"
+          },
+          "untrusted": true
+        }
+      ],
+      "filters": [],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
+    },
+    {
       "name": "schedule.list",
       "label": {
         "en": "Schedules",
@@ -120225,10 +120831,24 @@
               }
             },
             {
+              "value": "e-invoice.connect-channel",
+              "label": {
+                "en": "Connect to the operator",
+                "et": "Ühenda operaatoriga"
+              }
+            },
+            {
               "value": "e-invoice.discard-inbound",
               "label": {
                 "en": "Discard inbound e-invoice",
                 "et": "Jäta saabunud elektrooniline arve kõrvale"
+              }
+            },
+            {
+              "value": "e-invoice.disconnect-channel",
+              "label": {
+                "en": "Disconnect from the operator",
+                "et": "Lõpeta ühendus operaatoriga"
               }
             },
             {
@@ -144772,6 +145392,24 @@
           "et": "See kanal pole paigaldatud."
         }
       },
+      "e-invoice.connection-not-needed": {
+        "message": {
+          "en": "This channel needs no connection.",
+          "et": "See kanal ei vaja ühendamist."
+        }
+      },
+      "e-invoice.connection-not-pending": {
+        "message": {
+          "en": "No connection request is pending.",
+          "et": "Ühtegi ühendamise taotlust pole pooleli."
+        }
+      },
+      "e-invoice.connection-pending": {
+        "message": {
+          "en": "A connection request is still pending.",
+          "et": "Ühendamise taotlus on veel pooleli."
+        }
+      },
       "e-invoice.credit-memo-not-issued": {
         "message": {
           "en": "A credit memo of an invoice that is not in New Day is not issued from New Day, so it is not sent as an electronic invoice.",
@@ -153400,6 +154038,10 @@
       "e-invoice.record-auto-send-refusal": {
         "en": "Record refused automatic e-invoice",
         "et": "Salvesta tagasi lükatud automaatne elektrooniline arve"
+      },
+      "e-invoice.record-connection-result": {
+        "en": "Record connection result",
+        "et": "Salvesta ühendamise tulemus"
       },
       "e-invoice.record-delivery-status": {
         "en": "Record e-invoice delivery",

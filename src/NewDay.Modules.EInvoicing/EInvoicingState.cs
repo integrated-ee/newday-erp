@@ -156,6 +156,9 @@ public static class EInvoicingStreams
     /// <summary>The synchronous projection of received sellers' invoice numbers.</summary>
     public const string InboundByNumberCategory = "e-invoicing.inbound-by-number";
 
+    /// <summary>The category of a company's connections to channels (<see cref="Connection"/>).</summary>
+    public const string ConnectionCategory = "e-invoicing.connection";
+
     /// <summary>The company's setup record.</summary>
     /// <param name="company">The company.</param>
     public static StreamId Setup(CompanyId company) => StreamId.For(SetupCategory, company.Value.ToString("D"));
@@ -178,6 +181,11 @@ public static class EInvoicingStreams
     /// <param name="company">The company.</param>
     /// <param name="inboundId">Its id.</param>
     public static StreamId Inbound(CompanyId company, Guid inboundId) => StreamId.For(InboundCategory, $"{company.Value:D}:{inboundId:D}");
+
+    /// <summary><c>e-invoicing.connection/{company}:{channel}</c>: the company's connection to a channel's operator (decision 24).</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="channel">The channel's code.</param>
+    public static StreamId Connection(CompanyId company, string channel) => StreamId.For(ConnectionCategory, $"{company.Value:D}:{channel}");
 
     /// <summary>The duplicate-index row of a received file's hash.</summary>
     /// <param name="company">The company.</param>
@@ -255,6 +263,12 @@ public static class EInvoicingReadNames
     /// attempts without a report and the recorded reports, each with its time (<see cref="EInvoiceOpenDelivery"/>).
     /// </summary>
     public const string OpenDeliveries = "e-invoicing.open-deliveries";
+
+    /// <summary>The query of the company's e-invoice channel: its connection, its receiver list and what waits (ES91).</summary>
+    public const string ChannelStatus = "e-invoice.channel-status";
+
+    /// <summary>The entity of <see cref="ChannelStatus"/>.</summary>
+    public const string Channel = "e-invoice-channel";
 }
 
 /// <summary>The document types e-invoices are made from.</summary>
@@ -611,6 +625,21 @@ public static class EInvoiceErrors
     [Text("en", "The channel's receiver list could not be stored; the earlier list is kept.")]
     [Text("et", "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles.")]
     public const string RegisterNotStored = "e-invoice.register-not-stored";
+
+    /// <summary>The channel has no agreement to make (spec e-invoice-channel-seams, ES54).</summary>
+    [Text("en", "This channel needs no connection.")]
+    [Text("et", "See kanal ei vaja ühendamist.")]
+    public const string ConnectionNotNeeded = "e-invoice.connection-not-needed";
+
+    /// <summary>The company's last connection request has no answer yet (ES54).</summary>
+    [Text("en", "A connection request is still pending.")]
+    [Text("et", "Ühendamise taotlus on veel pooleli.")]
+    public const string ConnectionPending = "e-invoice.connection-pending";
+
+    /// <summary>An answer to a connection request that nobody waits for (ES57).</summary>
+    [Text("en", "No connection request is pending.")]
+    [Text("et", "Ühtegi ühendamise taotlust pole pooleli.")]
+    public const string ConnectionNotPending = "e-invoice.connection-not-pending";
 }
 
 /// <summary>The approved English texts of codes that are also recorded with a document or a sync, said once.</summary>

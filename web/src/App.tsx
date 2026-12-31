@@ -29,6 +29,7 @@ const AnnualReportPage = lazy(() => import('./annualReport/pages').then((m) => (
 // Setup → System and modules loads on first use too (spec system-modules §5).
 const SystemModulesPage = lazy(() => import('./system/SystemModulesPage').then((m) => ({ default: m.SystemModulesPage })));
 // Setup → Company logo loads on first use too (spec invoice-logo-and-address B, #503).
+const EInvoicingPage = lazy(() => import('./company/EInvoicingPage').then((m) => ({ default: m.EInvoicingPage })));
 const CompanyLogoPage = lazy(() => import('./company/CompanyLogoPage').then((m) => ({ default: m.CompanyLogoPage })));
 // Manufacturing shop floor terminal and planning board (spec shop-floor-planning-board #154).
 const manufacturingPage = (name: 'ShopFloorPage' | 'PlanningBoardPage') =>
@@ -96,6 +97,7 @@ function routes(apiBaseUrl: string) {
         {/* Setup → System and modules (spec system-modules section 5). */}
         <Route path="setup/system" element={<Loading><SystemModulesPage /></Loading>} />
         {/* Setup → Company logo (spec invoice-logo-and-address B, #503). */}
+        <Route path="setup/e-invoicing" element={<Loading><EInvoicingPage /></Loading>} />
         <Route path="setup/company-logo" element={<Loading><CompanyLogoPage /></Loading>} />
         {/* Manufacturing → Shop floor terminal and Planning board (spec shop-floor-planning-board #154). */}
         <Route path="manufacturing/shop-floor" element={<Loading><ShopFloorPage /></Loading>} />

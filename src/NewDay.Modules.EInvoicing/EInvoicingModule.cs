@@ -89,6 +89,7 @@ public sealed class EInvoicingModule : IHostedModule, IInboundClassifierSource
             .Contribute(new EInvoicingHandlers.InvoiceAutoSendContributor())
             .Contribute(new EInvoicingHandlers.CreditMemoAutoSendContributor());
         EInvoicingReads.Register(builder);
+        EInvoiceConnections.Register(builder);
     }
 
     /// <inheritdoc />
