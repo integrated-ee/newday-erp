@@ -86,17 +86,32 @@ public static partial class ServerApp
         var app = builder.Build();
         try
         {
+            // Mapping first: it proves that the log is redacted before the check writes to it. It starts nothing.
+            app.MapNewDay();
             CheckRequiredChannels(app);
+            return app;
         }
         catch
         {
-            // Also writes out what the console logger still holds: the line with the connected channels.
-            ((IDisposable)app).Dispose();
+            DisposeRefused(app);
             throw;
         }
+    }
 
-        app.MapNewDay();
-        return app;
+    /// <summary>
+    /// Disposes a server that is not going to start, which also writes out what the console logger still holds: the line with
+    /// the connected channels. A failure here is dropped, so that the reason of the refusal is what the caller sees.
+    /// </summary>
+    private static void DisposeRefused(WebApplication app)
+    {
+        try
+        {
+            ((IDisposable)app).Dispose();
+        }
+        catch (Exception)
+        {
+            // The caller rethrows why the server does not start.
+        }
     }
 
     /// <summary>

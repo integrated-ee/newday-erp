@@ -178,6 +178,9 @@ logs that no channel is configured.
 - **The server** refuses in `ServerApp.Build`, before any hosted service starts and without calling a channel, when a required
   code has no registered connection that counts. `local` never counts; with `EInvoicing:AllowLive=true` only `live` does,
   otherwise `test` too. The error names the setting, the missing codes and the environment of a connection that does not count.
+- **A channel's connection is created while the server is built**, also without the setting (the log names it). So its factory
+  and constructor must not depend on a hosted service that has started, and must do no I/O.
+- **`check-new-projections` and `rebuild-projections` do not check the setting.** They run also in a build without the connection.
 - **Left out or empty**, nothing is checked. A value without a code (`" , "`, or only spaces) and sub-keys
   (`EInvoicing:RequiredChannels:0`, what a list in a settings file becomes) stop both. Codes are compared exactly; one written
   twice counts once.
