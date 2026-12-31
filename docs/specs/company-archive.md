@@ -119,6 +119,8 @@ request, so the company stayed archived for good. The approval rule stays; the g
 
 ### Erratum #994 (23 Dec 2026): no archiving without a way back
 
+*Amended by [second-person-setting](second-person-setting.md) decision 11 (#1107) for a company that needs no second person.*
+
 While a company is archived its policy cannot be changed, so a policy by which nobody may unarchive it would keep it
 archived for good. Decided by the orchestrator, 23 Dec 2026:
 

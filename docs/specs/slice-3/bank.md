@@ -69,7 +69,8 @@ also simulated: the simulation returns what execute writes and writes nothing (d
   `vendor.confirm-bank-account-change`, `payment-file.create`, `payment-file.regenerate`, `vendor.set-callback-phone`
   (open question 23). Non-persons are not
   checked by the kernel; those commands refuse them by their own rule (`…needs-person`).
-- **Four-eyes for vendor bank accounts (#215).** A pending change can only be confirmed when (1) a person recorded
+- **Four-eyes for vendor bank accounts (#215;** *amended by [second-person-setting](../second-person-setting.md), #1107: a
+  company can say that the persons below may be one; the callback stays***).** A pending change can only be confirmed when (1) a person recorded
   a callback to the vendor on its **callback phone** — a number a person put on file with
   `vendor.set-callback-phone` — with outcome *confirmed*, and (2) the confirmer is a person different from the
   one who requested the change and from the one who recorded that callback, and (3) the confirmer signed in within
@@ -244,7 +245,7 @@ person; P13, P14, P16, P17, P19 keep their outcome with the four-eyes steps adde
   requests, callbacks, confirmations (by one or two people), rejections, payments made and file creations and
   regenerations, every creditor IBAN in every generated file (and in its rendered XML) is in the vendor's bank
   accounts in effect at that generation, and never in a pending list only.
-- **Four-eyes.** Every bank account change that took effect had a requester, a callback recorder (outcome
+- **Four-eyes** (while a second person is required, #1107)**.** Every bank account change that took effect had a requester, a callback recorder (outcome
   confirmed, number on file at confirmation) and a confirmer, the confirmer a person different from the other two,
   signed in within 15 minutes.
 - **Statements.** Every imported statement balances (opening + lines = closing); a statement id and a content
