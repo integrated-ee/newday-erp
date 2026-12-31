@@ -1,6 +1,8 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -131,8 +133,8 @@ public sealed class AdditionalModulesServerTests(Postgres postgres) : IClassFixt
     [Fact]
     public async Task An_added_modules_command_record_and_list_are_served_like_a_shipped_ones()
     {
-        // [SCENARIO] Decision 35, "ordinary modules: the same hooks". The command runs on the server's kernel: over REST and
-        // MCP a command needs a scope, and which one a hoster's command gets is not decided in this amendment.
+        // [SCENARIO] Decision 35, "ordinary modules: the same hooks". This module declares no permission, so its
+        // command runs on the server's kernel here; the next test runs it over REST.
         var edge = new ToyHostedModule("toy.edge", new HookLog()) { Services = (services, _) => ServeInMemory(services) };
         await using var app = await StartedAsync([new ToyNotesModule(), edge]);
         using var client = Client(app);
@@ -156,6 +158,73 @@ public sealed class AdditionalModulesServerTests(Postgres postgres) : IClassFixt
         Assert.Equal([("n1", "First"), ("n2", "Second")], await RowsAsync(client, token));
         var record = await GetAsync(client, $"/records/{ToyNotesModule.Entity}/n2", token);
         Assert.Contains("\"Second\"", record.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Two_added_modules_each_declare_a_permission_and_the_command_runs_over_REST_only_with_its_own()
+    {
+        // [SCENARIO] docs/system/components/Server.md, "A server with modules of your own". The module of the command comes
+        // first: a second one that did not build on the registered catalog would take its permission away.
+        const string notes = "toy-notes.write";
+        const string other = "toy-other.write";
+        await using var app = await StartedAsync(
+        [
+            new ToyScopedModule(ToyNotesModule.ModuleName, notes, "toy-notes.*", new ToyNotesModule()),
+            new ToyScopedModule("toy-other", other, "toy-other.*", extra: ServeInMemory),
+        ]);
+        using var client = Client(app);
+
+        // Discovery is what a web client asks for, the resource metadata what an MCP client does.
+        foreach (var path in new[] { "/.well-known/openid-configuration", IdentityPaths.ProtectedResourceMetadata + "/mcp" })
+        {
+            var supported = Assert.IsType<JsonArray>((await GetAsync(client, path, token: null))["scopes_supported"]).Select(s => s!.GetValue<string>()).ToArray();
+            Assert.Contains(notes, supported);
+            Assert.Contains(other, supported);
+            Assert.Contains(NewDayScopes.SetupAdmin, supported);
+        }
+
+        // The same person without the permission, holding the other module's.
+        var without = await SignInAsync(client, $"{ReadSurface.AdminScopes} {other}");
+        Assert.Contains(other, without.Scopes);
+        Assert.DoesNotContain(notes, without.Scopes);
+        foreach (var path in new[] { "/commands/toy-notes.write/simulate", "/commands/toy-notes.write" })
+        {
+            using var refused = await PostNoteAsync(client, path, without.RequireAccessToken(), Guid.NewGuid());
+            var error = await ReadSurface.ErrorAsync(refused, HttpStatusCode.Forbidden);
+            Assert.Equal((AccessErrorCodes.MissingScope, notes), (error.Code, error.Rule));
+        }
+
+        var with = await SignInAsync(client, $"openid {notes}");
+        Assert.Contains(notes, with.Scopes);
+        var token = with.RequireAccessToken();
+        var command = Guid.NewGuid();
+        var simulated = await ResultAsync(await PostNoteAsync(client, "/commands/toy-notes.write/simulate", token, command));
+        Assert.True(simulated.Succeeded && !simulated.Committed);
+        Assert.Equal("toy-notes.written", Assert.Single(Assert.Single(simulated.Steps).Events).Type);
+        Assert.Empty(await RowsAsync(client, token)); // the refused ones wrote nothing either
+
+        var executed = await ResultAsync(await PostNoteAsync(client, "/commands/toy-notes.write", token, command));
+        Assert.True(executed.Succeeded && executed.Committed);
+        Assert.Equal([("n1", "First")], await RowsAsync(client, token));
+    }
+
+    private static async Task<HttpResponseMessage> PostNoteAsync(HttpClient client, string path, string token, Guid commandId)
+    {
+        var body = ReadSurface.Because(new JsonObject { ["commandId"] = commandId, ["noteId"] = "n1", ["text"] = "First" });
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.TryAddWithoutValidation(IdentityPaths.CompanyHeader, ReadSurface.DemoId);
+        return await client.SendAsync(request, Ct);
+    }
+
+    private static async Task<CommandResult> ResultAsync(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"The command must be allowed; got {(int)response.StatusCode}: {text}");
+            return JsonSerializer.Deserialize<CommandResult>(text, ContractJson.Options) ?? throw new InvalidOperationException("JSON null body.");
+        }
     }
 
     [Fact]
@@ -214,12 +283,14 @@ public sealed class AdditionalModulesServerTests(Postgres postgres) : IClassFixt
         return client;
     }
 
-    private static async Task<string> SignInAsync(HttpClient client)
+    private static async Task<string> SignInAsync(HttpClient client) => (await SignInAsync(client, ReadSurface.AdminScopes)).RequireAccessToken();
+
+    private static async Task<TokenResult> SignInAsync(HttpClient client, string scopes)
     {
-        var request = IdentityTestHost.WebRequest(ReadSurface.AdminScopes);
+        var request = IdentityTestHost.WebRequest(scopes);
         var outcome = await PasswordFlow.AuthorizeAsync(new TestBrowser(client), request, DevTenant.Admin, AdminPassword);
         Assert.True(outcome.Code is not null, $"Test setup: {DevTenant.Admin} must sign in; got {outcome}");
-        return (await OAuthFlow.RedeemCodeAsync(client, request, outcome.Code)).RequireAccessToken();
+        return await OAuthFlow.RedeemCodeAsync(client, request, outcome.Code);
     }
 
     private static async Task<JsonNode> GetAsync(HttpClient client, string path, string? token)

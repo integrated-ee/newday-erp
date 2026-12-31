@@ -1,4 +1,9 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NewDay.Host.Identity;
 using NewDay.Kernel;
+using OpenIddict.Server;
 
 namespace NewDay.Host.Tests.AdditionalModules;
 
@@ -60,4 +65,31 @@ internal sealed class ToyNotesModule : IModule
                 (await scope.AllStatesAsync(NoteCategory, scope.CompanyPrefix, 1000, ct)).Select(r => (ToyNoteState)r.State).Select(n => new ToyNoteRow(n.NoteId, n.Text)),
                 r => r.Id,
                 request)));
+}
+
+/// <summary>
+/// A module that declares a permission for its commands as docs/system/components/Server.md, "A server with modules of your
+/// own", says; with <paramref name="inner"/> it registers what that module does.
+/// </summary>
+internal sealed class ToyScopedModule(string name, string scope, string commands, IModule? inner = null, Action<IServiceCollection>? extra = null) : IHostedModule
+{
+    public string Name => name;
+
+    public void Register(IModuleBuilder builder) => inner?.Register(builder);
+
+    public void AddServices(IServiceCollection services, HostedModuleContext context)
+    {
+        // The document's code, unchanged but for the scope.
+        if (services.LastOrDefault(d => d.ServiceType == typeof(ScopeCatalog))?.ImplementationInstance is ScopeCatalog catalog)
+        {
+            services.Replace(ServiceDescriptor.Singleton(catalog.WithScopes([new ScopeDefinition(scope, "Toy permission " + scope, [commands])])));
+            services.Configure<OpenIddictServerOptions>(o => o.Scopes.Add(scope));
+        }
+
+        extra?.Invoke(services);
+    }
+
+    public void MapRoutes(IEndpointRouteBuilder routes)
+    {
+    }
 }

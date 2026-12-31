@@ -9,6 +9,7 @@ namespace NewDay.Host.Tests.AdditionalModules;
 /// docs/specs/e-invoice-channel-seams.md, amendment of 22 Dec 2026, decision 36: "<c>RunAsync</c> is everything the server's
 /// program does". ES104 and ES105 for <c>migrate</c>, and the two projection modes with a hoster's module. Needs Docker.
 /// </summary>
+[Collection(ExitCodeCollection)]
 public sealed class AdditionalModulesMigrateTests(Postgres postgres) : IClassFixture<Postgres>
 {
     private const string AppPassword = "test-only-app-pw-84c5";
@@ -77,22 +78,8 @@ public sealed class AdditionalModulesMigrateTests(Postgres postgres) : IClassFix
         return await OwnedDatabase.ScalarAsync(source, "SELECT count(*) FROM sync_projection WHERE category = $1", ToyNotesModule.CountCategory) is 1L;
     }
 
-    /// <summary>What the program would exit with. The code belongs to the whole test process, so it is put back.</summary>
-    private static async Task<int> ExitCodeAsync(IReadOnlyList<IModule>? additional, string mode, string database)
-    {
-        const int notSet = 99;
-        var before = Environment.ExitCode;
-        Environment.ExitCode = notSet;
-        try
-        {
-            await RunAsync(additional, mode, Database(database));
-            return Environment.ExitCode;
-        }
-        finally
-        {
-            Environment.ExitCode = before;
-        }
-    }
+    private static Task<int> ExitCodeAsync(IReadOnlyList<IModule>? additional, string mode, string database) =>
+        AdditionalModulesKit.ExitCodeAsync(additional, mode, Database(database));
 
     // ---- What a migration leaves -------------------------------------------------------------------------------------------
 
@@ -115,22 +102,37 @@ public sealed class AdditionalModulesMigrateTests(Postgres postgres) : IClassFix
             Assert.Equal(expected, await FingerprintAsync(db, suffix, role));
         }
 
+        // The comparison says something about each kind only when there is one.
+        var main = await FingerprintAsync(twin, "", twinRole);
+        Assert.All(new[] { "relation ", "constraint ", "index ", "trigger " }, kind => Assert.Contains(main, line => line.StartsWith(kind, StringComparison.Ordinal)));
+
         // A server builds its projections and seeds its people when it starts; a migration does neither.
         await using var source = db.OwnerSource();
         Assert.Equal(0L, await OwnedDatabase.ScalarAsync(source, "SELECT count(*) FROM sync_projection"));
     }
 
-    /// <summary>Every table, view and sequence with its columns and rights; the two roles go by "owner" and "app".</summary>
+    /// <summary>Every table, view, index and sequence with its columns and rights, and every constraint, index and trigger as PostgreSQL defines it; the two roles go by "owner" and "app".</summary>
     private static async Task<string[]> FingerprintAsync(OwnedDatabase db, string suffix, string role)
     {
         var name = new NpgsqlConnectionStringBuilder(db.OwnerConnectionString) { Database = db.Name + suffix }.ConnectionString;
         await using var source = NpgsqlDataSource.Create(name);
         await using var command = source.CreateCommand("""
-            SELECT concat_ws(' ', n.nspname || '.' || c.relname, c.relkind, coalesce(c.relacl::text, '-'),
+            WITH relation AS (
+                SELECT c.*, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%')
+            SELECT concat_ws(' ', 'relation', c.nspname || '.' || c.relname, c.relkind, coalesce(c.relacl::text, '-'),
                 (SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' ORDER BY a.attnum)
                  FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped))
-            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+            FROM relation c
+            UNION ALL
+            SELECT concat_ws(' ', 'constraint', c.nspname || '.' || c.relname, k.conname, pg_get_constraintdef(k.oid))
+            FROM pg_constraint k JOIN relation c ON c.oid = k.conrelid
+            UNION ALL
+            SELECT concat_ws(' ', 'index', pg_get_indexdef(i.indexrelid), i.indisvalid)
+            FROM pg_index i JOIN relation c ON c.oid = i.indrelid
+            UNION ALL
+            SELECT concat_ws(' ', 'trigger', pg_get_triggerdef(t.oid), t.tgenabled)
+            FROM pg_trigger t JOIN relation c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal
             ORDER BY 1
             """);
         await using var reader = await command.ExecuteReaderAsync(Ct);
@@ -178,5 +180,18 @@ public sealed class MigrateRefusalTests
             () => ServerApp.RunAsync(["migrate", .. settings]).WaitAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken));
 
         Assert.Equal(message, refused.Message);
+    }
+}
+
+/// <summary>Decision 36: a projection mode tells its caller by the exit code, also when it could not look. No Docker.</summary>
+[Collection(ExitCodeCollection)]
+public sealed class ProjectionModeExitCodeTests
+{
+    [Fact]
+    public async Task Check_without_a_connection_string_exits_1_so_a_release_stops()
+    {
+        Assert.SkipWhen(Environment.GetEnvironmentVariable($"ConnectionStrings__{NewDayHost.DatabaseName}") is not null, "The mode reads the environment too.");
+
+        Assert.Equal(1, await ExitCodeAsync(null, ProjectionModes.Check));
     }
 }

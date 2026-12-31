@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using NewDay.Host.Tests.Identity;
+using NewDay.Kernel;
+using NewDay.Server;
 
 namespace NewDay.Host.Tests.AdditionalModules;
 
@@ -21,6 +23,28 @@ internal static class AdditionalModulesKit
         .. TestKeys.A.ToArgs(),
         .. more,
     ];
+
+    /// <summary>
+    /// What the program would exit with. The code belongs to the whole test process, so it is put back, and the classes that
+    /// use this are in the collection <see cref="ExitCodeCollection"/>, one after another.
+    /// </summary>
+    public static async Task<int> ExitCodeAsync(IReadOnlyList<IModule>? additional, params string[] args)
+    {
+        const int notSet = 99;
+        var before = Environment.ExitCode;
+        Environment.ExitCode = notSet;
+        try
+        {
+            await ServerApp.RunAsync(args, additional).WaitAsync(TimeSpan.FromMinutes(3), TestContext.Current.CancellationToken);
+            return Environment.ExitCode;
+        }
+        finally
+        {
+            Environment.ExitCode = before;
+        }
+    }
+
+    public const string ExitCodeCollection = "The process's exit code";
 
     /// <summary>
     /// Serves in memory instead of on a port. <c>ServerApp.Build</c> gives a built server, so only a module can do this; it is
