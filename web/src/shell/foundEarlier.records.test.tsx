@@ -160,8 +160,13 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     expect(await screen.findByLabelText('Landed', {}, patiently)).toHaveTextContent('"en":"Saved"');
   });
 
-  it('Edit customer: a version conflict the preview showed before the press is gone once the form took the new version', async () => {
+  it.each([
+    ['the new preview answers', false],
+    ['the new preview gets no answer', true],
+  ])('Edit customer: a version conflict the preview showed before the press is gone once the form took the new version: %s', async (_, lost) => {
     const { client, server, rename, save } = await editCustomer();
+    const answer = client.simulate.getMockImplementation()!;
+    client.simulate.mockImplementation((...sent) => (lost && Number((sent[1] as CommandPayload).expectedVersion) === 2 ? Promise.reject(new Error('no network')) : answer(...sent)));
     await rename('Acme');
     server.loseNextAnswer();
     await save();
@@ -176,7 +181,9 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     expect(notice).toHaveTextContent('send it again to save them');
     expect(sentField(client, 'name')).toEqual(['Acme']);
     // The notice says to send it again; the form must not also say to reload.
-    await waitFor(() => expect(screen.queryAllByText(CONFLICT)).toHaveLength(0), patiently);
+    await waitFor(() => expect(client.simulate.mock.lastCall![1]).toMatchObject({ expectedVersion: 2, name: 'Acme Holding' }), patiently);
+    await settle();
+    expect(screen.queryAllByText(CONFLICT)).toHaveLength(0);
   });
 
   it('a posted invoice: the correction is not posted; the form says it was posted as SI-1, links it, and asks before it is left', async () => {
