@@ -19,6 +19,7 @@ public sealed class PolicyModule : IModule
         builder.About(ModuleTexts.About(null, "Policies", "Reeglid", "Approval policies: what waits for a person's approval.", "Kinnitusreeglid: mis ootab kinnitamist."));
         builder
             .Surface<UpdatePolicy>()
+            .Surface<SetSecondPerson>()
             .Surface<ApproveApproval>()
             .Surface<RejectApproval>()
             .Surface<DismissNotice>();

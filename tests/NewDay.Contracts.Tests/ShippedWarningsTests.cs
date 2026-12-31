@@ -40,10 +40,12 @@ public sealed partial class ShippedWarningsTests
         "company.sent-e-invoices-keep-country", // parties section 9 (#1017): correcting a company's country
         "e-invoice.buyer-country-missing", // e-invoice-channel-seams decision 9a (#84): a person sends to a customer without a country
         "cost.late-cost-first", // manufacturing "Forwarding is paged" (#943): movements given by hand wait for a late cost that is still shared out
+        "policy.second-person-off", // second-person-setting decision 8 (#1107)
+        "vendor.callback-phone-same-person", // second-person-setting decision 10 (#1107)
     ];
 
     /// <summary>The codes specified without args.</summary>
-    private static readonly string[] WithoutArgs = [KernelErrorCodes.ReasonRequired, "e-invoice.buyer-country-missing"];
+    private static readonly string[] WithoutArgs = [KernelErrorCodes.ReasonRequired, "e-invoice.buyer-country-missing", "policy.second-person-off", "vendor.callback-phone-same-person"];
 
     private static HashSet<string> Listed() => new(ShippedWarnings.All.Select(r => r.Code), StringComparer.Ordinal);
 

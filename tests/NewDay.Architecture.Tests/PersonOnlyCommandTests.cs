@@ -24,6 +24,7 @@ public sealed class PersonOnlyCommandTests
         ("company.unarchive", "company.unarchive-needs-person", "person-required", null),
         ("payment-file.create", "payment-file.needs-person", "payment-file-by-person", null),
         ("payment-file.regenerate", "payment-file.needs-person", "payment-file-by-person", null),
+        ("policy.set-second-person", "policy.person-required", "person-required", null), // second-person-setting decision 3 (#1107)
         ("vat.amend-return", "vat.person-required", "file-by-person", null),
         ("vat.file-return", "vat.person-required", "file-by-person", null),
         ("vat.set-first-period", "vat.person-required", "file-by-person", null),

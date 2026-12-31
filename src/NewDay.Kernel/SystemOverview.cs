@@ -31,12 +31,14 @@ public sealed record RegisteredExtensionPoint(string Module, ExtensionPointDefin
 /// Whether this server takes demo data (docs/specs/demo-data.md 1.3): the demo data generator refuses a server that
 /// answers false or does not answer the field, and the gateway refuses every request with a <c>demo</c> source here.
 /// </param>
+/// <param name="SecondPersonRequired">Whether the caller's company needs a second person (docs/specs/second-person-setting.md decision 9); true when it has not said otherwise.</param>
 public sealed record SystemModulesResponse(
     SystemCoreInfo Core,
     IReadOnlyList<SystemModuleInfo> Modules,
     IReadOnlyList<SystemExtensionPointInfo> ExtensionPoints,
     SystemCompanyInfo? Company,
-    bool DemoDataAllowed = false);
+    bool DemoDataAllowed = false,
+    bool SecondPersonRequired = true);
 
 /// <summary>The core's versions.</summary>
 /// <param name="Version">The core's informational version before <c>+</c>, e.g. <c>1.0.0</c>.</param>

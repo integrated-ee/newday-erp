@@ -56,6 +56,7 @@ public sealed class PersonOnlyContractTests
         "company.unarchive",
         "payment-file.create",
         "payment-file.regenerate",
+        "policy.set-second-person", // second-person-setting decision 3 (#1107)
         "vat.amend-return",
         "vat.file-return",
         "vat.set-first-period",

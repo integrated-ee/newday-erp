@@ -259,6 +259,11 @@ public static class PolicyErrorCodes
     [NextStep("en", "Compare fields directly, without lists, regular expressions or very long conditions.")]
     [NextStep("et", "Võrdle välju otse, ilma loendite, regulaaravaldiste ja väga pikkade tingimusteta.")]
     public const string ConditionNotAllowed = "policy.condition-not-allowed";
+
+    /// <summary>A warning of <c>policy.set-second-person</c> that turns the second person off (spec second-person-setting decision 8). No args.</summary>
+    [Text("en", "One person can now approve their own requests and confirm a vendor's new bank account alone. Keep calling the vendor on the number you have on file.")]
+    [Text("et", "Nüüd saab üks inimene oma taotlusi ise kinnitada ja tarnija uue pangakonto üksi kinnitada. Helista tarnijale alati numbril, mis sul juba on.")]
+    public const string SecondPersonOff = "policy.second-person-off";
 }
 
 /// <summary>Pending approvals (spec policy-engine decisions 5, 8–10): one event stream per approval.</summary>

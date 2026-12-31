@@ -105,6 +105,9 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         .ListIndex<QueueItemState>(PolicyIndexes.QueueIndex, PolicyIndexes.QueueCategory, PolicyIndexes.QueueEntries)
         .SyncProjectionByKeys<ApprovalRequested, PendingCommand>(PolicyIndexes.PendingCommandCategory, PolicyIndexes.PendingCommandKeys, (_, _, e) => new PendingCommand(e.ApprovalId))
         .Handle<UpdatePolicy>(_policies.Update)
+        // Stub (#1107, docs/specs/second-person-setting.md): not built yet.
+        .Record<SecondPersonState>(SecondPerson.Category)
+        .Handle<SetSecondPerson>((_, _) => throw new NotImplementedException("policy.set-second-person (#1107)"))
         .Handle<RequestApproval>(PolicyHandlers.RefuseRequest)
         .Handle<ApproveApproval>(PolicyHandlers.Approve)
         .Handle<RejectApproval>(PolicyHandlers.Reject)

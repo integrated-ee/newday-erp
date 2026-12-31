@@ -55,6 +55,7 @@ public sealed class ProvenanceContractTests
         "payment.reverse",
         "period.reopen",
         "planning.discard-proposals", // planning.md P3: [RequiresReason] (MRP74 (d), reason "re-plan")
+        "policy.set-second-person", // second-person-setting decision 3 (#1107)
         "policy.update",
         "posting.set-general-setup",
         "production.cancel-order", // manufacturing M2 (#151)
