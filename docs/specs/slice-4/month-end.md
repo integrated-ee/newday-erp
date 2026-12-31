@@ -158,7 +158,7 @@ Givens: SI-1 to C, 124.00 USD posted 5 Nov at 0.92 (114.08 EUR); PI-1 from V, 10
 | --- | --- | --- | --- |
 | G50 | The shipped distribution | Contracts | The ledger module handles exactly `journal.post`, `journal.reverse`, `journal.create-recurring`, `journal.update-recurring`, `journal.post-recurring`, `revaluation.post`, `revaluation.reverse`, `ledger-setup.set`; every command and field has one en and one et label; every error code has en and et texts |
 | G51 | — | Scope of each command | `journal.*` and `revaluation.*`: `ledger.post`; `ledger-setup.set`: `setup.admin` |
-| G52 | GJ-1 and template RENT exist | As an agent (also acting for a person): `journal.post`, `journal.reverse` GJ-1, `journal.post-recurring` RENT, `journal.create-recurring` PARKING, `journal.update-recurring` RENT; simulated too | `journal.person-only`; nothing posted or saved, no number drawn. Manual journals and the templates a person's schedule posts are a person's decision |
+| G52 | GJ-1 and template RENT exist | As an agent (also acting for a person): `journal.post`, `journal.reverse` GJ-1, `journal.post-recurring` RENT, `journal.create-recurring` PARKING, `journal.update-recurring` RENT; simulated too | `journal.person-only`; nothing posted or saved, no number drawn. Manual journals and the templates a person's schedule posts are a person's decision. *Amended by [agent-journals](../agent-journals.md) (#1105): `journal.post` and `journal.reverse` wait for a person's approval instead* |
 | G53 | The monthly RENT schedule saved by a person (G28) | It runs | It runs as that person (schedule owner, #194 item 35), so GJ-1 posts; the audit names the person |
 | G54 | The same schedule saved by an agent | It runs | The run is refused `journal.person-only` and recorded as refused |
 | G55 | §4 givens | `revaluation.post` 30 Nov as an agent | Posts RV-1: revaluation is computed from the stored rates, not chosen by the agent |
@@ -466,7 +466,8 @@ read path (lines 144–147).
 15. **A revaluation keeps the accounts it posted to** in a record (`ledger.revaluation-accounts`), so
     `revaluation.reverse` negates exactly what was posted even after the ledger setup changed; `RevaluationPosted`
     carries only the amounts.
-16. **Journals are person-only** (orchestrator, after review, #194): `journal.post`, `journal.reverse` and
+16. **Journals are person-only** (orchestrator, after review, #194; *amended by [agent-journals](../agent-journals.md),
+    #1105: an agent's `journal.post` and `journal.reverse` wait for a person's approval*): `journal.post`, `journal.reverse` and
     `journal.post-recurring` refuse an agent actor (`journal.person-only`), also one acting for a person. A
     schedule runs as its owner, a person, so recurring journals still post on schedule. Revaluation is allowed for
     agents: it is computed from the stored rates. Template commands (`journal.create-recurring`, `journal.update-recurring`) are person-only too
