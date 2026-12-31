@@ -287,7 +287,7 @@ public sealed record CommandResult(
 /// <param name="Level">The plan's ladder level: suggest-only, approval-required, auto-run-with-notice or auto-run-silent.</param>
 /// <param name="Rule">The code of the rule that set the level; <c>consequence-class</c> when only a consequence class did.</param>
 /// <param name="PolicyVersion">The version of the company's policy the decision read, or null when it has none.</param>
-/// <param name="ConsequenceClass">True when a document-sourced change of a bank account, payment terms, VAT number, price or address raised the level to approval required.</param>
+/// <param name="ConsequenceClass">True when a consequence class raised the level to approval required: a document-sourced change of a bank account, payment terms, VAT number, price or address, or an agent's general journal.</param>
 /// <param name="ApprovalId">The pending approval the plan waits in (previewed in a simulation), or null.</param>
 /// <param name="NoticeId">The notice the plan raised (previewed in a simulation), or null.</param>
 /// <param name="FollowUp">

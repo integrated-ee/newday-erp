@@ -858,8 +858,9 @@ public sealed class PlanRunner
             return ([], null, new TypedError(scheduled.Code, scheduled.Message, "approvalId", scheduled.Rule), null);
         }
 
-        // The step itself checked four eyes for the actor it ran as; in a nested approval that is not the person approving now.
-        if (nested && PolicyHandlers.SelfApproval(approval, approver.Actor) is { } own)
+        // The step itself checked four eyes for the actor it ran as; in a nested approval that is not the person approving now, and
+        // the person an agent acts for never approves its request this way (spec agent-journals decision 5).
+        if (nested && PolicyHandlers.SelfApproval(approval, approver, atOnce: false) is { } own)
         {
             return ([], null, own, null);
         }

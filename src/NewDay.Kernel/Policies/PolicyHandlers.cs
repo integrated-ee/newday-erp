@@ -17,7 +17,7 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
     public static ApprovalState? ApplyApproval(ApprovalState? state, Event e) => e switch
     {
         ApprovalRequested r => new ApprovalState(
-            r.ApprovalId, r.PlanId, r.Steps, r.RequestedBy, r.OnBehalfOf, r.CorrelationId, r.Provenance, r.Decision, ApprovalStatus.Pending, null, null, null, r.Scopes, r.ProvenanceSealedFor, r.FollowUps, r.Facts, r.RequestedBySignedInPerson),
+            r.ApprovalId, r.PlanId, r.Steps, r.RequestedBy, r.OnBehalfOf, r.CorrelationId, r.Provenance, r.Decision, ApprovalStatus.Pending, null, null, null, r.Scopes, r.ProvenanceSealedFor, r.FollowUps, r.Facts, r.RequestedBySignedInPerson, r.OwnPersonMayApprove),
         ApprovalApproved a when state is not null => state with { Status = ApprovalStatus.Approved, DecidedBy = a.Approver },
         ApprovalRejected r when state is not null => state with { Status = ApprovalStatus.Rejected, DecidedBy = r.RejectedBy, Reason = r.Reason, Note = r.Note },
         _ => state,
@@ -167,24 +167,44 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         }
 
         var stream = Approvals.Stream(reads.Context.Company, c.ApprovalId);
-        return SelfApproval(approval!, actor) is { } own
+        return SelfApproval(approval!, reads.Context, atOnce: true) is { } own
             ? Decision.Refuse(own)
             : Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
     }
 
     /// <summary>
-    /// Four eyes (decision 8): neither the requester nor the person it acted for approves the request. The refusal, or null.
-    /// The kernel asks it again for whoever approves now when an approval's plan approves another approval (decision 16),
-    /// since that step runs as the person who asked for the plan.
+    /// Four eyes (decision 8), the only place that decides it: neither the requester nor the person it acted for approves the
+    /// request. The refusal, or null. The kernel asks it again for whoever approves now when an approval's plan approves
+    /// another approval (decision 16), since that step runs as the person who asked for the plan.
+    /// <para>
+    /// The one exception (spec agent-journals decisions 3 to 5): the person an agent acts for, when the request says so
+    /// (<see cref="Approvals.OwnPersonMayApprove"/>), the approval runs at once and that person is signed in now.
+    /// </para>
     /// </summary>
-    internal static TypedError? SelfApproval(ApprovalState approval, Actor approver) =>
-        Same(approval.RequestedBy, approver) || (approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, approver))
-            ? new TypedError(
+    /// <param name="approval">The request.</param>
+    /// <param name="approver">Who approves it.</param>
+    /// <param name="atOnce">False inside another request, and for a plan that would itself have to wait.</param>
+    internal static TypedError? SelfApproval(ApprovalState approval, CommandContext approver, bool atOnce)
+    {
+        if (!Same(approval.RequestedBy, approver.Actor) && !(approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, approver.Actor)))
+        {
+            return null;
+        }
+
+        if (!atOnce || !Approvals.OwnPersonMayApprove(approval, approver.Actor))
+        {
+            return new TypedError(
                 ApprovalErrorCodes.SelfApproval,
                 "You cannot approve your own request, nor one your agent made for you; another person has to.",
                 "approvalId",
-                "four-eyes")
-            : null;
+                "four-eyes");
+        }
+
+        // Signing in again is what helps, not another person.
+        return RequiresSignedInPersonAttribute.IsSignedInPerson(approver)
+            ? null
+            : new RequiresSignedInPersonAttribute().Refusal(Name<ApproveApproval>());
+    }
 
     /// <summary><c>approval.reject</c> (decision 9): nothing of the plan ever runs. The requester may withdraw its own.</summary>
     public static Decision Reject(RejectApproval c, IReadContext reads)

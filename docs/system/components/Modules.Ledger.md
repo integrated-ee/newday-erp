@@ -6,8 +6,9 @@
 > periods, number series or account balances: those are the kernel's (the balance projection is kernel code, see
 > [ADR 0029](../../adr/0029-balance-projection.md)). It does not own accounts, dimensions, currencies or rates (that is
 > `Modules.Finance`), nor open items (that is `Modules.Payments`, whose events it reads for revaluation). People use it
-> through the general journal and recurring journal screens; agents through MCP, but every journal command is
-> person-only (agents may only revalue). The scheduler posts recurring journals as the schedule's owner. Country-neutral:
+> through the general journal and recurring journal screens; agents through MCP: an agent may
+> revalue, its general journals and their reversals wait for a person's approval, and recurring journals are person-only
+> (#1105). The scheduler posts recurring journals as the schedule's owner. Country-neutral:
 > the Estonian localization fills its one provider slot. Since #71 (increment B) it also closes, reopens and hard-closes
 > fiscal years: the closing entry moves the year's profit and loss to the company's year-end result account.
 
@@ -16,7 +17,8 @@
 [general journal UI (GJU)](../../specs/general-journal-ui.md),
 [recurring journal UI (RJ)](../../specs/recurring-journal-ui.md),
 [paged read models](../../specs/paged-read-models.md), [list usability](../../specs/slice-4/list-usability.md),
-[year-end close (YE1–YE105, errata YEE1–YEE26)](../../specs/year-end-close.md).
+[year-end close (YE1–YE105, errata YEE1–YEE26)](../../specs/year-end-close.md),
+[an agent's general journals (AJ1–AJ31)](../../specs/agent-journals.md).
 **ADRs:** [0013 chart of accounts and account names](../../adr/0013-chart-of-accounts-and-account-names.md),
 [0015 list indexes](../../adr/0015-list-indexes.md),
 [0017 multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md),
@@ -97,11 +99,17 @@ need `ledger.post`; `ledger-setup.set` needs `setup.admin`, as do `year-end.clos
 
 ### General journals
 
-**`journal.post`** (requires a reason; person-only). Checks (`LedgerRules.CheckLines`, spec G5–G8):
+**An agent's journal waits (#1105,** [agent-journals](../../specs/agent-journals.md)**).** `journal.post` and
+`journal.reverse` carry the consequence class `manual-journal`, and the handlers have no check of the actor. The kernel
+stores an agent's command as a request for approval, whatever its sources and rules, after it was decided in full, so a
+journal that breaks a rule below is refused and never waits. The number is drawn when a person approves. When only the class
+holds the request, the person the agent acts for may be that person ([Kernel](Kernel.md#an-agents-general-journals-1105)). A
+person, a plugin and the system post at once, as does a follow-up in their plans.
+
+**`journal.post`** (requires a reason; an agent's waits). Checks (`LedgerRules.CheckLines`, spec G5–G8):
 
 | Rule | Code |
 |---|---|
-| Agent actor, also acting for a person | `journal.person-only` |
 | Description present | `journal.description-required` |
 | At least one line | `journal.no-lines` |
 | Amount not zero, below 10^12, at base-currency precision | `journal.amount-invalid` |
@@ -117,7 +125,7 @@ entry on the posting date, a line per input line (debit positive, credit negativ
 else the journal's description). With `reverseOn`: a second entry on that date with every line negated. The posting
 date's period is checked by the kernel when it posts the entry.
 
-**`journal.reverse`** (requires a reason; person-only) — the compensating command. Refused when the journal does not
+**`journal.reverse`** (requires a reason; an agent's waits) — the compensating command. Refused when the journal does not
 exist (`journal.not-found`), was already reversed (`journal.already-reversed`), the date is before the journal
 (`journal.reverse-before-posting`), or the journal reversed itself on or before the date
 (`journal.reverse-after-automatic-reversal`). Writes `JournalReversed`. Posts the negated original on the given date
@@ -125,6 +133,9 @@ exist (`journal.not-found`), was already reversed (`journal.already-reversed`), 
 reversal on that reversal's own date, so the journal nets to zero on every account (month-end decision 5).
 
 ### Recurring journals
+
+All three commands refuse an agent, also one acting for a person, with `journal.person-only` (`LedgerRules.PersonOnly`,
+rule `journal-by-a-person`): a template is posted later by a person's schedule, with nobody looking.
 
 **`journal.create-recurring`** (person-only): code format (`journal.code-invalid`), unique code
 (`journal.recurring-exists`), and the same line checks as `journal.post`. Saves the template record. No events.
@@ -299,7 +310,8 @@ closed, as the read names it. Journals and recurring journals use the kernel's k
   `postingDate`; `RecurringJournalInput` (an `IScheduledInput`, registered in `NewDay.Server/ServerApp.cs`) fills the
   posting date with the occurrence's date in the schedule's time zone. A schedule is created with `schedule.create` and
   the step `journal.post-recurring {"code": …}`; it runs as its owner, so a person's schedule posts and an agent's is
-  refused `journal.person-only` (G53, G54). The module has no worker of its own and no external integration.
+  refused `journal.person-only` (G53, G54). An agent's schedule with a step `journal.post` or `journal.reverse` waits when it
+  runs and needs another person than the one the agent acts for, since the run's own record is part of the request (AJ26). The module has no worker of its own and no external integration.
 
 ## Invariants
 

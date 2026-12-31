@@ -61,7 +61,8 @@ internal static class PlanPolicy
         IReadOnlyList<string> sources = vouched ? kinds : [];
         string[] claimedSources = vouched ? [] : kinds;
         var namesDocument = kinds.Any(k => ConsequenceClasses.DocumentSourceKinds.Contains(k, StringComparer.Ordinal));
-        var markedJudged = judged.Where(j => Raised(context.Actor.Kind, context.Provenance, namesDocument, j.Entry.Command)).ToArray();
+        var raisedBy = judged.ToDictionary(j => j.Step, j => Raised(context.Actor.Kind, context.Provenance, namesDocument, j.Entry.Command));
+        var markedJudged = judged.Where(j => raisedBy[j.Step] != RaisedBy.Nothing).ToArray();
         var marked = markedJudged.Select(j => j.Step).ToHashSet();
         var rulesApply = context.Actor.Kind != ActorKind.System;
         if (!rulesApply && marked.Count == 0)
@@ -133,36 +134,29 @@ internal static class PlanPolicy
         // Each judged command's level, in final-plan order. A condition that cannot be evaluated denies: the first such
         // command refuses the plan before any level is compared (spec reactor-follow-up-policy decision 4), and nothing runs.
         var levels = new List<CommandLevel>();
+        var ruleHolds = false;
         foreach (var j in judged)
         {
             var command = j.Entry.Command;
-            Match? match = null;
-            if (rules.Count > 0)
+            var (match, failed) = StricterMatchOf(catalog, context.Tenant, rules, context.Actor, command, j.Entry.Facts, sources, claimedSources);
+            if (failed is { } failure)
             {
-                var (found, failed) = MatchOf(catalog, context.Tenant, rules, context.Actor, command, j.Entry.Facts, sources, claimedSources);
-                if (failed is { } failure)
-                {
-                    return Refusal(command, reads, OfFollowUp(failure, catalog, outcome, j));
-                }
-
-                match = found;
-                if (claimedSources.Length > 0)
-                {
-                    // Claims may only tighten (review of #368): decided once without them too, the stricter decision holds,
-                    // whatever the conditions say (a negation, a fallback to a less specific rule).
-                    var (unclaimed, unclaimedFailure) = MatchOf(catalog, context.Tenant, rules, context.Actor, command, j.Entry.Facts, sources, []);
-                    if (unclaimedFailure is { } failureWithoutClaims)
-                    {
-                        return Refusal(command, reads, OfFollowUp(failureWithoutClaims, catalog, outcome, j));
-                    }
-
-                    match = Stricter(match, unclaimed);
-                }
+                return Refusal(command, reads, OfFollowUp(failure, catalog, outcome, j));
             }
+
+            ruleHolds |= match is { Level: AutonomyLevel.ApprovalRequired };
 
             // A consequence class names the decision whenever it applies and no rule is stricter: a rule that only requires
             // approval as well (e.g. a module prefix a stricter rule's unmet condition fell back to) does not hide it (PV90).
-            var raised = marked.Contains(j.Step) && (match?.Level ?? AutonomyLevel.AutoRunSilent) >= AutonomyLevel.ApprovalRequired;
+            // The class manual-journal gives way to such a rule, which says that another person is needed (spec agent-journals
+            // decision 3).
+            var level = match?.Level ?? AutonomyLevel.AutoRunSilent;
+            var raised = raisedBy[j.Step] switch
+            {
+                RaisedBy.Nothing => false,
+                RaisedBy.ManualJournal => level > AutonomyLevel.ApprovalRequired,
+                _ => level >= AutonomyLevel.ApprovalRequired,
+            };
             if (match is null && !raised)
             {
                 continue;
@@ -203,6 +197,11 @@ internal static class PlanPolicy
                         args: ErrorArgs.Of(("command", name), ("followUpOf", followUp.FollowUpOf)));
                 return Refusal(setter.Command, reads, refusal) with { Policy = decision with { Proposal = outcome.Steps } };
 
+            // Spec agent-journals decision 5: approving one's own agent's request counts only when it runs at once, so a plan
+            // that would wait with it is refused now; nobody could approve it as that person later.
+            case AutonomyLevel.ApprovalRequired when outcome.Succeeded && OwnApproval(context, plan, state) is { } own:
+                return Refusal(own.Approve, [.. reads, own.Read], own.Error) with { Policy = decision };
+
             case AutonomyLevel.ApprovalRequired when outcome.Succeeded && outcome.Steps.Count + 1 > maxSteps:
                 // Running the approval adds its approve step: a proposal that could not run then is not stored (spec
                 // reactor-follow-up-policy decision 7).
@@ -216,7 +215,8 @@ internal static class PlanPolicy
                 };
 
             case AutonomyLevel.ApprovalRequired when outcome.Succeeded:
-                return Requested(catalog, context, plan, outcome, decision with { ApprovalId = approvalId }, approvalStream, state, reads, now);
+                var ownPersonMayApprove = !ruleHolds && OwnPersonMayApprove(catalog, context, plan, outcome, judged, rules, sources, claimedSources);
+                return Requested(catalog, context, plan, outcome, decision with { ApprovalId = approvalId }, ownPersonMayApprove, approvalStream, state, reads, now);
 
             case AutonomyLevel.AutoRunWithNotice when outcome.Succeeded:
                 var noticeId = Notices.Id(context.Tenant, context.Company, plan.PlanId);
@@ -235,6 +235,60 @@ internal static class PlanPolicy
     }
 
     /// <summary>
+    /// Whether the person the asking agent acts for may approve the request (spec docs/specs/agent-journals.md decision 3), when
+    /// no rule for the agent holds any of its commands (the caller's to check): the asker is an agent acting for a person,
+    /// every submitted command carries only the class manual-journal, no follow-up was added, and the company's rules would
+    /// let that person run each command alone. A condition that cannot be evaluated means no. The rules are those the plan's
+    /// decision read, so their read is recorded already.
+    /// </summary>
+    private static bool OwnPersonMayApprove(
+        ModuleCatalog catalog, CommandContext context, CommandPlan plan, PlanOutcome outcome, IReadOnlyList<Judged> judged, IReadOnlyList<PolicyRule> rules, IReadOnlyList<string> sources, IReadOnlyList<string> claimedSources)
+    {
+        if (context.Actor.Kind != ActorKind.Agent
+            || context.OnBehalfOf is not { Kind: ActorKind.Person } person
+            || outcome.Lineage.Any(l => l.FollowUp)
+            || !plan.Commands.All(c => ConsequenceClasses.Of(c.GetType()) is [ConsequenceClass.ManualJournal]))
+        {
+            return false;
+        }
+
+        return judged.All(j => RunsAlone(j.Entry));
+
+        bool RunsAlone(StepLineage entry)
+        {
+            // The facts of a command are derived for the rules of the asking agent. A rule of the person that reads facts nobody
+            // derived cannot be evaluated here.
+            var name = catalog.CommandNameOf(entry.Command) ?? "";
+            if (entry.Facts is null && rules.Any(r => IsFor(r, person) && Weight(r, name) is not null && r.Condition is { } condition && PolicyConditions.NamesDerived(condition)))
+            {
+                return false;
+            }
+
+            var (match, failure) = StricterMatchOf(catalog, context.Tenant, rules, person, entry.Command, entry.Facts, sources, claimedSources);
+            return failure is null && (match is null || match.Level > AutonomyLevel.ApprovalRequired);
+        }
+    }
+
+    /// <summary>
+    /// The first approval among the plan's commands that only a plan which runs at once may give (<see cref="PolicyHandlers.SelfApproval"/>),
+    /// with its refusal and the read it rests on; null when there is none.
+    /// </summary>
+    private static (Command Approve, TypedError Error, VersionRead Read)? OwnApproval(CommandContext context, CommandPlan plan, IStateView state)
+    {
+        foreach (var approve in plan.Commands.OfType<ApproveApproval>())
+        {
+            var stream = Approvals.Stream(context.Company, approve.ApprovalId);
+            var stored = state.Load(stream);
+            if (stored.State is ApprovalState approval && PolicyHandlers.SelfApproval(approval, context, atOnce: false) is { } error)
+            {
+                return (approve, error, new VersionRead(stream, stored.Version));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The wanted commands (spec policy-order-totals <i>Terms</i>): the contract names that a facts rule (a condition that
     /// reads <c>derived</c>) names exactly, for the actor's kind and, when the rule names one, its id. Empty for the system
     /// and without a policy record.
@@ -248,8 +302,7 @@ internal static class PlanPolicy
 
         var wanted = policy.Rules
             .Where(r => r.Condition is not null
-                && r.ActorKind == context.Actor.Kind
-                && (r.ActorId is null || string.Equals(r.ActorId, context.Actor.Id, StringComparison.Ordinal))
+                && IsFor(r, context.Actor)
                 && PolicyConditions.NamesDerived(r.Condition))
             .Select(r => r.Command)
             .ToHashSet(StringComparer.Ordinal);
@@ -293,19 +346,24 @@ internal static class PlanPolicy
     }
 
     /// <summary>
-    /// Whether a consequence class raises a command to approval required (decision 7): for an agent or a plugin, bank
-    /// account data unless a vouched provenance names no document (a), any other class only with a document source (b);
-    /// for the system only with a document source; never for a person.
+    /// What raises a command to approval required (decision 7): for an agent or a plugin, bank account data unless a vouched
+    /// provenance names no document (a), any other class of data only with a document source (b); for the system only with a
+    /// document source; never for a person. The class manual-journal raises an agent's command whatever its sources, and
+    /// nobody else's (spec agent-journals decision 1).
     /// </summary>
-    private static bool Raised(ActorKind kind, Provenance? provenance, bool namesDocument, Command command)
+    private static RaisedBy Raised(ActorKind kind, Provenance? provenance, bool namesDocument, Command command)
     {
         var classes = ConsequenceClasses.Of(command.GetType());
-        if (classes.Count == 0)
+        if (classes.Any(c => c != ConsequenceClass.ManualJournal) && DataRaised(classes, kind, provenance, namesDocument, command))
         {
-            return false;
+            return RaisedBy.Data;
         }
 
-        return kind switch
+        return kind == ActorKind.Agent && classes.Contains(ConsequenceClass.ManualJournal) ? RaisedBy.ManualJournal : RaisedBy.Nothing;
+    }
+
+    private static bool DataRaised(IReadOnlyList<ConsequenceClass> classes, ActorKind kind, Provenance? provenance, bool namesDocument, Command command) =>
+        kind switch
         {
             // Only a provenance the server vouches for lowers it; a caller never vouches (PE35).
             ActorKind.Agent or ActorKind.Plugin when classes.Contains(ConsequenceClass.BankAccount) && CarriesBankAccounts(command) =>
@@ -313,6 +371,18 @@ internal static class PlanPolicy
             ActorKind.Agent or ActorKind.Plugin or ActorKind.System => namesDocument,
             _ => false,
         };
+
+    /// <summary>The consequence class that raises a command, by how it behaves beside a rule.</summary>
+    private enum RaisedBy
+    {
+        /// <summary>None applies.</summary>
+        Nothing,
+
+        /// <summary>The class manual-journal: a rule at approval required names the decision.</summary>
+        ManualJournal,
+
+        /// <summary>A class of data (bank account, terms, VAT number, price, address): it names the decision itself.</summary>
+        Data,
     }
 
     /// <summary>Decision 7 a: a command marked bank account carries bank account data unless its top-level <c>bankAccounts</c> member is empty.</summary>
@@ -332,6 +402,36 @@ internal static class PlanPolicy
             JsonValueKind.Null or JsonValueKind.Undefined => false,
             _ => true,
         };
+    }
+
+    /// <summary>
+    /// The rule that applies to one command of <paramref name="actor"/>. Claims may only tighten (review of #368): with
+    /// claimed sources it is decided once without them too, and the stricter decision holds, whatever the conditions say
+    /// (a negation, a fallback to a less specific rule).
+    /// </summary>
+    private static (Match? Match, TypedError? Failure) StricterMatchOf(
+        ModuleCatalog catalog,
+        TenantId tenant,
+        IReadOnlyList<PolicyRule> rules,
+        Actor actor,
+        Command command,
+        IReadOnlyList<PolicyFactsEntry>? facts,
+        IReadOnlyList<string> sources,
+        IReadOnlyList<string> claimedSources)
+    {
+        if (rules.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var claimed = MatchOf(catalog, tenant, rules, actor, command, facts, sources, claimedSources);
+        if (claimed.Failure is not null || claimedSources.Count == 0)
+        {
+            return claimed;
+        }
+
+        var unclaimed = MatchOf(catalog, tenant, rules, actor, command, facts, sources, []);
+        return unclaimed.Failure is not null ? unclaimed : (Stricter(claimed.Match, unclaimed.Match), null);
     }
 
     /// <summary>
@@ -357,9 +457,7 @@ internal static class PlanPolicy
         Dictionary<string, JsonElement>? derived = null;
         foreach (var rule in rules)
         {
-            if (rule.ActorKind != actor.Kind
-                || (rule.ActorId is not null && !string.Equals(rule.ActorId, actor.Id, StringComparison.Ordinal))
-                || Weight(rule, name) is not { } weight)
+            if (!IsFor(rule, actor) || Weight(rule, name) is not { } weight)
             {
                 continue;
             }
@@ -402,6 +500,10 @@ internal static class PlanPolicy
         var winner = candidates.Where(c => c.Weight == best).OrderBy(c => c.Rule.Level).First().Rule;
         return (new Match(winner.Level, winner.Code), null);
     }
+
+    /// <summary>Whether a rule is for the actor: of its kind and, when the rule names one, its id (decision 4).</summary>
+    private static bool IsFor(PolicyRule rule, Actor actor) =>
+        rule.ActorKind == actor.Kind && (rule.ActorId is null || string.Equals(rule.ActorId, actor.Id, StringComparison.Ordinal));
 
     /// <summary>The derived facts of a command by member name, across its facts records; null when none were derived.</summary>
     private static Dictionary<string, JsonElement>? Derived(IReadOnlyList<PolicyFactsEntry>? facts)
@@ -545,7 +647,7 @@ internal static class PlanPolicy
     /// the result shows the proposal.
     /// </summary>
     private static PlanOutcome Requested(
-        ModuleCatalog catalog, CommandContext context, CommandPlan plan, PlanOutcome proposal, PolicyDecision decision, StreamId stream, IStateView state, IReadOnlyList<RecordedRead> policyReads, DateTimeOffset now)
+        ModuleCatalog catalog, CommandContext context, CommandPlan plan, PlanOutcome proposal, PolicyDecision decision, bool ownPersonMayApprove, StreamId stream, IStateView state, IReadOnlyList<RecordedRead> policyReads, DateTimeOffset now)
     {
         IReadOnlyList<ProposedStep> steps =
         [
@@ -591,10 +693,12 @@ internal static class PlanPolicy
             sealedFor,
             followUps,
             facts);
-        // Whether a person signed in asked (#813): only then may approving it run a command only such a person may run.
+        // Whether a person signed in asked (#813): only then may approving it run a command only such a person may run. And
+        // whether the person the agent acts for may approve it, judged now and not again (spec agent-journals decision 3).
         var requested = new ApprovalRequested(
             request.ApprovalId, plan.PlanId, steps, context.Actor, context.OnBehalfOf, context.CorrelationId, stored, decision, scopes, sealedFor, followUps, facts,
-            RequiresSignedInPersonAttribute.IsSignedInPerson(context));
+            RequiresSignedInPersonAttribute.IsSignedInPerson(context),
+            ownPersonMayApprove);
 
         // Through an overlay, so the queue and stored command rows the events change are locked and written with them. The
         // queue entry is the kernel's bookkeeping: committed, not shown as an event of the step.

@@ -91,6 +91,8 @@ export function approvalAnswer(held: Waiting, person: string): Approval {
     decidedBy: held.decidedBy,
     rejectionReason: held.reason as Approval['rejectionReason'],
     note: held.note,
+    // Only an agent's general journals set it, and nothing here asks as an agent.
+    ownMayApprove: false,
   };
 }
 

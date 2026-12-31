@@ -65,7 +65,8 @@ internal static partial class ReadEndpoints
             approval.Provenance?.Vouched ?? false,
             approval.DecidedBy is { } decider ? ActorOf(decider) : null,
             approval.Reason,
-            approval.Note));
+            approval.Note,
+            OwnMayApprove: Approvals.OwnPersonMayApprove(approval, context.Actor)));
     }
 
     private static ApprovalActor ActorOf(Actor actor) => new(actor.Kind, actor.Id);

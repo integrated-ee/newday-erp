@@ -113,7 +113,10 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
   const mayReject = permitted?.('approval.reject') ?? true;
   // In an archived company nothing can be changed, so nothing is answered either (decision 19), but for the way out of there.
   const closed = (company.archived === true && !asksToUnarchive(request)) || told === 'archived' || (effect.kind === 'refused' && effect.why === 'archived');
-  const canApprove = pending && !own && mayApprove && !closed && effect.kind !== 'refused';
+  // A person's own request, or their agent's, is for another person; a journal their agent prepared they may approve themselves.
+  const mine = own && request.ownMayApprove && mayApprove;
+  const forAnother = own && !mine;
+  const canApprove = pending && !forAnother && mayApprove && !closed && effect.kind !== 'refused';
   const canReject = pending && mayReject && !closed;
   // Nothing is sent while something runs, nor while nobody knows what became of the last answer.
   const waits = busy !== null || told === 'unknown';
@@ -137,8 +140,8 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
           <Words request={request} />
           <Asked request={request} />
           {pending && (
-            <Part title={t('card.effect')} busy={!own && mayApprove && effect.kind === 'working'}>
-              {own ? (
+            <Part title={t('card.effect')} busy={!forAnother && mayApprove && effect.kind === 'working'}>
+              {forAnother ? (
                 <p>{t('card.own')}</p>
               ) : !mayApprove ? (
                 <p>{t(mayReject ? 'card.rejectOnly' : 'card.readOnly')}</p>
@@ -152,6 +155,7 @@ function ApprovalCard({ client, approvalId }: { client: ApiClient & ApprovalsCli
               {told && <p className="notice notice-warning">{t(TOLD[told])}</p>}
             </div>
             {told === 'unknown' && retry}
+            {pending && mine && !closed && <p>{t('card.agentPrepared')}</p>}
             {others > 0 && <p>{t('card.inner', { count: others })}</p>}
             <div className="button-row">
               {canApprove && (

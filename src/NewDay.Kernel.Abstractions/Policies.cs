@@ -112,7 +112,10 @@ public sealed record PolicyDecision(
 /// <param name="FollowUpOf">The contract name of its root: the submitted command whose chain of reactions added it.</param>
 public sealed record PolicyFollowUp(string Command, Guid CommandId, string FollowUpOf);
 
-/// <summary>The consequence classes of design doc "Untrusted input": changes never auto-run when they come from documents.</summary>
+/// <summary>
+/// The consequence classes: changes of the data of design doc "Untrusted input" never auto-run when they come from documents,
+/// and an agent's general journal never does (<see cref="ManualJournal"/>).
+/// </summary>
 public enum ConsequenceClass
 {
     /// <summary>A bank account (IBAN) of a party or of the company.</summary>
@@ -130,7 +133,12 @@ public enum ConsequenceClass
     /// <summary>An address.</summary>
     Address,
 
-    /// <summary>A general journal posted or reversed by hand (spec docs/specs/agent-journals.md decision 1).</summary>
+    /// <summary>
+    /// A general journal posted or reversed by hand (spec docs/specs/agent-journals.md decision 1): an agent's command of this
+    /// class always waits for a person, whatever its sources and whatever a rule says; nobody else's does. A request that
+    /// only this class holds may be approved by the person the agent acts for (decision 3), so a command that does anything
+    /// else must not carry it.
+    /// </summary>
     ManualJournal,
 }
 
@@ -277,6 +285,21 @@ public static class Approvals
     /// <param name="planId">The plan id.</param>
     public static Guid RequestId(TenantId tenant, CompanyId company, Guid planId) =>
         DerivedIds.For(tenant, "approval-request", company.ToString(), planId.ToString("D"));
+
+    /// <summary>
+    /// Whether <paramref name="actor"/> is the person the asking agent acts for and may approve the waiting request themselves
+    /// (spec docs/specs/agent-journals.md decisions 3 and 6). For everybody else four eyes says who may.
+    /// </summary>
+    /// <param name="approval">The request.</param>
+    /// <param name="actor">Who reads or approves it.</param>
+    public static bool OwnPersonMayApprove(ApprovalState approval, Actor actor)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        ArgumentNullException.ThrowIfNull(actor);
+        return approval is { Status: ApprovalStatus.Pending, OwnPersonMayApprove: true }
+            && actor.Kind == ActorKind.Person
+            && approval.OnBehalfOf == actor;
+    }
 }
 
 /// <summary>Notices of auto-run work (spec policy-engine decisions 5, 11): one event stream per notice.</summary>
@@ -388,7 +411,9 @@ public enum RejectionReason
 /// command marked <see cref="RequiresSignedInPersonAttribute"/>. Null on an approval stored before the flag was recorded.
 /// </param>
 /// <param name="OwnPersonMayApprove">
-/// True when the person the asking agent acts for may approve the request (spec docs/specs/agent-journals.md decision 3); null means no.
+/// True when the person the asking agent acts for may approve the request (spec docs/specs/agent-journals.md decision 3):
+/// nothing but the class manual-journal holds it. Worked out when the request is made. Null, on a request stored before the
+/// flag was recorded, means no.
 /// </param>
 [ContractName("approval.requested")]
 [Label("en", "Approval requested")]
@@ -407,7 +432,7 @@ public sealed record ApprovalRequested(
     IReadOnlyList<ProposedStep>? FollowUps = null,
     IReadOnlyList<PolicyFactsEntry>? Facts = null,
     bool? RequestedBySignedInPerson = null,
-    [Label("en", "The agent's own person may approve"), Label("et", "Agendi enda inimene võib kinnitada")] bool? OwnPersonMayApprove = null) : Event, IProvenanceCarrier;
+    [Label("en", "The person the agent acts for may approve"), Label("et", "Inimene, kelle nimel agent tegutseb, võib kinnitada")] bool? OwnPersonMayApprove = null) : Event, IProvenanceCarrier;
 
 /// <summary>A person approved; the stored commands follow in the same plan.</summary>
 /// <param name="ApprovalId">The approval id.</param>

@@ -11,7 +11,8 @@
 [provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [platform-hooks-invites](../../specs/platform-hooks-invites.md),
 [system-modules](../../specs/system-modules.md), [slice-4/ui-hints](../../specs/slice-4/ui-hints.md),
 [slice-4/custom-fields](../../specs/slice-4/custom-fields.md), [slice-4/policy-engine](../../specs/slice-4/policy-engine.md),
-[slice-4/personal-data](../../specs/slice-4/personal-data.md), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md).
+[slice-4/personal-data](../../specs/slice-4/personal-data.md), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md),
+[agent-journals](../../specs/agent-journals.md).
 **ADRs:** [0001](../../adr/0001-solution-foundation.md), [0006](../../adr/0006-master-data-projections-simulate.md),
 [0015](../../adr/0015-list-indexes.md), [0016 UI texts as code attributes](../../adr/0016-ui-texts-as-code-attributes.md),
 [0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
@@ -126,7 +127,7 @@ Each has a `[Label]` in English and Estonian (#1022), also those no surface offe
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` (`[InternalCommand]`) | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
-| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, `requestedBySignedInPerson` since #813, and `ownPersonMayApprove` since #1105), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
 | Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
 
@@ -151,7 +152,8 @@ schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no
 `person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`; the thirteen
 commands that declare it are listed in [Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063)),
 `[ClockDate]` (the kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
-`[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential),
+`[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential: the classes of data that
+never change by themselves from a document, and `ManualJournal`, #1105, which makes an agent's command always wait),
 `[CustomFields]` (the custom values slot), and `ICreatesCompany` (a command that creates a company runs in its context).
 
 ## Events
@@ -441,7 +443,10 @@ registers one on a command; it is an interface member without a default (the ker
 `PolicyFactsEntry` is a stored facts record of an approval; `ApprovalRequested`, `ApprovalState` and `RequestApproval`
 carry `Facts`. `ApprovalRequested` and `ApprovalState` also carry `RequestedBySignedInPerson` (#813, trailing and
 optional): true when a person signed in asked, false otherwise, null on an approval stored before it, which never runs
-a command declared `[RequiresSignedInPerson]`. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
+a command declared `[RequiresSignedInPerson]`. Since #1105 both also carry `OwnPersonMayApprove` (trailing and optional; null
+means no), and `Approvals.OwnPersonMayApprove(approval, actor)` answers whether this actor is the person the asking agent acts
+for and may approve the waiting request: the kernel and the read of a request ask the same question. `RequestApproval` does
+not carry either flag. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
 `KernelErrorCodes.PolicyFactsFailed` (`kernel.policy-facts-failed`), with en and et texts.
 
 ## Whole-word matching of personal data (#508)

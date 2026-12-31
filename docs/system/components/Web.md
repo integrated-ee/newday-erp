@@ -21,6 +21,7 @@
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
 [approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA48, the approval card),
+[agent-journals](../../specs/agent-journals.md) (a journal the reader's own agent prepared),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -890,7 +891,7 @@ the queue, which says once what became of the request (`Answered`, handed over i
 
 **What the card reads.** `GET /approvals/{approvalId}` for the request, and a simulation of `approval.approve` for what
 approving it does. That is the code path of the approval itself, so the card works nothing out by itself. It asks for the
-simulation only when the person may approve and the request is not their own. Both answers are read by `parseJsonKept`
+simulation only when the person may approve and the request is not their own, or is one of `ownMayApprove`. Both answers are read by `parseJsonKept`
 (`api/exactJson.ts`), which keeps the type and the digits of every number. The names of people and records come from
 `GET /principals/{id}` and `GET /records/{entity}/{id}`, each read once per card.
 
@@ -951,12 +952,15 @@ approved, the session reads again what the commands changed: the companies and t
 | `approval.not-pending`, or a simulation with `duplicate` true | Reads the request: approved by this person, back to the queue; else who answered it and how. When it cannot be read, the card says so, to somebody who sees no effect beside the actions, and offers *Try again* |
 | 401 | Signs in and comes back to the card; nothing is sent again by itself |
 | 403 | The server's text, and that the request can still be rejected |
-| `kernel.recent-sign-in-required` | The server's text, and to sign in again |
+| `kernel.recent-sign-in-required`, `kernel.signed-in-person-required` | The server's text, and to sign in again |
 | `company.archived` | The server's text; no actions. When the app did not know it yet, it reads the companies again, and the card the request, which may be what archived it (RVA44). In an archived company this is every request but one: the one for exactly `company.unarchive` is approved, rejected and withdrawn as in any company (#885) |
 | any other refusal | *This request cannot be carried out now.* with the server's errors and *Try again*; it can still be rejected |
 
 **Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its
-own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`.
+own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`. The exception is a request with
+`ownMayApprove` (#1105): a general journal that one's own agent prepared. The card then shows the effect and *Approve* beside
+*Withdraw*, and says above them that the agent prepared it and that it is posted when it is approved
+(`ApprovalPage.agentJournal.test.tsx`).
 
 **Held always**: for any order of answers, lost and late answers, repeats and other people, the stored commands commit at most
 once and never after a rejection, and the card says what the server's state is (property RV-P1,
@@ -1039,7 +1043,8 @@ knows invoices: a form view names its draft command, and the shipped view `sales
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
 - The mock server imitates the policy engine for `approval-required` only (#812); conditions, consequence classes, commands
-  that run along and the auto-run levels are the real server's, and so is a request that approves another request.
+  that run along and the auto-run levels are the real server's, and so is a request that approves another request. No agent
+  asks for anything there, so its `ownMayApprove` is always false.
 - The approval card shows the global dimensions of a journal line by their numbers and its set of dimensions by its id:
   no read gives their names or what a set holds. The `kind` of an entry, a code for Explain, is not shown. A change
   between the card's last simulation and the commit is not shown to the person (approval-review-card, decision 14).
