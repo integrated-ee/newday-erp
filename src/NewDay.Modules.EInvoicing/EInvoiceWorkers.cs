@@ -496,7 +496,7 @@ public sealed partial class EInvoiceOutboundWorker
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<string> EnvironmentOfAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        RequestOf(recorded)?.Environment
+        MadeIn(recorded)
         ?? (await ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false) is { } code && Channel(code) is { } channel ? channel.Environment : EInvoiceEnvironments.Local);
 
     /// <summary>
@@ -552,7 +552,7 @@ public sealed partial class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.NotRecovered(logger, stream, cause);
+            EInvoiceWorkerLog.NotRecovered(logger, RequestIn(stream), stream, cause);
         }
     }
 
@@ -566,9 +566,12 @@ public sealed partial class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.LeftOut(logger, stream, cause);
+            EInvoiceWorkerLog.LeftOut(logger, RequestIn(stream), stream, cause);
         }
     }
+
+    /// <summary>What a stream's pending request is called in the log.</summary>
+    private static string RequestIn(StreamId stream) => stream.Category == EInvoicingStreams.ConnectionCategory ? "connection request" : "send request";
 
     /// <summary>The document an event is about, or the channel of a connection request; nulls when the worker has nothing to do with it.</summary>
     /// <param name="recorded">The event.</param>
@@ -594,7 +597,7 @@ public sealed partial class EInvoiceOutboundWorker
     {
         if (_options.Logger is { } logger)
         {
-            EInvoiceWorkerLog.StillWaiting(logger, stream, version, next, cause);
+            EInvoiceWorkerLog.StillWaiting(logger, stream, version, stream.Category == EInvoicingStreams.ConnectionCategory ? "completed" : "sent", next, cause);
         }
     }
 
@@ -1621,8 +1624,8 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4909, Level = LogLevel.Warning, Message = "E-invoicing: the channel {Channel} ({Environment}) could not be reached; it is not called for a minute, and what was to be sent waits: {Cause}")]
     public static partial void ChannelUnreachable(ILogger logger, string channel, string environment, string cause);
 
-    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
-    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
+    [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be {Done} now; it is tried again at {NextAt}: {Cause}")]
+    public static partial void StillWaiting(ILogger logger, StreamId stream, long version, string done, DateTimeOffset nextAt, string cause);
 
     [LoggerMessage(EventId = 4926, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} has waited {Hours} h and has not ended, on the document or otherwise: {Cause}")]
     public static partial void WaitsTooLong(ILogger logger, StreamId stream, long version, int hours, string cause);
@@ -1636,14 +1639,17 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4916, Level = LogLevel.Error, Message = "E-invoicing: the channel {Channel} ({Environment}) {Answered} {DocumentType} {DocumentNo} and that could not be recorded; it is asked again under the same key: {Cause}")]
     public static partial void AnswerNotRecorded(ILogger logger, string channel, string environment, string answered, string documentType, string documentNo, string cause);
 
-    [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours to be sent and is not in the event log; nothing is sent, and no document shows it")]
+    [LoggerMessage(EventId = 4934, Level = LogLevel.Error, Message = "E-invoicing: the operator of {Channel} ({Environment}) {Answered} the connection request to {Operation} and that could not be recorded; it is asked again until 24 hours after the first try, and then the request ends: {Cause}")]
+    public static partial void ConnectionAnswerNotRecorded(ILogger logger, string channel, string environment, string answered, string operation, string cause);
+
+    [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours and is not in the event log; nothing is sent, and no document shows it")]
     public static partial void EventMissing(ILogger logger, StreamId stream, long version);
 
-    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and could not be given one now; it is looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until it has been looked at: {Cause}")]
-    public static partial void NotRecovered(ILogger logger, StreamId stream, string cause);
+    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending {Request} in {Stream} has no waiting row and could not be given one now; it is looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until it has been looked at: {Cause}")]
+    public static partial void NotRecovered(ILogger logger, string request, StreamId stream, string cause);
 
-    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and cannot be looked at until the server starts again; it is left out until then: {Cause}")]
-    public static partial void LeftOut(ILogger logger, StreamId stream, string cause);
+    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending {Request} in {Stream} has no waiting row and cannot be looked at until the server starts again; it is left out until then: {Cause}")]
+    public static partial void LeftOut(ILogger logger, string request, StreamId stream, string cause);
 }
 
 /// <summary>The kernel refused to record what became of a document. Only the codes are named: another module may have written the texts.</summary>

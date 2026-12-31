@@ -7,9 +7,9 @@
 |---|---|---|
 | `e-invoice.accept-duplicate` | Receive duplicate anyway / Võta topelt arve siiski vastu | `inboundId`, `reason`, `commandId` |
 | `e-invoice.assign-vendor` | Assign vendor / Määra hankija | `inboundId`, `vendorId`, `commandId` |
-| `e-invoice.connect-channel` | Connect to the operator / Ühenda operaatoriga | `sendOnly`?, `commandId` |
+| `e-invoice.connect-channel` | Connect to the operator / Ühenda operaatoriga | `sendOnly`?, `environment`?, `commandId` |
 | `e-invoice.discard-inbound` | Discard inbound e-invoice / Jäta saabunud elektrooniline arve kõrvale | `inboundId`, `reason`, `commandId` |
-| `e-invoice.disconnect-channel` | Disconnect from the operator / Lõpeta ühendus operaatoriga | `commandId` |
+| `e-invoice.disconnect-channel` | Disconnect from the operator / Lõpeta ühendus operaatoriga | `environment`?, `commandId` |
 | `e-invoice.propose-purchase-invoice` | Propose purchase invoice / Paku ostuarve | `inboundId`, `lines`, `commandId` |
 | `e-invoice.reopen-inbound` | Reopen inbound e-invoice / Ava saabunud elektrooniline arve uuesti | `inboundId`, `reason`, `commandId` |
 | `e-invoice.send` | Send e-invoice / Saada elektrooniline arve | `documentType`, `documentNo`, `reason`?, `commandId` |

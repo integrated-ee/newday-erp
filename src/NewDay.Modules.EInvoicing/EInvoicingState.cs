@@ -640,6 +640,18 @@ public static class EInvoiceErrors
     [Text("en", "No connection request is pending.")]
     [Text("et", "Ühtegi ühendamise taotlust pole pooleli.")]
     public const string ConnectionNotPending = "e-invoice.connection-not-pending";
+
+    /// <summary>A connection request names another environment than the channel has, or none on a live channel (spec e-invoice-channel-seams, 24a).</summary>
+    [Text("en", "The request does not name the environment that the channel has now.")]
+    [Text("et", "Taotlus ei nimeta keskkonda, mis kanalil praegu on.")]
+    public const string EnvironmentNotConfirmed = "e-invoice.environment-not-confirmed";
+
+    /// <summary>A connection for receiving on a channel that cannot receive (24g).</summary>
+    [Text("en", "This channel cannot receive e-invoices.")]
+    [Text("et", "Selle kanali kaudu ei saa e-arveid vastu võtta.")]
+    [NextStep("en", "Connect the company for sending only.")]
+    [NextStep("et", "Ühenda ettevõte ainult saatmiseks.")]
+    public const string ReceivingNotSupported = "e-invoice.receiving-not-supported";
 }
 
 /// <summary>The approved English texts of codes that are also recorded with a document or a sync, said once.</summary>

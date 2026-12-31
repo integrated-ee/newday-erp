@@ -670,7 +670,9 @@ or record nothing (delivery status), so they need no change.
 Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision 24 (ES50-ES59, ES90-ES94).
 
 - **The command only records a request.** The handler checks that the company has a setup, that its channel is installed and
-  `Onboards`, and that no request is pending. Whether the company is connected does not matter: an agreement may exist from
+  `Onboards`, that the command's `Environment` is the described one (it must be given on a `live` channel, else
+  `e-invoice.environment-not-confirmed`), that a channel which cannot receive is asked for sending only
+  (`e-invoice.receiving-not-supported`), and that no request is pending. Whether the company is connected does not matter: an agreement may exist from
   before New Day.
 - **The outbound worker asks the operator** (`EInvoiceOutboundWorker.Connections.cs`), outside any transaction, and records the
   answer with a command id that comes from the request. After a crash the operator may be asked again. Only the pending request
@@ -680,18 +682,24 @@ Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decision
   with `e-invoice.channel-unavailable` or `e-invoice.channel-rejected`, and the text says that it is not known whether the
   operator carried it out.
 - **Unlike a send, it ends after 24 hours also when the operator has answered** and that could not be recorded, for a pending
-  request blocks the next one. Only while the database cannot take the end does it wait longer.
+  request blocks the next one. Within the 24 hours the operator is asked again after each pause, without a key to know a repeat
+  by. After them it is never called: only the recording of the end is tried again, until the database takes it.
 - **The row is written before the first call,** because a call leaves no other trace.
 - **Never in another environment than the one it was made in.** The request event names the environment the channel is described
   in (`Environment`). The worker calls the operator only when its connection has the same one; otherwise, or when an event has
   none, the request fails without a call.
+- **A connection counts only in the environment it was made in.** When the state has another one than the channel has now, or
+  none, `e-invoice.channel-status` says not connected, without the operator's text and last day, and `connectedElsewhere` tells
+  that the company was connected there. Connecting again is an ordinary request.
 - **A channel described as `Onboards` whose connection does not implement `IEInvoiceOnboarding`** fails the request at once.
 - A failure changes only the error, which stays until a request succeeds. After a disconnect there is no last day to confirm.
 - What the operator says is cleaned and cut like its other answers.
 
 ## Known limits and follow-ups
 
-
+- The operator's answer to a connection request is not kept with the waiting row (#1090, needs a migration). When it cannot be
+  recorded, the operator is asked again within the 24 hours, and after them the request ends as failed although the operator may
+  have said yes.
 - Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
   list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.

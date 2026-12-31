@@ -47,6 +47,7 @@ public enum EInvoiceConnectionOperation
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="SendOnly">True to send through the channel only; false to receive through it as well.</param>
+/// <param name="Environment">The environment of the channel that the person means: <c>local</c>, <c>test</c> or <c>live</c>. It must be the one the channel has when the command runs; on a <c>live</c> channel it must be given.</param>
 [ContractName("e-invoice.connect-channel")]
 [RequiresReason]
 [RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
@@ -54,19 +55,23 @@ public enum EInvoiceConnectionOperation
 [Label("et", "Ühenda operaatoriga")]
 public sealed record ConnectEInvoiceChannel(
     Guid CommandId,
-    [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly = false) : Command(CommandId);
+    [Label("en", "Send only"), Label("et", "Ainult saatmine")] bool SendOnly = false,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId);
 
 /// <summary>
 /// Asks the operator of the company's e-invoice channel to end the agreement (decision 24), also when New Day does not know of
 /// one. Only a person. Compensated by <see cref="ConnectEInvoiceChannel"/>.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
+/// <param name="Environment">The environment of the channel that the person means: <c>local</c>, <c>test</c> or <c>live</c>. It must be the one the channel has when the command runs; on a <c>live</c> channel it must be given.</param>
 [ContractName("e-invoice.disconnect-channel")]
 [RequiresReason]
 [RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
 [Label("en", "Disconnect from the operator")]
 [Label("et", "Lõpeta ühendus operaatoriga")]
-public sealed record DisconnectEInvoiceChannel(Guid CommandId) : Command(CommandId);
+public sealed record DisconnectEInvoiceChannel(
+    Guid CommandId,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId);
 
 /// <summary>Records what the operator answered to the pending connection request, or that it was given up. Only the outbound worker runs it.</summary>
 /// <param name="CommandId">The idempotency key.</param>
@@ -183,6 +188,7 @@ public sealed record EInvoiceConnectionState(
 /// <param name="Detail">The operator's text on the last acceptance, or null.</param>
 /// <param name="ConfirmBy">The last day for what it asks, or null.</param>
 /// <param name="Error">Why the last request failed, or null.</param>
+/// <param name="ConnectedElsewhere">Whether the company was connected in another environment than the channel has now; the other members then say nothing of that connection.</param>
 [Label("en", "Connection")]
 [Label("et", "Ühendus")]
 public sealed record EInvoiceConnectionView(
@@ -193,7 +199,8 @@ public sealed record EInvoiceConnectionView(
      Option("disconnect", "en", "Disconnect"), Option("disconnect", "et", "Ühenduse lõpetamine")] string? Pending,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail,
     [Label("en", "Confirm by"), Label("et", "Kinnitamise tähtaeg")] DateTimeOffset? ConfirmBy,
-    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Error"), Label("et", "Viga")] string? Error);
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Error"), Label("et", "Viga")] string? Error,
+    [Label("en", "Connected at another service"), Label("et", "Ühendatud teises teenuses")] bool ConnectedElsewhere = false);
 
 /// <summary>
 /// The one row of <see cref="EInvoicingReadNames.ChannelStatus"/> (ES91): the channel of the company's setup. No row when the
@@ -253,16 +260,27 @@ internal static class EInvoiceConnections
         .Query(QueryDefinition.For<EInvoiceChannelStatusRow>(EInvoicingReadNames.ChannelStatus, EInvoicingReadNames.Channel, StatusAsync));
 
     private static Decision Connect(ConnectEInvoiceChannel c, IReadContext reads) =>
-        Request(reads, channel => new EInvoiceChannelConnectRequested(channel.Code, c.SendOnly, channel.Environment));
+        Request(
+            reads,
+            c.Environment,
+            channel => channel.Receives || c.SendOnly
+                ? null
+                : new TypedError(
+                    EInvoiceErrors.ReceivingNotSupported,
+                    $"E-invoices cannot be received through the channel {channel.Code}, so the company can be connected for sending only.",
+                    "sendOnly",
+                    "channel-receives",
+                    new SuggestedCommand(EInvoicingHandlers.Name<ConnectEInvoiceChannel>(), "Connect for sending only: sendOnly true.")),
+            channel => new EInvoiceChannelConnectRequested(channel.Code, c.SendOnly, channel.Environment));
 
     private static Decision Disconnect(DisconnectEInvoiceChannel c, IReadContext reads) =>
-        Request(reads, channel => new EInvoiceChannelDisconnectRequested(channel.Code, channel.Environment));
+        Request(reads, c.Environment, _ => null, channel => new EInvoiceChannelDisconnectRequested(channel.Code, channel.Environment));
 
     /// <summary>
     /// A request to the operator of the channel in the company's setup. Whether the company is connected does not matter: an
     /// agreement may exist from before New Day, and the operator refuses by itself. That a person asks is the kernel's to check.
     /// </summary>
-    private static Decision Request(IReadContext reads, Func<EInvoiceChannelInfo, Event> request)
+    private static Decision Request(IReadContext reads, string? environment, Func<EInvoiceChannelInfo, TypedError?> refusal, Func<EInvoiceChannelInfo, Event> request)
     {
         var company = reads.Context.Company;
         if (reads.Get<EInvoicingSetup>(EInvoicingStreams.Setup(company)) is not { } setup)
@@ -283,6 +301,24 @@ internal static class EInvoiceConnections
         {
             return Decision.Refuse(new TypedError(
                 EInvoiceErrors.ConnectionNotNeeded, $"The channel {channel.Code} needs no connection: e-invoices are sent and received through it as it is.", "channel", "channel-onboards"));
+        }
+
+        // The person decided about one service of the operator. The channel may have another now, for example when an approval runs
+        // the command later. And nothing is agreed with the live service by default.
+        if (environment is null ? channel.Environment == EInvoiceEnvironments.Live : environment != channel.Environment)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.EnvironmentNotConfirmed,
+                environment is null
+                    ? $"The channel {channel.Code} is connected to the operator's live service; the request must say environment \"live\"."
+                    : $"The request is for another environment of the channel {channel.Code} than the one it has now, {channel.Environment}.",
+                "environment",
+                "environment-as-described"));
+        }
+
+        if (refusal(channel) is { } refused)
+        {
+            return Decision.Refuse(refused);
         }
 
         var stream = EInvoicingStreams.Connection(company, channel.Code);
@@ -344,6 +380,9 @@ internal static class EInvoiceConnections
         var state = info?.Onboards == true
             ? await EInvoiceStates.GetAsync<EInvoiceConnectionState>(scope.State, scope.Tenant, EInvoicingStreams.Connection(scope.Company, setup.Channel), cancellationToken).ConfigureAwait(false) ?? None(setup.Channel)
             : null;
+
+        // What was agreed at the operator's test service is nothing at the live one, nor the other way round (24f).
+        var elsewhere = state is not null && state.Environment != environment;
         var register = await RegisterAsync(scope, channel, environment, cancellationToken).ConfigureAwait(false);
         var waiting = await WaitingAsync(scope, cancellationToken).ConfigureAwait(false);
         return new QueryPage(
@@ -352,8 +391,8 @@ internal static class EInvoiceConnections
                     setup.Channel,
                     setup.Channel,
                     environment,
-                    state is null ? null : new EInvoiceConnectionView(state.Connected, state.SendOnly, state.Pending is { } pending ? Text(pending) : null, state.Detail, state.ConfirmBy, state.Error?.Message),
-                    state is null || register is null ? null : IsConfirmationMissing(state, register),
+                    state is null ? null : View(state, elsewhere),
+                    state is null || register is null ? null : !elsewhere && IsConfirmationMissing(state, register),
                     channel?.ReportsStatus,
 
                     // The mailbox is not built yet (#84).
@@ -369,6 +408,14 @@ internal static class EInvoiceConnections
                     info?.Receives),
             ],
             null);
+    }
+
+    private static EInvoiceConnectionView View(EInvoiceConnectionState state, bool elsewhere)
+    {
+        var pending = state.Pending is { } operation ? Text(operation) : null;
+        return elsewhere
+            ? new EInvoiceConnectionView(false, false, pending, null, null, state.Error?.Message, ConnectedElsewhere: state.Connected)
+            : new EInvoiceConnectionView(state.Connected, state.SendOnly, pending, state.Detail, state.ConfirmBy, state.Error?.Message);
     }
 
     /// <summary>

@@ -32,6 +32,8 @@ interface Connection {
   detail: string | null;
   confirmBy: string | null;
   error: string | null;
+  /** Connected in another environment than the channel has now: that says nothing here. */
+  connectedElsewhere?: boolean;
 }
 
 interface ChannelStatus {
@@ -50,12 +52,19 @@ interface ChannelStatus {
   receives?: boolean | null;
 }
 
-type Read = { status: 'loading' } | { status: 'failed' } | { status: 'none' } | { status: 'loaded'; row: ChannelStatus };
+type Read = { status: 'loading' } | { status: 'failed' } | { status: 'none' } | { status: 'loaded'; row: ChannelStatus; stale?: boolean };
 
 const ENVIRONMENTS: Readonly<Record<string, MessageKey>> = {
   local: 'eInvoicing.environment.local',
   test: 'eInvoicing.environment.test',
   live: 'eInvoicing.environment.live',
+};
+
+/** Where a request goes, in words: the person decides about this service, and the request names it. */
+const SERVICES: Readonly<Record<string, MessageKey>> = {
+  local: 'eInvoicing.service.local',
+  test: 'eInvoicing.service.test',
+  live: 'eInvoicing.service.live',
 };
 
 export function EInvoicingPage(): React.JSX.Element {
@@ -86,7 +95,8 @@ function EInvoicingView() {
       ([row]): Read => (row ? { status: 'loaded', row: row as unknown as ChannelStatus } : { status: 'none' }),
       (): Read => ({ status: 'failed' }),
     );
-    if (mine === reading.current) setRead(answer);
+    // A reading that fails later keeps what was read before, and with it an open dialog and its error.
+    if (mine === reading.current) setRead((before) => (answer.status === 'failed' && before.status === 'loaded' ? { ...before, stale: true } : answer));
   }, [client, company.id]);
 
   useEffect(() => {
@@ -118,6 +128,11 @@ function EInvoicingView() {
   return (
     <>
       {approval !== null && <ApprovalNotice approvalId={approval} />}
+      {read.stale && (
+        <p className="notice notice-warning" role="status">
+          {t('eInvoicing.failed')}
+        </p>
+      )}
       <Status row={read.row} />
       {(offered.length > 0 || pending) && (
         <div className="form-actions">
@@ -141,9 +156,9 @@ function EInvoicingView() {
       )}
       <RequestDialog
         command={asking}
-        channel={read.row.channel}
+        row={read.row}
         onClose={() => setAsking(null)}
-        onRefused={() => void load()}
+        onReread={load}
         onAccepted={(result) => {
           setAsking(null);
           setApproval(result.status === 'pending-approval' ? (result.approvalId ?? '') : null);
@@ -175,6 +190,12 @@ function Status({ row }: { row: ChannelStatus }) {
         <dd>{environment ? t(environment) : row.environment}</dd>
         <dt>{t('eInvoicing.connection')}</dt>
         <dd>{t(connection === null ? 'eInvoicing.notNeeded' : connection.connected ? 'eInvoicing.connected' : 'eInvoicing.notConnected')}</dd>
+        {connection?.connectedElsewhere && (
+          <>
+            <dt>{t('eInvoicing.earlier')}</dt>
+            <dd>{t('eInvoicing.connectedElsewhere')}</dd>
+          </>
+        )}
         {connection?.connected && (
           <>
             <dt>{t('eInvoicing.use')}</dt>
@@ -239,9 +260,9 @@ function Status({ row }: { row: ChannelStatus }) {
 
 interface RequestDialogProps {
   command: Command | null;
-  channel: string;
+  row: ChannelStatus;
   onClose: () => void;
-  onRefused: () => void;
+  onReread: () => Promise<void>;
   onAccepted: (result: CommandResult) => void;
 }
 
@@ -265,21 +286,24 @@ function RequestDialog({ command, ...rest }: RequestDialogProps) {
 
 function RequestForm({
   command,
-  channel,
+  row,
   busyRef,
   ids,
-  onRefused,
+  onReread,
   onAccepted,
 }: Omit<RequestDialogProps, 'command' | 'onClose'> & { command: Command; busyRef: React.RefObject<boolean>; ids: ReturnType<typeof useBoundIds<string>> }) {
   const { t } = useI18n();
   const { client, company } = useSession();
   const [reason, setReason] = useState('');
-  const [sendOnly, setSendOnly] = useState(true);
+  const [wantsSendOnly, setSendOnly] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<TypedError[]>([]);
   const [noAnswer, setNoAnswer] = useState(false);
   const id = useId();
   const connects = command === CONNECT;
+  const { channel, environment } = row;
+  const service = SERVICES[environment];
+  const sendOnly = wantsSendOnly || row.receives === false;
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -289,7 +313,7 @@ function RequestForm({
     setBusy(true);
     setErrors([]);
     setNoAnswer(false);
-    const content = { ...(connects ? { sendOnly } : {}), provenance: { reason: why } };
+    const content = { ...(connects ? { sendOnly } : {}), environment, provenance: { reason: why } };
     const key = JSON.stringify([command, content]);
     try {
       const result = await client.execute(command, { commandId: ids.send(key), ...content }, company.id);
@@ -300,8 +324,10 @@ function RequestForm({
         return;
       }
       setErrors(result.errors);
-      onRefused();
+      void onReread();
     } catch {
+      // It may have arrived: the page shows what the server knows before the person can send again.
+      await onReread();
       setNoAnswer(true);
     }
     busyRef.current = false;
@@ -312,9 +338,10 @@ function RequestForm({
     <form className="dialog-form" noValidate onSubmit={(event) => void send(event)}>
       <Dialog.Title className="dialog-title">{t(connects ? 'eInvoicing.connectTitle' : 'eInvoicing.disconnectTitle', { channel })}</Dialog.Title>
       <Dialog.Description className="dialog-text">{t(connects ? 'eInvoicing.connectText' : 'eInvoicing.disconnectText')}</Dialog.Description>
+      <p>{service ? t(service) : `${t('eInvoicing.environment')}: ${environment}`}</p>
       {connects && (
         <label>
-          <input {...NO_AUTOFILL} type="checkbox" checked={sendOnly} disabled={busy} onChange={(e) => setSendOnly(e.target.checked)} /> {t('eInvoicing.sendOnly')}
+          <input {...NO_AUTOFILL} type="checkbox" checked={sendOnly} disabled={busy || row.receives === false} onChange={(e) => setSendOnly(e.target.checked)} /> {t('eInvoicing.sendOnly')}
         </label>
       )}
       <div className="field">

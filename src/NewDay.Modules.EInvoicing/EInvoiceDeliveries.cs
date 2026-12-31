@@ -329,7 +329,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                     .LastOrDefault(e => EInvoiceOutboundWorker.IsRequest(e, attempt));
                 if (request is null)
                 {
-                    LeaveOut(stream, attempt, "Its send request is not in the event log.");
+                    LeaveOut(stream, attempt, "Its request is not in the event log.");
                 }
                 else if (await InTurnAsync(() => RecoverAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false) is { } outcome)
                 {
@@ -487,11 +487,19 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 return await MoveAsync(row, null, Missing, Missing, null, cancellationToken).ConfigureAwait(false);
             }
 
+            if (waitedLong && row.Answered && EInvoiceOutboundWorker.IsConnectionRequest(recorded))
+            {
+                // It blocks the next request, so it ends also when the operator has answered (24b, ES56a). The operator is not
+                // asked again: it has no key to know a repeat by. When the end cannot be recorded, only that is tried again.
+                var ended = await worker.GiveUpWaitingAsync(recorded, row.LastError, cancellationToken).ConfigureAwait(false);
+                retries.Forget(recorded);
+                await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
+                return ended;
+            }
+
             channel = await worker.ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false);
             var isOver = channel is not null && over.ContainsKey(channel);
-            // A connection request ends after its 24 hours even when the operator has answered: it blocks the next one, and
-            // nobody may ever answer it again (decision 24, ES56).
-            if (waitedLong && (!row.Answered || EInvoiceOutboundWorker.IsConnectionRequest(recorded)))
+            if (waitedLong && !row.Answered)
             {
                 return await LastTryAsync(row, recorded, channel, isOver, over, cancellationToken).ConfigureAwait(false);
             }

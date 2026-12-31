@@ -1,5 +1,5 @@
 {
-  "version": "sha256:e9109e6b5ff293b5",
+  "version": "sha256:5ef3709964920ee0",
   "languages": [
     "en",
     "et"
@@ -13886,6 +13886,18 @@
               "et": "Ainult saatmine"
             }
           },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -13917,6 +13929,19 @@
           "labels": {
             "en": "Send only",
             "et": "Ainult saatmine"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "environment",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Environment",
+            "et": "Keskkond"
           },
           "hints": {},
           "scale": null,
@@ -14034,6 +14059,18 @@
         "x-module": "e-invoicing",
         "type": "object",
         "properties": {
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment",
+              "et": "Keskkond"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -14056,7 +14093,21 @@
           "et": "Lõpeta ühendus operaatoriga"
         }
       },
-      "fields": [],
+      "fields": [
+        {
+          "path": "environment",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Environment",
+            "et": "Keskkond"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
       "scopes": [
         "setup.admin"
       ],
@@ -111462,6 +111513,15 @@
                 "et": "Viga"
               },
               "untrusted": true
+            },
+            {
+              "name": "connectedElsewhere",
+              "type": "boolean",
+              "required": true,
+              "label": {
+                "en": "Connected at another service",
+                "et": "Ühendatud teises teenuses"
+              }
             }
           ]
         },
@@ -145477,6 +145537,12 @@
           "et": "Pane kõigepealt kõrvale saabunud elektrooniline arve, millel see number on."
         }
       },
+      "e-invoice.environment-not-confirmed": {
+        "message": {
+          "en": "The request does not name the environment that the channel has now.",
+          "et": "Taotlus ei nimeta keskkonda, mis kanalil praegu on."
+        }
+      },
       "e-invoice.field-invalid": {
         "message": {
           "en": "A field's value is not valid.",
@@ -145679,6 +145745,16 @@
         "message": {
           "en": "The channel does not know the buyer as a receiver.",
           "et": "Kanal ei tunne ostjat vastuvõtjana."
+        }
+      },
+      "e-invoice.receiving-not-supported": {
+        "message": {
+          "en": "This channel cannot receive e-invoices.",
+          "et": "Selle kanali kaudu ei saa e-arveid vastu võtta."
+        },
+        "nextStep": {
+          "en": "Connect the company for sending only.",
+          "et": "Ühenda ettevõte ainult saatmiseks."
         }
       },
       "e-invoice.register-empty": {

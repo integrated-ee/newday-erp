@@ -120,7 +120,7 @@ public sealed partial class EInvoiceOutboundWorker
             // The operator has answered: the request waits and the operator is asked again, never "could not be reached".
             if (_options.Logger is { } logger)
             {
-                EInvoiceWorkerLog.AnswerNotRecorded(logger, channel.Code, channel.Environment, result.Accepted ? "accepted" : "refused", ConnectionType, request.Operation.ToString(), EInvoiceCause.ForLog(e));
+                EInvoiceWorkerLog.ConnectionAnswerNotRecorded(logger, channel.Code, channel.Environment, result.Accepted ? "accepted" : "refused", request.Operation == EInvoiceConnectionOperation.Connect ? "connect" : "disconnect", EInvoiceCause.ForLog(e));
             }
 
             throw new EInvoiceAnswerNotRecordedException(result.Accepted, e, "request");
