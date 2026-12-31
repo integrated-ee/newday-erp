@@ -520,6 +520,7 @@ public enum QueueItemKind
 /// <param name="DecidedBy">Who approved or rejected it; null while pending.</param>
 /// <param name="RejectionReason">Why it was rejected, or null.</param>
 /// <param name="Note">The rejection's note, or null.</param>
+/// <param name="OwnMayApprove">True when the caller is the person the asking agent acts for and may approve it now (spec docs/specs/agent-journals.md decision 6).</param>
 public sealed record ApprovalResponse(
     string Id,
     ApprovalStatus Status,
@@ -536,7 +537,8 @@ public sealed record ApprovalResponse(
     bool Vouched,
     ApprovalActor? DecidedBy,
     RejectionReason? RejectionReason,
-    [AgentVisible(TrustReasons.CompanyText)] string? Note);
+    [AgentVisible(TrustReasons.CompanyText)] string? Note,
+    bool OwnMayApprove = false);
 
 /// <summary>An actor of a request.</summary>
 /// <param name="Kind">Person, agent, plugin or system.</param>

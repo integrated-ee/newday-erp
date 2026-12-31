@@ -129,6 +129,9 @@ public enum ConsequenceClass
 
     /// <summary>An address.</summary>
     Address,
+
+    /// <summary>A general journal posted or reversed by hand (spec docs/specs/agent-journals.md decision 1).</summary>
+    ManualJournal,
 }
 
 /// <summary>Marks a command type that can change data of a <see cref="Kernel.ConsequenceClass"/> (spec policy-engine decision 7).</summary>
@@ -384,6 +387,9 @@ public enum RejectionReason
 /// system, or a person whose sign-in time was not known): only an approval asked for by a person signed in may run a
 /// command marked <see cref="RequiresSignedInPersonAttribute"/>. Null on an approval stored before the flag was recorded.
 /// </param>
+/// <param name="OwnPersonMayApprove">
+/// True when the person the asking agent acts for may approve the request (spec docs/specs/agent-journals.md decision 3); null means no.
+/// </param>
 [ContractName("approval.requested")]
 [Label("en", "Approval requested")]
 [Label("et", "Kinnitust taotletud")]
@@ -400,7 +406,8 @@ public sealed record ApprovalRequested(
     IReadOnlyList<ProvenanceSeal>? ProvenanceSealedFor = null,
     IReadOnlyList<ProposedStep>? FollowUps = null,
     IReadOnlyList<PolicyFactsEntry>? Facts = null,
-    bool? RequestedBySignedInPerson = null) : Event, IProvenanceCarrier;
+    bool? RequestedBySignedInPerson = null,
+    [Label("en", "The agent's own person may approve"), Label("et", "Agendi enda inimene võib kinnitada")] bool? OwnPersonMayApprove = null) : Event, IProvenanceCarrier;
 
 /// <summary>A person approved; the stored commands follow in the same plan.</summary>
 /// <param name="ApprovalId">The approval id.</param>
@@ -448,6 +455,7 @@ public sealed record ApprovalRejected(Guid ApprovalId, Actor RejectedBy, Rejecti
 /// for an approval stored before the flag was recorded, which never runs a command marked
 /// <see cref="RequiresSignedInPersonAttribute"/>.
 /// </param>
+/// <param name="OwnPersonMayApprove">Whether the person the asking agent acts for may approve it (<see cref="ApprovalRequested.OwnPersonMayApprove"/>); null means no.</param>
 public sealed record ApprovalState(
     Guid ApprovalId,
     Guid PlanId,
@@ -465,7 +473,8 @@ public sealed record ApprovalState(
     IReadOnlyList<ProvenanceSeal>? ProvenanceSealedFor = null,
     IReadOnlyList<ProposedStep>? FollowUps = null,
     IReadOnlyList<PolicyFactsEntry>? Facts = null,
-    bool? RequestedBySignedInPerson = null) : IProvenanceCarrier;
+    bool? RequestedBySignedInPerson = null,
+    bool? OwnPersonMayApprove = null) : IProvenanceCarrier;
 
 /// <summary>
 /// The kernel's internal command that stores a plan for approval (spec policy-engine decision 5): the kernel commits it
