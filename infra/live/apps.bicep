@@ -59,6 +59,15 @@ param entraClientId string = ''
 @description('Id of the one Entra directory (tenant) whose users may sign in. Needed with entraClientId.')
 param entraTenantId string = ''
 
+@description('Codes of the e-invoice channels the server must have a connection for, separated by commas; empty requires none. The server and the migration job both get it.')
+param requiredChannels string = ''
+
+@description('More settings of the server: { name, value }. No secrets: the values are kept in the deployment history. deploy.sh refuses one that the template sets itself.')
+param extraSettings array = []
+
+@description('More settings of the server whose value is a secret: { name, vaultSecret }, where vaultSecret is the name of a secret in the vault, never its value.')
+param extraSecrets array = []
+
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
 }
@@ -128,7 +137,12 @@ var serverSecrets = concat([
 ], entraSignIn ? [
   // The app registration's certificate (entra.sh has Key Vault make it; the registration holds its public half).
   { name: 'identity-entra-client-certificate', keyVaultUrl: '${kvSecret}identity-entra-client', identity: serverIdentityId }
-] : [])
+] : [], map(union(map(extraSecrets, setting => setting.vaultSecret), []), name => {
+  // The prefix keeps them apart from the names above; deploy.sh also knows by it what a hoster named.
+  name: 'ext-${name}'
+  keyVaultUrl: '${kvSecret}${name}'
+  identity: serverIdentityId
+}))
 
 // People sign in with their Microsoft work account. The registration is multi-tenant because the server
 // accepts only the multi-tenant authority and checks the directory itself: AllowedTenants is the one
@@ -138,6 +152,16 @@ var entraEnv = entraSignIn ? [
   { name: 'Identity__Entra__AllowedTenants__0', value: entraTenantId }
   { name: 'Secrets__identity-entra-client-certificate', secretRef: 'identity-entra-client-certificate' }
 ] : []
+
+// The server does not start, and `migrate` changes nothing, in a build that lacks one of these channels (#819).
+// Left out when none is required.
+var requiredChannelsEnv = empty(requiredChannels) ? [] : [
+  { name: 'EInvoicing__RequiredChannels', value: requiredChannels }
+]
+
+// What a hoster's own modules need. server-settings.sh refuses a name that is set below or above: it reads the names
+// out of this file, so write each setting as `{ name: '...',` on a line of its own.
+var extraEnv = concat(extraSettings, map(extraSecrets, setting => { name: setting.name, secretRef: 'ext-${setting.vaultSecret}' }))
 
 var serverEnv = concat([
   // Staging, not Production: the product cannot yet create a tenant or a first administrator there (spec
@@ -168,7 +192,7 @@ var serverEnv = concat([
   { name: 'Secrets__identity-signing-certificate', secretRef: 'identity-signing-certificate' }
   { name: 'Secrets__identity-encryption-certificate', secretRef: 'identity-encryption-certificate' }
   { name: 'Secrets__identity-dev-password-admin', secretRef: 'identity-dev-password-admin' }
-], entraEnv)
+], entraEnv, requiredChannelsEnv, extraEnv)
 
 var webEnv = [
   { name: 'API_ORIGIN', value: apiOrigin }
@@ -356,13 +380,13 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
           image: serverImage
           args: [ 'migrate' ]
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: [
+          env: concat([
             { name: 'ASPNETCORE_ENVIRONMENT', value: 'Staging' }
             { name: 'ConnectionStrings__newday', value: '${database};Username=${ownerLogin}' }
             { name: 'PGPASSWORD', secretRef: 'db-owner-password' }
             { name: 'Database__AppRole', value: appRole }
             { name: 'Secrets__db-app-password', secretRef: 'db-app-password' }
-          ]
+          ], requiredChannelsEnv)
         }
       ]
     }

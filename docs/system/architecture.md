@@ -422,7 +422,9 @@ The templates and scripts of both hold no identifier of a real environment (#654
 address, the deploying service principal's id and the ids of live's Entra app registration and directory come from
 the environment or from the git-ignored `infra/.env`
 (`infra/env.example` shows the names), which `infra/env.sh` loads for `infra/dev/*.sh`, `infra/live/*.sh` and
-`tools/publish-docs.sh`.
+`tools/publish-docs.sh`. A hoster's own server for `live` is described there too (#819): the e-invoice channels it must
+have, further settings, the names of Key Vault secrets for its modules, and its Dockerfile. `infra/live/deploy.sh` checks
+these against the template and passes them on; without them the environment is the one this repository describes.
 
 ## Known gaps
 
