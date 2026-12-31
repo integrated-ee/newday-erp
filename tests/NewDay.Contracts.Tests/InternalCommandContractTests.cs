@@ -23,6 +23,7 @@ public sealed class InternalCommandContractTests
         "documents.set-company-logo", // the company logo (#503, increment B), CL16
         "e-invoice.receive",
         "e-invoice.record-auto-send-refusal",
+        "e-invoice.record-connection-result", // #84, decision 24
         "e-invoice.record-delivery-status",
         "e-invoice.record-delivery-unconfirmed", // #1028, decision 53
         "e-invoice.record-duplicate",

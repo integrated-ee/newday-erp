@@ -22,6 +22,8 @@ public sealed class PersonOnlyCommandTests
         ("annual-report.record-filing", "annual-report.person-required", "file-by-person", null),
         ("bank-import.confirm", "bank-import.needs-person", "import-confirmed-by-person", "proposalId"),
         ("company.unarchive", "company.unarchive-needs-person", "person-required", null),
+        ("e-invoice.connect-channel", "e-invoice.needs-person", "connected-by-person", null),
+        ("e-invoice.disconnect-channel", "e-invoice.needs-person", "connected-by-person", null),
         ("payment-file.create", "payment-file.needs-person", "payment-file-by-person", null),
         ("payment-file.regenerate", "payment-file.needs-person", "payment-file-by-person", null),
         ("vat.amend-return", "vat.person-required", "file-by-person", null),
