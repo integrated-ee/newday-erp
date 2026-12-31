@@ -648,7 +648,7 @@ public static class EInvoiceErrors
 
     /// <summary>A connection for receiving on a channel that cannot receive (24g).</summary>
     [Text("en", "This channel cannot receive e-invoices.")]
-    [Text("et", "Selle kanali kaudu ei saa e-arveid vastu võtta.")]
+    [Text("et", "Selle kanali kaudu ei saa elektroonilisi arveid vastu võtta.")]
     [NextStep("en", "Connect the company for sending only.")]
     [NextStep("et", "Ühenda ettevõte ainult saatmiseks.")]
     public const string ReceivingNotSupported = "e-invoice.receiving-not-supported";

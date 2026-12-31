@@ -1,5 +1,5 @@
 {
-  "version": "sha256:5ef3709964920ee0",
+  "version": "sha256:111046cfd21728ab",
   "languages": [
     "en",
     "et"
@@ -145750,7 +145750,7 @@
       "e-invoice.receiving-not-supported": {
         "message": {
           "en": "This channel cannot receive e-invoices.",
-          "et": "Selle kanali kaudu ei saa e-arveid vastu võtta."
+          "et": "Selle kanali kaudu ei saa elektroonilisi arveid vastu võtta."
         },
         "nextStep": {
           "en": "Connect the company for sending only.",
