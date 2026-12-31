@@ -239,22 +239,25 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// <summary>The cause a row that was given back to a pending request starts with (decision 11a).</summary>
     private const string NoRow = "The request was pending without a waiting row when the send loop started.";
 
+    /// <summary>The cause of the row a connection request gets before the operator is asked.</summary>
+    private const string NoAnswerYet = "The operator has not answered yet.";
+
     private static readonly int[] PauseMinutes = [1, 2, 4, 8, 15];
 
     /// <summary>A next try further ahead than this is from before the clock was set back: no wait is longer than half of it.</summary>
     private static readonly TimeSpan FarAhead = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// The pending requests that cannot be looked at until the server starts again, by stream and attempt: each was logged once,
-    /// and the recoveries leave it out (decision 11a as changed on 23 Dec 2026).
+    /// The pending requests that cannot be looked at until the server starts again, by stream and attempt (a connection
+    /// request: its version): each was logged once, and the recoveries leave it out (decision 11a as changed on 23 Dec 2026).
     /// </summary>
-    private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _leftOut = new();
+    private readonly ConcurrentDictionary<(StreamId Stream, long Attempt), bool> _leftOut = new();
 
     /// <summary>
     /// The pending requests whose last look failed for another reason, by stream and attempt: the first failure was logged, and the
     /// next ones are not, until the request has been looked at.
     /// </summary>
-    private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _notRecovered = new();
+    private readonly ConcurrentDictionary<(StreamId Stream, long Attempt), bool> _notRecovered = new();
 
     /// <summary>The rows that are past their 24 hours and still there, with the hours that the log told last.</summary>
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _told = new();
@@ -323,7 +326,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             try
             {
                 var request = (await log.ReadStreamAsync(tenant, stream, cancellationToken).ConfigureAwait(false))
-                    .LastOrDefault(e => e.Event is EInvoiceSendRequested r && r.Attempt == attempt);
+                    .LastOrDefault(e => EInvoiceOutboundWorker.IsRequest(e, attempt));
                 if (request is null)
                 {
                     LeaveOut(stream, attempt, "Its send request is not in the event log.");
@@ -413,6 +416,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return outcome;
         }
 
+        // The event of a connection request does not name its environment, so its row says it before the operator is asked: a
+        // server that dies in the call, or is started again for another environment, finds it there (decision 24).
+        var askedNow = row is null && await worker.WillAskForConnectionAsync(recorded, cancellationToken).ConfigureAwait(false);
+        if (askedNow)
+        {
+            var now = time.GetUtcNow();
+            row = new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, FirstFailure(calledBefore, recorded, now), now + Pause(1), 1, NoAnswerYet, worker.ConnectionEnvironment(recorded)!);
+            await waiting.AddAsync(row, cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
             outcome = await retries.HandleAsync(worker, recorded, row?.Environment, cancellationToken).ConfigureAwait(false);
@@ -420,6 +433,12 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         catch (Exception e) when (MustWait(e))
         {
             var now = time.GetUtcNow();
+            if (askedNow)
+            {
+                await waiting.SaveAsync(row! with { NextAt = now + Wait(e, 1), LastError = EInvoiceCause.Of(e), Answered = e is EInvoiceAnswerNotRecordedException }, cancellationToken).ConfigureAwait(false);
+                return Waits(recorded);
+            }
+
             var environment = await worker.EnvironmentOfAsync(recorded, cancellationToken).ConfigureAwait(false);
             await waiting.AddAsync(
                 new EInvoiceWaiting(
@@ -578,9 +597,10 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return null;
         }
 
-        if (((EInvoiceSendRequested)recorded.Event).Environment is not { } environment)
+        if (worker.MadeIn(recorded) is not { } environment)
         {
-            // An older request: the worker records it as failed without a call, as when the log delivers it (decision 11a).
+            // An older request, or a connection request from before this server started: the worker records it as failed without a
+            // call, as when the log delivers it (decision 11a).
             var outcome = await worker.HandleAsync(recorded, mayCall: false, madeFor: null, mayAskForPdf: false, cancellationToken).ConfigureAwait(false);
             return outcome.Kind == EInvoiceOutcomeKind.AlreadyRecorded ? null : outcome;
         }
@@ -612,7 +632,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// </summary>
     private async Task<bool> MayHaveBeenCalledBeforeAsync(RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        if (recorded.Event is not EInvoiceSendRequested)
+        if (recorded.Event is not (EInvoiceSendRequested or EInvoiceChannelConnectRequested or EInvoiceChannelDisconnectRequested))
         {
             return false;
         }
@@ -647,7 +667,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         calledBefore && recorded.CommittedAt < now ? recorded.CommittedAt : now;
 
     /// <summary>A request the recoveries leave out until the server starts again: it is logged once.</summary>
-    private void LeaveOut(StreamId stream, int attempt, string cause)
+    private void LeaveOut(StreamId stream, long attempt, string cause)
     {
         if (_leftOut.TryAdd((stream, attempt), true))
         {

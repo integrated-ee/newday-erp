@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NewDay.Host;
@@ -147,6 +148,10 @@ public static class EInvoicingServer
             services.AddHostedService<EInvoicePollLeaseTableStartup>();
         }
 
+        // What the query e-invoice.channel-status reads besides state (spec e-invoice-channel-seams, ES91).
+        services.TryAddSingleton<IEInvoiceReceiverStore>(sp => new PostgresEInvoiceReceiverStore(sp.GetRequiredService<NpgsqlDataSource>()));
+        services.TryAddSingleton<IEInvoiceWaitStore>(sp => new PostgresEInvoiceWaitStore(sp.GetRequiredService<NpgsqlDataSource>()));
+
         services.AddHostedService<EInvoicingWorker>();
 
         // E-invoices that come to the inbox (mail, upload) are handed on to e-invoice.receive (spec inbox-hand-on §1).
@@ -203,6 +208,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     /// <summary>This instance's name in the poll leases (for diagnostics).</summary>
     private readonly string _holder = $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";
+
+    /// <summary>When this server started, before it takes any command: its channels' environments are the same from here on (decision 24).</summary>
+    private readonly DateTimeOffset _startedAt = ClockOf(services).GetUtcNow();
 
     /// <summary>The pause after an unreachable answer: the channel is the same for every tenant, so there is one per process.</summary>
     private readonly EInvoiceCallPause _pause = new(ClockOf(services));
@@ -389,7 +397,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        if (recorded.Event is not (EInvoiceSendRequested or NewDay.Modules.Sales.SalesInvoicePosted or NewDay.Modules.Sales.SalesCreditMemoPosted))
+        if (recorded.Event is not (EInvoiceSendRequested or EInvoiceChannelConnectRequested or EInvoiceChannelDisconnectRequested or NewDay.Modules.Sales.SalesInvoicePosted or NewDay.Modules.Sales.SalesCreditMemoPosted))
         {
             return;
         }
@@ -723,7 +731,8 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 AttachPdf: installed.Documents && services.GetService<IPdfRenderer>() is not null,
                 Time: clock,
                 StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(_poll),
-                Logger: logger);
+                Logger: logger,
+                StartedAt: _startedAt);
             var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
             var outbound = new EInvoiceOutboundWorker(
                 kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder, new PostgresEInvoiceReceiverStore(dataSource), _pause)

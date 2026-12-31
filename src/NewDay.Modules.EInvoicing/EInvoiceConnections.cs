@@ -1,4 +1,5 @@
 using NewDay.Kernel;
+using NewDay.Modules.Finance;
 
 namespace NewDay.Modules.EInvoicing;
 
@@ -48,6 +49,7 @@ public enum EInvoiceConnectionOperation
 /// <param name="SendOnly">True to send through the channel only; false to receive through it as well.</param>
 [ContractName("e-invoice.connect-channel")]
 [RequiresReason]
+[RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
 [Label("en", "Connect to the operator")]
 [Label("et", "Ühenda operaatoriga")]
 public sealed record ConnectEInvoiceChannel(
@@ -61,6 +63,7 @@ public sealed record ConnectEInvoiceChannel(
 /// <param name="CommandId">The idempotency key.</param>
 [ContractName("e-invoice.disconnect-channel")]
 [RequiresReason]
+[RequiresSignedInPerson(EInvoiceErrors.NeedsPerson, "connected-by-person")]
 [Label("en", "Disconnect from the operator")]
 [Label("et", "Lõpeta ühendus operaatoriga")]
 public sealed record DisconnectEInvoiceChannel(Guid CommandId) : Command(CommandId);
@@ -156,7 +159,8 @@ public sealed record EInvoiceChannelConnectionFailed(
 /// <param name="Pending">The request that has no answer yet, or null.</param>
 /// <param name="Detail">The operator's text on the last acceptance, or null.</param>
 /// <param name="ConfirmBy">The last day for what it asks, or null.</param>
-/// <param name="Error">Why the last request failed, or null.</param>
+/// <param name="Error">Why the last request failed, or null; it stays until one succeeds.</param>
+/// <param name="PendingSendOnly">What a pending connect asks for: to send only, or to receive as well; null when none is pending.</param>
 public sealed record EInvoiceConnectionState(
     string Channel,
     bool Connected,
@@ -165,7 +169,8 @@ public sealed record EInvoiceConnectionState(
     EInvoiceConnectionOperation? Pending,
     [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
     DateTimeOffset? ConfirmBy,
-    EInvoiceProblem? Error);
+    EInvoiceProblem? Error,
+    bool? PendingSendOnly = null);
 
 /// <summary>The connection of a channel, as <see cref="EInvoiceChannelStatusRow"/> shows it.</summary>
 /// <param name="Connected">Whether the company is connected.</param>
@@ -207,6 +212,7 @@ public sealed record EInvoiceConnectionView(
 /// <param name="WaitingCount">How many documents of the company wait to be sent.</param>
 /// <param name="WaitingSince">Since when the one that waits longest does, or null.</param>
 /// <param name="WaitingError">Why that one waits, or null.</param>
+/// <param name="Receives">Whether e-invoices can be received through the channel, by its description; null without one.</param>
 [Label("en", "E-invoice channel")]
 [Label("et", "Elektrooniliste arvete kanal")]
 public sealed record EInvoiceChannelStatusRow(
@@ -224,9 +230,10 @@ public sealed record EInvoiceChannelStatusRow(
     [Label("en", "Company is in the receiver list"), Label("et", "Ettevõte on vastuvõtjate nimekirjas")] bool? OwnCompanyListed,
     [Label("en", "Waiting documents"), Label("et", "Ootel dokumente")] int WaitingCount,
     [Label("en", "Waiting since"), Label("et", "Ootel alates")] DateTimeOffset? WaitingSince,
-    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Waiting because"), Label("et", "Ootamise põhjus")] string? WaitingError);
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Waiting because"), Label("et", "Ootamise põhjus")] string? WaitingError,
+    [Label("en", "Can receive"), Label("et", "Saab vastu võtta")] bool? Receives = null);
 
-/// <summary>The handlers, the fold and the read of a company's connection to a channel (decision 24). Not built yet (#84).</summary>
+/// <summary>The handlers, the fold and the read of a company's connection to a channel (decision 24).</summary>
 internal static class EInvoiceConnections
 {
     internal static IModuleBuilder Register(IModuleBuilder builder) => builder
@@ -241,13 +248,167 @@ internal static class EInvoiceConnections
         .Handle<RecordEInvoiceConnectionResult>(RecordResult)
         .Query(QueryDefinition.For<EInvoiceChannelStatusRow>(EInvoicingReadNames.ChannelStatus, EInvoicingReadNames.Channel, StatusAsync));
 
-    private static Decision Connect(ConnectEInvoiceChannel c, IReadContext reads) => throw new NotImplementedException();
+    private static Decision Connect(ConnectEInvoiceChannel c, IReadContext reads) =>
+        Request(reads, channel => new EInvoiceChannelConnectRequested(channel, c.SendOnly));
 
-    private static Decision Disconnect(DisconnectEInvoiceChannel c, IReadContext reads) => throw new NotImplementedException();
+    private static Decision Disconnect(DisconnectEInvoiceChannel c, IReadContext reads) =>
+        Request(reads, channel => new EInvoiceChannelDisconnectRequested(channel));
 
-    private static Decision RecordResult(RecordEInvoiceConnectionResult c, IReadContext reads) => throw new NotImplementedException();
+    /// <summary>
+    /// A request to the operator of the channel in the company's setup. Whether the company is connected does not matter: an
+    /// agreement may exist from before New Day, and the operator refuses by itself. That a person asks is the kernel's to check.
+    /// </summary>
+    private static Decision Request(IReadContext reads, Func<string, Event> request)
+    {
+        var company = reads.Context.Company;
+        if (reads.Get<EInvoicingSetup>(EInvoicingStreams.Setup(company)) is not { } setup)
+        {
+            return Decision.Refuse(EInvoicingHandlers.NotSetUp());
+        }
 
-    private static EInvoiceConnectionState? Fold(EInvoiceConnectionState? state, Event @event) => throw new NotImplementedException();
+        if (reads.Provide(EInvoiceProviders.Slot, EInvoiceProvidersRequest.All).Channel(setup.Channel) is not { } channel)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.ChannelUnknown,
+                $"The company's e-invoicing setup names the channel {setup.Channel}, which is not installed.",
+                "channel",
+                "channel-installed"));
+        }
 
-    private static Task<QueryPage> StatusAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken) => throw new NotImplementedException();
+        if (!channel.Onboards)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.ConnectionNotNeeded, $"The channel {channel.Code} needs no connection: e-invoices are sent and received through it as it is.", "channel", "channel-onboards"));
+        }
+
+        var stream = EInvoicingStreams.Connection(company, channel.Code);
+        if (reads.Get<EInvoiceConnectionState>(stream)?.Pending is { } pending)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.ConnectionPending,
+                $"The operator of {channel.Code} has not answered the last request to {Text(pending)} yet; wait for its answer.",
+                "channel",
+                "one-request-at-a-time"));
+        }
+
+        return Decision.Emit(stream, request(channel.Code));
+    }
+
+    private static Decision RecordResult(RecordEInvoiceConnectionResult c, IReadContext reads)
+    {
+        var stream = EInvoicingStreams.Connection(reads.Context.Company, c.Channel);
+        if (reads.Get<EInvoiceConnectionState>(stream) is not { Pending: { } pending } state)
+        {
+            return Decision.Refuse(new TypedError(
+                EInvoiceErrors.ConnectionNotPending, $"No request to the operator of {c.Channel} waits for an answer.", "channel", "request-pending"));
+        }
+
+        var detail = string.IsNullOrWhiteSpace(c.Detail) ? null : c.Detail;
+        return Decision.Emit(stream, (c.Accepted, pending) switch
+        {
+            (false, _) => new EInvoiceChannelConnectionFailed(c.Channel, pending, c.Code ?? EInvoiceErrors.ChannelRejected, c.Message ?? "no reason given"),
+            (true, EInvoiceConnectionOperation.Connect) => new EInvoiceChannelConnected(c.Channel, c.Environment, state.PendingSendOnly ?? false, detail, c.ConfirmBy),
+            _ => new EInvoiceChannelDisconnected(c.Channel, c.Environment, detail),
+        });
+    }
+
+    /// <summary>A failure changes only the error: the company stays connected, or not, as it was, with what the operator said then.</summary>
+    private static EInvoiceConnectionState? Fold(EInvoiceConnectionState? state, Event @event) => @event switch
+    {
+        EInvoiceChannelConnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Connect, PendingSendOnly = e.SendOnly },
+        EInvoiceChannelDisconnectRequested e => (state ?? None(e.Channel)) with { Pending = EInvoiceConnectionOperation.Disconnect, PendingSendOnly = null },
+        EInvoiceChannelConnected e => new EInvoiceConnectionState(e.Channel, true, e.SendOnly, e.Environment, null, e.Detail, e.ConfirmBy, null),
+        EInvoiceChannelDisconnected e => new EInvoiceConnectionState(e.Channel, false, false, e.Environment, null, e.Detail, null, null),
+        EInvoiceChannelConnectionFailed e => (state ?? None(e.Channel)) with { Pending = null, PendingSendOnly = null, Error = new EInvoiceProblem(e.Code, e.Message) },
+        _ => state,
+    };
+
+    private static EInvoiceConnectionState None(string channel) => new(channel, false, false, null, null, null, null, null);
+
+    private static string Text(EInvoiceConnectionOperation operation) => operation == EInvoiceConnectionOperation.Connect ? "connect" : "disconnect";
+
+    private static async Task<QueryPage> StatusAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
+    {
+        if (await EInvoiceStates.GetAsync<EInvoicingSetup>(scope.State, scope.Tenant, EInvoicingStreams.Setup(scope.Company), cancellationToken).ConfigureAwait(false) is not { } setup)
+        {
+            return new QueryPage([], null);
+        }
+
+        var info = Service<InstalledEInvoiceProviders>(scope)?.Providers.Channel(setup.Channel);
+        var channel = Service<IEnumerable<IEInvoiceChannel>>(scope)?.FirstOrDefault(c => c.Code == setup.Channel);
+        var environment = info?.Environment ?? channel?.Environment ?? EInvoiceEnvironments.Local;
+        var state = info?.Onboards == true
+            ? await EInvoiceStates.GetAsync<EInvoiceConnectionState>(scope.State, scope.Tenant, EInvoicingStreams.Connection(scope.Company, setup.Channel), cancellationToken).ConfigureAwait(false) ?? None(setup.Channel)
+            : null;
+        var register = await RegisterAsync(scope, channel, environment, cancellationToken).ConfigureAwait(false);
+        var waiting = await WaitingAsync(scope, cancellationToken).ConfigureAwait(false);
+        return new QueryPage(
+            [
+                new EInvoiceChannelStatusRow(
+                    setup.Channel,
+                    setup.Channel,
+                    environment,
+                    state is null ? null : new EInvoiceConnectionView(state.Connected, state.SendOnly, state.Pending is { } pending ? Text(pending) : null, state.Detail, state.ConfirmBy, state.Error?.Message),
+                    state is null || register is null ? null : IsConfirmationMissing(state, register),
+                    channel?.ReportsStatus,
+
+                    // The mailbox is not built yet (#84).
+                    LastReceiveAt: null,
+                    LastReceiveError: null,
+                    register?.Status.LastSuccessAt,
+                    register?.Status.LastSuccessAt is null ? null : register.Status.Count,
+                    register?.Status.ErrorMessage,
+                    register?.Listed,
+                    waiting.Count,
+                    waiting.Count == 0 ? null : waiting[0].FirstFailureAt,
+                    waiting.Count == 0 ? null : waiting[0].LastError,
+                    info?.Receives),
+            ],
+            null);
+    }
+
+    /// <summary>
+    /// Whether the last day to confirm passed without effect: the receiver list was read after it and does not have a company
+    /// that is to receive. A list read before that day says nothing, however late it is now.
+    /// </summary>
+    private static bool IsConfirmationMissing(EInvoiceConnectionState state, ReceiverCopy register) =>
+        state is { Connected: true, SendOnly: false, ConfirmBy: { } confirmBy } && register.Status.LastSuccessAt > confirmBy && register.Listed == false;
+
+    /// <summary>The copy of the channel's receiver list and whether the company is in it (null before the first list); null for a channel without one.</summary>
+    private static async Task<ReceiverCopy?> RegisterAsync(ReadScope scope, IEInvoiceChannel? channel, string environment, CancellationToken cancellationToken)
+    {
+        if (channel is not IEInvoiceReceiverRegister numbers || Service<IEInvoiceReceiverStore>(scope) is not { } store)
+        {
+            return null;
+        }
+
+        var status = await store.StatusAsync(channel.Code, environment, cancellationToken).ConfigureAwait(false);
+        if (status.LastSuccessAt is null)
+        {
+            return new ReceiverCopy(status, null);
+        }
+
+        // Under the number the channel's list would have the company with, as for any buyer (decision 9).
+        var account = await EInvoiceStates.AccountAsync(scope.State, scope.Tenant, scope.Company, cancellationToken).ConfigureAwait(false);
+        var company = await EInvoiceStates.GetAsync<CompanyState>(scope.State, scope.Tenant, FinanceStreams.Company(scope.Company), cancellationToken).ConfigureAwait(false);
+        var address = company?.Country is { } country ? new EInvoiceAddress(null, null, null, country) : null;
+        var number = EInvoiceRegisterSync.Number(numbers.NumberOf(new EInvoiceParty(company?.Name ?? "", account.RegistrationNumber, account.VatNumber, address, null)));
+        return new ReceiverCopy(status, number.Length > 0 && await store.ContainsAsync(channel.Code, environment, number, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>The company's documents that wait, the longest first. A connection request that waits is no document.</summary>
+    private static async Task<IReadOnlyList<EInvoiceWaiting>> WaitingAsync(ReadScope scope, CancellationToken cancellationToken) =>
+        Service<IEInvoiceWaitStore>(scope) is { } store
+            ?
+            [
+                .. (await store.ListAsync(scope.Tenant, cancellationToken).ConfigureAwait(false))
+                    .Where(r => r.Stream.Category != EInvoicingStreams.ConnectionCategory && EInvoicingStreams.CompanyOf(r.Stream.Key) == scope.Company)
+                    .OrderBy(r => r.FirstFailureAt),
+            ]
+            : [];
+
+    private static T? Service<T>(ReadScope scope)
+        where T : class => scope.Services?.GetService(typeof(T)) as T;
+
+    private sealed record ReceiverCopy(EInvoiceRegisterStatus Status, bool? Listed);
 }

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:19967f8e1cf2f9cf",
+  "version": "sha256:65ac2c4d7f3e7e1f",
   "languages": [
     "en",
     "et"
@@ -13926,7 +13926,8 @@
       "scopes": [
         "setup.admin"
       ],
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "e-invoice.discard-inbound",
@@ -14059,7 +14060,8 @@
       "scopes": [
         "setup.admin"
       ],
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "e-invoice.propose-purchase-invoice",
@@ -111540,6 +111542,15 @@
             "et": "Ootamise põhjus"
           },
           "untrusted": true
+        },
+        {
+          "name": "receives",
+          "type": "boolean",
+          "required": false,
+          "label": {
+            "en": "Can receive",
+            "et": "Saab vastu võtta"
+          }
         }
       ],
       "filters": [],
