@@ -30,24 +30,55 @@ public sealed class SecondPersonScheduleTests
         Assert.Null(kit.Kernel.State<ScheduleState>(Schedules.Record(Company, Code)));
     }
 
-    [Fact]
-    public void SP22_a_schedule_does_not_restore_it()
+    /// <summary>Off, then on: version 1 of the record says off.</summary>
+    private static SchedulingKit OffThenOn()
     {
-        // [SCENARIO] SP22: off, then on; the schedule would restore version 1, off.
         var kit = new SchedulingKit();
-        kit.GivenAs(
+        return kit.GivenAs(
             TestContexts.SignedIn(kit.Clock.Now),
             new SetSecondPerson(Guid.NewGuid(), false),
             new SetSecondPerson(Guid.NewGuid(), true),
-            new OpenAccount(Guid.NewGuid(), "A1", "Account A1"),
-            NewSchedule([new ScheduledStep("record.restore-version", Json($$"""{"record":"{{TheRecord}}","version":1}"""))]));
+            new OpenAccount(Guid.NewGuid(), "A1", "Account A1"));
+    }
+
+    private static ScheduledStep RestoreStep => new("record.restore-version", Json($$"""{"record":"{{TheRecord}}","version":1}"""));
+
+    private static void AssertStillOn(SchedulingKit kit)
+    {
+        Assert.Equal(new SecondPersonState(true), kit.Kernel.State<SecondPersonState>(TheRecord));
+        Assert.Equal(2, kit.Kernel.RecordVersions.Count(v => v.Record == TheRecord));
+    }
+
+    [Fact]
+    public void SP22_a_schedule_that_would_restore_it_is_not_saved()
+    {
+        // [SCENARIO] SP22: no contract surface offers record.restore-version, so no schedule takes it.
+        var kit = OffThenOn();
+        var plan = CommandPlan.Of(NewSchedule([RestoreStep]));
+
+        foreach (var result in new[] { kit.Kernel.Simulate(TestContexts.Default, plan), kit.Kernel.Execute(TestContexts.Default, plan) })
+        {
+            var error = Assert.Single(result.Errors);
+            Assert.Equal((ScheduleErrorCodes.CommandNotSchedulable, "steps[0].command"), (error.Code, error.Field));
+        }
+
+        Assert.Null(kit.Kernel.State<ScheduleState>(Schedules.Record(Company, Code)));
+        AssertStillOn(kit);
+    }
+
+    [Fact]
+    public void SP22_a_stored_schedule_that_would_restore_it_is_refused_when_it_fires()
+    {
+        // [SCENARIO] SP22: a schedule record that holds the step all the same, as an older version could have stored it.
+        var kit = OffThenOn().Given(NewSchedule());
+        var record = Schedules.Record(Company, Code);
+        kit.Kernel.SeedRecord(record, kit.Kernel.State<ScheduleState>(record)! with { Steps = [RestoreStep] });
 
         var report = Assert.Single(kit.TickAt(Nov(9, 16, 0, 30)));
 
-        Assert.Equal(ScheduleRunOutcome.Refused, report.Outcome);
+        Assert.Equal((ScheduleRunOutcome.Refused, Nov(9, 16)), (report.Outcome, report.Occurrence));
         Assert.Equal(PolicyErrorCodes.RestoreThroughUpdate, Assert.Single(report.Errors).Code);
         Assert.Equal(PolicyErrorCodes.RestoreThroughUpdate, Assert.Single(Assert.Single(kit.Runs()).Errors).Code);
-        Assert.Equal(new SecondPersonState(true), kit.Kernel.State<SecondPersonState>(TheRecord));
-        Assert.Equal(2, kit.Kernel.RecordVersions.Count(v => v.Record == TheRecord));
+        AssertStillOn(kit);
     }
 }

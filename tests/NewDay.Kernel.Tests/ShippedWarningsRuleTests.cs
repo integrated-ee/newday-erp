@@ -220,10 +220,12 @@ public sealed class ShippedWarningsRuleTests
                 "follow-up.muted-ignored(count:Amount)", // sales-assistant SA50 (#582): how many signals feedback muted
                 "payment.bank-rate-deviates(rate:Amount,tableRate:Amount)",
                 "planning.proposal-skipped(id:Code,reason:Enum[no-vendor|depends-on-skipped])", // planning P3, args id and reason
+                "policy.second-person-off()", // second-person-setting decision 8 (#1107)
                 "vat.annex-identifier-missing(annex:Code,partyKind:Enum[customer|vendor],partyId:Id,partyNumber:Number,amount:Amount,threshold:Amount,documents:Numbers,confirmKey:Code)",
                 "vat.bank-posting-without-vendor-document(annex:Code,documentNo:Number)",
                 "vat.before-first-period(returnCode:Code,documentNo:Number,taxDate:Date,firstPeriod:Date,reverses:Number)",
                 "vat.first-period-hides-periods(returnCode:Code,periods:Dates)",
+                "vendor.callback-phone-same-person()", // second-person-setting decision 10 (#1107)
                 "vendor.duplicate-registration-number(number:Number,vendorId:Id)",
                 "vendor.duplicate-vat-number(number:Number,vendorId:Id)",
             },

@@ -468,6 +468,25 @@ public abstract class SecondPersonScenarios(IKernelFactory factory, PolicyClock 
     }
 
     [Fact]
+    public async Task SP24_another_person_is_not_told_that_the_plan_is_their_own_when_its_asker_may_no_longer_approve_in_it()
+    {
+        // Ben opens Ann's plan after a second person is needed again: it is not his, and no other person could approve it either.
+        await using var kernel = await StartOffAsync(HoldMemos);
+        var inner = await kernel.Kernel.AskAsync(BotFromEmail, BankChange());
+        var outer = await kernel.Kernel.AskAsync(Ann, Approve(inner), Memo());
+        await kernel.Kernel.SetSecondPersonAsync(true);
+        var ordinary = await CannotApproveAsync(kernel, Ann, inner);
+        IsSelfApproval(ordinary);
+
+        // CannotApproveAsync holds the simulation to the same error, message and suggestion included.
+        var error = await CannotApproveAsync(kernel, Ben, outer);
+
+        IsSelfApproval(error);
+        Assert.NotEqual(ordinary.Message, error.Message);
+        Assert.Equal("approval.reject", error.Suggestion?.Command);
+    }
+
+    [Fact]
     public async Task SP24_another_person_approves_that_plan_without_a_known_sign_in()
     {
         // Decision 6: for anybody else's request nothing changes. Ann was signed in when she asked, and that was checked then.

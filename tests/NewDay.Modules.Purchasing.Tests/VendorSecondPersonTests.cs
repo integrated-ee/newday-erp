@@ -228,6 +228,29 @@ public sealed class VendorSecondPersonTests
         Run(kernel, Q, new SetVendorCallbackPhone(Id(), VendorV, PhoneAsTyped));
     }
 
+    [Fact]
+    public void SP24_a_confirmation_that_waited_is_judged_again_when_another_person_approves_it()
+    {
+        // Decision 5 on a vendor's bank account: stored while the setting was off, approved by Ben (R) with it on again.
+        var kernel = OffWithBPending(P);
+        Run(kernel, P, new UpdatePolicy(Id(), [new PolicyRule("confirm", ActorKind.Person, "vendor.confirm-bank-account-change", AutonomyLevel.ApprovalRequired)]));
+        Run(kernel, P, Callback(2));
+        var asked = kernel.Execute(P, CommandPlan.Of(ConfirmB()));
+        Assert.False(asked.Committed);
+        var approval = Assert.NotNull(asked.Policy?.ApprovalId);
+        SetSecondPerson(kernel, true);
+
+        Assert.Equal(PurchaseErrors.VendorFourEyesSamePerson, Refused(kernel, R, new ApproveApproval(Id(), approval)).Code);
+
+        Assert.Empty(Vendor(kernel).BankAccounts);
+        Assert.Equal(Json(new[] { B }), Json(Vendor(kernel).PendingBankAccounts));
+
+        // Control: off, the same approval goes through, so nothing but the setting refused it.
+        SetSecondPerson(kernel, false);
+        Run(kernel, R, new ApproveApproval(Id(), approval));
+        InEffect(kernel, B);
+    }
+
     // --- property ----------------------------------------------------------------------------------------
 
     private sealed record Step(int Actor, int Kind, int Mask, int Pick);

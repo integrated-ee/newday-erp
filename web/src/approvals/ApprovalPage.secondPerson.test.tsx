@@ -28,7 +28,6 @@ const WORDS = {
   en: {
     check: "This is your own request, or your agent's. Check it: nobody else has to approve it.",
     another: T[20],
-    nested: "This request approves one of your own, or your agent's. Another person has to approve it.",
     prepared: 'Your agent prepared this. Check the lines: it is posted when you approve.',
     refused: 'You cannot approve your own request.',
     approve: 'Approve',
@@ -40,7 +39,6 @@ const WORDS = {
   et: {
     check: 'See on sinu enda või sinu agendi taotlus. Kontrolli see üle: teine inimene seda kinnitama ei pea.',
     another: 'See on sinu enda või sinu agendi taotlus. Selle peab kinnitama teine inimene; tema näeb siin, mis juhtub.',
-    nested: 'See taotlus kinnitab sinu enda või sinu agendi taotluse. Selle peab kinnitama teine inimene.',
     prepared: 'Selle koostas sinu agent. Kontrolli ridu: kanne postitatakse, kui sa selle kinnitad.',
     refused: 'Oma taotlust ei saa ise kinnitada.',
     approve: 'Kinnita',
@@ -121,13 +119,12 @@ describe('SP20: my own request in a company that needs no second person', () => 
     expect(pageText()).not.toContain(WORDS[locale].check);
   });
 
-  it.each(['en', 'et'] as const)('does not say of a request around mine that another person has to approve it (T55), in %s', async (locale) => {
+  it.each(['en', 'et'] as const)('lets me approve a request around mine, in %s', async (locale) => {
     const words = WORDS[locale];
     const R2 = 'aaaaaaaa-0000-4000-8000-000000000002';
     const server = off({}, { id: R2, requestedBy: PEETER, onBehalfOf: null, labels: LABELS.approve, steps: [stored('approval.approve', LABELS.approve, { approvalId: R1 })] });
     open(server, { locale, at: cardPath(R2) });
     await waitFor(() => expect(button(words.approve)).toBeEnabled());
-    expect(pageText()).not.toContain(words.nested);
   });
 
   it('is for another person a request like any other', async () => {
